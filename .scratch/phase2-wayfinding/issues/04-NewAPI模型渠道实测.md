@@ -23,3 +23,5 @@ HITL：用户提供 NewAPI 的地址与测试用 key（放在不进 git 的环�
 - **嵌入**：text-embedding-3-small 可用，1536 维（限流头 10000 请求、1000 万 token）。**重排**：没有可用渠道（503「分组 vip 下模型 rerank 无可用渠道」）。
 - **限流与计费**：对话响应带 `x-ratelimit-limit-requests: 200`（窗口未写明）；响应里没有价格，计费看 NewAPI 后台。
 - **对设计的影响**（交「AI 介入方式与编排」）：主模型按用户指定用 deepseek-v4.1-flash；ADR 0001 / 0012 原定「Claude 经 NewAPI 走原生 /v1/messages」不再成立，要修订；结构化输出改为 `json_object` + 代码按 schema 校验与重试（与 ADR 0014「代码治理」一致）；备用模型从可用的 GPT 型号里选，并先评估 ChatGPT 订阅账号渠道的风险；检索只有嵌入、没有重排；客户数据（含个人信息）将发给 DeepSeek，是否可接受一并确认（ADR 0004 不脱敏）。
+
+补充（2026-10-24，用户指定重排模型）：重排用 **Qwen/Qwen3-Reranker-8B**。实测这把 key 所在分组（vip）还没有这个模型的渠道：`/v1/rerank` 返回 503「分组 vip 下模型 Qwen/Qwen3-Reranker-8B 无可用渠道」。要在 NewAPI 后台加一个提供该模型的渠道（如 SiliconFlow）并开放给 vip 分组，开通后再测一次 `/v1/rerank`（请求体 `{model, query, documents, top_n}`）。
