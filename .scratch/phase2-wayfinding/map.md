@@ -21,6 +21,7 @@ Type: map
 <!-- 每张关闭的票一行：[票名](issues/NN-….md)：一句话结论 -->
 
 - [AI 部分的四方对照](issues/01-AI部分的四方对照.md)：漂移 44、缺画 31、待定口径 24（B1 冷启动最大）；报告在分支 research/ai-four-way
+- [AI 介入方式与同类最佳实践](issues/02-AI介入方式与同类最佳实践.md)：骨架保留（固定流水线 + 意图流程、写动作只作审批项），加「结构化补查一次」，意图流程写适用条件与正反例，评测分硬规则与质量两层；报告在分支 research/ai-approaches
 
 ## Not yet specified
 
