@@ -23,6 +23,7 @@ Type: map
 - [AI 部分的四方对照](issues/01-AI部分的四方对照.md)：漂移 44、缺画 31、待定口径 24（B1 冷启动最大）；报告在分支 research/ai-four-way
 - [AI 介入方式与同类最佳实践](issues/02-AI介入方式与同类最佳实践.md)：骨架保留（固定流水线 + 意图流程、写动作只作审批项），加「结构化补查一次」，意图流程写适用条件与正反例，评测分硬规则与质量两层；报告在分支 research/ai-approaches
 - [历史工单样本（Q-08）](issues/03-历史工单样本.md)：客户给不了；改用第一期生产上线后近 90 天的邮箱回放加台账历史登记，样本晚于规格到位，门槛数值上线前校准
+- [NewAPI 模型渠道实测](issues/04-NewAPI模型渠道实测.md)：主模型用 deepseek-v4.1-flash（用户指定，推理模型，工具调用与图片可用，json_schema 不支持）；网关没有 Claude 与重排，GPT 渠道背后是 ChatGPT 订阅账号
 
 ## Not yet specified
 
