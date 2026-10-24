@@ -25,3 +25,5 @@ HITL：用户提供 NewAPI 的地址与测试用 key（放在不进 git 的环�
 - **对设计的影响**（交「AI 介入方式与编排」）：主模型按用户指定用 deepseek-v4.1-flash；ADR 0001 / 0012 原定「Claude 经 NewAPI 走原生 /v1/messages」不再成立，要修订；结构化输出改为 `json_object` + 代码按 schema 校验与重试（与 ADR 0014「代码治理」一致）；备用模型从可用的 GPT 型号里选，并先评估 ChatGPT 订阅账号渠道的风险；检索只有嵌入、没有重排；客户数据（含个人信息）将发给 DeepSeek，是否可接受一并确认（ADR 0004 不脱敏）。
 
 补充（2026-10-24，用户指定重排模型）：重排用 **Qwen/Qwen3-Reranker-8B**。实测这把 key 所在分组（vip）还没有这个模型的渠道：`/v1/rerank` 返回 503「分组 vip 下模型 Qwen/Qwen3-Reranker-8B 无可用渠道」。要在 NewAPI 后台加一个提供该模型的渠道（如 SiliconFlow）并开放给 vip 分组，开通后再测一次 `/v1/rerank`（请求体 `{model, query, documents, top_n}`）。
+
+补充（2026-10-24，用户开通渠道后复测）：Qwen/Qwen3-Reranker-8B 可用。`/v1/rerank`（`{model, query, documents, top_n}`，响应 `results[].index / relevance_score`）连续 3 次 200，时延 2.1 秒（首次）、0.9 秒、0.4 秒；中文查询「吸尘器吸力变弱怎么办」对 6 条中英西混合文档，三条相关的（中文滚刷、西语与英语清洁滤芯）得分 0.99 以上排在前面，无关的（充电线、退货政策、墨西哥运费）0.0002 以下——跨语言重排效果好；usage 只返回 prompt_tokens。
