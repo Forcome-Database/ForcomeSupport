@@ -157,13 +157,13 @@ def exec_log():
     out = ''
     for i, (tm, title, src, ref, tone) in enumerate(APPROVAL_LOG_TODAY):
         tone, ref = LOG_OVERRIDE.get(tm, (tone, ref))
-        warn = tone == 'warning'
+        warn = tone == 'danger'  # 失败项红色（P15 规格，票 14 · D14）；重试后成功为中性灰
         neu = tone == 'neutral'
-        ic = icon('alert', 15, T['warn'], 2) if warn else (icon('info', 15, T['ink3'], 2) if neu else icon('check_c', 15, T['ok_solid'], 2))
-        bg = 'background: %s; border: 1px solid %s; border-radius: 6px; padding: 8px 10px;' % (T['warn_bg'], T['warn_line']) if warn else \
+        ic = icon('x_c', 15, T['bad'], 2) if warn else (icon('info', 15, T['ink3'], 2) if neu else icon('check_c', 15, T['ok_solid'], 2))
+        bg = 'background: %s; border: 1px solid %s; border-radius: 6px; padding: 8px 10px;' % (T['bad_bg'], T['bad_line']) if warn else \
             ('background: %s; border: 1px solid %s; border-radius: 6px; padding: 8px 10px;' % (T['subtle'], T['line']) if neu else 'padding: 2px 10px;')
         out += '<div style="display: flex; gap: 10px; align-items: flex-start; %s"><div style="width: 38px; flex-shrink: 0; font-size: 12px; color: %s; font-variant-numeric: tabular-nums; padding-top: 1px;">%s</div><div style="padding-top: 1px;">%s</div><div style="flex: 1; min-width: 0px; display: flex; flex-direction: column; gap: 1px;"><div style="font-size: 13px; font-weight: 600; color: %s;">%s</div><div style="font-size: 12px; color: %s;">%s</div><div style="font-size: 12px; color: %s;">%s</div></div></div>' % (
-            bg, T['ink4'], tm, ic, T['ink'], title, T['ink3'], src, T['warn'] if warn else (T['ink3'] if neu else T['ink4']), ref)
+            bg, T['ink4'], tm, ic, T['ink'], title, T['ink3'], src, T['bad'] if warn else (T['ink3'] if neu else T['ink4']), ref)
     return out
 
 
@@ -175,7 +175,7 @@ def kvl(k, v, kw=72):
 
 def rules_card():
     return card(col(kvl('审批人', '含报备 → 客服主管；只含动作 → 客服主管或售后负责人') +
-                    kvl('时限', '4 小时；剩 1 小时时提醒你，并同时提醒备用审批人王磊') +
+                    kvl('时限', '%s；剩 %s时提醒你，并同时提醒备用审批人王磊' % (FILING_LIMIT, FILING_REMIND)) +  # 取 P23 报备规则（票 08-5）
                     kvl('超时', '标记已超时，通知发起人与其他审批人') +
                     kvl('处理锁', '打开即加锁，其他审批人只读，防重复审批；关闭审批单或 10 分钟无操作释放') +
                     kvl('执行失败', '1、5、15 分钟自动重试 3 次') +
@@ -192,7 +192,7 @@ def kbd_tabs(tabs_html):
 
 def p15():
     tabs_html = kbd_tabs(tabs([('待我审批', 4), ('我发起的', None), ('人工操作清单', 0), ('已处理', None)], '待我审批'))
-    note = row(icon('info', 14, T['ink4']) + nowrap('含报备的由客服主管审批，时限 4 小时', 12, T['ink3']), 6)
+    note = row(icon('info', 14, T['ink4']) + nowrap('含报备的由客服主管审批，时限 %s' % FILING_LIMIT, 12, T['ink3']), 6)
     head = page_head('审批', None, note, tabs_html)
     cards = ap_card_expanded(AP['AP-20260911-001'])
     for no in ('AP-20260911-002', 'AP-20260911-003', 'AP-20260911-004'):

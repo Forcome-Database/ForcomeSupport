@@ -84,7 +84,7 @@ def p07_table(order=None, sel_nos=None):
     bar = '<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; background: %s; border: 1px solid %s; border-radius: 12px; padding: 6px 12px 6px 16px;">%s%s</div>' % (
         T['accent_bg'], T['accent_line'],
         row(nowrap('已选 %d 张 · 均在等审批' % len(sel_nos), 13, T['accent_ink'], 600) + btn('批量催办', 'secondary', 'sm', 'bell') +
-            nowrap('向审批人周敏发钉钉工作通知 · 每张每小时最多 1 次', 12, T['ink3']), 10),
+            nowrap('向审批人周敏发站内与钉钉工作通知 · 每张每小时最多 1 次', 12, T['ink3']), 10),
         row(btn('导出所选', 'ghost', 'sm', 'download') + link('取消选择', 12), 10))
     return col(bar + t, 8)
 
@@ -92,7 +92,8 @@ def p07_table(order=None, sel_nos=None):
 def p07_filters(active='全部 %d' % N_ALL, extra_chips=None):
     q = ['需我处理 %d' % QUICK['需我处理'], '等审批 %d' % QUICK['等审批'], '等生产厂 %d' % QUICK['等生产厂'], '待协商 %d' % QUICK['待协商'],
          '待结算 %d' % QUICK['待结算'], '已完成 %d' % QUICK['已完成'], '全部 %d' % N_ALL]
-    chips = extra_chips if extra_chips is not None else (filter_chip('店铺', '全部') + filter_chip('处理方式') + filter_chip('责任') + filter_chip('创建时间', '近 30 天'))
+    chips = extra_chips if extra_chips is not None else (filter_chip('店铺', '全部') + filter_chip('处理方式') + filter_chip('责任') + filter_chip('当前环节') +
+                                                         filter_chip('创建路径') + filter_chip('创建时间', '近 30 天'))
     return between(row(seg(q, active) + divider(True, 20) + chips, 8),
                    row(icon('sort', 14, T['ink4']) + nowrap('需我处理在前，再按已等时长', 12, T['ink3']), 6))
 
@@ -105,7 +106,20 @@ def p07():
 
 
 # ================================================================ P08 确认责任与处理方式
-def p08_sections(err_resp=False, override=False, stock_fail=False):
+def recv_cell(missing=False, err=False):
+    """P08 寄配件的收件人（E-34）：亚马逊订单显示积加补充的收件人；积加取不到时写「积加未取到 · 请填写」并转必填，err 为提交时为空的报错。"""
+    if not missing:
+        r = AS_RECIPIENT['S-20260911-0022']
+        return row(nowrap(r['name'], 13, T['ink'], 600) + ellipsis('%s · %s' % (r['address'], r['phone']), 12, T['ink2']) +
+                   nowrap('积加补充 · 同步 %s' % CHANNEL_SYNC['积加'], 11, T['ink4']), 8, extra='min-width: 0px;')
+    st = 'error' if err else 'default'
+    box = grid(input_box(None, '姓名', st, h=28) + input_box(None, '电话', st, h=28) + input_box(None, '街道地址、城市、州、邮编、国家', st, h=28),
+               template='120px 130px minmax(0, 1fr)', gap=8)
+    note = nowrap('请填写收件人', 12, T['bad']) if err else nowrap('积加未取到 · 请填写（填写记入审计）', 11, T['ink4'])
+    return col(box + note, 4, 'min-width: 0px; flex: 1;')
+
+
+def p08_sections(err_resp=False, override=False, stock_fail=False, recv_missing=False, recv_err=False):
     a = AS['S-20260911-0022']
     # 1 处理方式
     m_cards = row(radio_card('调整安装方式', '继续指导使用或安装，不寄东西') +
@@ -114,11 +128,12 @@ def p08_sections(err_resp=False, override=False, stock_fail=False):
     inl = lambda k, c, req=False: row('<div style="font-size: 12px; font-weight: 600; color: %s; white-space: nowrap;">%s%s</div>' % (
         T['ink2'], k, '<span style="color: %s; margin-left: 2px;">*</span>' % T['bad'] if req else '') + c, 8, extra='min-width: 0px;')
     stock_n = INVENTORY[('FC-V2-CB01', '09-11 10:05')]
-    m_more = '<div style="display: grid; grid-template-columns: minmax(0, 1.2fr) 150px minmax(0, 1fr); gap: 16px; align-items: center; background: %s; border: 1px solid %s; border-radius: 8px; padding: 8px 12px;">%s%s%s</div>' % (
+    m_more = '<div style="display: grid; grid-template-columns: minmax(0, 1.2fr) 150px minmax(0, 1fr); gap: 10px 16px; align-items: center; background: %s; border: 1px solid %s; border-radius: 8px; padding: 8px 12px;">%s%s%s%s</div>' % (
         T['subtle'], T['line'],
         inl('配件', select_box('FC-V2-CB01 充电线'), True),
         inl('数量', input_box('1', suffix='件 · 1–10', mono=True), True),
-        inl('发货方', input_box('手工选择分支后确定' if stock_fail else '易仓 US（有货 %d）' % stock_n, st='readonly', suffix=None if stock_fail else '按库存自动')))
+        inl('发货方', input_box('手工选择分支后确定' if stock_fail else '易仓 US（有货 %d）' % stock_n, st='readonly', suffix=None if stock_fail else '按库存自动')),
+        '<div style="grid-column: span 3; min-width: 0px;">%s</div>' % inl('收件人', recv_cell(recv_missing, recv_err), True))
     s1 = card(sec_head(1, '处理方式', True) + m_cards + m_more, pad='12px 16px', gap=10)
 
     # 2 责任类型：AI 建议保持预选并标「✦ AI 预选」，改选才要求理由
@@ -278,14 +293,13 @@ def p10(banner_html=None, steps=None, status='已完成', par=None, left_extra='
     meta = meta_line(['售后单 S-20260910-0017', '寄配件 · 易仓有货', '产品质量问题', ch(a), '原工单 T-20260909-0163', '订单 113-2244668-8800997', '负责人 王磊'])
     actions = btn('查看原工单', 'secondary', 'md', 'external') + btn('在积加查看出库单', 'secondary', 'md', 'external')
     # 批次月末自动生成（prd_b 6.7）；生成日取 as_common.BATCH_PLAN
-    at = BATCH_PLAN['2026-09-FQD-B']
-    reopen = row(btn('重开协商', 'secondary', 'sm', 'refresh') + nowrap('批次 %s 生成前可用 · 原因必填' % at, 11, T['ink4']), 6)
+    reopen = row(btn('重开协商', 'secondary', 'sm', 'refresh') + nowrap('批次 %s生成前可用 · 原因必填' % BATCH_PLAN_WORDS, 11, T['ink4']), 6)
     par = par or [('比例协商', state('已确认'), row(nowrap('陈工 09-10 17:10 接受 ' + share_words(a, 'FQD'), 12, T['ink2']) + reopen, 10)),
                   ('内部结算', state('待结算'), '批次 2026-09-FQD-B · %s生成' % BATCH_PLAN_WORDS)]
     blk = blocker('月度结算 · 批次 2026-09-FQD-B 于 %s自动生成' % BATCH_PLAN_WORDS, since='17h（比例 09-10 17:10 锁定）',
                   can_do=link('查看内部结算', 12, 'chev_r'))
     filing = card(between(row(label('报备审批') + nowrap(HISTORY_APPROVALS['S-20260910-0017'], 12, T['ink2'], 600) + state('已批准'), 8),
-                          row(nowrap('快递费用 $6.80 · 周敏 09-10 09:40 批准 · 实际运费 $6.80', 12, T['ink2']) + nowrap('未超报备 10%', 12, T['ok'], 600), 8)),
+                          row(nowrap('快递费用 $6.80 · 周敏 09-10 09:40 批准 · 实际运费 $6.80', 12, T['ink2']) + nowrap('未超报备 %s' % FILING_OVER, 12, T['ok'], 600), 8)),
                   pad='10px 16px', gap=8)
     log = log_card([
         ('09-10 09:05', '系统', '由工单 T-20260909-0163 创建售后单：集尘杯卡扣断裂，客户照片与已知缺陷一致（路径 A）。'),

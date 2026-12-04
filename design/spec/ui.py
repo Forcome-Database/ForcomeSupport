@@ -66,7 +66,7 @@ STATE_TONE = {
     # 审批单 / 报备
     '已批准': 'success', '已驳回': 'danger', '已超时': 'danger', '执行中': 'accent', '已执行': 'success', '执行失败': 'danger', '已撤回': 'muted', '暂停待确认': 'warning',
     # 人工操作清单
-    '待执行': 'warning', '已回填': 'success',
+    '待执行': 'warning', '已回填': 'success', '差异待确认': 'warning',
     # 协商
     '不适用': 'muted', '未发起': 'muted', '待工厂答复': 'accent', '工厂还价': 'warning', '待升级': 'danger', '已确认': 'success',
     # 结算

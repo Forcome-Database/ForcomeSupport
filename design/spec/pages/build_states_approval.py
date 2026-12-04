@@ -32,8 +32,8 @@ def exec_step(st, t, sub=None):
 
 # ---------------------------------------------------------------- A1 待我审批为空
 def p15_empty():
-    tabs_html = tabs([('待我审批', 0), ('我发起的', None), ('人工操作清单', 0), ('已处理', 4)], '待我审批')
-    note = row(icon('info', 14, T['ink4']) + nowrap('含报备的由客服主管审批，时限 4 小时', 12, T['ink3']), 6)
+    tabs_html = tabs([('待我审批', 0), ('我发起的', None), ('人工操作清单', 0), ('已处理', None)], '待我审批')  # 「已处理」不带数字（同 P15）
+    note = row(icon('info', 14, T['ink4']) + nowrap('含报备的由客服主管审批，时限 %s' % FILING_LIMIT, 12, T['ink3']), 6)
     head = page_head('审批', None, note, tabs_html)
     em = card(empty('check_c', '没有待你审批的单', '新的审批单会出现在这里，并通过通知提醒你。今天已处理 4 张。', btn('查看已处理', 'secondary', 'md')), pad='40px 0px')
     left = col(em, 10, 'flex: 1; min-width: 0px;')
@@ -81,11 +81,11 @@ def a4():
         T['bad_bg'], T['bad_line'], T['ink2'], icon('bell', 14, T['bad'], 2), T['bad'])
     c = P.ap_card_collapsed(a, ch, sm, None, None, '已超时 20m', notified, 'danger')
     other = P.ap_card_collapsed(P.AP['AP-20260911-003'], P.AP_SUMMARY['AP-20260911-003'][0], P.AP_SUMMARY['AP-20260911-003'][1], None, None, '已超时 27m', tone='danger')
-    leg = row(sla('剩 3h 10m', 'normal') + nowrap('> 1 小时', 11, T['ink4']) + sla('剩 48m', 'warning') + nowrap('≤ 1 小时', 11, T['ink4']) +
+    leg = row(sla('剩 3h 10m', 'normal') + nowrap('> ' + FILING_REMIND, 11, T['ink4']) + sla('剩 48m', 'warning') + nowrap('≤ ' + FILING_REMIND, 11, T['ink4']) +
               sla('已超时 20m', 'danger') + nowrap('超时', 11, T['ink4']), 6)
     frame = mini(col(between(nowrap('待我审批 · 14:08', 12, T['ink3'], 600), leg) + other + c, 10), VW, 384, pad='20px')
-    return variant('A4 审批超时', '倒计时颜色：剩余 > 1 小时灰、≤ 1 小时黄、已超时红。超时后卡片红色描边并写明超时时刻与已通知的人；剩 1 小时时已同时提醒审批人与备用审批人王磊（R-AP-03，见 A10）。「已超时」只是标记，统计时保留。',
-                   frame, VW, trigger='待审批超过 4 小时（本例为 14:08 的画面）。')
+    return variant('A4 审批超时', '倒计时颜色：剩余 > %s灰、≤ %s黄（转黄的时刻跟随 P23 的「提醒」，与提醒备用审批人同一时刻）、已超时红。' % (FILING_REMIND, FILING_REMIND) + '超时后卡片红色描边并写明超时时刻与已通知的人；剩 1 小时时已同时提醒审批人与备用审批人王磊（R-AP-03，见 A10）。「已超时」只是标记，统计时保留。',
+                   frame, VW, trigger='待审批超过时限（默认 %s，取审批单创建时 P23 的值；本例为 14:08 的画面）。' % FILING_LIMIT)
 
 
 # ---------------------------------------------------------------- A5 执行失败
@@ -150,13 +150,13 @@ def a7():
         label('操作步骤'), manual_steps(4), warn, T['line2'], form)
     c = card(manual_head() + body + foot, pad='14px 18px', gap=12)
     frame = mini(c, VW, 504, pad='20px')
-    return variant('A7 回填金额不一致', '金额框报错并写明两个金额；出现必填的「差异说明」；主按钮改为「提交并请周敏确认」（R-AP-08）。',
-                   frame, VW, trigger='回填金额与审批金额不同。')
+    return variant('A7 回填金额不一致', '金额框报错并写明两个金额；出现必填的「差异说明」；主按钮改为「提交并请周敏确认」（R-AP-08）。提交后清单为「差异待确认」。下方为补充小样（原审批人确认回填差异）。',
+                   col(frame + a7_more(), 0), VW, trigger='回填金额与审批金额不同。')
 
 
 # ---------------------------------------------------------------- A8 坐席视角
 def a8():
-    tabs_html = tabs([('我发起的', 2), ('人工操作清单', 0), ('已处理', None)], '我发起的')
+    tabs_html = tabs([('我发起的', 2), ('人工操作清单', 0)], '我发起的')  # 坐席只有这两个页签（4.1）
     head = '<div style="background: #ffffff; padding: 14px 20px 0px 20px; border-bottom: 1px solid %s; display: flex; flex-direction: column; gap: 6px;">%s%s</div>' % (
         T['line'], between(text('审批', 18, T['ink'], 700), row(avatar('婷', 'green', 20) + nowrap('李婷 · 坐席', 12, T['ink3']), 6)), '<div style="margin-bottom: -1px;">%s</div>' % tabs_html.replace('border-bottom: 1px solid %s;">' % T['line'], 'border-bottom: 0px;">', 1))
     rows = []
@@ -171,7 +171,7 @@ def a8():
     note = banner('info', '你发起的审批单只读', '批准前可以撤回：点「撤回」直接执行，5 秒内可撤销；撤回后工单回到提交前状态（一般为「待审草稿」，转人工工单仍为「转人工」），可修改后重新提交。')
     ts = '<div style="position: absolute; right: 20px; bottom: 14px;">%s</div>' % toast('success', '已撤回 AP-20260911-002', '工单 T-20260910-0195 回到「待审草稿」', undo=5, remain=4)
     frame = mini(head + '<div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 12px;">%s%s</div>%s' % (note, tbl, ts), VW, 452)
-    return variant('A8 坐席视角 · 撤回', '坐席没有「待我审批」页签；「我发起的」只读。撤回可逆：不弹二次确认，直接执行并出现撤销浮层（5 秒倒计时，窗口内不自动消失），撤销后恢复「待审批」；人工操作清单页签显示指派给自己的待执行项。',
+    return variant('A8 坐席视角 · 撤回', '坐席没有「待我审批」「已处理」页签；「我发起的」只读。撤回可逆：不弹二次确认，直接执行并出现撤销浮层（5 秒倒计时，窗口内不自动消失），撤销后恢复「待审批」；人工操作清单页签显示指派给自己的待执行项。',
                    frame, VW, trigger='坐席李婷在「我发起的」点 AP-20260911-002 的「撤回」后 1 秒。')
 
 
@@ -183,8 +183,8 @@ def a9():
     c = P.ap_card_expanded(a, top=top)
     head = between(row(avatar('磊', 'amber', 20) + nowrap('王磊 · 售后负责人 · 待我审批', 12, T['ink3'], 600), 6), nowrap('按截止时间', 12, T['ink3']))
     frame = mini(col(head + c, 10), VW, 470, pad='20px')
-    return variant('A9 转给备用审批人', '卡片顶部写明「备用审批人：王磊」与转来的原因；王磊按客服主管的权限审批这张含报备的单。周敏打开 P15 时这张单在「我发起的」，没有批准按钮（AC-AP-03、E-28）。',
-                   frame, VW, trigger='团队只有一位客服主管周敏，且含报备的审批单由周敏本人发起（本例假设 AP-20260911-001 由周敏接手后提交）。')
+    return variant('A9 转给备用审批人', '卡片顶部写明「备用审批人：王磊」与转来的原因；王磊按客服主管的权限审批这张含报备的单。周敏打开 P15 时这张单在「我发起的」，没有批准按钮（AC-AP-03、E-28）。下方为补充小样（店铺范围内无人可审）。',
+                   col(frame + a9_scope(), 0), VW, trigger='团队只有一位客服主管周敏，且含报备的审批单由周敏本人发起（本例假设 AP-20260911-001 由周敏接手后提交）。')
 
 
 # ---------------------------------------------------------------- A10 剩 1 小时提醒备用审批人 + 处理锁（R-AP-03）
@@ -193,7 +193,7 @@ def a10():
     ch = cat('报备 · 额外赔偿') + cat('动作 · SP-API')
     sm = '报备额外赔偿 MX$889.00（与退款为同一笔）+ SP-API 亚马逊退款；退款成功后自动发出西语绑定回复。'
     tl = APPROVAL_LOCK_DEMO  # 时间线：提醒 → 周敏视角 → 加锁 → 王磊进入
-    remind = '<div style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 6px; padding: 7px 12px; font-size: 12px; color: %s;">%s<span><b style="color: %s;">%s 剩 1 小时</b>，已提醒审批人周敏，并同时提醒备用审批人王磊（钉钉工作通知）。两人都可审批，谁先打开谁加处理锁。</span></div>' % (
+    remind = '<div style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 6px; padding: 7px 12px; font-size: 12px; color: %s;">%s<span><b style="color: %s;">%s 剩 " + FILING_REMIND + "</b>，已提醒审批人周敏，并同时提醒备用审批人王磊（钉钉工作通知）。两人都可审批，谁先打开谁加处理锁。</span></div>' % (
         T['warn_bg'], T['warn_line'], T['ink2'], icon('bell', 14, T['warn'], 2), T['warn'], tl['remind'])
     c1 = P.ap_card_collapsed(a, ch, sm, None, None, '剩 58m', remind, 'warning')
     why = '周敏正在处理这张单，你现在只读'
@@ -256,6 +256,46 @@ def a11():
     return variant('A11 绑定回复暂停待确认（新增）', '① 提交后客户又来信时，审批卡头显示非阻断提示「提交后客户又来信 N 封」（信息色），可展开查看原文与 ✦ 中文译文，不影响批准。② 「暂停待确认」是审批单「已执行」之后、绑定回复发出之前的子状态：绑定回复发送前校验不通过（提交后客户又来信，或出现新风险信号）时进入，已执行的外部动作不撤回；发起人在「我发起的」看到卡片标「已执行 · 暂停待确认」，对照新来信与待发回复二选一——「照常发送」：回复发出，工单按原规则转等客户或等内部；「放弃并改写」：绑定回复作废，工单回到待审草稿（转人工工单保持转人工），改写后的回复不再审批、发送前照常过回复检查，原来信与新来信的 SLA 在改写后的回复发出时结束。③ 审批人的卡片写明暂停与发起人的选择（6.3、R-AP-06、D-23）。',
                    frame, VW, trigger='AP-20260911-002 提交（09:35）后，Marcus Lee %s 又来信（演示时刻之后，P15 的 10:20 画面里没有）；周敏 %s 打开看到提示，%s 批准，%s 易仓出库单创建成功（积加回传已推送易仓且未缺货），发送绑定回复前校验暂停；李婷 %s 选择「%s」。' % (
                        mail['at'], d['view1'], d['approve'], d['outbound'], d['chosen'], d['choice']))
+
+
+# ---------------------------------------------------------------- 补充小样（探路票 14，D-34）
+def cap(t):
+    """补充小样的小标题（与 StatesAfterSales 同写法）。"""
+    return '<div style="display: flex; align-items: center; gap: 6px; padding: 14px 0px 8px 0px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: %s;"><div style="width: 6px; height: 6px; border-radius: 999px; background: %s;"></div>%s</div>' % (
+        T['ink3'], T['ink4'], t)
+
+
+def a7_more():
+    """A7 补充小样（票 08-3）：原审批人周敏在「待我审批」看到「回填差异待确认」，计入审批角标；认可后清单转已回填，
+    不认可须写原因，清单退回发起人、回到待执行重新回填。"""
+    reason_ = '卖家中心只允许退商品金额 MX$800.00，运费 MX$89.00 需另走「运费退款」，已提交申请。'
+    head = between(row(nowrap('AP-20260911-001', 14, T['ink'], 700) + cat('人工操作清单') + state('差异待确认'), 8), nowrap('陈晨 11:20 回填 · 等你确认', 12, T['ink3']))
+    nums = grid(stat('审批金额', 'MX$889.00') + stat('回填金额', 'MX$800.00', tone='warning') + stat('差额', '−MX$89.00', tone='warning') +
+                stat('外部单号', '302-8811234-9901122-R1'), 4, 12)
+    why = '<div style="font-size: 12px; color: %s; line-height: 1.55; border-left: 2px solid %s; padding-left: 10px;"><b style="color: %s;">差异说明 · 陈晨</b>　%s</div>' % (
+        T['ink2'], T['warn_line'], T['ink'], reason_)
+    foot = P.draft_like_foot(btn('认可差异', 'primary', 'md', 'check') + btn('不认可', 'secondary', 'md', 'x'),
+                             nowrap('认可后清单转「已回填」，动作记为成功，西班牙语回复发出', 12, T['ink3']))
+    c = card(head + row(nowrap('Mateo Rivas', 12, T['ink2']) + channel('亚马逊', 'MX', 'Forcome Direct') + nowrap('亚马逊退款 · 截图 1 张', 12, T['ink3']), 8) + nums + why + foot,
+             pad='14px 18px', gap=11, tone='warning')
+    tabs_html = tabs([('待我审批', 1), ('我发起的', None), ('人工操作清单', 0), ('已处理', None)], '待我审批')
+    body = field('不认可的原因', textarea_box(None, '写清楚哪里不对、要发起人怎么改', 'error', 64, '0 / 200'), True, error='请填写不认可的原因') + \
+        muted('提交后清单退回陈晨，回到「待执行」重新回填；陈晨收到通知（站内 + 钉钉工作通知）。', 12)
+    dlg = dialog('不认可回填差异？', body, btn('取消', 'secondary', st='focus') + btn('退回重新回填', 'danger', 'md', 'chev_l'), 460, None,
+                 'AP-20260911-001 · 回填 MX$800.00 / 审批 MX$889.00')
+    top = mini(col(row(avatar('敏', 'accent', 20) + nowrap('周敏 · 客服主管（原审批人）· 11:22', 12, T['ink3'], 600), 6) + tabs_html + c, 10), VW, 372, pad='20px')
+    return cap('A7 补充小样 · 原审批人确认回填差异：「待我审批」里以「回填差异待确认」出现，计入审批角标（周敏 1）') + top + \
+        cap('点「不认可」：原因必填，为空时报错；默认焦点在「取消」') + '<div style="display: flex; justify-content: center; padding: 10px 0px 20px 0px;">%s</div>' % dlg
+
+
+def a9_scope():
+    """A9 补充小样（D-29 ②）：店铺数据范围内除发起人外无人可审，转备用审批人（备用审批人不受店铺范围限制）。"""
+    a = dict(P.AP['AP-20260911-001'], by='周敏')
+    top = '<div style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 6px; padding: 7px 12px; font-size: 12px; color: %s;">%s<span><b style="color: %s;">备用审批人：王磊</b>　店铺 Forcome Direct 的数据范围内除发起人周敏外没有能审批报备的人，系统已转给你（R-AP-02）。</span></div>' % (
+        T['accent_bg'], T['accent_line'], T['ink2'], icon('user', 14, T['accent'], 2), T['accent_ink'])
+    c = P.ap_card_collapsed(a, cat('报备 · 额外赔偿') + cat('动作 · SP-API'), '报备额外赔偿 MX$889.00（与退款为同一笔）+ SP-API 亚马逊退款。', None, None, '剩 3h 10m', top)
+    return cap('A9 补充小样 · 店铺范围内无人可审（D-29 ②）：示例假设另一位客服主管赵倩的店铺范围不含 Forcome Direct；备用审批人不受店铺范围限制') + \
+        mini(c, VW, 196, pad='20px')
 
 
 def build():
