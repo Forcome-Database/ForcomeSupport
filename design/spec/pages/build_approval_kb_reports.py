@@ -389,18 +389,24 @@ def p17():
                       between(row(text(money(tot), 20, T['ink'], 700) + muted('售后成本 · %d 单 · 来自登记台账，不含待确认 · 点条下钻' % lt['count'], 12), 8, 'baseline'), '') +
                       hbars(order, money, 130, T['accent'], 96, hover=0, tip=tip_c), tag=lock_tag())
 
-    seg_bar = ''
-    parts = [('已结算', lt['settled'], T['ok_solid']), ('待结算', lt['pending'], T['accent']), ('比例未定', lt['undecided'], T['line_strong'])]
-    for i, (n, v, c) in enumerate(parts):
-        seg_bar += '<div style="width: %.2f%%; height: 100%%; background: %s;%s%s"></div>' % (
-            v * 100.0 / lt['factory'], c, ' margin-right: 2px;' if i < 2 else '', ' border-radius: 4px 0px 0px 4px;' if i == 0 else (' border-radius: 0px 4px 4px 0px;' if i == 2 else ''))
+    # 票 07-5（D-33 ⑤）：只在有财务权限时显示；「本月」按比例确认时间归月（与 6.7、P14 一致）；随店铺、站点筛选，不随标签；下钻 P14。
+    # Leader 2026-12-04 补定：比例未定的单还没归月，只出现在当月，单列一行（张数与 ≈ 金额），不并入已确认的合计、不进批次
+    sc = settle_counts()
+    conf = round(lt['settled'] + lt['pending'], 2)
+    parts = [('已结算', lt['settled'], T['ok_solid'], sc['settled'], ' · 批次 FQD-A、FZJ-A'), ('待结算', lt['pending'], T['accent'], sc['pending'], ' · 进入 09-30 月末生成的 FQD-B')]
+    seg_bar = ''.join('<div style="width: %.2f%%; height: 100%%; background: %s;%s"></div>' % (
+        v * 100.0 / conf, c, ' margin-right: 2px; border-radius: 4px 0px 0px 4px;' if i == 0 else ' border-radius: 0px 4px 4px 0px;') for i, (n, v, c, k, note) in enumerate(parts))
     bar = '<div style="display: flex; height: 14px;">%s</div>' % seg_bar
-    rows_ = col(''.join('<div style="display: flex; align-items: center; gap: 8px; font-size: 12px;"><div style="width: 10px; height: 10px; border-radius: 2px; background: %s;"></div><div style="flex: 1; color: %s;">%s</div><div style="color: %s; width: 56px; text-align: right;">%s</div><div style="font-weight: 600; color: %s; width: 64px; text-align: right; font-variant-numeric: tabular-nums;">%s</div></div>' % (
-        c, T['ink2'], n + note, T['ink3'], '%.0f%%' % (v * 100.0 / lt['factory']), T['ink'], money(v)) for (n, v, c), note in zip(parts, [' · 批次 FQD-A、FZJ-A', ' · 进入 09-30 月末生成的 FQD-B', ' · 按建议比例估算，不进批次'])), 8)
-    fac = chart_card('工厂承担与结算进度', '生产厂 FQD、FZJ · 点分段下钻 → P13', tag=lock_tag(), body=
-                     row(text(money(lt['factory']), 20, T['ink'], 700) + muted('工厂承担（含估算）· 其中已确认 %s' % money(round(lt['settled'] + lt['pending'], 2)), 12), 8, 'baseline') + bar + rows_ +
-                     '<div style="display: flex; gap: 16px; border-top: 1px solid %s; padding-top: 8px; font-size: 12px; color: %s;">%s</div>' % (T['line2'], T['ink3'], ''.join(
-                         '<div>生产厂 %s <b style="color: %s;">%s</b>（已确认 %s）</div>' % (c, T['ink'], money(factory_totals(c)['factory']), money(round(factory_totals(c)['settled'] + factory_totals(c)['pending'], 2))) for c in ('FQD', 'FZJ'))))
+    sw = lambda c: '<div style="width: 10px; height: 10px; border-radius: 2px; background: %s;"></div>' % c
+    line = lambda c, n, k, v, vc, w: '<div style="display: flex; align-items: center; gap: 8px; font-size: 12px;">%s<div style="flex: 1; color: %s;">%s</div><div style="color: %s; width: 40px; text-align: right;">%d 单</div><div style="font-weight: %d; color: %s; width: 72px; text-align: right; font-variant-numeric: tabular-nums;">%s</div></div>' % (
+        sw(c), T['ink2'], n, T['ink3'], k, w, vc, v)
+    rows_ = col(''.join(line(c, n + '（%.0f%%）' % (v * 100.0 / conf) + note, k, money(v), T['ink'], 600) for n, v, c, k, note in parts), 8)
+    und = '<div style="border-top: 1px solid %s; padding-top: 8px;">%s</div>' % (T['line2'], line(T['line_strong'], '比例未定 · 按建议比例估算，不并入已确认、不进批次', sc['undecided'], '≈ ' + money(lt['undecided']), T['ink3'], 500))
+    per = lambda c: '<div>生产厂 %s 已确认 <b style="color: %s;">%s</b>%s</div>' % (
+        c, T['ink'], money(round(factory_totals(c)['settled'] + factory_totals(c)['pending'], 2)), ' · 未定 ≈ %s' % money(factory_totals(c)['undecided']) if factory_totals(c)['undecided'] else '')
+    fac = chart_card('工厂承担与结算进度', '生产厂 FQD、FZJ · 点分段下钻 → P14', tag=lock_tag(), body=
+                     row(text(money(conf), 20, T['ink'], 700) + muted('工厂承担 · 已确认 %d 单（比例已确认，进入本月批次）' % (sc['settled'] + sc['pending']), 12), 8, 'baseline') + bar + rows_ + und +
+                     '<div style="display: flex; gap: 16px; border-top: 1px solid %s; padding-top: 8px; font-size: 12px; color: %s;">%s</div>' % (T['line2'], T['ink3'], per('FQD') + per('FZJ')))
     charts = grid(daily + intents, template='minmax(0, 1.25fr) minmax(0, 1fr)', gap=14) + grid(cost + fac, template='minmax(0, 1fr) minmax(0, 1fr)', gap=14)
     return app('zhoumin', '报表', ['报表', '概览'], head + content(filt + kpis + charts, '14px 24px', 12))
 

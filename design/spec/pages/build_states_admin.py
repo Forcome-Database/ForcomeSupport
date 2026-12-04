@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""StatesAdmin · 知识库、报表、设置状态板 K1–K24（K19、K20 为第一阶段报表与渠道卡；K18 复用 build_audit，K19 复用 build_approval_kb_reports 的图表部件）。"""
+"""StatesAdmin · 知识库、报表、设置状态板 K1–K26（K19、K20 为第一阶段报表与渠道卡；K18 复用 build_audit，K19 复用 build_approval_kb_reports 的图表部件）。"""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -47,12 +47,6 @@ def k2():
 
 
 # ---------------------------------------------------------------- K3 报表加载中 / K4 报表无数据
-def report_page(kpis, main, filters):
-    body = page_head('报表', '工单、SLA、AI 与售后成本 · 数据来源：工单系统、登记台账、平台订单', btn('导出', 'secondary', 'md', 'download')) + \
-        content(filters + kpis + main, '16px 24px', 14)
-    return app('zhoumin', '报表', ['报表', '概览'], body)
-
-
 def rep_filters(active=False):
     if active:
         return row(seg(['近 7 天', '本月', '自定义'], '近 7 天') + filter_chip('店铺', 'forcome.mx', True) + filter_chip('站点', '全部') + filter_chip('标签', '批发', True) +
@@ -71,7 +65,7 @@ def k3():
 def k4():
     """局部 1:1：筛选已生效 + 指标「—」+ 主区空状态。"""
     ks = grid(''.join(kpi(k, '—', sub='所选范围无数据') for k in ['工单量', '首响中位数', 'SLA 达标率', '草稿采纳率', '自动发送占比']), 5, 10)
-    main = card(empty('chart', '所选范围没有数据', '近 7 天 forcome.mx 没有带「批发」标签的工单。调整时间、店铺或标签后再看。',
+    main = card(empty('chart', '所选范围没有数据', '近 7 天 forcome.mx 没有带「批发」标签的工单。调整时间、店铺、站点或标签后再看。',
                       row(btn('调整筛选', 'primary', 'md', 'filter') + btn('清除筛选', 'secondary'), 8), compact=True), pad='20px 24px')
     return frame(rep_filters(True) + ks + main)
 
@@ -111,14 +105,28 @@ def k6():
 
 # ---------------------------------------------------------------- K7 渠道断开
 def k7():
-    # 横幅同 G4（data.G4_BANNER，待办 09 Q1 · 10-06 用户确认）；本图为管理员视角，有「查看渠道状态」。
-    # Gmail 与 163 企业邮箱同时异常：横幅各一条，恢复指引按服务商（D-28，待办 34）
-    top = col(banner('danger', *G4_BANNER, action=btn('查看渠道状态', 'secondary', 'sm')) +
-              banner('danger', *G4_BANNER_QIYE, action=btn('查看渠道状态', 'secondary', 'sm')), 8)
-    im = BS.ch_card('users', '钉钉', state('已连接'), ['通讯录同步 · 工作通知 · 登录'], '', 'ok')
-    cards = '<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch;">%s%s%s</div>' % (
-        BS.gmail_card(err=True), BS.qiye_card(err=True), im)
-    return frame(top + cards)
+    # 横幅同 G4，用完整版写法（票 13）：店铺邮箱另写「回复进入待发队列」，积加写「已批准的动作排队」，17TRACK 写「物流轨迹暂停更新」；
+    # 几个渠道同时异常时从上到下 Gmail → 163 企业邮箱 → 亚马逊 → Shopify → 积加 → 17TRACK。本图为管理员视角，有「查看渠道状态」。
+    act = lambda: btn('查看渠道状态', 'secondary', 'sm')
+    top = col(''.join(banner('danger', *b, action=act()) for b in (G4_BANNER_FULL, G4_BANNER_QIYE_FULL, G4_BANNER_AMAZON_FULL, G4_BANNER_JIJIA, G4_BANNER_TRACK)), 8)
+    cards = grid(BS.gmail_card(err=True) + BS.qiye_card(err=True) + BS.amazon_card(err=True) + BS.jijia_card(err=True) +
+                 BS.track_card('连接异常') + BS.track_card('同步延迟'), 2, 12, extra='align-items: stretch;')
+    box = 'padding: 8px 12px; border: 1px solid %s; border-radius: 8px; background: #ffffff;' % T['line']
+    notices = grid(''.join(col(nowrap(t, 13, T['ink'], 600) + nowrap(b, 12, T['ink3']) + nowrap('P18 · ' + o, 11, T['ink4']), 2, box)
+                           for o, ns in (('积加 ERP', JIJIA_NOTICES), ('17TRACK', TRACK_NOTICES)) for t, b in ns), 2, 12)
+    audits = grid(''.join(col(nowrap(a['object'] + ' · 恢复连接', 13, T['ink'], 600) + nowrap(a['summary'], 12, T['ink3']), 2, box) for a in (JIJIA_AUDIT, TRACK_AUDIT)), 2, 12)
+    # P22 补充小样（票 13 D25、D27）：渠道连接异常时映射到它的适配器标「连接异常」；改适配器的下拉只列已连接的渠道，另有「人工操作清单」（资质未到位的动作逐项放量）
+    from build_states_as import option_list
+    jj = [[nowrap(n, 13, T['ink'], 600), BS.risk_tag(lv), row(chip(a[0], a[1], 11) + chip('连接异常', 'danger', 11, dot=True), 6)]
+          for n, lv, a, b in ACTION_MAP if a and a[0].startswith('积加')]
+    p22_t = table([('统一动作', 'left'), ('分级', 'left'), ('亚马逊店铺', 'left')], jj, '150px 90px minmax(0, 1fr)', py=9)
+    dd = col(nowrap('退款 · 亚马逊店铺', 12, T['ink3'], 600) +
+             '<div style="width: 260px; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 10px; box-shadow: %s; padding: 4px;">%s</div>' % (
+                 T['line'], SHADOW_MD, option_list(['SP-API', '人工操作清单'], 'SP-API', 250)) +
+             muted('选「人工操作清单」：批准后不调接口，生成人工操作清单，由执行人在平台后台办完后回填（R-AP-08）', 12, 'width: 260px;'), 6)
+    return frame(top + cards + cap('积加、17TRACK 连接异常与恢复的站内通知（发给管理员、客服主管，11.4）') + notices + cap('P27 记录（对象 · 动作 与摘要）') + audits +
+                 cap('P22 · 积加连接异常时，映射到积加的适配器标「连接异常」；改适配器的下拉只列已连接的渠道，另有「人工操作清单」') +
+                 grid(p22_t + dd, 2, 16, '1fr 260px', extra='align-items: start;'))
 
 
 # ---------------------------------------------------------------- K8 新增店铺校验
@@ -148,20 +156,27 @@ def mb_row(addr, provider='Gmail', st='default', error=None, qiye=None):
     err = '<div style="display: flex; align-items: center; gap: 4px; font-size: 12px; color: %s;">%s%s</div>' % (T['bad'], icon('alert', 13, T['bad'], 2), error) if error else ''
     if not qiye:
         return col(top + err, 6)
-    q = QIYE_DEFAULTS
+    q = dict(QIYE_DEFAULTS, **{k: qiye[k] for k in ('imap_host', 'smtp_host', 'smtp_port') if k in qiye})
     code = qiye.get('code', 'new')
-    code_hint = '不是登录密码：管理员在网易企业邮箱开启 IMAP 与客户端登录后，为这个邮箱生成；保存后不再显示'
+    code_hint = '不是登录密码：管理员在网易企业邮箱开启 %s与客户端登录后，为这个邮箱生成；保存后不再显示' % ('IMAP、SMTP ' if qiye.get('smtp') else 'IMAP ')
     if code == 'saved':
         code_f = field('客户端授权码', row('<div style="flex: 1; min-width: 0px;">%s</div>' % input_box('已保存', st='readonly', icon_name='lock') + link('重新填写', 12), 10), True)
     elif code == 'empty':
         code_f = field('客户端授权码', input_box(None, '粘贴客户端授权码', 'error'), True, error='请填写客户端授权码')
     else:
         code_f = field('客户端授权码', input_box('••••••••••••••••', st=qiye.get('code_st', 'default')), True, hint=code_hint)
-    srv = lambda name, host, port: grid(field('%s 服务器' % name, input_box(host), True) + field('端口', input_box(port, mono=True), True), 2, 8, '1fr 84px')
-    servers = srv('IMAP', q['imap_host'], q['imap_port']) + (srv('SMTP', q['smtp_host'], q['smtp_port']) if qiye.get('smtp') else '')
+    def srv(name, host, port, errs=(None, None), hint=None):
+        he, pe = errs
+        return grid(field('%s 服务器' % name, input_box(host or None, QIYE_DEFAULTS['%s_host' % name.lower()], 'error' if he else 'default'), True, error=he, hint=hint) +
+                    field('端口', input_box(port, mono=True, st='error' if pe else 'default'), True, error=pe), 2, 8, '1fr 84px', extra='align-items: start;')
+    servers = srv('IMAP', q['imap_host'], q['imap_port'])
+    if qiye.get('smtp'):
+        servers += srv('SMTP', q['smtp_host'], q['smtp_port'], qiye.get('smtp_err', (None, None)), qiye.get('smtp_hint'))
     t = qiye.get('test')
     if t == 'testing':
-        test = row(btn('测试中', 'secondary', 'sm', loading=True) + nowrap('正在登录并检查收件箱与「已发送」', 12, T['ink3']), 8)
+        test = row(btn('测试中', 'secondary', 'sm', loading=True) + nowrap('正在登录 IMAP 与 SMTP…' if qiye.get('smtp') else '正在登录并检查收件箱与「已发送」', 12, T['ink3']), 8)
+    elif isinstance(t, list):  # 完整版 IMAP、SMTP 分两行写结果（票 13）
+        test = row(btn('测试连接', 'secondary', 'sm') + col(''.join(mb_test(*x) for x in t), 4), 8, 'flex-start')
     else:
         test = row(btn('测试连接', 'secondary', 'sm') + (mb_test(*t) if t else nowrap('不保存也能测，用这一行当前填的内容', 12, T['ink4'])), 8, 'flex-start')
     panel_ = '<div style="border: 1px solid %s; border-radius: 8px; background: %s; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px;">%s%s%s</div>' % (
@@ -186,7 +201,15 @@ def k8_more():
     q_saved = narrow(mb_field(mb_row('amz-auto@forcome.com', QIYE, qiye={'code': 'saved', 'test': QIYE_ROW_TESTS[0]})))
     q_testing = narrow(mb_row('amz-auto@forcome.com', QIYE, qiye={'code': 'new', 'test': 'testing'}))
     q_tests = col(''.join(mb_test(*t) for t in QIYE_ROW_TESTS), 8)
-    q_full = narrow(mb_row('amz-auto@forcome.com', QIYE, qiye={'code': 'saved', 'smtp': True}))
+    q_full = narrow(mb_row('amz-auto@forcome.com', QIYE, qiye={'code': 'saved', 'smtp': True, 'test': QIYE_ROW_TESTS_FULL[0]}))
+    # 完整版 SMTP（票 07 07-7、票 13）：按 IMAP 服务器推出；SMTP 必填、端口 1–65535，SMTP 改了要重填授权码；测试同时测 IMAP 与 SMTP，结果分两行
+    (imap_hz, smtp_hz) = QIYE_SMTP_DERIVE[1]
+    q_derive = narrow(mb_row('amz-auto@forcome.com', QIYE, qiye={'code': 'new', 'smtp': True, 'imap_host': imap_hz, 'smtp_host': smtp_hz,
+                                                               'smtp_hint': '按 IMAP 服务器推出；手动改过就不再跟着变'}))
+    q_smtp_err = narrow(mb_row('amz-auto@forcome.com', QIYE, qiye={'code': 'empty', 'smtp': True, 'smtp_host': '', 'smtp_port': '70000',
+                                                                 'smtp_err': ('请填写 SMTP 服务器', '端口为 1–65535 的整数')}))
+    q_tests_full = grid(''.join(col(''.join(mb_test(*x) for x in g), 4, 'padding: 8px 10px; border: 1px solid %s; border-radius: 8px; background: #ffffff;' % T['line'])
+                                for g in QIYE_ROW_TESTS_FULL), 3, 8, extra='align-items: start;')
     empty_selects = grid(field('平台', select_box(st='error'), True, error='请选择平台') +
                          field('默认站点', select_box(st='error'), True, error='请选择默认站点'), 2, 12, extra='align-items: start;')
     required = empty_selects + col(''.join(row(icon('alert', 13, T['bad'], 2) + nowrap(t, 12, T['bad']), 4) for t in
@@ -207,7 +230,10 @@ def k8_more():
                  grid(q_new + q_testing, 2, 24, extra='align-items: start;') +
                  cap('163 企业邮箱 · 已保存：授权码只写不显，写「已保存」，点「重新填写」清空后重填（不改就沿用原来的）；测试连接通过') + q_saved +
                  cap('163 企业邮箱 · 「测试连接」的行内结果（成功、授权码或客户端登录、登录 IP 限制、服务器与端口、找不到「已发送」）；测试不保存、不改连接状态') + q_tests +
-                 cap('163 企业邮箱 · 第二阶段起另有 SMTP 服务器与端口（默认 smtp.qiye.163.com:465），第一阶段不显示') + q_full +
+                 cap('163 企业邮箱 · 第二阶段起另有 SMTP 服务器与端口（默认 smtp.qiye.163.com:465），第一阶段不显示；「测试连接」同时测 IMAP 与 SMTP 登录（不发信），结果分两行') + q_full +
+                 cap('SMTP 按 IMAP 服务器推出（imap → smtp、imaphz → smtphz，端口 465）；手动改过 SMTP 的不再跟着变。已登记的 163 行上线时按 IMAP 推出 SMTP、视为已保存，不要求重填授权码') +
+                 grid(q_derive + q_smtp_err, 2, 24, extra='align-items: start;') +
+                 cap('完整版「测试连接」的两行结果：都正常、IMAP 正常而 SMTP 登录失败、连不上 SMTP 服务器') + q_tests_full +
                  cap('其余必填项为空：下拉没选时写占位「请选择」（未选平台时平台标识写「平台标识」）') + required +
                  cap('编辑店铺 · 抽屉标题') + edit_head +
                  cap('保存结果') + grid(ok + fail, 2, 12, extra='align-items: start;') +
@@ -219,15 +245,13 @@ def k8_more():
 def k8():
     """P18「新增店铺」右侧抽屉：保存时校验全部，错误写在字段下方，保存按钮保持可点、点击后定位到第一个错误（店铺名）。
     数据来源新建时默认模拟数据（开发测试环境外部客户端默认 Fake，ADR 0009；10-05 用户确认）。下方为补充小样（k8_more）。"""
-    over = row(chip('签名', 'outline', 11) + link('添加覆盖项', 12, 'plus'), 8)
     dev = dashed_card(row(nowrap('数据来源', 12, T['ink2'], 600) + chip('仅开发测试环境', 'info', 11), 8) + row(radio('真实接口') + radio('模拟数据', True), 20) +
                       muted('生产环境不显示此项；接模拟数据时渠道卡头标「模拟数据」。', 12), '10px 12px', 8)
     body = (grid(field('平台', select_box('Shopify'), True) + field('店铺名', input_box('forcome.com', st='error'), True, error='店铺名已存在，请换一个'), 2, 12, extra='align-items: start;') +
             grid(field('站点（多选）', multi_select(['MX']), True) + field('默认站点', select_box('MX'), True, hint='无订单的来信按它归站点'), 2, 12, extra='align-items: start;') +
             mb_field(mb_row('support@forcome.mx') + mb_row('ventas@forcome.mx') + mb_row('info@forcome', st='error', error='邮箱格式不正确，例如 info@forcome.mx'), hint=None) +
             field('平台标识 · Shopify 店铺域名', input_box(None, '例如 forcome-mx.myshopify.com', 'error'), True, error='请填写店铺域名') +
-            field('签名', input_box('Forcome México'), hint='回复末尾使用') +
-            field('覆盖项', over, hint='可覆盖签名、政策口径、模板、素材与链接白名单、SLA 内部目标') + dev)
+            field('签名', input_box('Forcome México'), hint='回复末尾使用；只在这里维护。SLA、模板与处理说明的店铺覆盖由客服主管在对应设置页维护') + dev)
     drw = BS.drawer('新增店铺', body, btn('取消', 'secondary') + btn('保存', 'primary'), 440, '保存记入审计日志；未归属队列中收件地址与新店铺进线邮箱匹配的来信自动归位。')
     page_h = int(K8_H / 0.6)
     return col(BS.drawer_over(scaled(BS.p18(page_h), 1440, page_h, 0.6), drw, W, K8_H) + k8_more(), 0)
@@ -280,18 +304,27 @@ def handover_block(title, items, empty_text, control=None, hint=None, error=None
         body = row(icon('check_c', 14, T['ok'], 2) + muted(empty_text, 12), 6)
     else:
         lst = grid(''.join(row(nowrap(no, 12, T['accent'], 600) + state(st), 6) for no, st in items), 2, 8, extra='row-gap: 6px;')
-        body = lst + field('接手人', control, True, hint=hint, error=error)
+        # 没有接手人下拉的一类（随工单一并转交的审批单与清单）只写去向
+        body = lst + (field('接手人', control, True, hint=hint, error=error) if control is not None else muted(hint or '', 12))
     return '<div style="border: 1px solid %s; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;">%s%s</div>' % (T['line'], head, body)
 
 
 def stop_dialog(key, ticket_ctrl=None, case_ctrl=None, case_err=None, blocked=None):
     """K10 停用成员弹窗：列出未关闭工单与进行中售后单，分别选接手人；blocked 为「改派并停用」置灰的原因。"""
     name = STAFF[key]['name']
-    tks = [(t['no'], t['status']) for t in TICKETS if t['owner'] == name and t['status'] not in CLOSED_T]
+    open_t = [t for t in TICKETS if t['owner'] == name and t['status'] not in CLOSED_T]
+    tks = [(t['no'], t['status']) for t in open_t]
     cases = [(a['no'], a['status']) for a in AFTERSALES if a['owner'] == name and a['status'] == '进行中']
-    body = (muted('停用后%s不能登录，现有会话立即失效；历史记录、审批单与操作日志保留。改派与停用记入审计日志。' % name, 12) +
-            handover_block('未关闭工单', tks, '没有未关闭的工单', ticket_ctrl, '可选坐席或客服主管；编辑锁一并转给接手人，客户侧不会收到通知') +
-            handover_block('进行中售后单', cases, '没有进行中的售后单，无需改派', case_ctrl, '只列有该店铺范围的售后负责人', case_err))
+    # 票 07 07-3、07-4（D-33 ③④）：工单接手人只列店铺范围包含这些工单所属店铺的在职坐席与客服主管（同 I22 ③ 的说法）；
+    # 他发起的审批单、指派给他的人工操作清单跟着所属工单交给工单接手人，持有的审批处理锁立即释放
+    stores = [s_['name'] for s_ in STORES if any(t['store'] == s_['name'] for t in open_t)]
+    aps = [(a['no'], a['status']) for a in APPROVALS if a['by'] == name and a['ticket'] in [t['no'] for t in open_t]]
+    body = (muted('停用后%s不能登录，现有会话立即失效；历史记录与操作日志保留。他发起的审批单与指派给他的人工操作清单随所属工单交给工单接手人，'
+                  '他持有的审批处理锁立即释放；改派与停用记入审计日志。' % name, 12) +
+            handover_block('未关闭工单', tks, '没有未关闭的工单', ticket_ctrl,
+                           '只列店铺范围包含 %s 的在职坐席与客服主管；编辑锁一并转给接手人，客户侧不会收到通知' % '、'.join(stores) if stores else None) +
+            (handover_block('随工单一并转交的审批单', aps, '', None, '交给工单接手人；发起人记录不改，之后的回填与跟进由接手人负责') if aps else '') +
+            handover_block('进行中售后单', cases, '没有进行中的售后单，无需改派', case_ctrl, '只列有该店铺范围的售后负责人；路径 B 锁给他的待确认售后单一并交给这里选的人', case_err))
     if blocked:
         foot = '<div style="flex: 1; min-width: 0px; display: flex; align-items: center; gap: 6px;">%s%s</div>' % (icon('lock', 14, T['ink4']), nowrap(blocked, 12, T['ink3'])) + \
             btn('取消', 'secondary') + btn('改派并停用', 'danger', disabled=True, reason=blocked)
@@ -301,7 +334,7 @@ def stop_dialog(key, ticket_ctrl=None, case_ctrl=None, case_err=None, blocked=No
 
 
 def k10():
-    a = overlay(scaled(BS.p20(1000), 1440, 1000, 0.6), stop_dialog('liting', select_box('陈晨（坐席）')), W, 600)
+    a = overlay(scaled(BS.p20(1100), 1440, 1100, 0.6), stop_dialog('liting', select_box('陈晨（坐席）')), W, 660)
     b = stop_dialog('wanglei', case_ctrl=select_box(None, '没有可选的售后负责人', 'disabled'), case_err='王磊是唯一的售后负责人，没有其他人可接手', blocked=WL_NO_PEER)
     small = '<div style="background: %s; padding: 16px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start;">%s%s</div>' % (
         T['canvas'], cap('另一张小图（完整版）· 停用王磊：4 张进行中售后单，没有其他售后负责人可接手'), b)
@@ -453,7 +486,19 @@ def k16():
 def k17():
     full = frame(BS.team_tabs('角色权限') + BS.perm_matrix(), w=WW, gap=14)
     p1 = frame(cap('第一阶段 · 只显示阶段为「一起」「仅一」的能力行（prd_d 10.1）') + BS.perm_matrix(phase1=True), w=WW, gap=10)
-    return col(full + p1 + k17_more(), 16)
+    return col(full + p1 + k17_lang() + k17_more(), 16)
+
+
+def k17_lang():
+    """完整版补充小样（票 07 07-10，D-33 ⑩）：「语言」在成员抽屉里改，记审计；抽屉的角色只有 5 个，任何阶段都不分配生产厂对接人（只在 P24 维护）。"""
+    s = STAFF['liting']
+    langs = grid(''.join(checkbox(l, l in s['lang'] or l == 'FR') for l in ('EN', 'ES', 'FR', 'DE')), 4, 12)
+    body = (field('成员', input_box('%s · %s' % (s['name'], s['email']), st='readonly')) +
+            field('语言', langs, hint='坐席能处理的来信语言（成员表「语言」列）；不是坐席的成员不填'))
+    drw = BS.drawer('编辑成员', body, btn('取消', 'secondary') + btn('保存', 'primary'), 440, '保存记入审计日志（修改语言，写前后值）。')
+    ok = toast('success', '设置已保存', '李婷 语言：EN · ES → EN · ES · FR，已记入审计日志（刘洋 10:24）。')
+    return frame(cap('完整版补充小样 · 点成员行的「语言」格打开成员抽屉修改，保存记审计；角色与数据范围仍在格子里改（K6）') +
+                 grid(drw + col(ok, 0), 2, 24, extra='align-items: start;'), w=WW, gap=10)
 
 
 # ---------------------------------------------------------------- K17 补充小样：P20 第一阶段的格内修改、吸底保存栏与「从钉钉添加」（待办 06）
@@ -879,10 +924,6 @@ def k20():
 
 
 # ---------------------------------------------------------------- K22–K24 客服主管的设置页「SLA」「标签库」「模板」（局部 1:1）
-def set_head(title, desc, actions=''):
-    return between(col('<div style="font-size: 20px; font-weight: 700; color: %s; letter-spacing: -0.01em;">%s</div>' % (T['ink'], title) + muted(desc, 13), 4), actions, 'flex-end')
-
-
 def k22():
     amz = between(row(channel('亚马逊') + nowrap('%d 小时' % SLA_HOURS['亚马逊'], 14, T['ink'], 700) + nowrap('自然小时 · 平台考核', 12, T['ink3']), 10),
                   chip('锁定只读', 'muted', 11, 'lock'))
@@ -897,33 +938,39 @@ def k22():
     t = table([('店铺', 'left'), ('平台', 'left'), ('内部目标', 'left'), ('', 'right')], rows, '180px 100px minmax(0, 1fr) 64px', dense=True)
     sla_card = card(amz + divider() + inner + col(label('店铺覆盖') + t, 8), title=row(text('首次回复时限', 13, T['ink'], 700) + nowrap('对每封客户来信计时（R-SL）', 12, T['ink4']), 8),
                     pad='14px 16px', gap=12)
-    kvs = col(kv('工作日', '周一至周五') + kv('时段', '09:00–18:00（北京时间）') + kv('节假日', '不扣') + kv('换算', '1 个工作日 = 9 个工作小时'), 4)
+    # 工作时间（票 07 07-9，D-33 ⑨）：客服主管在 SLA 页编辑，修改记审计；从保存后到达的来信起按新工作时间算，已到达的不重算
+    days = row(''.join(checkbox(d, d not in ('周六', '周日')) for d in ('周一', '周二', '周三', '周四', '周五', '周六', '周日')), 14, wrap=True)
+    times = row(input_box('09:00', width='84px', mono=True) + nowrap('至', 12, T['ink3']) + input_box('18:00', width='84px', mono=True) + nowrap('北京时间', 12, T['ink4']), 8)
     ex = '<div style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 8px; padding: 8px 10px;">%s%s</div>' % (
         T['subtle'], T['line'], nowrap('算例', 12, T['ink3'], 600), nowrap('周五 16:00 起 4 个工作小时 → 下周一 11:00', 13, T['ink'], 600))
-    wt = card(kvs + ex + muted('生产厂任务、人工操作清单等时限按工作时间计算（R-CL-01、R-CL-02）。', 12),
-              title=row(text('工作时间', 13, T['ink'], 700) + nowrap('不扣节假日', 12, T['ink4']), 8), pad='14px 16px', gap=10)
-    return frame(set_head('SLA', '首次回复时限与工作时间。修改在底部统一保存，并记入审计日志。') + sla_card + wt +
-                 '<div style="margin: 0px -16px -16px -16px;">%s</div>' % save_bar(0, '修改时限或店铺覆盖后在这里统一保存'), gap=12)
+    wt = card(field('工作日', days) + field('时段', times) + col(kv('节假日', '不扣') + kv('换算', '1 个工作日 = 9 个工作小时'), 4) + ex +
+              muted('修改从保存后到达的来信起按新工作时间算，已到达的不重算；记入审计日志。生产厂任务、人工操作清单等时限按工作时间计算（R-CL-01、R-CL-02）。', 12),
+              title=row(text('工作时间', 13, T['ink'], 700) + nowrap('不扣节假日', 12, T['ink4']), 8), pad='14px 16px', gap=12)
+    inner = '<div style="display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start;">%s%s</div>' % (sla_card, wt)
+    # 带设置外壳的整页（票 13，四方对照改动清单第 17 条）
+    return BS.spage('zhoumin', 'SLA', 'SLA', '首次回复时限与工作时间。修改在底部统一保存，并记入审计日志。', '', inner, save_bar(0, '修改时限、店铺覆盖或工作时间后在这里统一保存'))
 
 
 def k23():
     rows = [[pill(n), text(d, 13, T['ink2']), nowrap('%d 张工单' % c, 13, T['ink2']), state(st), row(link('编辑', 12) + link('停用', 12), 10)] for n, d, c, st in TAG_LIBRARY]
-    t = table([('标签', 'left'), ('说明', 'left'), ('近 30 天使用', 'right'), ('状态', 'left'), ('操作', 'left')], rows, '88px minmax(0, 1fr) 96px 76px 76px', py=10)
+    t = table([('标签', 'left'), ('说明', 'left'), ('近 30 天使用', 'right'), ('状态', 'left'), ('操作', 'left')], rows, '120px minmax(0, 1fr) 120px 96px 96px', py=11)
     note = row(icon('info', 14, T['ink4']) + muted('一张工单最多 5 个标签，坐席只能选用；报表可按标签筛选。停用而不删除，已打在工单上的标签保留。', 12), 6, 'flex-start')
+    page = BS.spage('zhoumin', '标签库', '标签库', '坐席给工单打的手工标签。新增、编辑与停用记入审计日志。', btn('新增标签', 'primary', 'md', 'plus'), t + note)
     body = field('名称', input_box(TAG_LIBRARY[0][0], st='error'), True, error='标签名已存在，请换一个') + \
         field('说明', textarea_box(None, '写明什么情况打这个标签', 'error', 64, '0 / 60'), True, error='请填写说明')
-    drw = BS.drawer('新增标签', body, btn('取消', 'secondary') + btn('保存', 'primary'), 380, '保存后坐席即可选用，记入审计日志。')
-    side = '<div style="height: 380px; display: flex; justify-content: flex-end; background: %s; border-radius: 8px; overflow: hidden;">%s</div>' % (T['line2'], drw)
-    return frame(set_head('标签库', '坐席给工单打的手工标签。', btn('新增标签', 'primary', 'sm', 'plus')) + t + note + cap('点「新增标签」· 右侧抽屉，保存时校验') + side, gap=12)
+    drw = BS.drawer('新增标签', body, btn('取消', 'secondary') + btn('保存', 'primary'), 440, '保存后坐席即可选用，记入审计日志。')
+    # 带设置外壳的整页 + 点「新增标签」后的右侧抽屉（保存时校验）
+    return col(page + cap('点「新增标签」· 右侧抽屉，保存时校验') + BS.drawer_over(page, drw, 1440, 900), 10)
 
 
 def k24():
     rows = [[nowrap(n, 13, T['ink'], 600), cat(u), nowrap(lg, 13, T['ink2']), nowrap(ch_, 13, T['ink2']), ellipsis(st, 13, T['ink2']), nowrap(up, 13, T['ink3']), link('编辑', 12)]
             for n, u, lg, ch_, st, up in TEMPLATES]
     t = table([('模板', 'left'), ('用途', 'left'), ('语言', 'left'), ('渠道', 'left'), ('适用店铺', 'left'), ('更新', 'left'), ('', 'right')], rows,
-              'minmax(0, 1fr) 84px 72px 52px 190px 52px 32px', sel=0, py=11)
-    left = col(set_head('模板', '进展回复、签名与通知模板；按语言、渠道与店铺生效。', btn('新建模板', 'primary', 'sm', 'plus')) + t +
-               row(icon('info', 14, T['ink4']) + muted('进展回复模板不得含承诺、金额与具体时刻（R-SL-05），保存时检查。', 12), 6), 12, 'flex: 1; min-width: 0px;')
+              'minmax(0, 1fr) 100px 90px 72px 240px 72px 40px', sel=0, py=11)
+    # 签名不再是一种模板（票 07 07-2）：只在 P18 店铺抽屉维护
+    note = row(icon('info', 14, T['ink4']) + muted('进展回复模板不得含承诺、金额与具体时刻（R-SL-05），保存时检查。签名在「渠道与店铺」的店铺抽屉里维护，不在这里。', 12), 6)
+    page = BS.spage('zhoumin', '模板', '模板', '进展回复与通知模板；按语言、渠道与店铺生效。修改记入审计日志。', btn('新建模板', 'primary', 'md', 'plus'), t + note)
     D = TEMPLATE_DEMO
     var = lambda v: '<span style="font-size: 12px; font-weight: 600; color: %s; background: %s; border-radius: 4px; padding: 0px 5px;">%s</span>' % (T['accent_ink'], T['accent_bg'], v)
     bad = '<span style="background: %s; color: %s; font-weight: 600; border-radius: 4px; padding: 0px 3px; text-decoration: underline wavy %s;">%s</span>' % (T['bad_bg'], T['bad'], T['bad_solid'], D['bad'])
@@ -932,19 +979,72 @@ def k24():
                 btn('插入链接', 'secondary', 'sm', 'link', disabled=True, reason='渠道含亚马逊：亚马逊渠道只允许纯文字，不能插入链接'), 6)
     body = (field('名称', input_box(D['name']), True) +
             grid(field('用途', select_box('进展回复')) + field('语言', select_box('英语')) + field('渠道', select_box('全部')), 3, 10) +
+            field('适用店铺', select_box('全部店铺')) +
             field('正文', textarea_box(txt, None, 'error', 96), True, error='进展回复不得含具体时刻：「%s」（R-SL-05）' % D['bad']) + tools +
             row(icon('lock', 13, T['ink4']) + muted('渠道含亚马逊时按纯文字保存，插入链接置灰。', 12), 6))
     drw = BS.drawer('编辑模板 · ' + D['name'], body, btn('取消', 'secondary') + btn('保存', 'primary'), 460, '修改记入审计日志；已发出的回复不受影响。')
-    right = '<div style="height: 520px; display: flex; flex-shrink: 0;">%s</div>' % drw
-    return frame('<div style="display: flex; gap: 16px; align-items: flex-start;">%s%s</div>' % (left, right), w=WW, gap=12)
+    # 带设置外壳的整页 + 点「编辑」后的右侧抽屉
+    return col(page + cap('点第一行「编辑」· 右侧抽屉，保存时检查') + BS.drawer_over(page, drw, 1440, 900), 10)
+
+
+# ---------------------------------------------------------------- K25 工厂账号的抽屉与停用对接人（票 13 D31、票 07 07-6）
+def k25():
+    """P24 的三个右侧抽屉与停用对接人：从钉钉添加生产厂成员、编辑负责的 SKU（含成本，一个 SKU 只能归一家）、编辑来信邮箱；
+    停用对接人前未完成的任务先转给同厂其他对接人，没有时不能停用。"""
+    add_ = BS.drawer('从钉钉添加生产厂成员', field('生产厂', select_box('生产厂 FQD'), True) +
+                     field('成员', select_box(None, '搜索姓名或邮箱'), True, hint='只列钉钉通讯录里「生产厂 FQD」部门的在职成员') +
+                     field('身份', col(radio('对接人', True) + radio('负责人'), 8), True,
+                           hint='对接人分配「生产厂对接人」角色，登录工厂工作台；负责人不分配系统角色，只在比例协商升级时商定'),
+                     btn('取消', 'secondary') + btn('保存', 'primary'), 440, '保存记入审计日志。')
+    sku_row = lambda k, on, err=None: col(row(checkbox('%s · %s' % (k, PARTS[k]), on) +
+                                              ('<div style="margin-left: auto; width: 96px;">%s</div>' % input_box('%.2f' % SKU_COST[k] if SKU_COST.get(k) else None, '成本', prefix='$') if on else ''), 8) +
+                                          (row(icon('alert', 13, T['bad'], 2) + text(err, 12, T['bad']), 4, 'flex-start') if err else ''), 4)
+    sku_ = BS.drawer('编辑负责的 SKU · 生产厂 FZJ', input_box(None, '搜索 SKU 或名称', icon_name='search') +
+                     col(sku_row('FC-V2-CB01', True) + sku_row('FC-V2-HS02', True, 'FC-V2-HS02 已归属生产厂 FQD；一个 SKU 只能归属一家生产厂，请先在 FQD 去掉') + sku_row('FC-V2-DC01', False), 10) +
+                     muted('勾选的 SKU 填成本（美元），与归属一起保存；没填成本的在 I20 显示「未填成本」，不阻止提交。', 12),
+                     btn('取消', 'secondary') + btn('保存', 'primary'), 440, '售后单按 SKU 派发给本厂；修改记入审计日志。')
+    f = FACTORIES['FQD']
+    mail_ = BS.drawer('编辑来信邮箱 · 生产厂 FQD', col(''.join(row('<div style="flex: 1;">%s</div>' % input_box(m) + icon_btn('x', size=32), 6) for m in f['mail']) +
+                                                    '<div style="display: flex;">%s</div>' % link('添加邮箱', 12, 'plus'), 8) +
+                      muted('该厂对接人与业务邮箱，用于识别生产厂来信（来源「生产厂」，R-FT-06）；保存后新到的来信按它识别。', 12),
+                      btn('取消', 'secondary') + btn('保存', 'primary'), 440, '修改记入审计日志。')
+    n = sum(1 for a in AFTERSALES if a['factory'] == 'FQD' and a['status'] == '进行中')
+    why = '生产厂 FQD 没有其他对接人，请先添加对接人'
+    stop_ = dialog('停用对接人陈工？', muted('停用后陈工不能登录工厂工作台。未完成的任务先转给同厂其他对接人；每家生产厂至少要有一名对接人。', 12) +
+                   handover_block('未完成的任务', [(a['no'], a['status']) for a in AFTERSALES if a['factory'] == 'FQD' and a['status'] == '进行中'], '没有未完成的任务',
+                                  select_box(None, '没有可选的对接人', 'disabled'), error='生产厂 FQD 只有陈工一名对接人'),
+                   '<div style="flex: 1; min-width: 0px; display: flex; align-items: center; gap: 6px;">%s%s</div>' % (icon('lock', 14, T['ink4']), nowrap(why, 12, T['ink3'])) +
+                   btn('取消', 'secondary') + btn('转交并停用', 'danger', disabled=True, reason=why), 520, 'warning')
+    return frame(grid(col(cap('「从钉钉添加生产厂成员」') + add_, 8) + col(cap('「编辑负责的 SKU」· FC-V2-HS02 已归属 FQD') + sku_, 8) +
+                      col(cap('来信邮箱旁「编辑」') + mail_, 8), 3, 24, extra='align-items: start;') +
+                 cap('对接人行尾「更多 → 停用」· FQD 只有一名对接人（%d 个未完成的任务无人可接）' % n) + stop_, w=WW, gap=10)
+
+# ---------------------------------------------------------------- K26 外部调用记录（票 07 07-8，D-33 ⑧）
+def k26():
+    """P18 异常卡「查看调用记录」的去向：P26 外部调用记录抽屉，带该渠道（店铺邮箱另带邮箱）与「只看失败」；不另做错误日志页。
+    底图为 163 企业邮箱连接异常时的 P26（数据源行标连接异常，SMTP 发信有失败）。"""
+    import build_settings_more as BSM
+    D = CALL_LOG_DEMO
+    H = dict(HEALTH)
+    H['sources'] = [(n, CHANNEL_SYNC['163 企业邮箱 异常'], th, '连接异常') if n.startswith('163') else (n, t, th, st) for n, t, th, st in HEALTH['sources']]
+    H['calls'] = [(n, c, '33.3%', p, q) if n.startswith('163 企业邮箱') else (n, c, e, p, q) for n, c, e, p, q in HEALTH['calls']]
+    page = BSM.p26(H)
+    filt = row(filter_chip('渠道', D['channel'], True) + filter_chip('时间', D['range']), 8)
+    rows = [[nowrap(t, 13, T['ink2']), col(nowrap(api, 13, T['ink'], 600) + text(err, 12, T['bad']), 2), '<div style="display: flex;">%s</div>' % chip('失败', 'danger', 11, dot=True),
+             nowrap(ms, 13, T['ink3'])] for t, api, ms, err in D['rows']]
+    t = table([('时间', 'left'), ('接口 · 返回的错误', 'left'), ('结果', 'left'), ('耗时', 'right')], rows, '64px minmax(0, 1fr) 56px 36px', dense=True)
+    body = (filt + between(row(toggle(True, '只看失败') + muted('%s · 失败 %d 条' % (D['range'], len(D['rows'])), 12), 12), link('清除筛选', 12)) + t +
+            row(icon('info', 14, T['ink4']) + muted('可按渠道（邮箱、店铺）、用途与时间筛选；清除筛选看全部调用。只记时间、接口、结果、耗时与返回的错误。', 12), 6, 'flex-start'))
+    drw = BS.drawer('外部调用记录', body, btn('关闭', 'secondary'), 560, '从「渠道与店铺」163 企业邮箱卡「查看调用记录」进入，已带该邮箱与「只看失败」。')
+    return col(cap('163 企业邮箱 amz-auto@forcome.com 连接异常时点渠道卡「查看调用记录」· P26 上打开右侧抽屉') + BS.drawer_over(page, drw, 1440, 980), 10)
 
 
 SPEC = {
     'K5': '服务端按当前筛选与字段权限同步生成：生成中按钮转圈并写「正在生成，约 3 秒」；完成后浏览器直接下载，浮层「已导出 %s · 已记入审计日志」；不留存文件、没有导出记录页。' % EXPORT_FILE,
-    'K8': 'P18 点「新增店铺」或行尾「编辑」从右侧滑出抽屉（页面保持可见）：店铺名、平台、站点（多选）、默认站点、进线邮箱（逐行登记地址与服务商 Gmail / 163 企业邮箱，163 企业邮箱的行另填客户端授权码、IMAP 服务器与端口并可测试连接，D-28）、平台标识、签名与覆盖项；开发测试环境另有「数据来源：真实接口 / 模拟数据」（新建时默认模拟数据），生产环境不显示也不接受。店铺名重复、平台标识为空、邮箱格式错误在字段下方报错，多个错误一次列全；保存按钮保持可点，点击后定位到第一个错误（AC-ST-01）。保存记入审计日志，未归属队列中收件地址匹配的来信自动归位。下方补充小样：进线邮箱没有错误时的提示、亚马逊店铺的平台标识、进线邮箱重复（每个地址一条错误）、其余必填项、编辑抽屉标题、保存结果浮层（成功 3 秒消失；失败保留输入、可立即重试）、店铺表为空、新增时的未保存离开（G8）；163 企业邮箱的行（待办 34）：授权码必填（新加或从 Gmail 改来时）、已保存时只写「已保存」可重新填写、测试连接中与行内结果、第二阶段起的 SMTP 服务器与端口。授权码加密保存，抽屉与接口都不回显；改授权码记审计只写「客户端授权码已重新填写」。',
-    'K10': '二次确认弹窗列出该成员的未关闭工单与进行中售后单，分别选接手人：工单选坐席或客服主管，售后单只列有该店铺范围的售后负责人；选齐后「改派并停用」，变更记审计（AC-ST-02）。成员在钉钉离职后自动停用，其未关闭工单与进行中售后单进入客服主管改派队列（AC-ST-05）。示例：停用李婷，未关闭工单按 data.TICKETS 计 → 接手人陈晨，进行中售后单 0 张；另一张小图（完整版）：停用王磊，4 张进行中售后单但没有其他售后负责人，「改派并停用」置灰并写原因。下方为第一阶段补充小样（待办 23，协调者 2026-10-14 决定）：只检查进行中售后单（没有「未关闭工单」区块），一个「接手人」下拉（必要时按店铺分组），不可用的两种写法，P20 行尾「更多」与停用结果。',
+    'K8': 'P18 点「新增店铺」或行尾「编辑」从右侧滑出抽屉（页面保持可见）：店铺名、平台、站点（多选）、默认站点、进线邮箱（逐行登记地址与服务商 Gmail / 163 企业邮箱，163 企业邮箱的行另填客户端授权码、IMAP 服务器与端口并可测试连接，D-28）、平台标识、签名（只在这里维护，抽屉里没有覆盖项，D-33 ②）；开发测试环境另有「数据来源：真实接口 / 模拟数据」（新建时默认模拟数据），生产环境不显示也不接受。店铺名重复、平台标识为空、邮箱格式错误在字段下方报错，多个错误一次列全；保存按钮保持可点，点击后定位到第一个错误（AC-ST-01）。保存记入审计日志，未归属队列中收件地址匹配的来信自动归位。下方补充小样：进线邮箱没有错误时的提示、亚马逊店铺的平台标识、进线邮箱重复（每个地址一条错误）、其余必填项、编辑抽屉标题、保存结果浮层（成功 3 秒消失；失败保留输入、可立即重试）、店铺表为空、新增时的未保存离开（G8）；163 企业邮箱的行（待办 34）：授权码必填（新加或从 Gmail 改来时）、已保存时只写「已保存」可重新填写、测试连接中与行内结果、第二阶段起的 SMTP 服务器与端口；SMTP 按 IMAP 服务器推出（手动改过的不再跟着变）、SMTP 必填与端口校验、「测试连接」IMAP 与 SMTP 两行结果（v2.42，D-33 ⑦⑪）。授权码加密保存，抽屉与接口都不回显；改授权码记审计只写「客户端授权码已重新填写」。',
+    'K10': '二次确认弹窗列出该成员的未关闭工单与进行中售后单，分别选接手人：工单只列店铺范围包含这些工单所属店铺的在职坐席与客服主管（没有人能全部接时按店铺分组，D-33 ④），售后单只列有该店铺范围的售后负责人；他发起的审批单单列一块「随工单一并转交的审批单」，说明句写明审批单与人工操作清单随工单转交、持有的审批处理锁立即释放（v2.42，D-33 ③）；选齐后「改派并停用」，变更记审计（AC-ST-02）。成员在钉钉离职后自动停用，其未关闭工单与进行中售后单进入客服主管改派队列，名下审批单与人工操作清单随工单一并转交（AC-ST-05，通知见 G10 ⑨）。示例：停用李婷，未关闭工单按 data.TICKETS 计 → 接手人陈晨，进行中售后单 0 张；另一张小图（完整版）：停用王磊，4 张进行中售后单但没有其他售后负责人，「改派并停用」置灰并写原因。下方为第一阶段补充小样（待办 23，协调者 2026-10-14 决定）：只检查进行中售后单（没有「未关闭工单」区块），一个「接手人」下拉（必要时按店铺分组），不可用的两种写法，P20 行尾「更多」与停用结果。',
     'K15': '页签「风险信号 · 7」，7 条风险信号命中即转人工（data.RISK_SIGNALS）。安全事故、平台风险与疑似提示注入（D-21）为硬规则：开关锁定并写「硬规则，不可关闭」。重复联系、高价值行内写明关闭影响「关闭需二次确认：近 30 天约少转人工 N 封」（data.RISK_OFF_IMPACT）；关闭任一可关的信号都是危险开关，二次确认并写明影响（关闭后命中的来信不再转人工，可能自动发送），确认后进入吸底保存栏。「发送方式与阈值」页签名旁圆点表示该页签有未保存修改。',
-    'K17': '权限矩阵一张表全部展开（不折叠），按 工单 / 审批 / 售后 / 知识 / 报表 / 设置 / 工厂 分组，能力行照 prd_d 10.1（含第一阶段的标记无需回复、新建与编辑登记、设为已完成，以及指定店铺、补登与汇率、改派售后单负责人、查看成本与结算金额、查看审计日志）；● 有权限、○ 只能看自己发起或负责的（「○ 自己登记的」写明范围）、「—」无权限、文字为部分能力。只读，按角色固定；第一阶段只显示已上线的能力行。下方为 P20 第一阶段的补充小样（待办 06，10-06 用户确认）：格内修改角色与数据范围、改过的格与吸底保存栏（K6）、保存结果与断网、保存时的报错（含至少一位在职管理员）、已停用的成员、并发（G7）、离开（G8）、「从钉钉添加」抽屉与成员下拉、添加结果。',
+    'K17': '权限矩阵一张表全部展开（不折叠），按 工单 / 审批 / 售后 / 知识 / 报表 / 设置 / 工厂 分组，能力行照 prd_d 10.1（含第一阶段的标记无需回复、新建与编辑登记、设为已完成，以及指定店铺、补登与汇率、改派售后单负责人、查看成本与结算金额、查看审计日志）；● 有权限、○ 只能看自己发起或负责的（「○ 自己登记的」写明范围）、「—」无权限、文字为部分能力。只读，按角色固定；第一阶段只显示已上线的能力行。第一阶段矩阵下方为成员抽屉改「语言」（点语言格打开，只勾选语言，保存记审计「修改语言」，v2.42，D-33 ⑩）。下方为 P20 第一阶段的补充小样（待办 06，10-06 用户确认）：格内修改角色与数据范围、改过的格与吸底保存栏（K6）、保存结果与断网、保存时的报错（含至少一位在职管理员）、已停用的成员、并发（G7）、离开（G8）、「从钉钉添加」抽屉与成员下拉、添加结果。',
     'K18': '两张小图：① 李婷（坐席）视角：页头提示「你只能看到自己的操作记录」，操作人筛选锁定为本人，列表只有李婷的记录；② 刘洋（管理员，没有财务权限）视角：展开 S-20260909-0016 的记录（data.AUDIT_EXPAND_DEMO），展开列出该单前后任一侧有值的全部字段、变化的标出，产品成本、运费、额外赔偿、其他、承担比例的前后值显示灰色「已隐藏」，其他字段照常显示；摘要「等 N 项」的 N 是变化的字段数；管理员打不开 P13，售后单编号不可点（10.2、D-24）。示例为完整版，第一阶段只有 P27「第一阶段」列出的对象类型。下方为补充小样（待办 30，10-05 用户确认）：第一阶段几种记录的写法、列表为空、导出、自定义时间。',
     'K19': '周敏视角，第一阶段外壳（导航 工单 · 售后 · 报表，无店铺范围与搜索）：筛选 近 7 天 · 本月 · 自定义 · 店铺 · 站点；标题下「数据来源：工单（店铺邮箱）、平台订单、登记台账 · 更新于 %s」（取各进线邮箱（Gmail、163 企业邮箱）、亚马逊订单、Shopify 订单中最旧的同步）与两条注；指标 3 个；图表 每日工单量 + 售后成本按责任类型（卡头总额即售后成本）。右为管理员视角局部：没有售后成本卡，每日工单量不可点、没有「查看明细」（三张指标同样不可点）。导出同步生成后直接下载，记入审计（K5）。'
            '「更新于」今天写时分，不是今天写「09-10 10:12」，不在今年写全年份，从没同步成功过写「更新于 —」；取全部已连接的数据源，不随店铺筛选变化。'
@@ -957,9 +1057,11 @@ SPEC = {
            '导出一个 xlsx：「指标」「每日工单量」与（有财务权限时）「售后成本按责任类型」三张表，没有财务权限时文件里没有任何成本字段。' % report_updated(),
     'K20': '刘洋视角，第一阶段外壳：亚马逊 SP-API（订单同步与 SQS 状态、订单回补 %d 天已完成）、Shopify Admin API（回补 %d 天 · 未开通 read_all_orders）、Gmail（3 个邮箱，收件与「已发送」）、163 企业邮箱（1 个邮箱，收件与「已发送」，D-28）、钉钉（同步延迟 · 最近同步 %s，超过 2 小时，只提醒管理员、不出全站横幅；通讯录每个整点全量对账一次、失败不重试，每次失败算一次：上次成功超过 2 小时为同步延迟，连续 3 次失败为连接异常，待办 05 · 10-06）；积加与易仓合为一张灰色虚线卡「第二阶段接入」，没有同步时间与测试连接；不显示 17TRACK。店铺表没有覆盖项列，进线邮箱下一行写用途与服务商，没有吸底保存栏。下方为卡头小样（已连接 · 同步延迟 · 连接异常 · 未连接 · 模拟数据）、店铺表状态列写法与钉钉卡第一阶段已连接时的说明行（没有钉钉内免登）；补充小样（待办 09，10-06 用户确认）：Gmail 卡同步延迟（每个延迟的邮箱一行，其余说明行照常）与连接异常（每个异常的邮箱一行原因与恢复指引、来信暂存、「重新检测」；第一阶段不发信、没有错误日志页）、钉钉卡连接异常（从没同步成功过写「通讯录尚未同步成功」）、几个邮箱同时异常（每个一行、次数为实际的连续失败次数，暂存说明只写一次，延迟行在后；协调者 10-06 决定），以及 Gmail、钉钉两张卡「测试连接」的结果浮层（测试连接不改状态，Gmail 测完立即同步一次）。卡片状态按各邮箱的同步记录：Gmail 卡取各邮箱中最差的状态、最近同步取各邮箱中最旧的一次。补充小样（待办 11、12，协调者 10-06 决定，套用 Gmail 已确认的写法、按店铺）：Shopify 与亚马逊卡同步延迟与连接异常、「测试连接」浮层、几个渠道同时异常时的横幅叠放（Gmail、亚马逊、Shopify）、连接异常与恢复的站内通知与 P27 写法；亚马逊卡另有「订单通知队列（SQS）」一行的四种写法（正常 · 积压 N / 积压 N 条 / 拉取失败 / 未连接），只影响这一行。补充小样（待办 13，协调者 10-06 决定）：订单回补行的四种写法（未开始 / 进行中 · 已回补 N 笔 / 已完成 / 未开通 read_all_orders），只汇总连接上的店铺、天数取最短的；该平台没有连接上的店铺、卡片连接异常时不显示，部分店铺未连接时照写；新加的店铺、改了平台、平台标识或数据来源的店铺回到未开始。补充小样（待办 34，D-28）：163 企业邮箱卡同步延迟与连接异常（写法同 Gmail 卡，恢复指引为检查客户端授权码与网易后台的 IMAP、客户端登录设置）、「测试连接」浮层、Gmail 与 163 企业邮箱同时异常的横幅叠放（Gmail、163 企业邮箱、亚马逊、Shopify）、连接异常与恢复的站内通知与 P27 写法。' % (BS.AMZ_BACKFILL_DAYS, SHOPIFY_BACKFILL_DAYS, BS.DINGTALK_LATE_SYNC),
     'K21': '左侧 12 个意图（每项写发布版本，「未收到与异常」选中并标「草稿 v5 未发布」）；上方「发布版本 v4 · 09-08 周敏 · 草稿 v5（未发布）」与店铺下拉；中间四段说明，「何时给哪种方案」一段标「Forcome Direct 覆盖」；右栏结构化部分（只读，代码执行）与回归结果「v5 草稿：18 / 20 通过」，展开 1 条未通过样例（期望「先补发」，实际「先查件」）；「发布 v5」置灰，悬停「还有 2 条回归样例未通过，全部通过后才能发布」。每次发布记入审计，可查看历史版本与对比（D-21）。',
-    'K22': '首次回复时限：亚马逊 24 小时（自然小时，平台考核，锁定只读）；Shopify 与邮件内部目标 24 小时（1–72 的整数小时）+ 店铺覆盖表（继承 / 覆盖值，示例 forcome.mx 覆盖为 12 小时，data.SLA_OVERRIDES）。工作时间：周一至周五 09:00–18:00（北京时间），不扣节假日，1 个工作日 = 9 个工作小时，算例「周五 16:00 起 4 个工作小时 → 下周一 11:00」（R-CL-01、R-CL-02）。修改进吸底保存栏，记审计。',
-    'K23': '表格：标签 · 说明 · 近 30 天使用 · 状态 · 操作（data.TAG_LIBRARY 4 个）；「新增标签」右侧抽屉，名称不重复、说明必填，保存时校验；停用而不删除（已打在工单上的保留）；表下注「一张工单最多 5 个标签，坐席只能选用；报表可按标签筛选」。',
-    'K24': '表格：模板 · 用途（进展回复 / 签名 / 通知）· 语言 · 渠道 · 适用店铺 · 更新（data.TEMPLATES）；编辑用右侧抽屉，正文支持变量（客户名、订单号、店铺名）；渠道含亚马逊时只允许纯文字，插入链接置灰并说明原因；进展回复模板不得含承诺、金额与具体时刻（R-SL-05），保存时检查，本例正文含「by Friday」报错。',
+    'K22': '首次回复时限：亚马逊 24 小时（自然小时，平台考核，锁定只读）；Shopify 与邮件内部目标 24 小时（1–72 的整数小时）+ 店铺覆盖表（继承 / 覆盖值，示例 forcome.mx 覆盖为 12 小时，data.SLA_OVERRIDES）。工作时间：周一至周五 09:00–18:00（北京时间），不扣节假日，1 个工作日 = 9 个工作小时，算例「周五 16:00 起 4 个工作小时 → 下周一 11:00」（R-CL-01、R-CL-02）。修改进吸底保存栏，记审计。工作时间由客服主管编辑（勾选工作日、填时段），从保存后到达的来信起按新工作时间算，已到达的不重算（v2.42，D-33 ⑨）。带设置外壳的整页（v2.42）。',
+    'K23': '带设置外壳的整页（v2.42）。表格：标签 · 说明 · 近 30 天使用 · 状态 · 操作（data.TAG_LIBRARY 4 个）；「新增标签」右侧抽屉，名称不重复、说明必填，保存时校验；停用而不删除（已打在工单上的保留）；表下注「一张工单最多 5 个标签，坐席只能选用；报表可按标签筛选」。',
+    'K25': 'P24 的三个右侧抽屉（宽 440，K8 同款）与停用对接人（v2.42，D-33 ⑥⑪）：「从钉钉添加生产厂成员」——生产厂、成员（只列钉钉通讯录里该厂部门的在职成员）、身份（对接人分配「生产厂对接人」角色；负责人不分配系统角色）；「编辑负责的 SKU」——搜索并勾选，勾选的 SKU 填成本（美元），一个 SKU 只能归属一家生产厂，重复时在该行下写出当前归属；「编辑来信邮箱」——逐行登记、可多个，用于识别生产厂来信；对接人行尾「更多 → 停用」：未完成的任务先转给同厂其他对接人，没有其他对接人时下拉置灰、「转交并停用」置灰并写原因。都记审计。',
+    'K26': 'P18 异常卡「查看调用记录」的去向（v2.42，D-33 ⑧）：P26 系统状态上打开右侧抽屉「外部调用记录」（宽 560），已带该渠道（店铺邮箱另带该邮箱）与「只看失败」；筛选芯片可改渠道、时间（默认近 24 小时），「清除筛选」看全部调用；每条写时间（时分秒）· 接口 · 返回的错误 · 结果 · 耗时；不另做错误日志页。底图为 163 企业邮箱连接异常时的 P26：数据源行标「连接异常」，外部调用里 163 SMTP 发信有失败（data.CALL_LOG_DEMO、HEALTH）。',
+    'K24': '带设置外壳的整页（v2.42）。表格：模板 · 用途（进展回复 / 通知；签名不再是一种模板，只在 P18 店铺抽屉维护，D-33 ②）· 语言 · 渠道 · 适用店铺 · 更新（data.TEMPLATES）；编辑用右侧抽屉（含适用店铺），正文支持变量（客户名、订单号、店铺名）；渠道含亚马逊时只允许纯文字，插入链接置灰并说明原因；进展回复模板不得含承诺、金额与具体时刻（R-SL-05），保存时检查，本例正文含「by Friday」报错。',
 }
 
 
@@ -973,7 +1075,7 @@ def build():
              V('K4 报表无数据', '所选范围无数据时指标显示「—」，主区给出调整筛选与清除筛选。画面为报表页局部 1:1。', k4(), '筛选组合没有任何工单或售后单（AC-RP-03）'), 2, 32) +
         grid(V('K5 导出', SPEC['K5'], k5(), '报表、台账或审计日志点「导出」') +
              V('K6 设置保存', '修改后显示未保存计数与「保存修改」；成功浮层并记审计日志。断网时保留修改，黄色浮层说明「恢复后自动重试」，不要求用户手动重试；恢复后自动重试并用浮层提示结果（成功为中性灰「已自动重试并保存」，仍失败为红色并保留修改）。修改阈值需二次确认。', k6(), '在设置页修改后点「保存修改」；本例保存时网络断开，10:26 恢复'), 2, 32) +
-        grid(V('K7 渠道断开', '全站顶部红色横幅（写法同 G4：「查看渠道状态」只对管理员显示，本图为管理员视角）；渠道卡转「连接异常」并写明原因与暂存情况，提供重新授权（店铺邮箱写按服务商的恢复指引并「重新检测」：Gmail 为服务账号，检查全域委派范围与邮箱状态；163 企业邮箱检查客户端授权码与网易后台的 IMAP、客户端登录设置，D-28）。本图为 Gmail 与 163 企业邮箱同时异常，横幅各一条。第一阶段形态见 K20 补充小样。', k7(), 'Gmail、163 企业邮箱、积加、SP-API 或 Shopify 连续 3 次失败，或授权失效') +
+        grid(V('K7 渠道断开', '全站顶部红色横幅（写法同 G4：「查看渠道状态」只对管理员显示，本图为管理员视角），几个渠道同时异常时各一条，从上到下 Gmail、163 企业邮箱、亚马逊、Shopify、积加、17TRACK；渠道卡转「连接异常」，按邮箱或店铺各一行原因与恢复指引（Gmail 为服务账号，检查全域委派范围与邮箱状态；163 企业邮箱检查客户端授权码与网易后台的 IMAP、SMTP 与客户端登录设置，D-28），完整版另写去向：店铺邮箱「回复进入待发队列，恢复后按提交顺序自动发出」，亚马逊与积加「已批准的…排队，恢复后按顺序执行」，17TRACK「物流轨迹暂停更新，恢复后自动补查」；卡底「重新检测」与「查看调用记录」（进 P26 外部调用记录，K26，D-33 ⑧）。本图为 Gmail、163 企业邮箱、亚马逊、积加、17TRACK 同时异常（17TRACK 另画同步延迟），下方为积加、17TRACK 连接异常与恢复的站内通知与 P27 写法，以及动作映射里积加适配器标「连接异常」的小样（v2.42，D-33 ⑪）。第一阶段形态见 K20 补充小样。', k7(), 'Gmail、163 企业邮箱、SP-API、Shopify、积加或 17TRACK 连续 3 次失败，或授权失效') +
              V('K8 新增店铺抽屉与校验', SPEC['K8'], k8(), '管理员在 P18 点「新增店铺」或行尾「编辑」并保存'), 2, 32) +
         grid(V('K9 放开自动发送不可用', '两类禁用分开表达：暂不满足为黄色 + 进度（「采纳率 78% / 90%」「样本 38 / 50」），悬停写明差距，满足后开关自动可用（R-SD-02、AC-AI-11）；硬规则（含高风险动作、规则为转人工）为灰色 + 锁，不可放开。', k9(), '某意图近 30 天采纳率不高于 90% 或样本少于 50；或意图含高风险动作') +
              V('K10 停用成员', SPEC['K10'], k10(), '管理员在 P20 成员行「更多」中点「停用」'), 2, 32) +
@@ -988,12 +1090,14 @@ def build():
         VW('K19 第一阶段报表', SPEC['K19'], k19(), '第一阶段打开 P17') +
         VW('K20 第一阶段渠道卡', SPEC['K20'], k20(), '第一阶段管理员打开 P18') +
         VW('K21 处理规则 · 处理说明页签', SPEC['K21'], k21(), '客服主管在 P19 切到「处理说明」') +
-        grid(V('K22 SLA 与工作时间', SPEC['K22'], k22(), '客服主管打开设置「SLA」') +
-             V('K23 标签库', SPEC['K23'], k23(), '客服主管打开设置「标签库」'), 2, 32) +
-        VW('K24 模板', SPEC['K24'], k24(), '客服主管打开设置「模板」'),
+        VW('K22 SLA 与工作时间', SPEC['K22'], k22(), '客服主管打开设置「SLA」') +
+        VW('K23 标签库', SPEC['K23'], k23(), '客服主管打开设置「标签库」') +
+        VW('K24 模板', SPEC['K24'], k24(), '客服主管打开设置「模板」') +
+        VW('K25 工厂账号的抽屉与停用对接人', SPEC['K25'], k25(), '管理员在 P24 点「从钉钉添加生产厂成员」「编辑负责的 SKU」、来信邮箱旁「编辑」，或对接人行尾「更多 → 停用」') +
+        VW('K26 外部调用记录', SPEC['K26'], k26(), '管理员在 P18 异常卡点「查看调用记录」，或在 P26 外部调用卡点「查看调用记录」'),
         40)
     return board('知识库、报表、设置状态', '知识库上传与审核、素材库、沉淀审核、知识缺口、报表加载与导出、设置保存与校验、渠道断开、成员停用、设置页的非默认页签，'
-                 '审计日志可见范围、第一阶段报表与渠道卡，以及客服主管的 SLA、标签库、模板设置页（K1–K24）。演示时刻 %s。' % NOW_LABEL, body, 1920, 4400)
+                 '审计日志可见范围、第一阶段报表与渠道卡，客服主管的 SLA、标签库、模板设置页，工厂账号的抽屉与外部调用记录（K1–K26）。演示时刻 %s。' % NOW_LABEL, body, 1920, 4400)
 
 
 if __name__ == '__main__':

@@ -37,11 +37,11 @@
 | P21 工厂工作台 | `FactoryPortal` | 二起 | F1–F9 | |
 | P22 设置 · 动作映射 | `SettingsActions` | 二起 | | |
 | P23 设置 · 售后规则 | `SettingsAfterSales` | 二起 | | |
-| P24 设置 · 工厂账号 | `SettingsFactory` | 二起 | | |
+| P24 设置 · 工厂账号 | `SettingsFactory` | 二起 | 抽屉与停用对接人 K25 | |
 | P25 设置 · 模型 | `SettingsModels` | 二起 | | |
-| P26 设置 · 系统状态 | `SettingsHealth` | 二起 | | |
+| P26 设置 · 系统状态 | `SettingsHealth` | 二起 | 外部调用记录 K26 | |
 | P27 审计日志 | `AuditLog` | 一起 | K18；第一阶段对象类型见 P27「第一阶段」 | ✓ `P27_AuditLog`；可见范围看 K18 及其补充小样 |
-| 设置 · SLA、标签库、模板 | `StatesAdmin` 的 K22–K24 | 二起 | | |
+| 设置 · SLA、标签库、模板 | `StatesAdmin` 的 K22–K24（带设置外壳的整页，v2.42） | 二起 | | |
 | 登录、登录被拒、站内通知 | `GlobalStates` 的 G11、G12、G10 | 一起 | | ✓ |
 
 ## 当期参照图（第一期）
@@ -56,7 +56,7 @@
 | 全局状态（G1–G12）：整页加载、无权限、找不到、断网、浮层提示、二次确认、并发、未保存离开、密度、站内通知（补充小样含顶栏店铺切换与全局搜索）、登录、登录被拒 | `GlobalStates` |
 | 收件箱与工单的状态（I1–I24；I22–I24 为完整版补齐的「更多」菜单与负责人，标记解决、关闭、重开与新建，状态标记与我方回复卡，D-31） | `StatesInbox` |
 | 审批（A1–A11）、售后（S1–S16）、工厂工作台（F1–F9） | `StatesApproval`、`StatesAfterSales`、`StatesFactory` |
-| 知识库、报表、设置的状态（K1–K24） | `StatesAdmin` |
+| 知识库、报表、设置的状态（K1–K26；K22–K24 为 SLA、标签库、模板整页，K25 工厂账号的抽屉，K26 外部调用记录，D-33） | `StatesAdmin` |
 | 页面之间的跳转（卡片标「第一阶段」的为第一期页面） | `PageMap` |
 | 流程图：架构、生命周期、售后流程、决策逻辑、邮件流转 | `Architecture`、`LifeCycle`、`AfterSales`、`DecisionTree`、`EmailFlow` |
 

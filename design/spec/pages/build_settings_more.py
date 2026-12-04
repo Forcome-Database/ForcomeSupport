@@ -89,11 +89,12 @@ def block(title, sub, body, extra=''):
     return col(between(row(label(title) + nowrap(sub, 12, T['ink3']), 8), extra) + body, 8, 'min-width: 0px;')
 
 
-def p26_sources():
+def p26_sources(H=None):
+    H = H or HEALTH
     rows = [[nowrap(n, 13, T['ink'], 600), nowrap(t, 13, T['ink2']), nowrap(th, 13, T['ink3']), '<div style="display: flex;">%s</div>' % state(st),
-             icon('chev_r', 14, T['ink4'], 2) if st != '已连接' else ''] for n, t, th, st in HEALTH['sources']]
+             icon('chev_r', 14, T['ink4'], 2) if st != '已连接' else ''] for n, t, th, st in H['sources']]
     t = table([('数据源', 'left'), ('最近同步', 'left'), ('阈值', 'left'), ('状态', 'left'), ('', 'right')], rows, 'minmax(0, 1fr) 96px 72px 84px 14px', dense=True)
-    return block('数据源同步', '%d 个 · 超过阈值为同步延迟（6.9）' % len(HEALTH['sources']), t, nowrap('异常行点开到渠道与店铺对应卡', 12, T['ink4']))
+    return block('数据源同步', '%d 个 · 超过阈值为同步延迟（6.9）' % len(H['sources']), t, nowrap('异常行点开到渠道与店铺对应卡', 12, T['ink4']))
 
 
 def p26_queues():
@@ -110,16 +111,18 @@ def p26_queues():
     return block('后台任务队列', '%d 类任务 · 最久等待超过 5 分钟标黄' % len(HEALTH['queues']), t)
 
 
-def p26_calls():
+def p26_calls(H=None):
+    """外部调用（近 1 小时）：含发信与 NewAPI（票 13 D37）；「查看调用记录」打开调用记录抽屉（K26，D-33 ⑧）。"""
+    H = H or HEALTH
     rows = []
-    for name, n, err, p95, quota in HEALTH['calls']:
+    for name, n, err, p95, quota in H['calls']:
         sys_, api = name.split(' · ', 1)
         bad = float(err.rstrip('%')) > 0
         rows.append([nowrap(sys_, 13, T['ink'], 600), nowrap(api, 13, T['ink2']), nowrap(n, 13, T['ink2']), nowrap(err, 13, T['warn'] if bad else T['ink2'], 600 if bad else 400),
                      nowrap(p95, 13, T['ink2']), nowrap(quota, 12, T['ink3'] if quota != '—' else T['ink4'])])
     t = table([('系统', 'left'), ('接口', 'left'), ('调用', 'right'), ('错误率', 'right'), ('P95', 'right'), ('配额', 'left')], rows,
-              '72px minmax(0, 1fr) 44px 56px 56px 140px', dense=True)
-    return block('外部调用', '近 1 小时 · 按系统 × 接口', t)
+              '92px minmax(0, 1fr) 44px 56px 48px 120px', dense=True)
+    return block('外部调用', '近 1 小时 · 按系统 × 接口', t, link('查看调用记录', 12, 'chev_r'))
 
 
 def p26_models():
@@ -140,16 +143,16 @@ def p26_models():
     return block('模型熔断', '按用途 × 模型 · 第三阶段的 %d 个用途未启用' % later, t, link('去模型设置', 12, 'chev_r'))
 
 
-def p26():
-    H = HEALTH
+def p26(H=None):
+    H = H or HEALTH
     actions = row(row(icon('check_c', 14, T['ok'], 2) + nowrap('最近自检 %s' % H['checked'], 12, T['ink3']), 5) + btn('刷新', 'secondary', 'md', 'refresh'), 10)
     grid_ = '<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 16px; align-items: start;">%s%s%s%s</div>' % (
-        p26_sources(), p26_queues(), p26_calls(), p26_models())
+        p26_sources(H), p26_queues(), p26_calls(H), p26_models())
     item = lambda k, v: row(nowrap(k, 12, T['ink3']) + nowrap(v, 12, T['ink'], 600), 6)
     foot = '<div style="display: flex; align-items: center; gap: 16px; background: #ffffff; border: 1px solid %s; border-radius: 8px; padding: 9px 14px; margin-top: auto;">%s</div>' % (T['line'], ''.join([
         row(icon('check_c', 14, T['ok'], 2) + item('worker 心跳', H['heartbeat']), 6), divider(True, 14), nowrap('宿主机存活检查通过', 12, T['ink3']), divider(True, 14),
         item('每日备份', H['backup']), divider(True, 14), item('WAL 归档', H['wal']), divider(True, 14), item('最近恢复演练', H['drill'])]))
-    return BS.spage('liuyang', '系统状态', '系统状态', '后台每分钟自检，异常同时发钉钉群机器人。', actions, grid_ + foot)
+    return BS.spage('liuyang', '系统状态', '系统状态', '后台每分钟自检，异常同时发钉钉群机器人。', actions, grid_ + foot, h=H.get('h', 980))
 
 
 if __name__ == '__main__':
