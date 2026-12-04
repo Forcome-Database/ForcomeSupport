@@ -84,6 +84,31 @@ Map: [第二期探路地图](../map.md)
 - prd_d：AC-TK-10。
 - `design/forcome-blueprint-guide.html` 由 `python build_prd.py` 重新生成；`design/spec/WORKPLAN.md` 当前版本改 v2.40；`docs/agents/prototype.md` 改为 I1–I24 并注明 G10 补充小样。
 
+### 补充修改（2026-12-04，Leader）
+
+Leader 2026-12-04 按负责人「操作直观便捷」的要求，对本票汇报的 7 条体验问题拍板，PRD v2.41 记 D-32。下表的「落点」缩写同上（SI = `build_states_inbox.py`，TK = `build_tickets.py`，IP = `inbox_parts.py`，BI = `build_inbox.py`）。
+
+| # | 定下的改法 | 落点 |
+|---|---|---|
+| 1 | P04 去掉「来源」列；来源不是客户时在客户名旁显示徽标（生产厂、其他供应商），来源筛选保留。主题里的标签最多显示 1 个，其余收成「+N」，悬停看全部 | TK `TICKET_COLS`、`TICKET_TPL`（去掉 40px 来源列与一个列间距，客户列 92 → 104，主题列约宽 36px），新增 `tag_cell`、`customer_cell`；SI I24 ① 的 P04 局部表加一行生产厂来信（`data.FACTORY_TICKET_DEMO`，取自 `P1_EXTRA_TICKETS` 的生产厂来信，状态转人工、未分配，按票 18 已登记工厂来信转人工、不计 SLA）演示徽标，不改 P04 主表的张数；prd_c P04 表格列 |
+| 2 | 标题区（P01–P03、P05）去掉「合并」，只留在「更多」菜单里；置灰时的悬停说明跟着留在菜单项上；AC-TK-10 随之改 | IP `conv_head` 默认动作去掉合并；BI P01、P03 与 TK P05 标题区去掉 `merge_btn`；SI 四处 `conv_head` 去掉合并，I11 触发改「打开它点「更多 → 合并」」；StatesAdmin 里缩小嵌入的 P02 随之没有合并（源未改，重新生成）；prd_c P01 标题区、操作表「合并（更多菜单）」、「更多」菜单定义、P02、P05 标题区，8A I11；prd_d AC-TK-10 |
+| 3 | P05 状态流转默认只显示当前状态与最近 2 步，点「展开全程 · 共 N 步」看全部 | TK P05 状态流转取当前步与其前 2 步，下方「展开全程 · 共 7 步」；卡片右上写「预计 09-17 自动关闭」（原第 7 步「已关闭 · 预计」收进右上）；prd_c P05 状态流转 |
+| 4 | 正常分诊不单列「分诊中」；只在分诊失败或停留超过 1 分钟时单列一步 | TK P05 的 `steps` 去掉「分诊中 →」前缀，触发写在状态后（「新建」「新来信」「单号已回传」等）；时间线 15:20 一条改为「单号已回传，需回复客户：生成单号回复草稿，工单转「待审草稿」」；prd_c P05 状态流转写明单列条件 |
+| 5 | P04 状态列只写「等外部」，在等谁写进 SLA 列（「在等：承运商查件」） | TK `ticket_status(t, waiting=False)`、新增 `sla_cell`；SI I24 ① 局部表同步，I24 说明改写；prd_c P04 表格列、8A I24 |
+| 6 | 状态板几种互斥情形用同一张工单时，在小标题里写明时刻，不换工单 | SI I5 ①②③ 小标题写 10:21、10:31、10:42（③ 注「接 ①」）；I24 ① 写「10:24 之后的等外部 · 在等谁；11:13 之后的执行失败」，② 写「10:24 发送时选「等外部」…（与 I5 的发送失败是另一种情形）」；prd_c 8A I24 |
+| 7 | 单张工单改派改为「更多 → 改派」展开子菜单直接选人：每人一行「姓名（角色）」，右侧写当前未结工单数；范围说明「只列店铺范围包含 X 的在职坐席与客服主管」放在子菜单底部；点了即生效，浮层写变更前后并给 5 秒撤销。P04 批量改派保留选择器，一次改几张要看清 | `ui.menu()` 加 `active` 色调（浅底 + 右箭头，不影响原有输出）；IP `more_menu(active=)`、新增 `reassign_submenu`；SI I22 ③ 重画为「标题区 + 更多菜单（改派展开）+ 子菜单 + 改派成功撤销浮层」，删掉改派弹窗 `reassign_ticket_dialog`；④ 只留调整优先级浮层；⑤ 小标题注「一次改几张要看清，保留选择器」；prd_a D-20 ① 可逆操作补「单张工单改派」；prd_c P01 操作表改派行、「更多」菜单定义，8A I22，G5 可撤销清单 |
+
+**PRD**（v2.41，D-32）：prd_a 表头、变更记录 v2.41、决策 D-32（插在 D-26 与 D-31 之间）、D-20 ①；prd_c P01、P02、P04、P05，8A I11、I22、I24，G5；prd_d AC-TK-10。`python build_prd.py` 已重跑，WORKPLAN 改 v2.41。各页「第一阶段」小节没动（负责人：做 13、14 时不顺手重排阶段小节）；P04 第一阶段小节与第一期代码仍有来源列，按一、二期合成一个版本上线，完整版以 D-32 ① 为准，等票 10 的 10-9 统一清理阶段写法时一并处理。
+
+**对比截图**（改前取 `2c6fd16`，改后取本次提交；只截相关区域）：
+
+- 第 1 条：`assets/shots/12补-1-P04列与标签-改前.png`、`assets/shots/12补-1-P04列与标签-改后.png`（徽标见第 5 条改后图第 3 行）
+- 第 2 条：`assets/shots/12补-2-标题区合并-改前.png`、`assets/shots/12补-2-标题区合并-改后.png`（上为 P01 标题区，下为 P05 标题区右侧）
+- 第 3、4 条：`assets/shots/12补-3-4-P05状态流转-改前.png`、`assets/shots/12补-3-4-P05状态流转-改后.png`（P05 右栏整列）
+- 第 5 条：`assets/shots/12补-5-状态列与SLA列-改前.png`、`assets/shots/12补-5-状态列与SLA列-改后.png`（I24 ① 的 P04 局部表）
+- 第 6 条：`assets/shots/12补-6-小标题时刻-改前.png`、`assets/shots/12补-6-小标题时刻-改后.png`（I5 ①②③ 与 I24 ①② 的小标题）
+- 第 7 条：`assets/shots/12补-7-单张改派-改前.png`、`assets/shots/12补-7-单张改派-改后.png`
+
 ## Comments
 
 **检查**（在 `design/spec` 下，最后一次全部改完后运行）
@@ -130,3 +155,22 @@ DesignSystem.dc.html           1920x8983 OK
 5. P04 状态列 70px 放不下「等外部 · 承运商查件」，只能截断加悬停。建议「在等谁」放进 SLA 列（等外部时该列本来只写「已回复」），或状态列加宽。
 6. StatesInbox：I5 ①③、I24 ② 都用 Sarah Mitchell 的 B 版画互斥的几种情形，容易读成同一时刻。建议换用不同工单，或在小标题里写明时刻。
 7. I22 ③ 改派要「打开弹窗 → 选人 → 确认」三步。按「审核步骤尽量少」，建议改派做成「更多 → 改派 →」子菜单直接选人，给 5 秒撤销（同关闭原因的写法）；改派可逆，D-20 ① 本来就主张可逆操作直接执行。
+
+**补充修改的检查**（2026-12-04，在 `design/spec` 下）
+
+```
+$ PYTHONIOENCODING=utf-8 python check.py --shots Main.dc.html StatesAdmin.dc.html StatesInbox.dc.html TicketDetail.dc.html TicketEmail.dc.html TicketEscalated.dc.html Tickets.dc.html
+Main.dc.html                   1440x900 OK
+StatesAdmin.dc.html            1920x27820 OK
+StatesInbox.dc.html            1920x18714 OK
+TicketDetail.dc.html           1440x900 OK
+TicketEmail.dc.html            1440x900 OK
+TicketEscalated.dc.html        1440x900 OK
+Tickets.dc.html                1440x900 OK
+```
+
+- 全部画板脚本（`pages/build_*.py`、`build_ds.py`、`build_map.py`、`build_canvas.py`）重跑；`.dc.html` 有变化的就是上面 7 块。StatesAdmin 的变化只在缩小嵌入的 P02 标题区少了「合并」。`design/canvas.json` 是 `build_canvas.py` 按各画板实际高度重写的（此前已过时，含票 12 正文与更早的高度变化）。Customer 的 `.dc.html` 没变，重截的 PNG 已还原。
+- `python shot_phase1.py` 全部 OK，`design/spec/phase1/*.dc.html` 无变化，`shots/phase1/*.png` 只有渲染噪声，已还原。
+- `pnpm fixtures:verify` →「示例数据夹具与 data.py 一致」（新加的 `FACTORY_TICKET_DEMO` 不在导出范围）。
+- 15 个原型与契约守护测试：15 files、234 tests 全部通过。
+- 代理自定的小处：子菜单当前项用 `ui.menu()` 新加的 `active` 色调（设计规范板 `subtle` 浅底 + `chev_r`），对应 shadcn `DropdownMenuSubTrigger` 的展开态；子菜单 264px 宽；改派撤销浮层复用 `toast(undo=5)`，与关闭、标记解决的写法一致。

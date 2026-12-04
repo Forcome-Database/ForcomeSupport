@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ui import *
 from data import *
 from common import *
-from inbox_parts import merge_btn, customer_msg, fail_tag
+from inbox_parts import customer_msg, fail_tag
 
 TK = {t['no']: t for t in TICKETS}
 TC = ticket_counts()
@@ -21,10 +21,10 @@ def sort_head(t, on=False, asc=True):
         T['accent_ink'] if on else T['ink3'], t, arrow)
 
 
-# 完整版加回来源、订单号两列（站点在「渠道与店铺」里），同第一阶段（票 06 ②）；列多，列间距收到 8
-TICKET_COLS = [('', 'left'), ('工单号', 'left'), ('优先级', 'left'), ('主题', 'left'), ('来源', 'left'), ('渠道与店铺', 'left'), ('客户', 'left'), ('订单号', 'left'),
+# 完整版加回订单号一列（站点在「渠道与店铺」里），同第一阶段（票 06 ②）；来源不单独占列，非客户时在客户名旁显示徽标（D-32 ①）；列多，列间距收到 8
+TICKET_COLS = [('', 'left'), ('工单号', 'left'), ('优先级', 'left'), ('主题', 'left'), ('渠道与店铺', 'left'), ('客户', 'left'), ('订单号', 'left'),
                ('意图', 'left'), ('情绪', 'left'), ('状态', 'left'), ('负责人', 'left'), (sort_head('SLA 剩余', True), 'left'), (sort_head('最近来信'), 'left')]
-TICKET_TPL = '16px 126px 50px minmax(0, 1fr) 40px 160px 92px 148px 120px 40px 70px 44px 108px 76px'
+TICKET_TPL = '16px 126px 50px minmax(0, 1fr) 160px 104px 148px 120px 40px 70px 44px 108px 76px'
 TICKET_GAP = 8
 
 
@@ -36,23 +36,45 @@ def prio_mark(p):
         bars, T['ink2'] if p != '普通' else T['ink4'], p)
 
 
-def ticket_status(t, size=11):
-    """状态列：等外部带「· 在等谁」（6.1 补充说明 5）；挂着执行失败的审批单时另加「执行失败」标（E-05）。字段 waiting / exec_fail 只在补充小样里给。"""
-    s = state(t['status'], size, (' · ' + t['waiting']) if t.get('waiting') else '')
+def ticket_status(t, size=11, waiting=True):
+    """状态列：等外部带「· 在等谁」（6.1 补充说明 5）；挂着执行失败的审批单时另加「执行失败」标（E-05）。字段 waiting / exec_fail 只在补充小样里给。
+    waiting=False：P04 状态列只写「等外部」，在等谁放进 SLA 列（D-32 ⑤）。"""
+    s = state(t['status'], size, (' · ' + t['waiting']) if waiting and t.get('waiting') else '')
     return row(s + fail_tag(size), 4) if t.get('exec_fail') else s
 
 
-def ticket_row(t, on=False):
-    tags = row(''.join(pill(x) for x in t['tags']), 4, extra='flex-shrink: 0;') if t['tags'] else ''
-    subj = '<div style="display: flex; align-items: center; gap: 6px; min-width: 0px;">%s%s</div>' % (ellipsis(t['subject'], 13, T['ink'], 500), tags)
-    owner = nowrap(t['owner'], 13, T['ink4'] if t['owner'] == '未分配' else T['ink'])
-    v = t['sla_left'] + (' · 内部' if t.get('sla_kind') and t['sla_level'] != 'none' else '')
+def tag_cell(tags):
+    """主题单元格里的标签：最多显示 1 个，其余收成「+N」，悬停看全部（D-32 ①）。"""
+    if not tags:
+        return ''
+    more = ('<div title="%s" style="display: inline-flex; align-items: center; font-size: 11px; font-weight: 500; color: %s; background: %s; border-radius: 6px; padding: 1px 6px; '
+            'white-space: nowrap; line-height: 18px; cursor: default;">+%d</div>') % ('、'.join(tags), T['ink3'], T['track'], len(tags) - 1) if len(tags) > 1 else ''
+    return row(pill(tags[0]) + more, 4, extra='flex-shrink: 0;')
+
+
+def customer_cell(t):
+    """客户列：来源不是客户时（生产厂、其他供应商）客户名旁显示来源徽标（D-32 ①，来源不再单独占列）。"""
     src_ = t.get('source', '客户')
-    src = nowrap('客户', 12, T['ink4']) if src_ == '客户' else source_badge(src_)
+    if src_ == '客户':
+        return ellipsis(t['customer'], 13)
+    return '<div style="display: flex; align-items: center; gap: 4px; min-width: 0px;">%s%s</div>' % (ellipsis(t['customer'], 13), '<div style="flex-shrink: 0;">%s</div>' % source_badge(src_, 10))
+
+
+def sla_cell(t):
+    """SLA 剩余列：等外部时写「在等：在等谁」（该列原本只写「已回复」，D-32 ⑤），其余同前。"""
+    if t.get('waiting'):
+        return nowrap('在等：%s' % t['waiting'], 12, T['ink3'])
+    v = t['sla_left'] + (' · 内部' if t.get('sla_kind') and t['sla_level'] != 'none' else '')
+    return sla(v, t['sla_level'])
+
+
+def ticket_row(t, on=False):
+    subj = '<div style="display: flex; align-items: center; gap: 6px; min-width: 0px;">%s%s</div>' % (ellipsis(t['subject'], 13, T['ink'], 500), tag_cell(t['tags']))
+    owner = nowrap(t['owner'], 13, T['ink4'] if t['owner'] == '未分配' else T['ink'])
     order = nowrap(t['order'] or '—', 12, T['ink2'] if t['order'] else T['ink4'])
-    return [cbox(on), nowrap(t['no'], 13, T['accent'], 500), prio_mark(t['priority']), subj, src, channel(t['channel'], t['site'], t['store']),
-            ellipsis(t['customer'], 13), order, cat(t['intent']), sentiment(t['sentiment']),
-            ticket_status(t), owner, sla(v, t['sla_level']), nowrap(t['last_in'][6:] if t['last_in'].startswith(NOW[5:10]) else t['last_in'], 12, T['ink3'])]
+    return [cbox(on), nowrap(t['no'], 13, T['accent'], 500), prio_mark(t['priority']), subj, channel(t['channel'], t['site'], t['store']),
+            customer_cell(t), order, cat(t['intent']), sentiment(t['sentiment']),
+            ticket_status(t, waiting=False), owner, sla_cell(t), nowrap(t['last_in'][6:] if t['last_in'].startswith(NOW[5:10]) else t['last_in'], 12, T['ink3'])]
 
 
 # 当前负载（未关闭工单数）按 TICKETS 计算（data.owner_load），用于「推荐负责人」
@@ -239,8 +261,8 @@ def inline_kv(k, v):
 def p05():
     t = TK['T-20260904-0098']
     head = detail_head('Charger cable not working', state('已解决') + channel('亚马逊', 'CA', 'Forcome Direct') + btn('添加标签', 'link', 'sm', 'plus'),
-                       btn('重新打开', 'secondary', 'md', 'refresh') + merge_btn(t, 'md') + btn('内部备注', 'secondary', 'md', 'message') + btn('导出记录', 'secondary', 'md', 'download') +
-                       icon_btn('more', 'secondary', 32),
+                       btn('重新打开', 'secondary', 'md', 'refresh') + btn('内部备注', 'secondary', 'md', 'message') + btn('导出记录', 'secondary', 'md', 'download') +
+                       icon_btn('more', 'secondary', 32),  # 「合并」只在「更多」里（D-32 ②）
                        meta=''.join([nowrap(t['no'], 12, T['ink3']), nowrap('·', 12, T['ink4']), nowrap('客户 <span style="color: %s; font-weight: 600;">Oliver Grant</span>' % T['accent'], 12, T['ink3']),
                                      nowrap('·', 12, T['ink4']), nowrap('订单 204-5566778-9900112', 12, T['ink3']), nowrap('·', 12, T['ink4']),
                                      nowrap('负责人 李婷', 12, T['ink3']), nowrap('·', 12, T['ink4']), nowrap('09-10 09:00 已解决，7 天无来信将于 09-17 自动关闭', 12, T['ink3'])]))
@@ -262,7 +284,7 @@ def p05():
         ev('09:10', '人工', '王磊确认：寄配件 · 易仓有货 · 产品质量问题；报备快递费用 %s' % money(AS14['freight'])),
         ev('09:40', '人工', '周敏批准 %s，经积加创建易仓出库单' % lk(ap)),
         ev('15:20', '易仓', '易仓发出，UPS %s' % lk(trk)),
-        ev('15:20', '系统', '单号已回传，需回复客户：工单转「分诊中」，生成单号回复草稿'),
+        ev('15:20', '系统', '单号已回传，需回复客户：生成单号回复草稿，工单转「待审草稿」'),
         message('李婷', '%s · 15:30 · 结论性回复' % via, "Hi Oliver, a replacement charging cable is on its way via UPS, tracking %s. Please keep the old cable, no return needed." % trk, 'out', me, a_chip),
         ev('15:30', '系统', '回复已发出，工单转「等客户」'),
         day_sep('09-06 周日'),
@@ -283,14 +305,17 @@ def p05():
     order = order_card(t['order'], recv=True)
     slab = card(col(sla_line('09-04 10:12', '首次回复 28m', 'success', '达标') + sla_line('09-05 08:58', '首次回复 6h 32m', 'success', '达标') +
                     sla_line('09-10 09:00', '致谢，无需回复', 'muted', None), 6), title='SLA 结果', extra=nowrap('亚马逊 24 小时', 11, T['ink3']), pad=RCARD_PAD, gap=8)
-    # 状态流转（票 12 · D7）：分诊中一般不到 1 分钟，与其后的状态写在同一步，旁注触发（新来信、单号已回传）
-    def via_triage(st, why=''):
-        return row(state('分诊中') + nowrap('→', 11, T['ink4']) + st + (nowrap(why, 11, T['ink4']) if why else ''), 4)
-    fl = vflow([(via_triage(state('待审草稿'), '新建'), '09-04 10:13', 'done'), (state('等客户'), '09-04 10:40', 'done'),
-                (via_triage(state('等内部'), '新来信'), '09-05 08:59', 'done'), (via_triage(state('待审草稿'), '单号已回传'), '09-05 15:20', 'done'),
-                (state('等客户'), '09-05 15:30', 'done'), (via_triage(state('已解决'), '新来信 · 致谢'), '09-10 09:00', 'current'),
-                (chip('已关闭', 'muted', 11), '预计 09-17 自动', 'todo')], 2)
-    flow = card(fl, title='状态流转', extra=nowrap('7 天无来信自动关闭', 11, T['ink3']), pad=RCARD_PAD, gap=8)
+    # 状态流转（票 12 · D7，D-32 ③④）：正常分诊不单列（只在分诊失败或停留超过 1 分钟时单列一步），旁注触发；
+    # 默认只显示当前状态与最近 2 步，「展开全程」看全部（含预计的自动关闭）
+    def st_why(st, why=''):
+        return row(st + (nowrap(why, 11, T['ink4']) if why else ''), 6)
+    steps = [(st_why(state('待审草稿'), '新建'), '09-04 10:13', 'done'), (state('等客户'), '09-04 10:40', 'done'),
+             (st_why(state('等内部'), '新来信'), '09-05 08:59', 'done'), (st_why(state('待审草稿'), '单号已回传'), '09-05 15:20', 'done'),
+             (state('等客户'), '09-05 15:30', 'done'), (st_why(state('已解决'), '新来信 · 致谢'), '09-10 09:00', 'current'),
+             (chip('已关闭', 'muted', 11), '预计 09-17 自动', 'todo')]
+    cur = max(i for i, s_ in enumerate(steps) if s_[2] == 'current')
+    fl = vflow(steps[cur - 2:cur + 1], 2) + row(link('展开全程 · 共 %d 步' % len(steps), 12, 'chev_d'), 0)
+    flow = card(fl, title='状态流转', extra=nowrap('预计 09-17 自动关闭', 11, T['ink3']), pad=RCARD_PAD, gap=8)
     ai = card(col(kv('回复', '2 次，均采纳 A 版未修改 · 已计入采纳率') + kv('知识', '充电线不充电排查（命中 2 次）'), 5),
               title='AI 记录', extra=chip('FAQ 候选 · 李婷 09-10 提交 · 待审核', 'accent', 11, 'star'), pad=RCARD_PAD, gap=8)
     right = info + order + slab + flow + ai

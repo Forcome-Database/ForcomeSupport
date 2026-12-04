@@ -1352,6 +1352,9 @@ NEW_TICKET_DEMO = {'store': 'forcome.com', 'customer': 'Olivia Turner', 'order':
                    'body': "Hi Olivia, the replacement HEPA filter for your V2 is back in stock. If the suction is still weak after cleaning, reply here and we'll send one out."}
 # 等外部（prd_b 6.1 补充说明 5）：李婷 10:24 发出 Sarah Mitchell 的 B 版（先查件再定），发送时选「等外部」并写在等谁「承运商查件」（演示时刻之后）
 WAIT_EXT_DEMO = {'ticket': 'T-20260910-0192', 'waiting': '承运商查件', 'at': '10:24'}
+# P04 客户列的来源徽标（D-32 ①，StatesInbox I24 ① 局部表）：完整版里已登记生产厂的来信建工单转人工、不计 SLA（票 18 短路规则），
+# 取第一阶段同一封生产厂来信（P1_EXTRA_TICKETS 的 FQD 品质部）作示例；不进 TICKETS，P04 计数不变
+FACTORY_TICKET_DEMO = dict(next(t for t in P1_EXTRA_TICKETS if t['source'] == '生产厂'), status='转人工', owner='未分配')
 # 执行失败（E-05，同 StatesApproval A5）：Marcus Lee 的 AP-20260911-002 批准后易仓出库单创建失败，工单保持待审批并标「执行失败」
 EXEC_FAIL_DEMO = {'ticket': 'T-20260910-0195', 'approval': 'AP-20260911-002', 'at': '11:13'}
 # 我方回复卡三种写法（票 06 ⑤）：坐席手写（陈晨 10:22 发出 Mateo Rivas 的进展回复）与系统外回复（09-09 09:30 有人直接在 forcome.mx 邮箱回复 Valeria Ríos）
