@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""StatesAdmin · 知识库、报表、设置状态板 K1–K26（K19、K20 为第一阶段报表与渠道卡；K18 复用 build_audit，K19 复用 build_approval_kb_reports 的图表部件）。"""
+"""StatesAdmin · 知识库、报表、设置状态板 K1–K29（K27–K29 为 AI 部分的补齐，画面函数在 states_admin_ai.py，D-37；K19、K20 为第一阶段报表与渠道卡；K18 复用 build_audit，K19 复用 build_approval_kb_reports 的图表部件）。"""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -8,41 +8,18 @@ from ui import save_bar
 from data import *
 from as_common import *
 import build_settings as BS
+import states_admin_ai as SAI
 
 W = 864
 WW = W * 2 + 32  # 跨两栏的宽画面
 
 
-# ---------------------------------------------------------------- K1 文档解析
-def up_item(name, meta, status_html, extra='', ic='file', ic_color=None):
-    return '<div style="display: flex; align-items: flex-start; gap: 12px; padding: 12px 0px; border-top: 1px solid %s;">%s<div style="flex: 1; min-width: 0px; display: flex; flex-direction: column; gap: 6px;">%s%s</div></div>' % (
-        T['line2'], tile_icon(ic, ic_color), between(row(nowrap(name, 13, T['ink'], 600) + nowrap(meta, 12, T['ink4']), 8), status_html), extra)
-
-
-def tile_icon(ic, color=None):
-    return '<div style="width: 32px; height: 32px; border-radius: 8px; background: %s; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">%s</div>' % (T['line2'], icon(ic, 17, color or T['ink3']))
-
-
-def k1():
-    drop = '<div style="border: 1px dashed %s; border-radius: 8px; background: %s; padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px;">%s%s</div>' % (
-        T['line_strong'], T['subtle'], row(icon('upload', 18, T['ink3']) + col(nowrap('拖入文件或点击上传', 13, T['ink'], 600) + nowrap('支持 PDF、Word、Excel，单个不超过 20 MB；解析后生成待审核条目', 12, T['ink3']), 2), 10),
-        btn('选择文件', 'secondary', 'sm', 'plus'))
-    st = lambda ic, t, c: row(icon(ic, 14, c, 2) + nowrap(t, 12, c, 600), 5)
-    items = (
-        up_item('V2 用户手册（西班牙语）.pdf', '4.2 MB', row(nowrap('上传中 62%', 12, T['accent_ink'], 600) + icon('x', 14, T['ink4']), 8), progress(62)) +
-        up_item('保修条款 2026.docx', '380 KB', row(spinner(14) + nowrap('解析中', 12, T['ink2'], 600), 6), muted('正在识别段落与表格，约 1 分钟。', 12)) +
-        up_item('V2 故障图集.pdf', '12.6 MB', st('x_c', '解析失败', T['bad']),
-                between(text('文件已加密，无法读取文字。请去除密码后重新上传。', 12, T['bad']), row(btn('重试', 'secondary', 'sm', 'refresh') + btn('删除', 'ghost', 'sm'), 6)), ic_color=T['bad']) +
-        up_item('Q3 促销运费政策.pdf', '860 KB', st('check_c', '已解析', T['ok']),
-                between(muted('生成 3 条待审核条目 · 政策规则 · 适用全部店铺', 12), link('去审核', 12, 'chev_r')), ic_color=T['ok']))
-    return frame(card(drop + '<div style="display: flex; flex-direction: column;">%s</div>' % items, '上传文档', nowrap('知识库 · 赵倩', 12, T['ink3']), pad='14px 16px', gap=12))
-
-
 # ---------------------------------------------------------------- K2 待审核沉淀为空
 def k2():
     head = '<div style="background: #ffffff; border: 1px solid %s; border-radius: 8px; padding: 0px 16px; box-shadow: %s;">%s</div>' % (
-        T['line'], SHADOW_XS, tabs([('条目', None), ('素材库', None), ('待审核沉淀', 0), ('知识缺口', KB_COUNTS['知识缺口'])], '待审核沉淀'))
-    box = card(empty('check_c', '没有待审核的沉淀', '坐席把已解决工单标记为 FAQ 候选后，会出现在这里等你审核。', row(btn('查看知识缺口 %d' % KB_COUNTS['知识缺口'], 'secondary') + btn('查看已入库沉淀', 'ghost'), 8)), pad='8px 24px')
+        T['line'], SHADOW_XS, tabs([('条目', None), ('素材库', None), ('待审核', 0), ('知识缺口', KB_COUNTS['知识缺口'])], '待审核'))
+    box = card(empty('check_c', '没有分给你的待审核条目', 'FAQ 候选（坐席标记或系统提议）和 ✦ 按知识缺口起草的条目，按所属层分给审核人，分给你的会出现在这里。',
+                     row(btn('查看知识缺口 %d' % KB_COUNTS['知识缺口'], 'secondary') + btn('查看已入库沉淀', 'ghost'), 8)), pad='8px 24px')
     return frame(head + box)
 
 
@@ -281,12 +258,11 @@ def k9():
     gp = lambda it: (lambda k, cur, need, _: gate_progress('%s %s / %s' % (k, cur, need), num(cur), num(need)))(*it[5][1][0])  # 放开进度取 data.SEND_RULES
     base[1][4] = gp(BS.INTENTS[3])
     base[2][4] = gate_hard('硬规则：含高风险动作，不可放开')
-    base[2][5] = switch_locked()
     base[3][4] = gp(BS.INTENTS[4])
-    t = table(cols, base, '124px 64px 72px 44px minmax(0, 1fr) 64px', dense=True, row_tones={3: 'warning'})
-    arrow = '<div style="position: absolute; top: -4px; right: 38px; width: 10px; height: 10px; background: %s; transform: rotate(45deg);"></div>' % T['ink']
+    t = table(cols, base, '112px 80px 120px 44px minmax(0, 1fr) 196px', dense=True, row_tones={3: 'warning'})
+    arrow = '<div style="position: absolute; top: -4px; right: 120px; width: 10px; height: 10px; background: %s; transform: rotate(45deg);"></div>' % T['ink']
     _, cur, need, _ = BS.INTENTS[4][5][1][0]
-    tip = '<div style="position: absolute; right: 8px; top: 180px;">%s%s</div>' % (arrow, tooltip('暂不能切换为自动发送：近 30 天采纳率 %s，需高于 %s（还差 %d 个百分点）。满足条件后开关自动可用。' % (cur, need, num(need) - num(cur))))
+    tip = '<div style="position: absolute; right: 8px; top: 180px;">%s%s</div>' % (arrow, tooltip('暂不能打开自动发送：近 30 天采纳率 %s，需高于 %s（还差 %d 个百分点）。满足条件后可选「试运行 50%%」。' % (cur, need, num(need) - num(cur))))
     leg = row(gate_progress('暂不满足 · 进度', 1, 2) + divider(True, 12) + gate_hard('硬规则 · 不可放开') + divider(True, 12) +
               row(icon('check_c', 14, T['ok'], 2) + nowrap('满足，可放开', 12, T['ok'], 600), 5), 12)
     return frame(leg + '<div style="position: relative; padding-bottom: 72px;">%s%s</div>' % (t, tip))
@@ -395,12 +371,46 @@ def k10_phase1():
 
 # ---------------------------------------------------------------- K11 素材库
 def kb_tabs(active):
-    return tabs([('条目', None), ('素材库', None), ('待审核沉淀', KB_COUNTS['待审核沉淀']), ('知识缺口', KB_COUNTS['知识缺口'])], active)
+    return tabs([('条目', None), ('素材库', None), ('待审核', KB_COUNTS['待审核']), ('知识缺口', KB_COUNTS['知识缺口'])], active)
 
 
-def asset_thumb(label_, w=120, h=76):
-    return '<div style="width: %dpx; height: %dpx; flex-shrink: 0; border-radius: 6px; background: linear-gradient(135deg, %s, %s); border: 1px solid %s; display: flex; align-items: center; justify-content: center; font-size: 11px; color: %s;">%s</div>' % (
-        w, h, T['line2'], T['subtle'], T['line'], T['ink3'], label_)
+# 素材示意图（K11、K14 用真实缩略图、不用占位图，AI-D19，v2.46）：IMG-V2-014 与 P02 草稿内嵌的同一张（build_inbox.FILTER_SVG），其余三张同一画法
+_SVG_C = {'bg': T['line2'], 's': T['ink3'], 'l': T['ink4'], 'a': T['accent'], 'i': T['info']}
+ASSET_SVG = {
+    'IMG-V2-009': ('<svg width="100" height="68" viewBox="0 0 112 76" fill="none" stroke-linecap="round" stroke-linejoin="round">'
+                   '<rect x="8" y="28" width="40" height="20" rx="5" fill="%(bg)s" stroke="%(s)s" stroke-width="1.6"></rect>'
+                   '<path d="M48 32h8v12h-8" stroke="%(s)s" stroke-width="1.6"></path><path d="M56 38h6" stroke="%(s)s" stroke-width="1.6"></path>'
+                   '<path d="M66 38h12" stroke="%(a)s" stroke-width="2"></path><path d="M72 32l6 6-6 6" stroke="%(a)s" stroke-width="2"></path>'
+                   '<rect x="84" y="30" width="22" height="16" rx="8" fill="#ffffff" stroke="%(s)s" stroke-width="1.6"></rect>'
+                   '<path d="M89 38h4M97 38h4" stroke="%(i)s" stroke-width="1.4"></path><path d="M93 35l2 6 2-6" stroke="%(i)s" stroke-width="1.4"></path>'
+                   '</svg>') % _SVG_C,
+    'IMG-V2-017': ('<svg width="100" height="68" viewBox="0 0 112 76" fill="none" stroke-linecap="round" stroke-linejoin="round">'
+                   '<rect x="14" y="16" width="34" height="46" rx="8" fill="%(bg)s" stroke="%(s)s" stroke-width="1.6"></rect>'
+                   '<path d="M24 26l7-5 7 5" stroke="%(a)s" stroke-width="2"></path>'
+                   '<path d="M54 39h12" stroke="%(a)s" stroke-width="2"></path><path d="M60 33l6 6-6 6" stroke="%(a)s" stroke-width="2"></path>'
+                   '<rect x="72" y="12" width="28" height="54" rx="8" fill="#ffffff" stroke="%(s)s" stroke-width="1.6"></rect>'
+                   '<path d="M79 22l7-5 7 5" stroke="%(a)s" stroke-width="2"></path><path d="M78 44h16" stroke="%(l)s" stroke-width="1.4"></path>'
+                   '<path d="M102 30l4-3M102 36h5M102 42l4 3" stroke="%(i)s" stroke-width="1.4"></path>'
+                   '</svg>') % _SVG_C,
+    'IMG-V2-021': ('<svg width="100" height="68" viewBox="0 0 112 76" fill="none" stroke-linecap="round" stroke-linejoin="round">'
+                   '<path d="M8 60c10 0 14-6 18-14s10-14 22-14" stroke="%(s)s" stroke-width="5"></path>'
+                   '<path d="M8 60c10 0 14-6 18-14s10-14 22-14" stroke="%(bg)s" stroke-width="2.6"></path>'
+                   '<rect x="48" y="26" width="12" height="12" rx="2" fill="%(bg)s" stroke="%(s)s" stroke-width="1.6"></rect>'
+                   '<path d="M64 32h12" stroke="%(a)s" stroke-width="2"></path><path d="M70 26l6 6-6 6" stroke="%(a)s" stroke-width="2"></path>'
+                   '<rect x="80" y="20" width="26" height="24" rx="4" fill="#ffffff" stroke="%(s)s" stroke-width="1.6"></rect>'
+                   '<rect x="88" y="44" width="10" height="6" rx="2" fill="#ffffff" stroke="%(i)s" stroke-width="1.4"></rect>'
+                   '<path d="M86 28h14" stroke="%(l)s" stroke-width="1.4"></path>'
+                   '</svg>') % _SVG_C,
+}
+
+
+def asset_thumb(code, w=120, h=76):
+    import build_inbox
+    svg = build_inbox.FILTER_SVG if code == 'IMG-V2-014' else ASSET_SVG[code]
+    sh = min(68, h - 10)  # 按缩略图高度缩放，不被裁切
+    svg = svg.replace('width="100" height="68"', 'width="%d" height="%d"' % (round(sh * 100 / 68), sh), 1)
+    return '<div style="width: %dpx; height: %dpx; flex-shrink: 0; box-sizing: border-box; border-radius: 6px; background: %s; border: 1px solid %s; display: flex; align-items: center; justify-content: center; overflow: hidden;">%s</div>' % (
+        w, h, T['subtle'], T['line'], svg)
 
 
 def k11():
@@ -408,7 +418,7 @@ def k11():
     cells = ''
     for name, code, hits, steps in items:
         pic = '<div style="flex: 1; min-width: 0px; display: flex; flex-direction: column; gap: 6px;">%s%s%s</div>' % (
-            asset_thumb('图示 · ' + code, 152, 80), row(chip('图文版', 'accent', 10) + nowrap('邮件', 11, T['ink3']), 6), nowrap('%d 步 · 已定稿' % len(steps), 11, T['ink4']))
+            asset_thumb(code, 152, 80), row(chip('图文版', 'accent', 10) + nowrap('邮件', 11, T['ink3']), 6), nowrap('%s · %d 步 · 已定稿' % (code, len(steps)), 11, T['ink4']))
         body_ = '<br>'.join('%d. %s' % (i + 1, s) for i, s in enumerate(steps))
         txt = '<div style="flex: 1; min-width: 0px; display: flex; flex-direction: column; gap: 6px;"><div style="min-height: 80px; box-sizing: border-box; border: 1px dashed %s; border-radius: 6px; padding: 7px 9px; font-size: 11px; line-height: 1.45; color: %s;">%s</div>%s%s</div>' % (
             T['line_strong'], T['ink3'], body_, row(chip('纯文字版', 'neutral', 10) + nowrap('亚马逊', 11, T['ink3']), 6), nowrap('与图文版同步更新', 11, T['ink4']))
@@ -419,25 +429,35 @@ def k11():
 
 
 # ---------------------------------------------------------------- K12 待审核沉淀 + 审核抽屉
+def ai_stamp_kb(label_, meta):
+    """✦ 起草标注（同 inbox_parts.ai_stamp，R-AI-01）。"""
+    return ('<div style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; white-space: nowrap;">'
+            '<span style="color: %s; font-weight: 700;">✦</span><span style="color: %s; font-weight: 600;">%s</span><span style="color: %s;">· %s</span></div>') % (
+        T['accent'], T['ink3'], label_, T['ink4'], meta)
+
+
 def k12():
-    cands = [(q, src, who, i == 0) for i, (q, src, who) in enumerate(KB_REVIEW)]  # data.KB_REVIEW，选中第一条
+    import build_approval_kb_reports as P
+    cands = [(q, tag, ref, who, i == 0) for i, (q, tag, ref, who) in enumerate(KB_REVIEW)]  # data.KB_REVIEW，选中第一条
     lst = ''
-    for q, src, who, on in cands:
+    for q, tag, ref, who, on in cands:
         lst += '<div style="padding: 10px 12px; border-bottom: 1px solid %s; background: %s; %s display: flex; flex-direction: column; gap: 4px;">%s%s</div>' % (
             T['line2'], T['accent_bg'] if on else '#ffffff', 'box-shadow: inset 3px 0 0 %s;' % T['accent'] if on else '', text(q, 13, T['ink'], 600),
-            row(nowrap(src, 12, T['accent'], 600) + nowrap(who, 12, T['ink3']), 8))
+            row(P.review_tag(tag) + ellipsis(ref, 12, T['accent'], 600) + nowrap(who, 12, T['ink3']), 8))
     left = '<div style="width: 300px; flex-shrink: 0; border: 1px solid %s; border-radius: 8px; overflow: hidden; background: #ffffff;">%s</div>' % (T['line'], lst)
     drawer = card(
-        between(text('审核沉淀', 14, T['ink'], 700), icon('x', 16, T['ink3'])) +
+        between(row(text('审核', 14, T['ink'], 700) + chip('FAQ 候选', 'neutral', 10), 8), icon('x', 16, T['ink3'])) +
         kv('来源工单', row(nowrap('T-20260904-0098', 12, T['accent'], 600) + state('已解决'), 6)) + kv('提交人', '李婷 · 09-10 09:05') +
         col(label('问题') + text('充电线插上没反应怎么办？', 13, T['ink']), 4) +
-        col(label('答案（取自采纳的回复）') + text('先换一个 12V 插座并检查点烟器保险丝；仍不充电时换用其他 USB-C 线测试。其他线能充说明原装线故障，按保修寄新线。', 13, T['ink2']), 4) +
-        grid(field('归入', select_box('沉淀问答')) + field('适用店铺', select_box('全部店铺')), 2, 10) +
+        col(row(label('答案') + ai_stamp_kb('AI 起草', '09-10 09:06 · 依据 李婷发出的回复'), 8) + text('先换一个 12V 插座并检查点烟器保险丝；仍不充电时换用其他 USB-C 线测试。其他线能充说明原装线故障，按保修寄新线。', 13, T['ink2']), 4) +
+        grid(field('归入', select_box('沉淀问答')) + field('适用店铺', select_box('全部店铺')) + field('语言', select_box('英 · 西')) + field('渠道', select_box('全部')) +
+             field('适用意图 ✦', select_box('产品故障与使用问题'), hint='AI 预填，请确认') + field('负责人', select_box('赵倩')) +
+             field('有效期', input_box('2027-09-10', width='100%', h=32)), 2, 10) +
         field('退回原因', textarea_box(None, '写明需要补充或修改的地方', 'error', 52, '0 / 200'), True, error='退回需要填写原因') +
-        between(muted('通过后进入检索，负责人为赵倩，有效期默认 12 个月。', 11), row(btn('退回', 'danger_outline', 'sm') + btn('通过', 'primary', 'sm', 'check'), 6)),
+        between(muted('通过（或改后通过）后进入检索；有效期默认 1 年。', 11), row(btn('退回', 'danger_outline', 'sm') + btn('通过', 'primary', 'sm', 'check'), 6)),
         pad='14px 16px', gap=10)
     body = '<div style="display: flex; gap: 14px; align-items: flex-start;">%s<div style="flex: 1; min-width: 0px;">%s</div></div>' % (left, drawer)
-    return frame(kb_tabs('待审核沉淀') + body, bg='#ffffff', pad='16px 20px')
+    return frame(kb_tabs('待审核') + body, bg='#ffffff', pad='16px 20px')
 
 
 # ---------------------------------------------------------------- K13 知识缺口
@@ -446,8 +466,9 @@ def k13():
     out = ''
     for i, (name, site, lang, qs) in enumerate(KB_GAP_CLUSTERS):
         head = between(row(text(name, 13, T['ink'], 700) + nowrap('×%d' % len(qs), 13, T['ink2'], 700) + chip('%s · %s' % (site, lang), 'neutral', 10), 8),
-                       row(link('关联已有条目', 12) + link('无需处理', 12) + btn('✦ AI 起草条目', 'accent_outline', 'sm'), 10))
-        lines = ''.join('<div style="display: grid; grid-template-columns: minmax(0, 1fr) 128px 128px 40px; gap: 12px; align-items: center; padding: 6px 0px 6px 12px; border-top: 1px solid %s;">%s%s%s%s</div>' % (
+                       row(link('关联已有条目', 12) + link('无需处理', 12) +
+                           (chip('已起草 · 待审核', 'accent', 10, 'spark') if name in KB_GAP_DRAFTED else btn('✦ AI 起草条目', 'accent_outline', 'sm')), 10))
+        lines = ''.join('<div style="display: grid; grid-template-columns: minmax(0, 1fr) 128px 150px 40px; gap: 12px; align-items: center; padding: 6px 0px 6px 12px; border-top: 1px solid %s;">%s%s%s%s</div>' % (
             T['line2'], ellipsis(q, 12, T['ink2']), nowrap(src, 12, T['accent'], 600), '<div>%s</div>' % chip(r, P.GAP_TONE[r], 10), nowrap(d, 12, T['ink3'])) for q, src, r, d in qs)
         draft = ''
         if i == 0:
@@ -456,7 +477,7 @@ def k13():
                 text('锂电池随机寄往墨西哥只能走陆运或海运，不能空运；补发电池预计 10–15 个工作日送达，清关期间不可加急。', 12, T['ink2']))
         out += '<div style="border: 1px solid %s; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;">%s%s%s</div>' % (T['line'], head, lines, draft)
     n = sum(len(c[3]) for c in KB_GAP_CLUSTERS)
-    note = row(icon('info', 14, T['ink4']) + nowrap('%d 个缺口按问题聚成 %d 类。来源三类：转人工、拒绝原因为知识错误、置信度低于 60%% 的草稿（R-KB-04）；每周处理一次。' % (n, len(KB_GAP_CLUSTERS)), 12, T['ink3']), 6)
+    note = row(icon('info', 14, T['ink4']) + text('%d 个缺口按问题聚成 %d 类。来源：转人工（无法识别意图、检查不通过且置信度极低、坐席选「AI 知识不足」）、拒绝或抽检原因为知识错误、置信度低于 60%% 的草稿、修改被归为改事实（R-KB-04）；每周一汇总。' % (n, len(KB_GAP_CLUSTERS)), 12, T['ink3']), 6, 'flex-start')
     return frame(kb_tabs('知识缺口') + note + out, bg='#ffffff', pad='16px 20px')
 
 
@@ -480,7 +501,17 @@ def k15():
 
 
 def k16():
-    return frame(BS.rule_tabs('渠道内容能力') + BS.p19_content_cap(), gap=14)
+    return frame(BS.rule_tabs('渠道内容能力') + BS.p19_content_cap(), gap=14) + k16_add()
+
+
+def k16_add():
+    """补充小样（AI-D27 / G15，v2.46，D-37）：「添加域名」在白名单下方行内输入，格式错误与重复时行内报错，不开抽屉。"""
+    def st(v, err):
+        inp = row(input_box(v, st='error', width='240px') + btn('添加', 'primary', 'sm') + btn('取消', 'ghost', 'sm'), 8)
+        e = row(icon('alert', 13, T['bad'], 2) + nowrap(err, 12, T['bad']), 4)
+        return card(nowrap('链接白名单 · 添加域名', 13, T['ink'], 600) + col(inp + e, 6), pad='14px 16px', gap=10)
+    return col(cap('补充小样 · 点「添加域名」在白名单下方出现一行输入，回车或「添加」保存并记审计；格式错误或重复时行内报错') +
+               grid(st('forcome.com/support', '请只填域名，例如 forcome.com') + st('ups.com', 'ups.com 已在白名单里'), 2, 12), 8)
 
 
 def k17():
@@ -1034,7 +1065,7 @@ def k26():
              nowrap(ms, 13, T['ink3'])] for t, api, ms, err in D['rows']]
     t = table([('时间', 'left'), ('接口 · 返回的错误', 'left'), ('结果', 'left'), ('耗时', 'right')], rows, '64px minmax(0, 1fr) 56px 36px', dense=True)
     body = (filt + between(row(toggle(True, '只看失败') + muted('%s · 失败 %d 条' % (D['range'], len(D['rows'])), 12), 12), link('清除筛选', 12)) + t +
-            row(icon('info', 14, T['ink4']) + muted('可按渠道（邮箱、店铺）、用途与时间筛选；清除筛选看全部调用。只记时间、接口、结果、耗时与返回的错误。', 12), 6, 'flex-start'))
+            row(icon('info', 14, T['ink4']) + muted('可按渠道（邮箱、店铺）、用途与时间筛选；清除筛选看全部调用。只记时间、接口、结果、耗时与返回的错误；模型调用（NewAPI）的「接口」写用途、请求的模型与响应返回的实际型号。', 12), 6, 'flex-start'))
     drw = BS.drawer('外部调用记录', body, btn('关闭', 'secondary'), 560, '从「渠道与店铺」163 企业邮箱卡「查看调用记录」进入，已带该邮箱与「只看失败」。')
     return col(cap('163 企业邮箱 amz-auto@forcome.com 连接异常时点渠道卡「查看调用记录」· P26 上打开右侧抽屉') + BS.drawer_over(page, drw, 1440, BSM.P26_H), 10)
 
@@ -1043,7 +1074,7 @@ SPEC = {
     'K5': '服务端按当前筛选与字段权限同步生成：生成中按钮转圈并写「正在生成，约 3 秒」；完成后浏览器直接下载，浮层「已导出 %s · 已记入审计日志」；不留存文件、没有导出记录页。' % EXPORT_FILE,
     'K8': 'P18 点「新增店铺」或行尾「编辑」从右侧滑出抽屉（页面保持可见）：店铺名、平台、站点（多选）、默认站点、进线邮箱（逐行登记地址与服务商 Gmail / 163 企业邮箱，163 企业邮箱的行另填客户端授权码、IMAP 服务器与端口并可测试连接，D-28）、平台标识、签名（只在这里维护，抽屉里没有覆盖项，D-33 ②）；开发测试环境另有「数据来源：真实接口 / 模拟数据」（新建时默认模拟数据），生产环境不显示也不接受。店铺名重复、平台标识为空、邮箱格式错误在字段下方报错，多个错误一次列全；保存按钮保持可点，点击后定位到第一个错误（AC-ST-01）。保存记入审计日志，未归属队列中收件地址匹配的来信自动归位。下方补充小样：进线邮箱没有错误时的提示、亚马逊店铺的平台标识、进线邮箱重复（每个地址一条错误）、其余必填项、编辑抽屉标题、保存结果浮层（成功 3 秒消失；失败保留输入、可立即重试）、店铺表为空、新增时的未保存离开（G8）；163 企业邮箱的行（待办 34）：授权码必填（新加或从 Gmail 改来时）、已保存时只写「已保存」可重新填写、测试连接中与行内结果、第二阶段起的 SMTP 服务器与端口；SMTP 按 IMAP 服务器推出（手动改过的不再跟着变）、SMTP 必填与端口校验、「测试连接」IMAP 与 SMTP 两行结果（v2.42，D-33 ⑦⑪）。授权码加密保存，抽屉与接口都不回显；改授权码记审计只写「客户端授权码已重新填写」。',
     'K10': '二次确认弹窗列出该成员的未关闭工单与进行中售后单，分别选接手人：工单只列店铺范围包含这些工单所属店铺的在职坐席与客服主管（没有人能全部接时按店铺分组，D-33 ④），售后单只列有该店铺范围的售后负责人；他发起的审批单单列一块「随工单一并转交的审批单」，说明句写明审批单与人工操作清单随工单转交、持有的审批处理锁立即释放（v2.42，D-33 ③）；选齐后「改派并停用」，变更记审计（AC-ST-02）。成员在钉钉离职后自动停用，其未关闭工单与进行中售后单进入客服主管改派队列，名下审批单与人工操作清单随工单一并转交（AC-ST-05，通知见 G10 ⑨）。示例：停用李婷，未关闭工单按 data.TICKETS 计 → 接手人陈晨，进行中售后单 0 张；另一张小图（完整版）：停用王磊，4 张进行中售后单但没有其他售后负责人，「改派并停用」置灰并写原因。下方为第一阶段补充小样（待办 23，协调者 2026-10-14 决定）：只检查进行中售后单（没有「未关闭工单」区块），一个「接手人」下拉（必要时按店铺分组），不可用的两种写法，P20 行尾「更多」与停用结果。',
-    'K15': '页签「风险信号 · 7」，7 条风险信号命中即转人工（data.RISK_SIGNALS）。安全事故、平台风险与疑似提示注入（D-21）为硬规则：开关锁定并写「硬规则，不可关闭」。重复联系、高价值行内写明关闭影响「关闭需二次确认：近 30 天约少转人工 N 封」（data.RISK_OFF_IMPACT）；关闭任一可关的信号都是危险开关，二次确认并写明影响（关闭后命中的来信不再转人工，可能自动发送），确认后进入吸底保存栏。「发送方式与阈值」页签名旁圆点表示该页签有未保存修改。',
+    'K15': '页签「风险信号 · 7」，7 条风险信号命中即转人工，多条命中取优先级最高的一条（data.RISK_SIGNALS）。安全事故、平台风险、疑似提示注入、要求真人、无法处理的内容锁定，写「不可关闭」（17-6，D-37）；重复联系、高价值可关，行内写明关闭影响「关闭需二次确认：近 30 天约少转人工 N 封」（data.RISK_OFF_IMPACT），关闭二次确认并写明影响（关闭后命中的来信不再转人工，可能自动发送），确认后进入吸底保存栏。高价值阈值可改（默认 $300），二次确认并记审计。每个信号下「关键词 N 个」只读展开（代码仓库维护，随回归发布，P19 不能改；本例展开平台风险）；平台风险、重复联系、高价值、要求真人四类有「命中后预先起草」开关（默认开，起草风险工单参考草稿，I29），其余三类写「不起草」。「发送方式与阈值」页签名旁圆点表示该页签有未保存修改。',
     'K17': '权限矩阵一张表全部展开（不折叠），按 工单 / 审批 / 售后 / 知识 / 报表 / 设置 / 工厂 分组，能力行照 prd_d 10.1（含第一阶段的标记无需回复、新建与编辑登记、设为已完成，以及指定店铺、补登与汇率、改派售后单负责人、查看成本与结算金额、查看审计日志）；● 有权限、○ 只能看自己发起或负责的（「○ 自己登记的」写明范围）、「—」无权限、文字为部分能力。只读，按角色固定；第一阶段只显示已上线的能力行。第一阶段矩阵下方为成员抽屉改「语言」（点语言格打开，只勾选语言，保存记审计「修改语言」，v2.42，D-33 ⑩）。下方为 P20 第一阶段的补充小样（待办 06，10-06 用户确认）：格内修改角色与数据范围、改过的格与吸底保存栏（K6）、保存结果与断网、保存时的报错（含至少一位在职管理员）、已停用的成员、并发（G7）、离开（G8）、「从钉钉添加」抽屉与成员下拉、添加结果。',
     'K18': '两张小图：① 李婷（坐席）视角：页头提示「你只能看到自己的操作记录」，操作人筛选锁定为本人，列表只有李婷的记录；② 刘洋（管理员，没有财务权限）视角：展开 S-20260909-0016 的记录（data.AUDIT_EXPAND_DEMO），展开列出该单前后任一侧有值的全部字段、变化的标出，产品成本、运费、额外赔偿、其他、承担比例的前后值显示灰色「已隐藏」，其他字段照常显示；摘要「等 N 项」的 N 是变化的字段数；管理员打不开 P13，售后单编号不可点（10.2、D-24）。示例为完整版，第一阶段只有 P27「第一阶段」列出的对象类型。下方为补充小样（待办 30，10-05 用户确认）：第一阶段几种记录的写法、列表为空、导出、自定义时间。',
     'K19': '周敏视角，第一阶段外壳（导航 工单 · 售后 · 报表，无店铺范围与搜索）：筛选 近 7 天 · 本月 · 自定义 · 店铺 · 站点；标题下「数据来源：工单（店铺邮箱）、平台订单、登记台账 · 更新于 %s」（取各进线邮箱（Gmail、163 企业邮箱）、亚马逊订单、Shopify 订单中最旧的同步）与两条注；指标 3 个；图表 每日工单量 + 售后成本按责任类型（卡头总额即售后成本）。右为管理员视角局部：没有售后成本卡，每日工单量不可点、没有「查看明细」（三张指标同样不可点）。导出同步生成后直接下载，记入审计（K5）。'
@@ -1056,11 +1087,14 @@ SPEC = {
            '责任类型为空的单列「未登记责任」排在最后、不可点；单数与 P13 合计行「合计 · N 单」同口径；点条进 P13（本月 + 该责任 + 店铺），「查看明细」不带责任；本月没有时卡头 $0.00 · 0 单。'
            '导出一个 xlsx：「指标」「每日工单量」与（有财务权限时）「售后成本按责任类型」三张表，没有财务权限时文件里没有任何成本字段。' % report_updated(),
     'K20': '刘洋视角，第一阶段外壳：亚马逊 SP-API（订单同步与 SQS 状态、订单回补 %d 天已完成）、Shopify Admin API（回补 %d 天 · 未开通 read_all_orders）、Gmail（3 个邮箱，收件与「已发送」）、163 企业邮箱（1 个邮箱，收件与「已发送」，D-28）、钉钉（同步延迟 · 最近同步 %s，超过 2 小时，只提醒管理员、不出全站横幅；通讯录每个整点全量对账一次、失败不重试，每次失败算一次：上次成功超过 2 小时为同步延迟，连续 3 次失败为连接异常，待办 05 · 10-06）；积加与易仓合为一张灰色虚线卡「第二阶段接入」，没有同步时间与测试连接；不显示 17TRACK。店铺表没有覆盖项列，进线邮箱下一行写用途与服务商，没有吸底保存栏。下方为卡头小样（已连接 · 同步延迟 · 连接异常 · 未连接 · 模拟数据）、店铺表状态列写法与钉钉卡第一阶段已连接时的说明行（没有钉钉内免登）；补充小样（待办 09，10-06 用户确认）：Gmail 卡同步延迟（每个延迟的邮箱一行，其余说明行照常）与连接异常（每个异常的邮箱一行原因与恢复指引、来信暂存、「重新检测」；第一阶段不发信、没有错误日志页）、钉钉卡连接异常（从没同步成功过写「通讯录尚未同步成功」）、几个邮箱同时异常（每个一行、次数为实际的连续失败次数，暂存说明只写一次，延迟行在后；协调者 10-06 决定），以及 Gmail、钉钉两张卡「测试连接」的结果浮层（测试连接不改状态，Gmail 测完立即同步一次）。卡片状态按各邮箱的同步记录：Gmail 卡取各邮箱中最差的状态、最近同步取各邮箱中最旧的一次。补充小样（待办 11、12，协调者 10-06 决定，套用 Gmail 已确认的写法、按店铺）：Shopify 与亚马逊卡同步延迟与连接异常、「测试连接」浮层、几个渠道同时异常时的横幅叠放（Gmail、亚马逊、Shopify）、连接异常与恢复的站内通知与 P27 写法；亚马逊卡另有「订单通知队列（SQS）」一行的四种写法（正常 · 积压 N / 积压 N 条 / 拉取失败 / 未连接），只影响这一行。补充小样（待办 13，协调者 10-06 决定）：订单回补行的四种写法（未开始 / 进行中 · 已回补 N 笔 / 已完成 / 未开通 read_all_orders），只汇总连接上的店铺、天数取最短的；该平台没有连接上的店铺、卡片连接异常时不显示，部分店铺未连接时照写；新加的店铺、改了平台、平台标识或数据来源的店铺回到未开始。补充小样（待办 34，D-28）：163 企业邮箱卡同步延迟与连接异常（写法同 Gmail 卡，恢复指引为检查客户端授权码与网易后台的 IMAP、客户端登录设置）、「测试连接」浮层、Gmail 与 163 企业邮箱同时异常的横幅叠放（Gmail、163 企业邮箱、亚马逊、Shopify）、连接异常与恢复的站内通知与 P27 写法。' % (BS.AMZ_BACKFILL_DAYS, SHOPIFY_BACKFILL_DAYS, BS.DINGTALK_LATE_SYNC),
-    'K21': '左侧 12 个意图（每项写发布版本，「未收到与异常」选中并标「草稿 v5 未发布」）；上方「发布版本 v4 · 09-08 周敏 · 草稿 v5（未发布）」与店铺下拉；中间四段说明，「何时给哪种方案」一段标「Forcome Direct 覆盖」；右栏结构化部分（只读，代码执行）与回归结果「v5 草稿：18 / 20 通过」，展开 1 条未通过样例（期望「先补发」，实际「先查件」）；「发布 v5」置灰，悬停「还有 2 条回归样例未通过，全部通过后才能发布」。每次发布记入审计，可查看历史版本与对比（D-21）。',
+    'K21': '左侧 12 个意图（每项写发布版本，「未收到与异常」选中并标「草稿 v5 未发布」）；上方「发布版本 v4 · 09-08 周敏 · 草稿 v5（未发布）」与店铺下拉；中间五段说明（适用与不适用、处理步骤、何时给哪种方案、3 版草稿如何区分、语气与禁忌），「何时给哪种方案」一段标「Forcome Direct 覆盖」；下接「正反例」（正例与反例各两条，写来信原文与判到哪个意图，可「从工单添加」，随说明发布并进回归样例，D-37）。右栏自上而下：✦ 本周修改建议（19-8，每周一 09:30 按坐席修改、拒绝原因与意图纠正起草，每条写改哪一段、改成什么、依据哪几张工单，逐条「采纳」写进草稿版本或「忽略」）；结构化部分（只读，代码执行，含「前置条件」一行）；回归结果「v5 草稿：18 / 20 通过」，展开 1 条未通过样例（期望「先补发」，实际「先查件」）；「发布 v5」置灰，悬停「还有 2 条回归样例未通过，全部通过后才能发布」。每次发布记入审计，可查看历史版本与对比（D-21）。',
     'K22': '首次回复时限：亚马逊 24 小时（自然小时，平台考核，锁定只读）；Shopify 与邮件内部目标 24 小时（1–72 的整数小时）+ 店铺覆盖表（继承 / 覆盖值，示例 forcome.mx 覆盖为 12 小时，data.SLA_OVERRIDES）。工作时间：周一至周五 09:00–18:00（北京时间），不扣节假日，1 个工作日 = 9 个工作小时，算例「周五 16:00 起 4 个工作小时 → 下周一 11:00」（R-CL-01、R-CL-02）。修改进吸底保存栏，记审计。工作时间由客服主管编辑（勾选工作日、填时段），从保存后到达的来信起按新工作时间算，已到达的不重算（v2.42，D-33 ⑨）。带设置外壳的整页（v2.42）。',
     'K23': '带设置外壳的整页（v2.42）。表格：标签 · 说明 · 近 30 天使用 · 状态 · 操作（data.TAG_LIBRARY 4 个）；「新增标签」右侧抽屉，名称不重复、说明必填，保存时校验；停用而不删除（已打在工单上的保留）；表下注「一张工单最多 5 个标签，坐席只能选用；报表可按标签筛选」。',
     'K25': 'P24 的三个右侧抽屉（宽 440，K8 同款）与停用对接人（v2.42，D-33 ⑥⑪）：「从钉钉添加生产厂成员」——生产厂、成员（只列钉钉通讯录里该厂部门的在职成员）、身份（对接人分配「生产厂对接人」角色；负责人不分配系统角色）；「编辑负责的 SKU」——搜索并勾选，勾选的 SKU 填成本（美元），一个 SKU 只能归属一家生产厂，重复时在该行下写出当前归属；「编辑来信邮箱」——逐行登记、可多个，用于识别生产厂来信；对接人行尾「更多 → 停用」：未完成的任务先转给同厂其他对接人，没有其他对接人时下拉置灰、「转交并停用」置灰并写原因。都记审计。',
     'K26': 'P18 异常卡「查看调用记录」的去向（v2.42，D-33 ⑧）：P26 系统状态上打开右侧抽屉「外部调用记录」（宽 560），已带该渠道（店铺邮箱另带该邮箱）与「只看失败」；筛选芯片可改渠道、时间（默认近 24 小时），「清除筛选」看全部调用；每条写时间（时分秒）· 接口 · 返回的错误 · 结果 · 耗时；不另做错误日志页。底图为 163 企业邮箱连接异常时的 P26：数据源行标「连接异常」，外部调用里 163 SMTP 发信有失败（data.CALL_LOG_DEMO、HEALTH）。',
+    'K27': '①采纳率旁的分布图标悬停看近 30 天修改的类别分布（改事实、改承诺、改语气、改动作、改语言，AI 归类，一封可归多类，16-2 过审）；②行尾「按店铺」展开，单个店铺可降回待审草稿（R-ST-05），熔断仍按意图全局判定；③打开自动发送（关 → 试运行 50%）二次确认，写明放开条件逐项与回归结果，记审计（17-6）；④试运行满 7 天、已发 ≥ 20 封、抽检需修改 ≤ 10% 且未熔断时行内提示「可升为全量」，客服主管点升档二次确认，系统不自动升档（17-1）；⑤熔断后行首红条、写「已熔断 · 时刻 · 需修改比例」，三态回到「关」；恢复要同时满足 R-SD-02（含熔断前样本）、回归重新连过 5 次、填写处置说明，从试运行 50% 重来（17-8）；⑥已放开的意图发布新版处理说明后自动发送暂停，回归连过 5 次后恢复原档位（R-SD-06）；⑦上线首日全部为「关」，采纳率「—」标样本不足，放开条件写「上线满 14 天后可放开」（10-8）；⑧关闭护栏开关二次确认并写明近 30 天的影响（17-5）。',
+    'K28': '右侧抽屉（宽 520）：主模型、备用模型（项目负责人确认境外上游前留空，写「未配置」）、思考开关（后台；界面触发的调用固定关思考）、输出上限（开思考时不低于 8,000）、时限（后台单次调用，界面一档只读）、提示词版本、模式版本；triage、draft、check 写 R-SD-06 提示：改动后已放开的意图自动发送暂停，回归重新连过 5 次才恢复。「确定」后进页面底部保存栏，统一保存并记审计（ADR 0012 修订 2026-12-04）。',
+    'K29': '①P16 筛选行加「意图」下拉（不加列，19-10），多选并写每个意图适用的条目数；②新建或编辑条目的抽屉：层、标题、正文、适用店铺、语言、渠道、有效期（政策规则必填，默认 1 年）、适用意图（默认全部意图）、负责人；③坐席只读，没有新建与待审核页签，沉淀走 P05「标记为 FAQ 候选」；售后负责人只能新建与编辑故障排查树（19-1）；④知识缺口「关联已有条目」选择器与「无需处理」（5 秒撤销）；⑤P05 已解决工单「更多 → 标记为 FAQ 候选」，✦ 起草问答与适用意图，坐席可改后提交，进「待审核」分给知识库负责人（19-9）；⑥上传素材抽屉：逐步写图文版图片与纯文字版一句，适用渠道与店铺，图文版缺图时报错（K11、R-CC）。上传文档与解析状态（原 K1）已去掉（19-3），上线前批量录入走部署子命令 import-knowledge（19-11）。',
     'K24': '带设置外壳的整页（v2.42）。表格：模板 · 用途（进展回复 / 通知；签名不再是一种模板，只在 P18 店铺抽屉维护，D-33 ②）· 语言 · 渠道 · 适用店铺 · 更新（data.TEMPLATES）；编辑用右侧抽屉（含适用店铺），正文支持变量（客户名、订单号、店铺名）；渠道含亚马逊时只允许纯文字，插入链接置灰并说明原因；进展回复模板不得含承诺、金额与具体时刻（R-SL-05），保存时检查，本例正文含「by Friday」报错。',
 }
 
@@ -1069,22 +1103,22 @@ def build():
     V = lambda t, spec, f, trig: variant(t, spec, f, W, trigger=trig)
     VW = lambda t, spec, f, trig: variant(t, spec, f, WW, trigger=trig)
     body = col(
-        grid(V('K1 文档解析', '上传中显示进度；解析中转圈；解析失败写明原因并可重试或删除；解析完成生成待审核条目。', k1(), '知识库负责人上传文档') +
-             V('K2 待审核沉淀为空', '页签计数为 0，空状态说明沉淀从哪里来，并给出知识缺口入口。', k2(), '没有坐席提交的 FAQ 候选'), 2, 32) +
+        grid(V('K2 待审核为空', '页签「待审核」计数为 0，空状态说明待审核收哪几类（FAQ 候选、✦ 缺口起草），并给出知识缺口入口（19-2，D-37）。', k2(), '没有分给自己的待审核条目') +
+             V('K28 模型编辑抽屉（v2.46，D-37）', SPEC['K28'], SAI.k28(), '管理员在 P25 点某个用途的「编辑」'), 2, 32) +
         grid(V('K3 报表加载中', '保留筛选与标题，指标与图表显示骨架；超过 10 秒转加载失败（设计规范第 9 节）。画面为报表页局部 1:1。', k3(), '打开报表或切换筛选，数据超过 300ms 未返回') +
              V('K4 报表无数据', '所选范围无数据时指标显示「—」，主区给出调整筛选与清除筛选。画面为报表页局部 1:1。', k4(), '筛选组合没有任何工单或售后单（AC-RP-03）'), 2, 32) +
         grid(V('K5 导出', SPEC['K5'], k5(), '报表、台账或审计日志点「导出」') +
              V('K6 设置保存', '修改后显示未保存计数与「保存修改」；成功浮层并记审计日志。断网时保留修改，黄色浮层说明「恢复后自动重试」，不要求用户手动重试；恢复后自动重试并用浮层提示结果（成功为中性灰「已自动重试并保存」，仍失败为红色并保留修改）。修改阈值需二次确认。', k6(), '在设置页修改后点「保存修改」；本例保存时网络断开，10:26 恢复'), 2, 32) +
         grid(V('K7 渠道断开', '全站顶部红色横幅（写法同 G4：「查看渠道状态」只对管理员显示，本图为管理员视角），几个渠道同时异常时各一条，从上到下 Gmail、163 企业邮箱、亚马逊、Shopify、积加、17TRACK；渠道卡转「连接异常」，按邮箱或店铺各一行原因与恢复指引（Gmail 为服务账号，检查全域委派范围与邮箱状态；163 企业邮箱检查客户端授权码与网易后台的 IMAP、SMTP 与客户端登录设置，D-28），完整版另写去向：店铺邮箱「回复进入待发队列，恢复后按提交顺序自动发出」，亚马逊与积加「已批准的…排队，恢复后按顺序执行」，17TRACK「物流轨迹暂停更新，恢复后自动补查」；卡底「重新检测」与「查看调用记录」（进 P26 外部调用记录，K26，D-33 ⑧）。本图为 Gmail、163 企业邮箱、亚马逊、积加、17TRACK 同时异常（17TRACK 另画同步延迟），下方为积加、17TRACK 连接异常与恢复的站内通知与 P27 写法，以及动作映射里积加适配器标「连接异常」的小样（v2.42，D-33 ⑪）。第一阶段形态见 K20 补充小样。', k7(), 'Gmail、163 企业邮箱、SP-API、Shopify、积加或 17TRACK 连续 3 次失败，或授权失效') +
              V('K8 新增店铺抽屉与校验', SPEC['K8'], k8(), '管理员在 P18 点「新增店铺」或行尾「编辑」并保存'), 2, 32) +
-        grid(V('K9 放开自动发送不可用', '两类禁用分开表达：暂不满足为黄色 + 进度（「采纳率 78% / 90%」「样本 38 / 50」），悬停写明差距，满足后开关自动可用（R-SD-02、AC-AI-11）；硬规则（含高风险动作、规则为转人工）为灰色 + 锁，不可放开。', k9(), '某意图近 30 天采纳率不高于 90% 或样本少于 50；或意图含高风险动作') +
+        grid(V('K9 放开自动发送不可用', '两类禁用分开表达：暂不满足为黄色 + 进度（「采纳率 78% / 90%」「样本 38 / 50」），自动发送三态（关 · 试运行 50% · 全量）整组置灰，悬停写明差距，满足后可选「试运行 50%」（R-SD-02、AC-AI-11，v2.46）；硬规则（含高风险动作、评价与反馈锁定为待审草稿）为灰色 + 锁，不可放开。', k9(), '某意图近 30 天采纳率不高于 90% 或样本少于 50；或意图含高风险动作') +
              V('K10 停用成员', SPEC['K10'], k10(), '管理员在 P20 成员行「更多」中点「停用」'), 2, 32) +
         grid(V('K11 素材库', '网格卡片，每项图文版与纯文字版成对显示，标注适用渠道与近 30 天引用次数；纯文字版按各自素材写完整英文步骤（步数与图文版一致）；上传素材后两版一起维护。', k11(), '知识库负责人打开「素材库」页签') +
-             V('K12 待审核沉淀', '左侧候选列表，右侧审核抽屉：来源工单、问题、答案、归入层与适用店铺；「通过」入库，「退回」原因必填（R-KB-03）。本例为未填原因点「退回」。', k12(), '坐席把已解决工单标记为 FAQ 候选'), 2, 32) +
-        grid(V('K13 知识缺口', '按问题聚类（与 P16 摘要卡同一口径），每簇写明出现次数、站点与语言，展开为问题、来源工单、原因（三类）、最近时间；操作为「✦ AI 起草条目」（草稿进入待审核，人审后生效）、关联已有条目或标记无需处理（R-KB-04、AC-AI-10）。', k13(), '转人工、拒绝原因为知识错误、置信度低于 60% 时自动加入；本例为已点「✦ AI 起草条目」后的第一簇') +
+             V('K12 待审核', '左侧待审核列表（每条带来源标签：FAQ 候选、✦ 缺口起草，按 R-KB-01 的分工分派，默认只看分给自己的），右侧审核抽屉：✦ 起草的正文与依据（来源工单或缺口簇）、归入层，以及语言、渠道、适用意图（✦ 预填）、适用店铺、负责人、有效期；「通过」或「改后通过」入库，「退回」原因必填（R-KB-03，v2.46，D-37）。本例为未填原因点「退回」。', k12(), '有分给自己的待审核条目：坐席标记的 FAQ 候选、系统自动起草的问答候选，或知识缺口的 ✦ 起草条目'), 2, 32) +
+        grid(V('K13 知识缺口', '按问题聚类（与 P16 摘要卡同一口径），每簇写明出现次数、站点与语言，展开为问题、来源工单、原因、最近时间；操作为「✦ AI 起草条目」（草稿进入待审核，人审后生效）、关联已有条目或标记无需处理（R-KB-04、AC-AI-10）。来源见 R-KB-04（v2.46，D-37）：无法识别意图、检查不通过且置信度极低、手动转人工选「AI 知识不足」、拒绝或抽检原因为知识错误、置信度低于 60%、修改归为改事实。', k13(), '上述来源自动加入，每周聚类；本例为已点「✦ AI 起草条目」后的第一簇') +
              V('K14 素材库选择器', 'P02 点「插入图片」弹出：按工单意图推荐素材，只能单选素材库图片；卡片标题单行省略，悬停看全名；本机文件不能直接插入（R-CC、E-22）。', k14(), '邮件工单草稿点「插入图片」'), 2, 32) +
         grid(V('K15 处理规则 · 风险信号页签', SPEC['K15'], k15(), '客服主管在 P19 切到「风险信号」页签') +
-             V('K16 处理规则 · 渠道内容能力页签', '两行渠道表：邮件可放素材库图片与白名单链接；亚马逊站内信只支持纯文字，插入按钮置灰并说明原因。下方为链接白名单（5 个域名，可删除），「添加域名」打开右侧抽屉（R-CC）。', k16(), '客服主管在 P19 切到「渠道内容能力」页签'), 2, 32) +
+             V('K16 处理规则 · 渠道内容能力页签', '两行渠道表：邮件可放素材库图片与白名单链接；亚马逊站内信只支持纯文字，插入按钮置灰并说明原因。下方为链接白名单（5 个域名，可删除），「添加域名」在行内输入，格式错误或重复时行内报错（R-CC）。下方为补充小样（v2.46，D-37）。', k16(), '客服主管在 P19 切到「渠道内容能力」页签'), 2, 32) +
         VW('K17 团队与权限 · 角色权限页签', SPEC['K17'], k17(), '管理员在 P20 切到「角色权限」页签') +
         VW('K18 审计日志的可见范围', SPEC['K18'], k18(), '非客服主管、非管理员打开 P27；或无财务权限的角色查看售后单记录') +
         VW('K19 第一阶段报表', SPEC['K19'], k19(), '第一阶段打开 P17') +
@@ -1094,10 +1128,12 @@ def build():
         VW('K23 标签库', SPEC['K23'], k23(), '客服主管打开设置「标签库」') +
         VW('K24 模板', SPEC['K24'], k24(), '客服主管打开设置「模板」') +
         VW('K25 工厂账号的抽屉与停用对接人', SPEC['K25'], k25(), '管理员在 P24 点「从钉钉添加生产厂成员」「编辑负责的 SKU」、来信邮箱旁「编辑」，或对接人行尾「更多 → 停用」') +
-        VW('K26 外部调用记录', SPEC['K26'], k26(), '管理员在 P18 异常卡点「查看调用记录」，或在 P26 外部调用卡点「查看调用记录」'),
+        VW('K26 外部调用记录', SPEC['K26'], k26(), '管理员在 P18 异常卡点「查看调用记录」，或在 P26 外部调用卡点「查看调用记录」') +
+        VW('K27 处理规则的补充（v2.46，D-37）', SPEC['K27'], SAI.k27(), '客服主管在 P19「发送方式与阈值」页签操作；①–⑧ 为不同时刻与不同意图') +
+        VW('K29 知识库的补充（v2.46，D-37）', SPEC['K29'], SAI.k29(), '知识库负责人赵倩在 P16 操作；③ 为坐席与售后负责人视角；⑤ 为坐席在 P05'),
         40)
     return board('知识库、报表、设置状态', '知识库上传与审核、素材库、沉淀审核、知识缺口、报表加载与导出、设置保存与校验、渠道断开、成员停用、设置页的非默认页签，'
-                 '审计日志可见范围、第一阶段报表与渠道卡，客服主管的 SLA、标签库、模板设置页，工厂账号的抽屉与外部调用记录（K1–K26）。演示时刻 %s。' % NOW_LABEL, body, 1920, 4400)
+                 '审计日志可见范围、第一阶段报表与渠道卡，客服主管的 SLA、标签库、模板设置页，工厂账号的抽屉与外部调用记录（K1–K26）；AI 部分的补齐：处理规则的补充、模型编辑抽屉、知识库的补充（K27 起，D-37）。演示时刻 %s。' % NOW_LABEL, body, 1920, 4400)
 
 
 if __name__ == '__main__':

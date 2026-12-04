@@ -28,41 +28,46 @@ def table_bg(cols, rows, template, row_bg=None, row_tones=None, py=8):
 
 
 def model_state(st):
-    """用途状态：正常 / 已切到备用（熔断）。"""
+    """用途状态：正常 / 已熔断（未配置备用时排队重试）/ 已切到备用。"""
     if st == '正常':
         return chip('正常', 'success', 11, dot=True)
     return chip(st, 'warning', 11, dot=True)
 
 
+THINK_NOTE = {'draft': '界面固定关', 'check': '界面固定关'}
+
+
 def p25_table():
-    cols = [('用途', 'left'), ('主模型', 'left'), ('备用模型', 'left'), ('推理强度', 'left'), ('时限', 'right'), ('提示词', 'left'),
+    cols = [('用途', 'left'), ('主模型', 'left'), ('备用模型', 'left'), ('思考', 'left'), ('时限', 'right'), ('提示词', 'left'),
             ('状态', 'left'), ('近 24h 调用', 'right'), ('失败率', 'right'), ('成本', 'right'), ('', 'right')]
     rows, bg, tones = [], {}, {}
     brk = MODEL_BREAKER_DEMO['use']
-    for i, (code, name, main, backup, effort, tmo, pv, st, calls, fail, cost) in enumerate(MODEL_USES):
+    for i, (code, name, main, backup, think, tmo, pv, st, calls, fail, cost) in enumerate(MODEL_USES):
         c, c2 = T['ink'], T['ink2']
         use = row(nowrap(name, 13, c, 600) + nowrap(code, 12, T['ink4']), 6)
-        main_html = nowrap(main, 13, c)
-        back_html = nowrap(backup, 13, c2)
+        main_html = ellipsis(main, 13, c)
+        back_html = nowrap(backup, 13, T['ink4'])
         if code == brk:
-            main_html = row(nowrap(main, 13, T['ink3']) + chip('熔断', 'danger', 11), 6)
-            back_html = row(nowrap(backup, 13, T['ink']) + chip('使用中', 'accent', 11), 6)
+            main_html = row(ellipsis(main, 13, T['ink3']) + chip('熔断', 'danger', 11), 6)
             bg[i], tones[i] = T['warn_bg'], 'warning'
+        th = col(nowrap(think, 13, c2) + (nowrap(THINK_NOTE[code], 11, T['ink4']) if code in THINK_NOTE else ''), 0)
         fail_c = T['warn'] if code == brk else c2
-        rows.append([use, main_html, back_html, nowrap(effort, 13, c2), nowrap(tmo, 13, c2), nowrap(pv, 13, c2),
+        rows.append([use, main_html, back_html, th, nowrap(tmo, 13, c2), nowrap(pv, 13, c2),
                      model_state(st), nowrap(calls, 13, c2), nowrap(fail, 13, fail_c, 600 if code == brk else 400), nowrap(cost, 13, c2), link('编辑', 12)])
-    return table_bg(cols, rows, '140px 160px minmax(0, 1fr) 56px 44px 44px 128px 64px 52px 52px 28px', bg, tones, py=8)
+    return table_bg(cols, rows, '136px minmax(0, 1fr) 72px 84px 44px 44px 120px 72px 52px 52px 28px', bg, tones, py=7)
 
 
 def p25():
     b = MODEL_BREAKER_DEMO
     u = USES[b['use']]
-    brk = banner('warning', '%s %s 主模型 %s 已熔断，%s 起切到备用 %s' % (u[1], u[0], u[2], b['at'], u[3]),
-                 '%s；%s 自动试探恢复，成功后切回主模型。熔断按「用途 × 模型」统计；渠道切换由 NewAPI 网关负责，模型切换在这里。' % (b['why'], b['probe']),
+    # 未配置备用时的熔断（ADR 0012 修订 2026-12-04）：后台排队重试，不切备用
+    brk = banner('warning', '%s %s 的主模型 %s 起熔断，未配置备用' % (u[1], u[0], b['at']),
+                 '%s；新的摘要先排队，%s 自动试探恢复，恢复后补生成，其他用途不受影响。熔断按「用途 × 模型」统计；渠道切换由 NewAPI 网关负责，模型切换在这里。' % (b['why'], b['probe']),
                  link('查看失败记录', 12, 'chev_r'))
     head = between(row(label('用途') + nowrap('%d 个' % len(MODEL_USES), 12, T['ink3']), 8),
-                   row(icon('edit', 13, T['ink4']) + nowrap('「编辑」打开右侧抽屉：主备模型、推理强度、输出上限、时限、提示词版本、模式版本', 12, T['ink4']), 4))
-    notes = col(row(icon('info', 14, T['ink4']) + muted('60 秒总时限只管分诊与草稿（E-03），其他用途各自时限；备用也失败时，同步用途走 E-03 降级。', 12), 6) +
+                   row(icon('edit', 13, T['ink4']) + nowrap('「编辑」打开右侧抽屉：主备模型、思考、输出上限、时限、提示词版本、模式版本（K28）', 12, T['ink4']), 4))
+    notes = col(row(icon('clock', 14, T['ink4']) + muted('时限分两档：后台按单次调用（%s）；界面上坐席在等的（%s）一律关思考、流式输出，超时提示坐席，不进重试。' % (MODEL_LIMITS_BG, MODEL_LIMITS_UI), 12), 6, 'flex-start') +
+                row(icon('refresh', 14, T['ink4']) + muted('后台调用失败：1 分钟后重试主模型；主模型熔断且已配置备用时改用备用（备用出的草稿一律待审）；都不可用时 5、15 分钟再试，仍不行或 SLA 剩余不足 2 小时标「AI 未处理」（E-03）。', 12), 6, 'flex-start') +
                 row(icon('lock', 14, T['ink4']) + muted('triage、draft、check 与意图相关：改动后须重新通过回归样例，才能用于自动发送（R-SD-06），抽屉内写明。', 12), 6), 6)
     inner = brk + col(head + p25_table(), 10) + notes
     return BS.spage('liuyang', '模型', '模型', '按用途配置主备模型，业务代码不写模型名；经 NewAPI 网关调用，渠道切换由网关负责，模型切换在这里。',
@@ -70,7 +75,7 @@ def p25():
 
 
 # ================================================================ P26 系统状态
-P26_H = 1040  # 模型熔断列出全部 10 个用途后的页面高度（D-36 去掉第三阶段灰显后由 4 行变 10 行）
+P26_H = 1080  # 模型熔断列出全部 11 个用途（含重排 rerank，ADR 0012 修订 2026-10-24）后的页面高度
 def minutes(t):
     """「6m」「40s」→ 分钟；「—」为 0。"""
     if t.endswith('m'):
@@ -128,9 +133,10 @@ def p26_models():
         hit = code == b['use']
         if hit:
             tones[i] = 'warning'
+        to = ('已切到 %s' % backup) if backup not in ('未配置', '—') else '未配置备用 · 排队重试'
         st = col('<div style="display: flex;">%s</div>' % chip('熔断 · %s 起' % b['at'], 'danger', 11, dot=True) +
-                 nowrap('已切到 %s · %s 试探恢复' % (backup, b['probe']), 11, T['ink3']), 2) if hit else '<div style="display: flex;">%s</div>' % chip('正常', 'success', 11, dot=True)
-        rows.append([row(nowrap(name, 13, T['ink'], 600) + nowrap(code, 12, T['ink4']), 6), nowrap(main, 13, T['ink2']), st,
+                 nowrap('%s · %s 试探恢复' % (to, b['probe']), 11, T['ink3']), 2) if hit else '<div style="display: flex;">%s</div>' % chip('正常', 'success', 11, dot=True)
+        rows.append([row(nowrap(name, 13, T['ink'], 600) + nowrap(code, 12, T['ink4']), 6), ellipsis(main, 13, T['ink2']), st,
                      nowrap('1' if hit else '0', 13, T['ink'] if hit else T['ink4'], 600 if hit else 400)])
     t = table([('用途', 'left'), ('主模型', 'left'), ('当前', 'left'), ('近 24h 切换', 'right')], rows, '150px 140px minmax(0, 1fr) 80px', dense=True, row_tones=tones)
     return block('模型熔断', '按用途 × 模型', t, link('去模型设置', 12, 'chev_r'))

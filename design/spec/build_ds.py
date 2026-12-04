@@ -505,9 +505,23 @@ _dt_card = card(nowrap('【Forcome Support】%d 条新通知' % len(REASSIGN_NOT
                 pad='14px 16px', gap=10, style='width: 400px; box-sizing: border-box;')
 g10_j = col(cap('⑩ 钉钉工作通知 · 卡片消息（D-29 ③）') + _dt_card +
             muted('5 分钟内的几条合成一条：标题行下逐条列出，底部「打开」。只有一条时点「打开」在钉钉内免登进入该对象；几条合成一条时进入主应用并自动展开铃铛面板（即 ⑨ 的面板）。第一阶段为文本消息，没有「打开」。', 12, 'width: 400px;'), 8)
+# ⑪–⑭ AI 类通知（票 20 · v2.46，D-37；11.4 对应各行）：示例取自各状态板的场景，时刻按各自画面（data.AI_NOTIFICATIONS）
+from data import AI_NOTIFICATIONS
+g10_k = col(cap('⑪ AI 类通知 · 周敏（客服主管）') + notif_list(AI_NOTIFICATIONS['zhoumin']) +
+            muted('自动发送熔断（站内 + 钉钉工作通知，同 K27 ⑤）与安全事故（发客服主管、售后负责人，站内 + 钉钉工作通知，带命中的原文片段，18-6）；'
+                  '其余只发站内：每天 09:30「今日待抽检 N 封」（I28）、抽检不足提醒补抽、定向抽检连续 3 封需修改（17-3）、意图满足放开条件或试运行可升全量（点进 P19 该行）；'
+                  '知识条目 7 天后过期发条目负责人（本例周敏负责「Q3 促销运费政策」）。', 12, 'width: 360px;'), 8)
+g10_l = col(cap('⑫ 知识库 · 赵倩（知识库负责人，审核人）') + notif_list(AI_NOTIFICATIONS['zhaoqian']) +
+            muted('待审核：每个审核人每天 09:30 一条汇总，写待审核条数与昨天新增，没有新增不发；知识缺口：每周一 09:30 给知识库负责人一条汇总，写本周新增缺口、聚成几类、已 ✦ 起草几条（19-13）。只发站内。', 12, 'width: 360px;') +
+            cap('⑬ 等外部提醒 · 陈晨（坐席，工单负责人）') + notif_list(AI_NOTIFICATIONS['chenchen']) +
+            muted('从进入「等外部」起每满 3 个工作日（按工作时间）提醒一次，直到离开「等外部」；写在等谁、已等几天。没有负责人时发客服主管；只发站内，不自动关闭（I24）。', 12, 'width: 360px;'), 8)
+g10_m = col(cap('⑭ AI 起草持续不可用 · 刘洋（管理员）') + notif_list(AI_NOTIFICATIONS['outage']) +
+            muted('主备都不可用（未配置备用时即主模型不可用）连续超过 10 分钟，发管理员与客服主管，站内 + 钉钉工作通知；同一次故障只发一次。恢复时只发站内，写补出了几张草稿（I4）。'
+                  '对象「P26 · 模型调用」只对管理员可点；客服主管收到的同一条对象为灰字，点一条只标为已读。', 12, 'width: 360px;'), 8)
 g10_more = ('<div style="width: 1792px; box-sizing: border-box; padding: 20px; background: %s; display: flex; flex-direction: column; gap: 24px;">'
-            '<div style="display: flex; gap: 24px; align-items: flex-start;">%s%s%s</div><div style="display: flex; gap: 24px; align-items: flex-start;">%s%s</div></div>') % (
-    T['canvas'], g10_f, g10_g, g10_h, g10_i, g10_j)
+            '<div style="display: flex; gap: 24px; align-items: flex-start;">%s%s%s</div><div style="display: flex; gap: 24px; align-items: flex-start;">%s%s</div>'
+            '<div style="display: flex; gap: 24px; align-items: flex-start;">%s%s%s</div></div>') % (
+    T['canvas'], g10_f, g10_g, g10_h, g10_i, g10_j, g10_k, g10_l, g10_m)
 
 g10_frame = '<div style="width: 1510px; box-sizing: border-box; padding: 20px; background: %s; display: flex; flex-direction: column; gap: 24px;"><div style="display: flex; gap: 24px; align-items: flex-start;">%s%s%s</div><div style="display: flex; gap: 24px; align-items: flex-start;">%s%s</div></div>' % (T['canvas'], g10_a, g10_b, g10_c, g10_d, g10_e)
 
@@ -607,8 +621,9 @@ gs_body = col(
             '「查看全部」跳到对应列表（工单号、订单号、客户 → P04，售后单号 → P07），筛选行带上可移除的芯片「搜索：<词>」，不另做搜索结果页（D-31 ③）。'
             '⑧ 工单类通知（11.4）：来信 SLA 已超时、重复联系 2 次升为紧急、关联售后单需要回复客户、回复发送失败且自动重试用尽；写法同 ①，对象为工单号。'
             '⑨ 工单待改派（v2.42，D-33 ③）：成员钉钉离职、自动停用后，按店铺各发一条给店铺范围内的在职客服主管，说明末尾写一并转交的审批单与清单，点进 P04「未分配」。'
-            '⑩ 钉钉工作通知为卡片消息（D-29 ③）：几条合成一条时点「打开」进入主应用并自动展开铃铛面板。',
-            g10_more, 1792, trigger='点顶栏「店铺」；在顶栏搜索框输入；工单类事件发生（⑧ 为 13:15 的画面，同 I9）；成员钉钉离职、自动停用（⑨ ⑩，10:12）。') +
+            '⑩ 钉钉工作通知为卡片消息（D-29 ③）：几条合成一条时点「打开」进入主应用并自动展开铃铛面板。'
+            '⑪–⑭ AI 类通知（v2.46，D-37）：自动发送熔断、安全事故、待抽检与补抽、定向抽检、满足放开条件、知识条目过期；知识库待审核与知识缺口汇总；等外部满 3 个工作日提醒；AI 起草持续不可用与恢复。写法同 ①。',
+            g10_more, 1792, trigger='点顶栏「店铺」；在顶栏搜索框输入；工单类事件发生（⑧ 为 13:15 的画面，同 I9）；成员钉钉离职、自动停用（⑨ ⑩，10:12）；AI 类事件发生（⑪–⑭，场景分别同 K27 ⑤、I28、K2、K26、I24、I4）。') +
     grid(variant('G11 登录', '居中卡片：产品名、「用钉钉扫码登录」二维码（2 分钟过期，过期后二维码上加蒙层与「刷新」），下方说明「成员与部门来自钉钉通讯录，由管理员在本系统分配角色后才能进入」。在钉钉内打开时免登（第二阶段）。会话 7 天无操作过期（G12）。', g11_frame, 880,
                  trigger='未登录或会话过期后访问任意页面。') +
          variant('G12 登录被拒', '同一张登录卡片换成被拒说明，三种：未分配角色、账号已停用、会话过期（「重新扫码登录」）。第一阶段不分配「生产厂对接人」角色，已分配者扫码后看到「工厂工作台第二阶段上线，目前无法进入」（4.1）。', g12_frame, 880,

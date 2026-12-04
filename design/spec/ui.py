@@ -724,7 +724,7 @@ def tooltip(t):
 
 def menu(items, width=200):
     """下拉菜单（shadcn DropdownMenu）。items: [(文字, icon或None, 'danger'|None|'muted'|'active')]，'-' 为分隔线。
-    第四项可选：置灰项的悬停原因（'muted' 时写进 title，鼠标为禁用样式）。'active'：子菜单展开中的项（浅底高亮，右侧箭头）。"""
+    第四项可选：置灰项的悬停原因（'muted' 时写进 title，鼠标为禁用样式）。'active'：子菜单展开中的项（浅底高亮，右侧箭头）；'hover'：鼠标所在的项（浅底高亮，无箭头）。"""
     out = ''
     for it in items:
         if it == '-':
@@ -732,11 +732,12 @@ def menu(items, width=200):
             continue
         t, ic, tone = it[:3]
         why = it[3] if len(it) > 3 else None
-        c = {'danger': T['bad'], 'muted': T['ink4'], 'active': T['ink']}.get(tone, T['ink2'])
+        c = {'danger': T['bad'], 'muted': T['ink4'], 'active': T['ink'], 'hover': T['ink']}.get(tone, T['ink2'])
         tip = ' title="%s"' % why if why else ''
         cur = ' cursor: not-allowed;' if why else ''
-        if tone == 'active':
+        if tone in ('active', 'hover'):
             cur += ' background: %s;' % T['subtle']
+        if tone == 'active':
             t = '<span style="flex: 1;">%s</span>%s' % (t, icon('chev_r', 14, T['ink4']))
         out += '<div%s style="display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; font-size: 13px; color: %s;%s">%s%s</div>' % (tip, c, cur, icon(ic, 15, c) if ic else '', t)
     return '<div style="width: %dpx; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s; padding: 5px;">%s</div>' % (width, T['line'], SHADOW_MD, out)

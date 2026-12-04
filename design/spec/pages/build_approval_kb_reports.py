@@ -228,9 +228,10 @@ def cat_nav(items, active):
     return out
 
 
-# 待审核沉淀取 data.KB_REVIEW；知识缺口聚类取 data.KB_GAP_CLUSTERS（与 StatesAdmin K12、K13 一致）
+# 待审核取 data.KB_REVIEW（19-2）；知识缺口聚类取 data.KB_GAP_CLUSTERS（与 StatesAdmin K12、K13 一致）
 GAP_CLUSTERS = KB_GAP_CLUSTERS
-GAP_TONE = {'置信度低于 60%': 'warning', '拒绝原因：知识错误': 'danger', '转人工': 'neutral'}
+GAP_TONE = {'置信度低于 60%': 'warning', '拒绝原因：知识错误': 'danger', '抽检原因：知识错误': 'danger', '转人工': 'neutral', '转人工 · AI 知识不足': 'neutral',
+            '转人工 · 无法识别意图': 'neutral', '修改归为改事实': 'neutral'}
 
 
 def kb_pagination(total_text, page=1, pages=14):
@@ -238,16 +239,21 @@ def kb_pagination(total_text, page=1, pages=14):
                                           btn('下一页', 'secondary', 'sm'), 8))
 
 
+def review_tag(tag):
+    """待审核的来源标签（19-2）：FAQ 候选为中性，✦ 起草的为 AI 色。"""
+    return chip(tag.replace('✦ ', ''), 'accent', 10, 'spark') if tag.startswith('✦') else chip(tag, 'neutral', 10)
+
+
 def kb_summary_cards():
-    rv = ''.join('<div style="display: flex; align-items: center; gap: 8px; min-width: 0px;"><div style="flex: 1; min-width: 0px;">%s</div>%s%s</div>' % (
-        ellipsis(q, 12, T['ink'], 500), nowrap(src, 12, T['accent'], 600), nowrap(who.split(' · ')[0], 12, T['ink3'])) for q, src, who in KB_REVIEW)
-    review = card(col(rv, 8), title=row(text('待审核沉淀', 13, T['ink'], 700) + badge_count(len(KB_REVIEW), 'accent'), 6), extra=link('去审核', 12, 'chev_r'),
+    rv = ''.join('<div style="display: flex; align-items: center; gap: 8px; min-width: 0px;"><div style="flex: 1; min-width: 0px;">%s</div>%s</div>' % (
+        ellipsis(q, 12, T['ink'], 500), review_tag(tag)) for q, tag, ref, who in KB_REVIEW)
+    review = card(col(rv, 8), title=row(text('待审核', 13, T['ink'], 700) + badge_count(len(KB_REVIEW), 'accent') + nowrap('分给我的', 12, T['ink4']), 6), extra=link('去审核', 12, 'chev_r'),
                   pad='12px 14px', gap=8, style='min-width: 0px;')
     gl = ''
     for name, site, lang, qs in GAP_CLUSTERS:
         gl += '<div style="display: flex; align-items: center; gap: 8px; min-width: 0px;"><div style="flex: 1; min-width: 0px; display: flex; align-items: center; gap: 6px;">%s%s%s</div>%s</div>' % (
             ellipsis(name, 12, T['ink'], 600), nowrap('×%d' % len(qs), 12, T['ink2'], 700), nowrap('%s · %s' % (site, lang), 11, T['ink4']),
-            btn('✦ AI 起草条目', 'accent_outline', 'sm'))
+            chip('已起草 · 待审核', 'accent', 10, 'spark') if name in KB_GAP_DRAFTED else btn('✦ AI 起草条目', 'accent_outline', 'sm'))
     n = sum(len(c[3]) for c in GAP_CLUSTERS)
     gaps = card(col(gl, 6) + muted('AI 起草的条目进入待审核，你确认后才生效。', 11),
                 title=row(text('知识缺口', 13, T['ink'], 700) + badge_count(n, 'accent') + nowrap('按问题聚成 %d 类' % len(GAP_CLUSTERS), 12, T['ink4']), 6),
@@ -257,8 +263,9 @@ def kb_summary_cards():
 
 def p16():
     total_n = sum(KB_COUNTS[k] for k in ('产品事实表', '政策规则', '故障排查树', '模板与素材', '沉淀问答'))
-    tabs_html = tabs([('条目', None), ('素材库', None), ('待审核沉淀', KB_COUNTS['待审核沉淀']), ('知识缺口', KB_COUNTS['知识缺口'])], '条目')
-    head = page_head('知识库', '四层知识与沉淀问答，按店铺、语言、渠道生效', btn('上传文档', 'secondary', 'md', 'upload') + btn('新建条目', 'primary', 'md', 'plus'), tabs_html)
+    tabs_html = tabs([('条目', None), ('素材库', None), ('待审核', KB_COUNTS['待审核']), ('知识缺口', KB_COUNTS['知识缺口'])], '条目')
+    # 19-3（D-37）：去掉「上传文档」，只留「新建条目」；上线前批量录入走部署子命令 import-knowledge（19-11）
+    head = page_head('知识库', '四层知识与沉淀问答，按店铺、语言、渠道与意图生效', btn('新建条目', 'primary', 'md', 'plus'), tabs_html)
     nav = col(label('分类', 'padding: 0px 10px;') + cat_nav([('全部', total_n, 'book'), ('产品事实表', KB_COUNTS['产品事实表'], 'file'), ('政策规则', KB_COUNTS['政策规则'], 'shield'),
                                                          ('故障排查树', KB_COUNTS['故障排查树'], 'merge'), ('模板与素材', KB_COUNTS['模板与素材'], 'image'), ('沉淀问答', KB_COUNTS['沉淀问答'], 'message')], '全部'), 2) + \
         col(label('有效期', 'padding: 0px 10px;') + cat_nav([('即将过期', 1, 'clock'), ('已过期', 0, 'x_c')], None), 2)
@@ -271,7 +278,7 @@ def p16():
                      nowrap(owner, 12, T['ink2']), exp_html, nowrap(str(hits), 13, T['ink']), kb_state(st)])
     cols = [('标题', 'left'), ('层', 'left'), ('适用店铺', 'left'), ('语言', 'left'), ('渠道', 'left'), ('负责人', 'left'), ('有效期', 'left'), ('30 天命中', 'right'), ('状态', 'left')]
     tbl = mtable(cols, rows, 'minmax(0, 1fr) 78px 128px 40px 44px 38px 72px 52px 70px', selected={0}, py=10)
-    filt = between(search_box('搜索标题、正文', '220px', shortcut=False), row(filter_chip('店铺') + filter_chip('语言') + filter_chip('渠道') + filter_chip('状态'), 6))
+    filt = between(search_box('搜索标题、正文', '220px', shortcut=False), row(filter_chip('店铺') + filter_chip('语言') + filter_chip('渠道') + filter_chip('意图') + filter_chip('状态'), 6))
     exp = banner('warning', '1 条知识将在 7 天内过期', 'Q3 促销运费政策 2026-09-15 到期，已提醒负责人周敏。过期后不参与 AI 检索。',
                  row(btn('续期', 'secondary', 'sm', 'calendar') + btn('停用', 'danger_outline', 'sm'), 6))
     main = '<div style="flex: 1; min-width: 0px; padding: 14px 20px; display: flex; flex-direction: column; gap: 12px;">%s%s%s%s%s</div>' % (
@@ -289,7 +296,8 @@ def p16():
     prev = col(
         col(row(cat(k0[1]) + kb_state(k0[8]), 6) + text(k0[0], 16, T['ink'], 700) + muted('负责人 %s · 更新于 08-28 · 版本 3' % k0[5], 12), 6) +
         divider() + col(label('正文摘要') + summ, 8) + divider() +
-        col(label('适用范围') + kv('店铺', k0[2]) + kv('语言', k0[3]) + kv('渠道', k0[4]) + kv('有效期', k0[6]) + kv('近 30 天命中', '%d 次' % k0[7]), 6) + divider() +
+        col(label('适用范围') + kv('店铺', k0[2]) + kv('语言', k0[3]) + kv('渠道', k0[4]) + kv('意图', '、'.join(KB_INTENTS.get(k0[0], ['全部意图']))) +
+            kv('有效期', k0[6]) + kv('近 30 天命中', '%d 次' % k0[7]), 6) + divider() +
         col(label('引用它的最近工单') + refs, 8) +
         row(btn('编辑', 'secondary', 'sm', 'edit') + btn('停用', 'danger_outline', 'sm') + spacer() + link('查看全文', 12, 'chev_r'), 8), 14)
     prev_panel = '<div style="width: 336px; flex-shrink: 0; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 16px; box-shadow: 0 1px 2px rgba(16,20,35,0.04); overflow: hidden; margin: 10px 24px 14px 0px; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px;">%s</div>' % (T['line'], prev)
@@ -309,8 +317,8 @@ def drill_tip(title, lines, target):
         T['ink'], SHADOW_MD, title, body, target)
 
 
-def stacked_columns(data, h=150, ymax=60, step=20, colors=(T['amazon'], T['shopify']), hover=None, tip=''):
-    """每日工单量：纵向堆叠柱（2px 表面间隔、4px 圆角顶端、顶端直标合计）。hover：悬停柱下标，tip 显示在其左侧。"""
+def stacked_columns(data, h=150, ymax=60, step=20, colors=(T['amazon'], T['shopify']), hover=None, tip='', drop=40):
+    """每日工单量：纵向堆叠柱（2px 表面间隔、4px 圆角顶端、顶端直标合计）。hover：悬停柱下标，tip 显示在其左侧；drop：提示底边低于柱顶的距离（卡片窄时加大，免得盖住图例）。"""
     grid_ = ''
     for v in range(0, ymax + 1, step):
         y = h - v * h / ymax
@@ -321,7 +329,7 @@ def stacked_columns(data, h=150, ymax=60, step=20, colors=(T['amazon'], T['shopi
         ha, hb = a * h / ymax, b * h / ymax
         on = i == hover
         band = '<div style="position: absolute; left: 0px; right: 0px; top: 0px; bottom: 0px; background: %s; border-radius: 6px;"></div>' % T['accent_bg'] if on else ''
-        tp = '<div style="position: absolute; right: calc(50%% + 22px); bottom: %.1fpx; z-index: 2;">%s</div>' % (ha + hb - 40, tip) if on else ''
+        tp = '<div style="position: absolute; right: calc(50%% + 22px); bottom: %.1fpx; z-index: 2;">%s</div>' % (ha + hb - drop, tip) if on else ''
         bars += ('<div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: %dpx; position: relative;">%s'
                  '<div style="position: relative; font-size: 11px; font-weight: 600; color: %s; margin-bottom: 4px; font-variant-numeric: tabular-nums;">%d</div>'
                  '<div style="position: relative; width: 28px; height: %.1fpx; background: %s; border-radius: 4px 4px 0px 0px; margin-bottom: 2px;"></div>'
@@ -374,7 +382,7 @@ def p17():
     # 下钻到 P04 带与指标同口径的条件：新建或重开日期 + 来源客户（P04 以「来自报表」芯片显示，I16）
     tip_d = drill_tip('09-10 · %d 单' % (d10[1] + d10[2]), ['亚马逊 %d · Shopify 与邮件 %d' % (d10[1], d10[2])], 'P04 工单（%s）' % P1_DRILL['label'])
     daily = chart_card('每日工单量', '按渠道堆叠 · 近 7 天 · 点柱下钻', legend([('亚马逊', T['amazon']), ('Shopify 与邮件', T['shopify'])]) +
-                       stacked_columns(R['daily'], 184, 80, 20, hover=R['daily'].index(d10), tip=tip_d))
+                       stacked_columns(R['daily'], 184, 80, 20, hover=R['daily'].index(d10), tip=tip_d, drop=96))
     ic = intent_counts(R['tickets_week'], R['intents'])
     by_pct = {p: ic[n] for n, p in R['intents']}  # 示例百分比各不相同，可按百分比取单数
     fmt_i = lambda v: '%d%% · <span style="font-weight: 400; color: %s;">%d 单</span>' % (v, T['ink3'], by_pct[v])
@@ -403,7 +411,16 @@ def p17():
     fac = chart_card('工厂承担与结算进度', '生产厂 FQD、FZJ · 点分段下钻 → P14', tag=lock_tag(), body=
                      row(text(money(conf), 20, T['ink'], 700) + muted('工厂承担 · 已确认 %d 单（比例已确认，进入本月批次）' % (sc['settled'] + sc['pending']), 12), 8, 'baseline') + bar + rows_ + und +
                      '<div style="display: flex; gap: 16px; border-top: 1px solid %s; padding-top: 8px; font-size: 12px; color: %s;">%s</div>' % (T['line2'], T['ink3'], per('FQD') + per('FZJ')))
-    charts = grid(daily + intents, template='minmax(0, 1.25fr) minmax(0, 1fr)', gap=14) + grid(cost + fac, template='minmax(0, 1fr) minmax(0, 1fr)', gap=14)
+    # 16-11（D-37）：拒绝与转人工原因，近 7 天按原因计数，拒绝与转人工分两组，点条下钻 P04（带「来自报表」芯片）
+    fmt_n = lambda v: '%d 封' % v
+    rj, ho = R['reject_reasons'], R['handoff_reasons']
+    # 每组只画前 4 条，其余在组头右侧写「另有 …」，组头合计含全部
+    grp = lambda t, items: between(row(nowrap(t, 12, T['ink2'], 600) + nowrap('%d 封' % sum(v for _, v in items), 12, T['ink4']), 6),
+                                   nowrap('另有' + '、'.join('%s %d 封' % (k, v) for k, v in items[4:]), 11, T['ink4']) if items[4:] else '')
+    reasons = chart_card('拒绝与转人工原因', '近 7 天 · 点条下钻 → P04',
+                         col(grp('拒绝草稿', rj) + hbars(rj[:4], fmt_n, 8, T['accent'], 120, 8, 6, 40), 6) +
+                         col(grp('转人工', ho) + hbars(ho[:4], fmt_n, 15, T['accent'], 120, 8, 6, 40), 6))
+    charts = grid(daily + intents + reasons, template='minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 0.9fr)', gap=14) + grid(cost + fac, template='minmax(0, 1fr) minmax(0, 1fr)', gap=14)
     return app('zhoumin', '报表', ['报表', '概览'], head + content(filt + kpis + charts, '14px 24px', 12))
 
 
