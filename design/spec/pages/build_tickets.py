@@ -61,9 +61,9 @@ def customer_cell(t):
 
 
 def sla_cell(t):
-    """SLA 剩余列：等外部时写「在等：在等谁」（该列原本只写「已回复」，D-32 ⑤），其余同前。"""
+    """SLA 剩余列：等外部时写「在等：在等谁 · 已等 N 天」（该列原本只写「已回复」，D-32 ⑤；已等天数按自然日，票 20 D-37），其余同前。"""
     if t.get('waiting'):
-        return nowrap('在等：%s' % t['waiting'], 12, T['ink3'])
+        return nowrap('在等：%s · 已等 %d 天' % (t['waiting'], t.get('waited_days', 0)), 12, T['ink3'])
     v = t['sla_left'] + (' · 内部' if t.get('sla_kind') and t['sla_level'] != 'none' else '')
     return sla(v, t['sla_level'])
 
@@ -82,14 +82,16 @@ LOAD = owner_load()
 
 
 def assign_hint(t):
-    """未分配工单的行下建议条：✦ 推荐负责人（依据：意图与负载）· 主管点「分配」才生效。"""
+    """未分配工单的行下建议条：✦ 推荐负责人 · 主管点「分配」才生效。
+    规则推荐、不调模型（18-4，D-37）：候选为有该店铺数据范围、未停用的坐席；先推该客户近 30 天上一张工单的负责人，
+    没有就推当前未结工单最少的人；不看意图（不设坐席技能配置）。本例 Emily Chen 近 30 天没有上一张工单，按负载推。"""
     who_ = min(LOAD, key=LOAD.get)
-    loads = ' / '.join('%s %d 张' % (k, v) for k, v in sorted(LOAD.items(), key=lambda x: x[1]))
+    others = ' / '.join('%s %d 张' % (k, v) for k, v in sorted(LOAD.items(), key=lambda x: x[1]) if k != who_)
     return ('<div style="display: flex; align-items: center; gap: 10px; padding: 6px 16px 6px 44px; background: %s; border-bottom: 1px solid %s; font-size: 12px; color: %s;">'
             '<span style="color: %s; font-weight: 700;">✦</span><span style="white-space: nowrap;">推荐负责人 <b style="color: %s;">%s</b></span>'
-            '<span style="color: %s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0px;">依据：意图「%s」两位坐席均可处理，按当前负载 %s · %s 生成</span>'
+            '<span style="color: %s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0px;">依据：该客户近 30 天没有上一张工单；%s 负载 %d 张，组内最低（%s）· %s 生成</span>'
             '<div style="flex: 1;"></div>%s%s</div>') % (
-        T['subtle'], T['line2'], T['ink2'], T['accent'], T['ink'], who_, T['ink4'], t['intent'], loads, NOW[5:],
+        T['subtle'], T['line2'], T['ink2'], T['accent'], T['ink'], who_, T['ink4'], who_, LOAD[who_], others, NOW[5:],
         btn('分配给%s' % who_, 'accent_outline', 'sm', 'check'), btn('选其他人', 'ghost', 'sm'))
 
 
@@ -124,19 +126,21 @@ def ticket_table(nos, selected_nos=(), bars=None, hints=True):
 
 
 def quick_views(active='全部'):
-    """快捷视图：全部 · 我的 · 未分配 · 2 小时内到期（计数按 data 实时算）。"""
+    """快捷视图：全部 · 我的 · 未分配 · 2 小时内到期（计数按 data 实时算）；客服主管另有「待抽检 N」（17-2，I28 ③）与「已归档来信 N」（I33 ②，v2.46）。"""
     mine = sum(1 for t in TICKETS if t['owner'] == '周敏' and t['status'] not in ('已解决',) + CLOSED)
     un = sum(1 for t in TICKETS if t['owner'] == '未分配')
-    return seg(['全部 %d' % len(TICKETS), '我的 %d' % mine, '未分配 %d' % un, '2 小时内到期 %d' % TC['due2h']], '全部 %d' % len(TICKETS), 'sm')
+    return seg(['全部 %d' % len(TICKETS), '我的 %d' % mine, '未分配 %d' % un, '2 小时内到期 %d' % TC['due2h'],
+                '待抽检 %d' % AUTO_SEND_DEMO['pending'], '已归档来信 %d' % len(ARCHIVED_MAIL)], '全部 %d' % len(TICKETS), 'sm')
 
 
 def ticket_filters(active=None):
     """筛选行：加回站点、来源（票 06 ②）；排序同第一阶段只在表头（SLA 剩余、最近来信），条件与排序写在地址栏，不另设排序下拉。"""
     active = active or {}
-    names = [('状态', None), ('渠道', None), ('店铺', None), ('站点', None), ('来源', None), ('意图', None), ('情绪', None), ('标签', None), ('负责人', None),
+    names = [('状态', None), ('渠道', None), ('店铺', None), ('站点', None), ('来源', None), ('意图', None), ('情绪', None), ('风险信号', None), ('标签', None), ('负责人', None),
              ('最近来信', '近 30 天')]
     left = ''.join(filter_chip(n, active.get(n, v), n in active or (v is not None)) for n, v in names) + filter_chip('未归属店铺')
-    return row(quick_views() + divider(True, 20) + left, 6, wrap=True)
+    # v2.46：快捷视图加「待抽检」「已归档来信」、筛选加「风险信号」后放不进一行，间距取刻度 4、去掉分隔线（分段控件自带浅灰轨道，已能区分）
+    return row(quick_views() + left, 4, wrap=True)
 
 
 def ticket_metrics(active=None):

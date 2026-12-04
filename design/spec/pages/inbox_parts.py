@@ -209,16 +209,18 @@ def promise(t):
 EDIT_HINT = '点击正文即可编辑，失焦后重新检查'
 
 
-def body_box(inner, st='default', gap=6, pad='10px 14px', hint=None, corner=''):
-    """草稿正文区。点正文即进入编辑（不再有「修改」按钮）：hint 为右上角淡提示；corner 放右下角（如承诺图例）。"""
+def body_box(inner, st='default', gap=6, pad='10px 14px', hint=None, corner='', view=None):
+    """草稿正文区。点正文即进入编辑（不再有「修改」按钮）：hint 为右上角淡提示；corner 放右下角（如承诺图例）；
+    view 为右上角「并排 / 原文 / 译文」切换（与来信卡同一控件，只读对照，票 20 D-37）。"""
     bd = {'default': T['line'], 'focus': T['accent'], 'readonly': T['line'], 'stale': T['line']}[st]
     bg = T['subtle'] if st in ('readonly', 'stale') else '#ffffff'
     ring = ' box-shadow: 0 0 0 3px rgba(79,70,229,0.14);' if st == 'focus' else ''
     color = T['ink3'] if st == 'stale' else T['ink']
     h = ''
-    if hint:
-        h = '<div style="position: absolute; top: 8px; right: 10px; display: flex; align-items: center; gap: 4px; font-size: 11px; color: %s; white-space: nowrap;">%s%s</div>' % (
-            T['ink4'], icon('edit', 12, T['ink4']), hint)
+    if hint or view:
+        hh = '<div style="display: flex; align-items: center; gap: 4px;">%s%s</div>' % (icon('edit', 12, T['ink4']), hint) if hint else ''
+        h = '<div style="position: absolute; top: %dpx; right: %dpx; display: flex; align-items: center; gap: 10px; font-size: 11px; color: %s; white-space: nowrap;">%s%s</div>' % (
+            4 if view else 8, 6 if view else 10, T['ink4'], hh, view or '')
     c = '<div style="position: absolute; right: 10px; bottom: 8px;">%s</div>' % corner if corner else ''
     return '<div style="position: relative; border: 1px solid %s; border-radius: 8px; background: %s; padding: %s; font-size: 13px; line-height: 1.6; color: %s; display: flex; flex-direction: column; gap: %dpx; cursor: text;%s">%s%s%s</div>' % (
         bd, bg, pad, color, gap, ring, h, inner, c)
@@ -238,6 +240,25 @@ def ver_tabs(items, active, right='', keys=True):
         row('<div style="display: inline-flex; align-items: center; gap: 2px; background: %s; border-radius: 8px; padding: 3px;">%s</div>' % (T['track'], out) + k, 10), right)
 
 
+AI_ASK_PH = '想让 AI 怎么写（可不填）'
+AI_ASK_TIP = '填了出 1 版，不填出 1–3 版；生成的草稿一律待审，审阅后才能发'
+HUAN_TIP = '可写一句中文要求，如「语气再软一点」「别承诺到货日期」；不填就直接换一版。带要求出的版本发出时记「修改后」'
+
+
+def ai_ask(btn_html, value=None, disabled=None, ph=AI_ASK_PH, tip=AI_ASK_TIP, width=None):
+    """✦ + 一句可选的中文指令 + 按钮（16-6「让 AI 起草」与「换一版」共用的部件，票 20 D-37）。不填直接点按钮，步数与原来相同。
+    width：输入框定宽（版本页签右侧用）；不给时撑满。"""
+    st = 'disabled' if disabled else ('focus' if value else 'default')
+    inp = '<div style="%s">%s</div>' % ('width: %dpx; flex-shrink: 0;' % width if width else 'flex: 1; min-width: 0px;', input_box(value, ph, st=st, h=28))
+    return '<div title="%s" style="display: flex; align-items: center; gap: 6px; min-width: 0px;%s">%s%s%s</div>' % (
+        tip, '' if width else ' flex: 1;', '<span style="color: %s; font-weight: 700; font-size: 13px; flex-shrink: 0;">✦</span>' % T['accent'], inp, btn_html)
+
+
+def huan(value=None, disabled=None, width=236):
+    """版本页签右侧：✦ 可选指令 +「换一版」（16-6 订正，票 20）。disabled：置灰原因（悬停说明）。"""
+    return ai_ask(btn('换一版', 'ghost', 'sm', 'refresh', disabled=bool(disabled), reason=disabled), value, disabled, '想让 AI 怎么改（可不填）', HUAN_TIP, width)
+
+
 def ai_reason(t, basis=None):
     """版本页签下的 AI 推荐理由（✦）：一行，写理由与依据。"""
     b = '<span style="color: %s;"> · 依据 %s</span>' % (T['ink4'], basis) if basis else ''
@@ -245,20 +266,24 @@ def ai_reason(t, basis=None):
         T['ink2'], T['accent'], T['accent_ink'], t, b)
 
 
-def conf(pct, why):
-    """置信度 + ⓘ（悬停说明依据齐全度与同类历史采纳率）。"""
-    return '置信度 <b style="color: %s;">%s</b><span title="%s" style="display: inline-flex; vertical-align: -2px; margin-left: 3px; cursor: help;">%s</span>' % (
-        T['ink2'], pct, why, icon('info', 13, T['ink4']))
+def todo_mark(t):
+    """草稿正文里「会做」的动作声明，对应下方「发出后要做的事」一行（不需审批，票 20 D-37）：浅灰底 + 灰色虚线下划线，悬停联动高亮那一行。"""
+    return '<span style="background: %s; border-bottom: 1.5px dashed %s; padding: 0px 1px;">%s</span>' % (T['track'], T['ink4'], t)
 
 
-def promise_legend(note='悬停联动高亮审批卡'):
-    """承诺高亮图例：与正文承诺内容同样式的小样 + 说明。"""
+def promise_legend(note='悬停联动高亮审批卡', todo=False):
+    """承诺高亮图例：与正文承诺内容同样式的小样 + 说明。todo=True 另列「发出后要做的事」的小样（票 20 D-37）。"""
     sw = '<span style="display: inline-block; width: 16px; height: 9px; background: %s; border-bottom: 1.5px dashed %s;"></span>' % (T['warn_bg'], T['warn_solid'])
     n = '<span style="color: %s;"> · %s</span>' % (T['ink4'], note) if note else ''
+    if todo:
+        sw2 = '<span style="display: inline-block; width: 16px; height: 9px; background: %s; border-bottom: 1.5px dashed %s;"></span>' % (T['track'], T['ink4'])
+        return '<div style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: %s; white-space: nowrap;">%s需审批%s发出后要做%s</div>' % (
+            T['ink3'], sw, '<span style="width: 4px;"></span>' + sw2, n)
     return '<div style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: %s; white-space: nowrap;">%s承诺内容 · 需审批%s</div>' % (T['ink3'], sw, n)
 
 
 AUTO_NEXT = '提交后自动打开下一张 · 可在个人设置关闭'
+SUBMIT_NOTE = '5 秒内可撤销 · 随后自动打开下一张'
 
 
 def act_foot(primary, handoff=True, extra='', right=None, note=AUTO_NEXT):
@@ -271,8 +296,9 @@ def act_foot(primary, handoff=True, extra='', right=None, note=AUTO_NEXT):
     return draft_foot(left, row(r, 8))
 
 
-def draft_toolbar(lang, cn_on=False, media=True, hint=None, lib=False, cn_label='用中文修改'):
-    p = nowrap('回复语言', 12, T['ink3']) + select_box(lang, width='104px', h=28) + tg(cn_on, cn_label) + divider(True, 16)
+def draft_toolbar(lang, cn_on=False, media=True, hint=None, lib=False, cn_label='用中文修改', lang_label=True):
+    """lang_label=False：不写「回复语言」字样（P02 工具行多了「素材库」，与 PRD P02 写法一致）。"""
+    p = (nowrap('回复语言', 12, T['ink3']) if lang_label else '') + select_box(lang, width='104px', h=28) + tg(cn_on, cn_label) + divider(True, 16)
     why = '亚马逊站内信不支持图片和链接'
     p += btn('插入图片', 'secondary', 'sm', 'image', disabled=not media, reason=why) + btn('插入链接', 'secondary', 'sm', 'link', disabled=not media, reason=why)
     if lib:
@@ -282,10 +308,35 @@ def draft_toolbar(lang, cn_on=False, media=True, hint=None, lib=False, cn_label=
     return row(p, 8)
 
 
-def evidence(items, right=''):
-    """依据行：依据徽标（左）+ 图例等（右，可选）。"""
-    left = row(nowrap('依据', 12, T['ink4']) + ''.join(chip(t, 'muted', 11, ic) for t, ic in items), 6, wrap=True)
+def ev_chip(t, ic, kind='kb', on=False, tip=None):
+    """依据芯片（票 20）：知识依据中性灰（muted），订单与物流等事实依据用信息色（info，16-10，放在知识前）；
+    on=True 为悬停态（强调色 + 描边），此时正文里引用它的句子（cite）与右栏订单卡对应行同时高亮；tip 为悬停说明（来源与读取时刻）。"""
+    tone = 'accent' if on else ('info' if kind == 'fact' else 'muted')
+    c = chip(t, tone, 11, ic)
+    ring = ' box-shadow: 0 0 0 1px %s;' % T['accent'] if on else ''
+    return '<span%s style="display: inline-flex; border-radius: 6px;%s">%s</span>' % (' title="%s"' % tip if tip else '', ring, c)
+
+
+def evidence(items, right='', facts=None, hover=None):
+    """依据行：事实依据芯片（订单、物流，facts）在前，知识依据（items）在后；右侧可放图例等。
+    facts: [(文字, 图标, 悬停说明, 正文引用句)]；hover：悬停中的事实芯片下标（画面演示联动高亮）。"""
+    fs = ''.join(ev_chip(f[0], f[1], 'fact', i == hover, f[2]) for i, f in enumerate(facts or []))
+    left = row(nowrap('依据', 12, T['ink4']) + fs + ''.join(chip(t, 'muted', 11, ic) for t, ic in items), 6, wrap=True, extra='row-gap: 4px;')
     return between(left, right) if right else left
+
+
+def cite(t):
+    """正文里被依据芯片引用的句子，悬停芯片时高亮（强调浅底 + 强调色下划线，16-10）。"""
+    return '<span style="background: %s; border-bottom: 1.5px solid %s; padding: 0px 1px;">%s</span>' % (T['accent_bg'], T['accent'], t)
+
+
+NO_BASIS_WHY = '这句写的是事实，但在订单、物流与知识里找不到依据'
+
+
+def no_basis(t, why=NO_BASIS_WHY):
+    """没有依据支撑的事实性句子：危险色点状下划线 + 句尾「无依据」小标，悬停说明（回复检查「事实有来源」未通过时标出）。"""
+    return '<span title="%s" style="border-bottom: 1.5px dotted %s; padding: 0px 1px;">%s</span> %s' % (
+        why, T['bad_solid'], t, '<span style="display: inline-flex; vertical-align: 1px;">%s</span>' % chip('无依据', 'danger', 10, 'alert'))
 
 
 def check_row(passed=5, total=5):
@@ -301,8 +352,9 @@ def kvline(k, v, kw=36):
         kw, T['ink3'], k, T['ink'], v)
 
 
-def approval_needed(rows, note, approver='客服主管', limit='4 小时'):
-    """需要审批的内容（警示浅底卡）。rows: 每项为 (键, 值) 或 [(键, 值), (键, 值)]（同一行并排）。"""
+def approval_needed(rows, note, approver='客服主管', limit='4 小时', compact=False, edit=False):
+    """需要审批的内容（警示浅底卡）。rows: 每项为 (键, 值) 或 [(键, 值), (键, 值)]（同一行并排）。compact：P01 一屏放下用的收紧内边距。
+    edit=True 时标题行带「修改审批项」：打开已预填这些审批项的人工提交审批面板（I20），用于增删审批项（票 20 D-37）。"""
     body = ''
     for r in rows:
         if isinstance(r, list):
@@ -310,15 +362,30 @@ def approval_needed(rows, note, approver='客服主管', limit='4 小时'):
         else:
             body += kvline(*r)
     ico = '<div style="width: 22px; height: 22px; border-radius: 999px; background: #f6e3c6; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">%s</div>' % icon('approve', 12, T['warn'], 2)
-    flag = '<div style="font-size: 11px; font-weight: 600; color: %s; background: #f6e3c6; border-radius: 6px; padding: 1px 7px; white-space: nowrap;">审批人 %s · 时限 %s</div>' % (T['warn'], approver, limit)
-    head = between(row(ico + text('需要审批的内容', 13, T['ink'], 600), 8), flag)
-    return '<div style="background: #fcf5eb; border: 1px solid %s; border-radius: 12px; padding: 8px 13px; display: flex; flex-direction: column; gap: 5px;">%s%s%s</div>' % (
-        T['warn_line'], head, col(body, 4), muted(note, 12))
+    flag = '<div style="font-size: 11px; font-weight: 600; color: %s; background: #f6e3c6; border-radius: 6px; padding: 1px 7px; white-space: nowrap;">审批人 %s · %s</div>' % (
+        T['warn'], approver, limit if ('前' in limit or '时限' in limit) else '时限 ' + limit)
+    ed = '<span title="打开人工提交审批面板（I20），已预填这些审批项，可增删后提交">%s</span>' % link('修改审批项', 12, 'edit') if edit else ''
+    head = between(row(ico + text('需要审批的内容', 13, T['ink'], 600), 8), row(ed + flag, 10))
+    return '<div style="background: #fcf5eb; border: 1px solid %s; border-radius: 12px; padding: %s; display: flex; flex-direction: column; gap: %dpx;">%s%s%s</div>' % (
+        T['warn_line'], '5px 13px' if compact else '8px 13px', 3 if compact else 5, head, col(body, 3 if compact else 4), muted(note, 12))
 
 
-def draft_rtype(value='结论性回复'):
-    """草稿卡工具行右端的「回复类型」下拉（R-TK-03：随草稿给出，坐席发送前可改，D-27）。"""
-    return row(nowrap('回复类型', 12, T['ink3']) + select_box(value, width='120px', h=28), 6)
+def todo_after(rows, note=None, hl=False):
+    """「发出后 · 不需审批」一组（紧挨审批块，票 20 D-37）：草稿正文里「会做」的、不需审批的事，每行写清谁做（系统或某位成员）与何时。
+    要人去做的事（查件等）在回复发出时生成人工操作清单，指派给发送人（R-AP-04）；系统在发出时自动执行的（转售后确认、转销售）只写「发出时 · 系统…」。
+    rows: [(动作, 内容)]；note：悬停说明（工单状态怎么走等）；hl=True 为悬停正文那句时的联动高亮态。"""
+    ico = '<div style="width: 20px; height: 20px; border-radius: 999px; background: %s; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">%s</div>' % (
+        T['track'], icon('check', 11, T['ink3'], 2))
+    title = row(ico + nowrap('发出后', 13, T['ink'], 600) + nowrap('· 不需审批', 12, T['ink4']), 6)
+    items = ''.join(row(nowrap(k, 13, T['ink'], 600) + ellipsis(v, 13, T['ink2']), 8) for k, v in rows)
+    ring = ' box-shadow: 0 0 0 2px %s;' % T['accent_line'] if hl else ''
+    return '<div%s style="background: %s; border: 1px solid %s; border-radius: 12px; padding: 5px 13px; display: flex; align-items: flex-start; gap: 12px;%s">%s<div style="width: 1px; align-self: stretch; background: %s;"></div>%s</div>' % (
+        ' title="%s"' % note if note else '', T['subtle'], T['line'], ring, '<div style="padding-top: 1px;">%s</div>' % title, T['line'], col(items, 3, 'flex: 1; min-width: 0px; padding-top: 1px;'))
+
+
+def draft_rtype(value='结论性回复', width=120):
+    """草稿卡工具行右端的「回复类型」下拉（R-TK-03：随草稿给出，坐席发送前可改，D-27）。工具行多了「素材库」时传窄一些的宽度。"""
+    return row(nowrap('回复类型', 12, T['ink3']) + select_box(value, width='%dpx' % width, h=28), 6)
 
 
 def draft_foot(left, right=''):
@@ -358,12 +425,12 @@ def reply_type_menu(value='结论性回复', width=320):
 
 def draft_card(meta, tabs_html, toolbar, body, evid='', check='', approval='', foot='', top='', gap=8, head_right=''):
     """AI 草稿卡（动作壳）：顶部渐变细条 → 头部（AI 徽标 · 生成时间 · 置信度 | 回复检查）→ 版本 → 工具行 → 正文 → 依据 → 审批项 → 底栏按钮。"""
-    head = '<div style="padding: 9px 14px 8px 14px; background: linear-gradient(180deg, %s, #ffffff); display: flex; align-items: center; justify-content: space-between; gap: 10px;">%s%s</div>' % (
+    head = '<div style="padding: 7px 14px 6px 14px; background: linear-gradient(180deg, %s, #ffffff); display: flex; align-items: center; justify-content: space-between; gap: 10px;">%s%s</div>' % (
         T['accent_bg'], row(ai_badge('AI 回复草稿') + nowrap(meta, 12, T['ink3']), 8), head_right or check)
     inner = '<div style="padding: 2px 14px 12px 14px; display: flex; flex-direction: column; gap: %dpx;">%s%s%s%s%s%s</div>' % (gap, top, tabs_html, toolbar, body, evid, approval)
     f = ''
     if foot:
-        f = '<div style="padding: 8px 14px; background: %s; border-top: 1px solid %s;">%s</div>' % (
+        f = '<div style="padding: 6px 14px; background: %s; border-top: 1px solid %s;">%s</div>' % (
             T['subtle'], T['line2'], foot.replace('padding-top: 10px; border-top: 1px solid %s;' % T['line2'], '', 1))
     return '<div style="position: relative; background: #ffffff; border: 1px solid %s; border-radius: 16px; box-shadow: %s; overflow: hidden; display: flex; flex-direction: column; flex-shrink: 0;"><div style="height: 2.5px; background: %s; flex-shrink: 0;"></div>%s%s%s</div>' % (
         T['accent_line'], SHADOW_CARD, GRAD, head, inner, f)
@@ -397,13 +464,16 @@ def customer_msg(name, meta, body, av, toggle_html=None, kind='in', extra='', at
 MERGE_NONE = '没有可合并的工单'
 
 
-def more_menu(role='坐席', disabled=None, width=208, active=None):
+def more_menu(role='坐席', disabled=None, width=208, active=None, faq=None):
     """工单「更多」菜单。坐席：转人工 · 转客服主管 · 标记解决 · 合并 · 关闭工单；客服主管另加 改派 · 调整优先级 · 强制接手。
     disabled：{菜单项: 悬停原因}，置灰并悬停说明（如合并「没有可合并的工单 · …」、强制接手「没有其他人在编辑」）。「认领」不在菜单里。
-    active：子菜单展开中的项（如「改派」，D-32 ⑦），浅底高亮带右箭头。"""
+    active：子菜单展开中的项（如「改派」，D-32 ⑦），浅底高亮带右箭头。
+    faq：已解决、已关闭的工单另有「标记为 FAQ 候选」（19-9，K29 ⑤）；传 'hover' 时该项为鼠标所在。"""
     d = disabled or {}
     it = lambda t, ic: (t, ic, 'muted', d[t]) if t in d else (t, ic, 'active' if t == active else None)
     items = [it('转人工', 'handoff'), it('转客服主管', 'user'), it('标记解决', 'check_c'), it('合并', 'merge'), '-', it('关闭工单', 'x_c')]
+    if faq:
+        items += ['-', ('标记为 FAQ 候选', 'book', 'hover' if faq == 'hover' else None)]
     if role == '客服主管':
         items += ['-', it('改派', 'users'), it('调整优先级', 'sort'), it('强制接手', 'lock')]
     return menu(items, width)
@@ -440,6 +510,69 @@ def right_column(inner, w=332, title='工单上下文'):
 
 def ai_note(t):
     return '<div style="background: %s; border-radius: 8px; padding: 8px 10px; font-size: 12px; color: %s; line-height: 1.6;">%s</div>' % (T['accent_bg'], T['ink2'], t)
+
+
+def ai_row(k, v, sub_=None, tone=None):
+    """AI 分析卡的一行：左侧标签定宽，值左对齐；sub_ 为值下方的灰色补充（原文片段、命中来源）。"""
+    c = {'danger': T['bad'], 'muted': T['ink4']}.get(tone, T['ink'])
+    s_ = '<div style="font-size: 11px; color: %s; line-height: 1.45; font-weight: 400;">%s</div>' % (T['ink3'], sub_) if sub_ else ''
+    return ('<div style="display: flex; gap: 10px; align-items: baseline; font-size: 12px; line-height: 1.5;"><div style="width: 60px; flex-shrink: 0; color: %s; white-space: nowrap;">%s</div>'
+            '<div style="flex: 1; min-width: 0px; color: %s; font-weight: 600;">%s%s</div></div>') % (T['ink3'], k, c, v, s_)
+
+
+def ai_analysis(no, last=True, collapsed=False):
+    """✦ AI 分析卡（P01–P03 右栏通用，放在「工单信息」之后，16-9）：意图结论与依据原文（带「改」，坐席纠正意图，票 20 D-37）、次意图、情绪与语言、
+    风险信号与原文片段、紧急度（含截止日期与原文）、发送方式判定理由；标题右侧「生成时刻 · 依据」（R-AI-01）。数据取 data.AI_ANALYSIS。"""
+    a = AI_ANALYSIS[no]
+    rk, snip, src = a['risk']
+    if rk == '未命中':
+        risk = ai_row('风险信号', '未命中<span style="font-weight: 400; color: %s;"> · %s</span>' % (T['ink4'], src), tone='muted')
+    else:
+        risk = ai_row('风险信号', rk, '「%s」· %s' % (snip, src), 'danger')
+    lvl, due, quote = a['urgency']
+    urg = ai_row('紧急度', '%s · %s' % (lvl, due), '「%s」' % quote if quote else None, None if quote else 'muted')
+    sec = a['secondary']
+    fix = '<span style="margin-left: 6px; font-weight: 500;">%s</span>' % link('改', 12, 'edit')
+    intent_v = row(nowrap(TK[no]['intent'], 12, T['ink'], 600) + fix, 0) if not a.get('intent_fixed') else a['intent_fixed']
+    body = col(ai_row('意图', intent_v, a['intent']) +
+               ai_row('次意图', sec, tone='muted' if sec == '无' else None) +
+               ai_row('情绪 · 语言', row(sentiment(a['sentiment']) + nowrap('· ' + a['lang'], 12, T['ink'], 600), 4)) + risk + urg, 4)
+    mode, why = a['send']
+    send = ('<div style="border-top: 1px solid %s; padding-top: 8px; display: flex; flex-direction: column; gap: 2px;"><div style="font-size: 12px; font-weight: 600; color: %s;">发送方式 · %s</div>'
+            '<div style="font-size: 12px; color: %s; line-height: 1.5;">%s</div></div>') % (T['line2'], T['ink2'], mode, T['ink3'], why)
+    return rsec('AI 分析', body + send, last=last, ai=True, gap=6, collapsed=collapsed, extra=nowrap(a['meta'], 11, T['ink4']))
+
+
+# ---------------------------------------------------------------- 拒绝与转人工的原因（票 16 的 16-11、票 19 的 19-5、19-6；一次点选记下）
+REJECT_REASONS = [('知识错误', '记入知识缺口（R-KB-04）'), ('政策不符', '草稿给的方案或承诺超出政策'), ('语气不当', None), ('信息不全', '漏答或缺少客户要的信息'), ('其他', '点选后填写说明')]
+HANDOFF_REASONS = [('AI 知识不足', '记入知识缺口（R-KB-04）'), ('方案不符政策', None), ('客户情况需人工跟进', None), ('其他', '点选后填写说明（必填）')]
+
+
+def reason_menu(title, items, head='', foot='', width=300, active=None, other=None):
+    """原因菜单（按钮上方弹出的小面板，样式同下拉菜单）：每项一行「原因 + 灰色说明」，点选即提交（「其他」展开说明输入框）。
+    head：菜单顶部的附加控件（如转人工的接手人）；active：高亮项（悬停或已选）；other：「其他」展开后的说明框 HTML。"""
+    out = ''
+    for n, d in items:
+        on = n == active
+        out += ('<div style="display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border-radius: 6px; background: %s;">%s%s</div>') % (
+            T['subtle'] if on else 'transparent', nowrap(n, 13, T['ink'], 600 if on else 500), nowrap(d, 11, T['ink4']) if d else '')
+        if n == '其他' and other:
+            out += '<div style="padding: 2px 10px 6px 10px;">%s</div>' % other
+    t = '<div style="padding: 6px 10px 4px 10px; font-size: 12px; font-weight: 600; color: %s;">%s</div>' % (T['ink3'], title)
+    h = '<div style="padding: 2px 10px 6px 10px;">%s</div>' % head if head else ''
+    f = '<div style="height: 1px; background: %s; margin: 4px 0px;"></div><div style="padding: 4px 10px 5px 10px; font-size: 11px; line-height: 1.5; color: %s;">%s</div>' % (
+        T['line2'], T['ink4'], foot) if foot else ''
+    return '<div style="width: %dpx; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s; padding: 5px;">%s%s%s%s</div>' % (
+        width, T['line'], SHADOW_MD, t, h, out, f)
+
+
+def reject_menu(active=None, other=None):
+    return reason_menu('拒绝草稿 · 选原因', REJECT_REASONS, foot='点选即拒绝本封来信的全部草稿，回复框转为手写；原因计入报表「拒绝与转人工原因」', active=active, other=other)
+
+
+def handoff_menu(active=None, other=None, taker='我自己（李婷）'):
+    head = row(nowrap('接手人', 12, T['ink3']) + select_box(taker, width='176px', h=28) + nowrap('可选', 11, T['ink4']), 8)
+    return reason_menu('转人工 · 选原因', HANDOFF_REASONS, head=head, foot='点选即转人工，草稿留作参考；原因计入报表「拒绝与转人工原因」', active=active, other=other)
 
 
 def check_list(items):
@@ -483,25 +616,44 @@ SARAH_VERSIONS = [('A', 'A 先补发', ai_badge('推荐', 11)), ('B', 'B 先查�
 SARAH_PROMISE = 'a replacement ships Friday, Sep 11 via UPS Next Day Air at no cost to you and arrives Monday, Sep 14'
 
 
-# P01 草稿头部：推荐理由与置信度依据（data.DRAFT_AI）
+# P01 草稿头部：推荐理由与依据（data.DRAFT_AI；置信度不在界面显示，票 20）
 SARAH_AI = DRAFT_AI['T-20260910-0192']
 SARAH_REASON = SARAH_AI['reason']
 SARAH_REASON_BASIS = SARAH_AI['basis']
-SARAH_CONF_WHY = SARAH_AI['conf_why']
+SARAH_FACTS = SARAH_AI['facts']
+SARAH_KB = SARAH_AI['knowledge']
 
 
-def sarah_body(hint=EDIT_HINT, legend=False, compact=False):
+SARAH_TRACE = "We're also opening a trace with UPS on the original package"  # A 版「会做」的动作声明，对应「发出后要做的事 · 查件」（票 20 D-37）
+SARAH_TRACE_ROW = ('查件', 'UPS %s · 李婷 · 发出后 1 个工作日内 · 回填查件号' % ORDERS['113-4567890-1234567']['tracking'])
+SARAH_TRACE_NOTE = '回复发出时生成人工操作清单，指派给发送人。A 版是结论性回复，工单照常流转；查件挂在关联售后单上，结果记到售后单的索赔'
+
+
+def sarah_todo(hl=False):
+    return todo_after([SARAH_TRACE_ROW], SARAH_TRACE_NOTE, hl)
+
+
+def text_view(active='原文'):
+    """来信卡与草稿正文共用的「并排 / 原文 / 译文」切换（票 20 D-37）。"""
+    return seg(['并排', '原文', '译文'], active, 'sm')
+
+
+def sarah_body(hint=EDIT_HINT, legend=False, compact=False, hover=None, view=None):
     """legend=True：右下角放承诺图例（与依据行同一视线；依据徽标占满一行，图例放正文角上不另起一行）。
-    compact=True：段距与上下内边距收紧（P01 草稿卡顶部多了 R-SL-05 提示条，要在 900 高度内放下）。"""
-    return body_box(paras(DRAFTS['sarah_A'], [(SARAH_PROMISE, promise(SARAH_PROMISE))]), gap=3 if compact else 5, pad='8px 14px' if compact else '10px 14px',
-                    hint=hint, corner=promise_legend() if legend else '')
+    compact=True：段距与上下内边距收紧（P01 草稿卡顶部多了 R-SL-05 提示条，要在 900 高度内放下）。
+    hover：悬停中的事实依据芯片下标（SARAH_FACTS），正文里引用它的句子高亮（16-10）。"""
+    repl = [(SARAH_PROMISE, promise(SARAH_PROMISE)), (SARAH_TRACE, todo_mark(SARAH_TRACE))]
+    if hover is not None:
+        repl.insert(0, (SARAH_FACTS[hover][3], cite(SARAH_FACTS[hover][3])))
+    return body_box(paras(DRAFTS['sarah_A'], repl), gap=2 if compact else 5, pad='6px 14px' if compact else '10px 14px',
+                    hint=hint, corner=promise_legend('悬停联动高亮下方', todo=True) if legend else '', view=view)
 
 
-def sarah_approval():
+def sarah_approval(compact=False):
     return approval_needed([
         ('动作', '易仓创建售后出库单：易仓 US · V2 黑色 ×1 · UPS Next Day Air'),
         [('报备', '快递费用 <span style="font-weight: 700;">%s</span>' % money(ORDERS['113-4567890-1234567']['resend_freight'])), ('责任', '物流问题（规则：轨迹停滞满 5 天或超预计送达）')],
-    ], '提交后会同时创建售后单。批准后经积加创建易仓出库单，积加回传已推送易仓且未缺货后自动发出这封回复。')
+    ], '提交后会同时创建售后单。批准后经积加创建易仓出库单，积加回传已推送易仓且未缺货后自动发出这封回复。', approver='客服主管 周敏', limit='%s 前（4 小时）' % P2_SUBMIT['deadline'], compact=compact, edit=True)
 
 
 def rsl05_strip(sla_left, action='积加补发'):
@@ -513,9 +665,15 @@ def rsl05_strip(sla_left, action='积加补发'):
 
 
 def sarah_msg(toggle_on='原文'):
+    toggle_on = '译文' if toggle_on == '中文译文' else toggle_on
     return customer_msg('Sarah Mitchell', '亚马逊买家消息 · 09-10 16:00', MSG_IN['sarah_en'] if toggle_on == '原文' else MSG_IN['sarah_zh'],
-                        '', seg(['原文', '中文译文'], toggle_on, 'sm'))
+                        '', text_view(toggle_on))
 
 
-def sarah_huan():
-    return btn('换一版', 'ghost', 'sm', 'refresh')
+def olivia_tabs(active='A', right=None):
+    items = [(k, n, ai_badge('推荐', 11) if k == 'A' else '') for k, n in OLIVIA_VERSIONS]
+    return ver_tabs(items, active, huan() if right is None else right)
+
+
+def sarah_huan(value=None, disabled=None):
+    return huan(value, disabled)

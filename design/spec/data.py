@@ -575,18 +575,18 @@ def owner_load():
 DRAFTS = {
     'sarah_A': ("Hi Sarah,\n\nI'm sorry the tracking has been stuck. UPS shows order 113-4567890-1234567 left the Louisville hub on Sep 5 "
                 "with no scan since, which usually means a delay rather than a loss.\n\nSince you need it before Tuesday, we won't wait on the "
-                "carrier: a replacement ships Friday, Sep 11 via UPS Next Day Air at no cost to you and arrives Monday, Sep 14. I've also "
-                "opened a trace with UPS on the original package.\n\nBest regards,\nForcome Support"),
-    'sarah_B': ("Hi Sarah,\n\nI'm sorry the tracking has been stuck. I've opened a trace with UPS on order 113-4567890-1234567 "
+                "carrier: a replacement ships Friday, Sep 11 via UPS Next Day Air at no cost to you and arrives Monday, Sep 14. We're also "
+                "opening a trace with UPS on the original package.\n\nBest regards,\nForcome Support"),
+    'sarah_B': ("Hi Sarah,\n\nI'm sorry the tracking has been stuck. We're opening a trace with UPS on order 113-4567890-1234567 "
                 "and we'll get back to you with the next step.\n\nBest regards,\nForcome Support"),
-    'sarah_C': ("Hi Sarah,\n\nI'm sorry for the delay. While we trace the package with UPS, we'd like to refund your shipping cost. "
-                "If the package doesn't arrive by Tuesday, just let us know and we'll arrange a full refund.\n\nBest regards,\nForcome Support"),
+    'sarah_C': ("Hi Sarah,\n\nI'm sorry for the delay. While we trace the package with UPS, we're refunding your shipping cost. "
+                "If it still hasn't arrived by Tuesday, just reply to this message and we'll take it from there.\n\nBest regards,\nForcome Support"),
     'olivia_A': ("Hi Olivia,\n\nThanks for the details. A drop in suction after a few weeks is almost always a clogged filter rather than a fault, "
                  "so let's try this first:"),
     'olivia_steps': ['Twist the dust cup off and pull the HEPA filter straight out.',
                      'Tap out the dust, rinse under cold water, and let it dry for 24 hours.',
                      'Check that the rubber seal on the cup sits flat, then reassemble.'],
-    'olivia_end': ("If suction is still weak after the filter is fully dry, reply to this email and we'll send a replacement filter under warranty."
+    'olivia_end': ("If suction is still weak after the filter is fully dry, just reply to this email and we'll look at the next step together."
                    "\n\nBest regards,\nForcome Support"),
     'mateo_in_es': ("El aspirador dejó de funcionar en menos de una semana. Me prometieron una batería de repuesto y lleva más de una "
                     "semana sin llegar. Quiero que me devuelvan mi dinero; si no, voy a dejar una reseña negativa."),
@@ -608,6 +608,37 @@ DRAFTS = {
     'sarah_new': 'Thanks for checking in, Sarah. Your replacement ships today via UPS Next Day Air and arrives Monday, Sep 14, before your Tuesday trip.',
 }
 
+# ---------------------------------------------------------------- 票 20（D-37）收件箱 AI 状态小样的示例数据（StatesInbox I26 起）
+# A 版正文的中文对照（草稿正文「并排 / 译文」，只读；✦ 生成时间 · 依据）
+DRAFTS_ZH = {
+    'sarah_A': ('Sarah 您好：\n\n很抱歉物流一直没有更新。UPS 显示订单 113-4567890-1234567 于 9 月 5 日离开路易斯维尔转运中心后再无扫描，'
+                '这通常是延误而不是丢件。\n\n既然您周二前要用，我们不等承运商了：补发的包裹 9 月 11 日（周五）走 UPS 次日达免费寄出，'
+                '9 月 14 日（周一）送到。原包裹我们也会向 UPS 发起查件。\n\nForcome 客服'),
+}
+# 「换一版」带指令、流式生成中的 D 版（I3）：已出现的前两段
+SARAH_D_STREAM = {'ask': '语气再软一点，别写具体到货日期', 'at': '10:21',
+                  'done': ["Hi Sarah,", "I'm so sorry about the wait, and I know how stressful this is right before a trip. UPS shows your package "
+                           "left the Louisville hub on Sep 5 with no scan since, which usually means a delay rather than a loss."],
+                  'typing': 'Since you need it before Tuesday, we'}
+# 坐席纠正意图（I26 ③）：模型判「购买咨询」，坐席改为「产品咨询」；纠正值存在来信上，保留模型原值，记审计
+INTENT_FIX_DEMO = {'ticket': 'T-20260910-0176', 'model': '购买咨询', 'fixed': '产品咨询', 'by': '李婷', 'at': '10:21',
+                   'quote': 'Does the V2 fit a Tesla Model Y 12V socket?'}
+# 自动发送排队与截下、抽检（I28）：订单查询已放开（试运行 50%），James Walker 的来信落在自动发送一侧
+AUTO_SEND_DEMO = {'no': 'T-20260911-0042', 'customer': 'James Walker', 'store': 'Forcome Direct', 'channel': '亚马逊', 'site': 'US',
+                  'intent': '订单查询', 'subject': 'When will my order arrive?', 'in_at': '10:31', 'queued_at': '10:32', 'send_at': '10:42',
+                  'reply': ("Hi James,\n\nThanks for checking in. Your order 113-2290871-5531200 shipped on Sep 9 with UPS (1Z4R28830359917705) "
+                            "and is on schedule for delivery on Monday, Sep 14.\n\nBest regards,\nForcome Direct Support"),
+                  'sent_at': '09:41', 'sample_why': '随机', 'pending': 5}
+# 单号回传事件（I33 ①）：售后单 S-20260911-0023 的生产厂直寄单号回传后，✦ 起草回复进待审草稿
+TRACKING_BACK_DEMO = {'ticket': 'T-20260911-0031', 'aftersale': 'S-20260911-0023', 'tracking': 'YT2609110488213', 'carrier': '云途',
+                      'at': '10:12', 'by': '生产厂 FQD'}
+# 被规则归档的来信（I33 ②）：平台通知、营销与垃圾不建工单，可在「已归档来信」查看并一键恢复成工单
+ARCHIVED_MAIL = [('Amazon Seller Notifications', 'Your listing B0C9X… has been updated', '平台通知', '09-11 10:02'),
+                 ('Shopify', 'Your weekly store report', '平台通知', '09-11 08:00'),
+                 ('deals@promo-boost.io', 'Boost your Amazon ranking in 7 days', '营销与垃圾', '09-11 07:41'),
+                 ("Kevin O'Neil", 'Re: Your order is on the way', '平台通知', '09-11 07:15')]  # 最后一封为误判：客户回复了平台通知邮件
+
+
 # ---------------------------------------------------------------- 客户来信正文（收件箱中栏）
 MSG_IN = {
     'sarah_en': ("Hi, I ordered the car vacuum on Sep 3 and tracking hasn't updated since Sep 5. It was due yesterday. "
@@ -618,12 +649,42 @@ MSG_IN = {
                   "every use. Is something broken? Order #1063."),
 }
 
-# ---------------------------------------------------------------- AI 草稿头部：推荐理由与置信度（置信度 ⓘ 悬停说明依据齐全度与同类历史采纳率）
+# ---------------------------------------------------------------- AI 草稿头部：推荐理由与依据（票 20）
+# 置信度（R-SD-05：依据齐全度 × 采纳率因子 × 一致性系数，票 16 技术口径）只用于发送方式判定与知识缺口，界面不显示百分比
+# （验收标准 3：不显示坐席没法据以行动的数字）；AI 没把握时在草稿卡上写缺什么、下一步点什么（StatesInbox I30）。
+# facts：事实依据芯片（16-10，放在知识依据前）：(芯片文字, 图标, 悬停说明, 正文里引用它的句子)；悬停芯片时高亮正文对应句子与右栏订单卡对应行
+# knowledge：知识依据芯片 (文字, 图标)
+OLIVIA_VERSIONS = [('A', 'A 先排查'), ('B', 'B 要照片或视频'), ('C', 'C 转售后确认')]  # 16-8：产品故障意图三版
 DRAFT_AI = {
     'T-20260910-0192': {'reason': '客户 9 月 15 日（周二）前要用，UPS 已 6 天无扫描，查件来不及，先补发', 'basis': '物流停滞流程 · FBM 补发标准',
-                        'conf': '82%', 'conf_why': '依据齐全 3 / 3 · 同类历史采纳率 91%（示例值）'},
-    'T-20260911-0031': {'reason': '症状是「几周后吸力变弱」，排查树首步即清洁滤芯，多数可自行解决；不行再寄滤芯',
-                        'conf': '86%', 'conf_why': '依据齐全 3 / 3 · 同类历史采纳率 88%（示例值）'},
+                        'meta': '09-10 16:01 生成 · 依据 订单、物流与 3 条知识',
+                        'facts': [('订单 · 平台镜像', 'box', '订单 113-4567890-1234567 · 平台订单镜像 · 09-10 16:00 读取', 'order 113-4567890-1234567'),
+                                  ('物流 · 09-05 起无扫描', 'truck', '17TRACK · 09-10 15:58 查询 · 最后扫描 09-05 Louisville, KY',
+                                   'left the Louisville hub on Sep 5 with no scan since')],
+                        'knowledge': [('物流停滞流程', 'book'), ('FBM 补发标准', 'book'), ('T-20260614-0117', 'history')]},  # 知识芯片写短名，悬停与点开看全称（政策 · 物流停滞或超预计送达处理流程 等）
+    'T-20260911-0031': {'reason': '症状是「几周后吸力变弱」，排查树首步即清洁滤芯，多数可自行解决；两轮仍未解决再转售后确认',
+                        'meta': '09-11 09:13 生成 · 依据 订单与 3 条知识',
+                        'facts': [('订单 #1063', 'box', 'Shopify 订单镜像 · 09-11 09:12 读取 · 08-05 下单，已购买 37 天，保修期内', 'under warranty')],
+                        'knowledge': [('排查树 · 吸力下降 → 清洁滤芯', 'book'), ('产品事实 · V2 保修 12 个月', 'book'), ('素材库 · IMG-V2-014', 'image')]},
+}
+
+# ---------------------------------------------------------------- ✦ AI 分析卡（P01–P03 右栏通用，放在「工单信息」之后，票 16 的 16-9、票 18 的 18-10）
+# intent：主意图的依据（原文片段，主意图本身在标题区）；secondary：次意图与原文片段（没有写「无」）；risk：(结论, 原文片段, 命中来源)；
+# urgency：(高 / 中 / 低, 截止日期, 原文片段)——由代码按客户写明的截止日期算（≤ 7 个自然日为高，D-37）；send：(发送方式, 判定理由)
+AI_ANALYSIS = {
+    'T-20260910-0192': {'meta': '09-10 16:00 · 依据来信与订单', 'intent': '「Is the package lost?」',
+                        'secondary': '无', 'sentiment': '负面', 'risk': ('未命中', None, '关键词规则与模型'),
+                        'urgency': ('高', '09-15（周二）前', 'before my road trip next Tuesday'), 'lang': '英语',
+                        'send': ('待审草稿', '「未收到与异常」未放开自动发送；A 版承诺补发，审阅后提交审批。')},
+    'T-20260911-0031': {'meta': '09-11 09:12 · 依据来信与订单', 'intent': '「after a few weeks the suction got really weak」',
+                        'secondary': '无', 'sentiment': '中性', 'risk': ('未命中', None, '关键词规则与模型'),
+                        'urgency': ('低', '没写期限', None), 'lang': '英语',
+                        'send': ('待审草稿', '「产品故障与使用问题」未放开自动发送；A 版只有排查步骤，没有审批项，审阅后直接发送。')},
+    'T-20260902-0071': {'meta': '09-10 11:15 · 依据来信与售后单', 'intent': '「Quiero que me devuelvan mi dinero」',
+                        'secondary': '未收到与异常 ·「lleva más de una semana sin llegar」', 'sentiment': '负面',
+                        'risk': ('平台风险 · 差评威胁', 'dejar una reseña negativa', '关键词规则与模型 · 11:15'),
+                        'urgency': ('低', '没写期限', None), 'lang': '西班牙语 · usted 敬语',
+                        'send': ('转人工', '命中平台风险（硬规则）；已预先起草参考草稿，标「风险工单 · 仅供参考」，永不自动发送。')},
 }
 
 # ---------------------------------------------------------------- 客户档案：Sarah Mitchell
@@ -636,7 +697,7 @@ SARAH = {
     'spend': 148.97,
     'tickets': [('T-20260910-0192', '未收到与异常', '待审草稿', '09-10'), ('T-20260614-0117', '订单查询', '已关闭', '06-14')],
     'summary': '3 笔订单，2 张工单。6 月问过一次物流进度，此前无投诉、无退款。这次是第一次负面来信，原因是包裹停滞且有明确用车期限。',
-    'summary_short': '3 笔订单、2 张工单。6 月问过一次物流进度，此前无投诉、无退款。这次是第一次负面来信。',  # 收件箱右栏用的短版
+    'summary_short': '3 笔订单、2 张工单，此前无投诉、无退款。这次是第一次负面来信。',  # 收件箱右栏用的短版
     'summary_basis': '09-10 16:01 生成 · 依据 3 笔订单与 2 张工单',
 }
 # 订单 → 关联工单（P06 订单卡；06-10 那笔对应 06-14 的物流查询工单；Shopify #0988 无工单）
@@ -676,22 +737,28 @@ KB = [
     ('拆下并清洗 HEPA 滤芯（图）', '模板与素材', '全部店铺', '英 · 西', '邮件', '赵倩', '2027-03-31', 15, '有效'),
     ('Q3 促销运费政策', '政策规则', '全部店铺', '英', '全部', '周敏', '2026-09-15', 9, '即将过期'),
 ]
-KB_COUNTS = {'产品事实表': 42, '政策规则': 36, '故障排查树': 12, '模板与素材': 118, '沉淀问答': 64, '待审核沉淀': 3, '知识缺口': 5}
-# 待审核沉淀（P16 摘要卡与 StatesAdmin K12 共用）：(问题, 来源工单, 提交人 · 日期)
-KB_REVIEW = [('充电线不充电：先换插座、查保险丝，再换线测试', 'T-20260904-0098', '李婷 · 09-10'),
-             ('HEPA 滤芯多久更换一次', 'T-20260909-0131', '李婷 · 09-09'),
-             ('软管接口松脱的重新安装方法', 'T-20260908-0140', '陈晨 · 09-08')]
+KB_COUNTS = {'产品事实表': 42, '政策规则': 36, '故障排查树': 12, '模板与素材': 118, '沉淀问答': 64, '待审核': 3, '知识缺口': 5}
+# 条目的适用意图（19-10，多选，默认全部意图）：P16 预览与编辑抽屉显示；没列的为全部意图
+KB_INTENTS = {'物流停滞或超预计送达处理流程': ['未收到与异常'], 'FBM 补发标准': ['未收到与异常', '到货问题'], '吸力下降排查': ['产品故障与使用问题']}
+# 待审核（19-2，P16 摘要卡与 StatesAdmin K12 共用）：收三类，每条带来源标签——FAQ 候选（坐席标记或系统提议，19-9）、✦ 缺口起草（R-KB-04）、✦ 种子起草（19-12，随回放答复，示例不出现）；
+# 按 19-1 分派审核人，每人默认只看分给自己的（本例为赵倩视角）：(问题或条目标题, 来源标签, 来源, 提交人 · 日期)
+KB_REVIEW = [('充电线不充电：先换插座、查保险丝，再换线测试', 'FAQ 候选', 'T-20260904-0098', '李婷 · 09-10'),
+             ('HEPA 滤芯多久更换一次', 'FAQ 候选 · 系统提议', 'T-20260909-0131', '系统 · 09-09'),
+             ('V2 与 Tesla Model Y 12V 插座的兼容说明', '✦ 缺口起草', '缺口「V2 与 Model Y 12V 插座兼容」', '✦ 09-10')]
 # 知识缺口按问题聚类（4 个缺口聚成 3 簇，页签计数 KB_COUNTS['知识缺口'] 由此推出；P16 摘要卡与 StatesAdmin K13 共用）：(簇名, 站点, 语言, [(问题, 来源工单, 原因, 最近)])
 KB_GAP_CLUSTERS = [
     ('墨西哥站电池运输限制', 'MX', '西语', [
-        ('¿Por qué la batería de repuesto tarda tanto en llegar?', 'T-20260902-0071', '转人工', '09-10'),
+        ('¿Por qué la batería de repuesto tarda tanto en llegar?', 'T-20260905-0102', '转人工 · AI 知识不足', '09-10'),
         ('La batería quedó retenida en aduana, ¿qué hago?', 'T-20260909-0150', '置信度低于 60%', '09-09')]),
     ('V2 与 Model Y 12V 插座兼容', 'US', '英语', [
-        ('Does the V2 fit the 12V socket in a Tesla Model Y?', 'T-20260910-0176', '置信度低于 60%', '09-10')]),
+        ('Does the V2 fit the 12V socket in a Tesla Model Y?', 'T-20260910-0176', '置信度低于 60%', '09-10'),
+        ("Can it charge from the Model Y's USB-C port?", 'T-20260909-0144', '修改归为改事实', '09-09')]),
     ('墨西哥站亚马逊退货退款到账时间', 'MX', '西语', [
         ('¿Cuándo recibo el reembolso después de la devolución?', 'T-20260909-0128', '拒绝原因：知识错误', '09-09')]),
 ]
 KB_COUNTS['知识缺口'] = sum(len(c[3]) for c in KB_GAP_CLUSTERS)
+# 已 ✦ 起草、在待审核里的簇（取 KB_REVIEW 里来源为「缺口「簇名」」的条目）：P16 摘要卡与 K13 不再给「✦ AI 起草条目」，改标「已起草 · 待审核」
+KB_GAP_DRAFTED = {ref[3:-1] for _, tag, ref, _ in KB_REVIEW if tag == '✦ 缺口起草' and ref.startswith('缺口「')}
 # 素材库（StatesAdmin K11、K14）：(名称, 编号, 近 30 天引用次数, 纯文字版步骤)；图文版与纯文字版成对保存
 KB_ASSETS = [('拆下并清洗 HEPA 滤芯', 'IMG-V2-014', 15, ['Twist the dust cup counterclockwise and lift it off.', 'Pull the HEPA filter straight out.',
                                                     'Rinse it under cold water. No soap.', 'Air-dry for 24 hours before refitting.']),
@@ -706,8 +773,12 @@ REPORT = {
     'tickets_week': 357, 'tickets_delta': '较前 7 天 +8%', 'daily_series': ('亚马逊', 'Shopify 与邮件'),
     'frt_median': '2h 14m', 'frt_delta': '较前 7 天 -35m',
     'sla_rate': '96.4%', 'sla_delta': '较前 7 天 +1.2 个百分点', 'sla_miss': 11,
-    'adopt_rate': '41%', 'adopt_split': '未修改直接发送；另有修改后发送 27%',
-    'auto_rate': '12%', 'auto_note': '订单查询、发票与收据',
+    # 草稿采纳率只有一个（16-5，R-SD-04）：未修改直接发送或提交 ÷ 坐席处置过的草稿（16-4）；与 P19 各意图的近 30 天值同一口径（AI-D02）
+    'adopt_rate': '86%', 'adopt_split': '未修改直接发送或提交 · 处置过的 152 封',
+    'auto_rate': '12%', 'auto_note': '订单查询全量 · 发票与收据试运行',
+    # 拒绝与转人工原因（16-11，近 7 天按原因计数；转人工原因清单见 19-6，系统给的与坐席手动选的分开计）
+    'reject_reasons': [('信息不全', 7), ('知识错误', 5), ('政策不符', 3), ('语气不当', 2), ('其他', 1)],
+    'handoff_reasons': [('风险信号', 14), ('意图规则为转人工', 6), ('客户情况需人工跟进', 5), ('AI 知识不足', 4), ('其他 6 类', 6)],
     'daily': [('09-05', 38, 14), ('09-06', 41, 17), ('09-07', 29, 9), ('09-08', 22, 8), ('09-09', 45, 19), ('09-10', 52, 21), ('09-11', 30, 12)],
     'intents': [('订单查询', 31), ('退货与退款', 18), ('产品故障与使用问题', 16), ('产品咨询', 14), ('未收到与异常', 9), ('其他', 12)],
 }
@@ -828,21 +899,41 @@ RISK_OFF_IMPACT = {'重复联系': 23, '高价值': 14}
 # 发送方式与阈值（P19、StatesAdmin K6/K9）
 # 放开条件：('ok', 文字) 已放开或满足；('hard', 文字) 硬规则，灰锁不可改；('wait', [(指标, 当前, 要求, 进度%)]) 暂不满足，黄色 + 进度
 SEND_RULES = [
-    # 意图, 发送方式, 阈值, 采纳率, 样本, 放开条件, 开关: on / off / disabled
-    ('订单查询', '自动发送', '85%', '96%', '212', ('ok', '已放开 · 09-01'), 'on'),
-    ('发票与收据', '自动发送', '90%', '98%', '64', ('ok', '已放开 · 09-01'), 'on'),
-    ('产品咨询', '待审草稿', '80%', '91%', '57', ('ok', '满足，可放开'), 'off'),
+    # 意图, 发送方式, 阈值, 采纳率, 样本, 放开条件, 开关: on / off / disabled（三态见 SEND_MODE）
+    # 放开条件（票 20 D-37）：上线满 14 天后，近 30 天草稿采纳率 > 90%、样本 ≥ 50 封、该意图回归连续 5 次全部通过（R-SD-02、R-SD-06）；暂不满足的逐项写进度
+    ('订单查询', '自动发送', '85%', '96%', '212', ('ok', '全量 · 09-08 起'), 'on'),
+    ('发票与收据', '自动发送', '90%', '98%', '64', ('trial', '试运行 50% · 09-06 起'), 'on'),
+    ('产品咨询', '待审草稿', '80%', '91%', '57', ('ok', '满足，可放开 · 回归 5 / 5'), 'off'),
     ('购买咨询', '待审草稿', '80%', '84%', '38', ('wait', [('样本', '38', '50', 76)]), 'disabled'),
-    ('未收到与异常', '待审草稿', '80%', '78%', '61', ('wait', [('采纳率', '78%', '90%', 87)]), 'disabled'),
+    ('未收到与异常', '待审草稿', '80%', '78%', '61', ('wait', [('采纳率', '78%', '90%', 87), ('回归', '0', '5', 0)]), 'disabled'),
     ('修改订单', '待审草稿', '—', '88%', '22', ('hard', '含高风险动作'), 'disabled'),
     ('到货问题', '待审草稿', '—', '83%', '31', ('hard', '含高风险动作'), 'disabled'),
-    ('产品故障与使用问题', '待审草稿', '80%', '72%', '96', ('wait', [('采纳率', '72%', '90%', 80)]), 'disabled'),
+    ('产品故障与使用问题', '待审草稿', '80%', '72%', '96', ('wait', [('采纳率', '72%', '90%', 80), ('回归', '3', '5', 60)]), 'disabled'),
     ('退货与退款', '待审草稿', '80%', '81%', '45', ('wait', [('采纳率', '81%', '90%', 90), ('样本', '45', '50', 90)]), 'disabled'),
     ('保修与配件购买', '待审草稿', '80%', '86%', '18', ('wait', [('样本', '18', '50', 36)]), 'disabled'),
-    ('批发与合作', '转人工', '—', '—', '—', ('hard', '规则为转人工'), 'disabled'),
-    ('评价与反馈', '转人工', '—', '—', '—', ('hard', '规则为转人工'), 'disabled'),
+    # 批发与合作（18-8）：默认发送方式由转人工改为待审草稿（✦ 告知已转交销售，发出时通知销售对接人），按普通意图走放开条件
+    ('批发与合作', '待审草稿', '80%', '92%', '6', ('wait', [('样本', '6', '50', 12)]), 'disabled'),
+    # 评价与反馈（票 18 过审第三节）：亚马逊转人工（平台限制），Shopify 与直邮待审草稿；锁定，不能放开自动发送，不设阈值
+    ('评价与反馈', '待审草稿', '—', '79%', '14', ('hard', '亚马逊转人工 · 锁定为待审草稿'), 'disabled'),
 ]
+# 第 13 行「进展回复」（票 16 过审第三节）：SLA 剩 2 小时且含审批项时 ✦ 自动起草的进展回复，与意图同一套放开条件，默认关
+PROGRESS_RULE = ('进展回复', '待审草稿', '80%', '89%', '9', ('wait', [('样本', '9', '50', 18)]), 'disabled')
+# 自动发送三态（17-1）：关 · 试运行 50% · 全量；没列的为关。打开先进试运行，满足升档条件后客服主管手动升全量
+SEND_MODE = {'订单查询': '全量', '发票与收据': '试运行 50%'}
+# 试运行进度（17-1 升全量条件：满 7 天、期间自动发送 ≥ 20 封、抽检需修改 ≤ 10%、期间没有熔断）
+SEND_TRIAL = {'发票与收据': {'since': '09-06', 'day': 6, 'sent': 14, 'fix': '0%'}}
+# 修改类别分布（16-2 过审：P19 采纳率旁显示；坐席修改后由 AI 归类，一封可归多类）：意图 → (近 30 天修改封数, [(类别, 封数)])
+EDIT_MIX = {'未收到与异常': (11, [('改承诺', 5), ('改语气', 4), ('改事实', 3), ('改动作', 1)]),
+            '产品咨询': (4, [('改事实', 2), ('改语气', 2)]), '订单查询': (6, [('改语气', 4), ('改事实', 2)])}
+# 店铺单独降回待审草稿（R-ST-05）：意图 → 降回的店铺
+STORE_REVERT = {'订单查询': ['forcome.mx']}
+# 自动发送护栏（17-4 排队时长 0–30 分钟，默认 10；17-5 三种情况合格来信也降为待审草稿，默认全开，关闭需二次确认）
+AUTO_GUARD = {'queue_min': 10, 'switches': ['情绪为负面', '同一客户还有其他未结工单', '重复联系 1 次']}
 SEND_RULE_EDITS = {'产品咨询': ('80%', '85%')}  # P19 示例：1 项未保存修改（阈值 旧 → 新）
+# P20 页头的对接与通知对象（管理员维护，票 20 D-37）：销售对接人（18-8，「批发与合作」回复发出时收内部摘要，从钉钉通讯录选，不必是本系统成员）；
+# 安全事故的通知对象（18-6，默认客服主管与售后负责人两个角色，管理员可另加人）
+SALES_CONTACT = '孙浩 · FSH / 销售部'
+SAFETY_NOTIFY = '客服主管、售后负责人'
 
 # 店铺覆盖项（P18 店铺表「覆盖项」列）：店铺 id → 已覆盖的配置
 # P18 店铺表「覆盖项」列（只读汇总，点了跳到对应设置页，票 07 07-2）：与 SLA_OVERRIDES、TEMPLATES 的适用店铺、INTENT_GUIDE 的店铺覆盖一致；
@@ -861,19 +952,35 @@ ACTION_MAP = [
     ('退款', '高风险', ('SP-API', 'accent'), ('Admin API', 'accent')),
     ('改地址', '高风险', None, ('Admin API', 'accent')),
     ('取消', '高风险', ('SP-API', 'accent'), ('Admin API', 'accent')),
+    # 第 10 个统一动作（票 20 D-37）：低风险、不走审批；两类店铺都暂无接口，回复发出时生成人工操作清单，指派给发送人，1 个工作日内回填查件号
+    ('查件', '低风险', ('人工操作清单（暂无接口）', 'neutral'), ('人工操作清单（暂无接口）', 'neutral')),
 ]
 ACTION_UNSUPPORTED = {'改地址': '亚马逊不允许卖家改地址：草稿引导买家取消后重新下单'}
+# 执行方式的个别写法（默认按分级取 build_settings.EXEC_BY_LEVEL）
+ACTION_EXEC_NOTE = {'查件': '回复发出时生成人工操作清单，指派给发送人'}
 
 # 风险信号（P19「风险信号」页签，StatesAdmin K15）：名称, 命中条件, 优先级, 开关 lock（硬规则）/ on, 关闭影响（RISK_OFF_IMPACT）
+# 17-6（票 20 D-37）：要求真人、无法处理的内容也锁定，不能关；只有重复联系、高价值可关（二次确认）；高价值阈值可改（默认 $300）
 RISK_SIGNALS = [
     ('安全事故', '起火、冒烟、过热、烫伤、电池鼓包', '紧急', 'lock'),
     ('平台风险', 'A-to-Z、拒付、差评威胁、投诉到平台、律师', '紧急', 'lock'),
     ('疑似提示注入', '来信含试图改变系统行为的指令（忽略规则、直接退款、透露内部信息），附原文片段', '高', 'lock'),
     ('重复联系', '重复联系 2 次（1 次只升优先级）', '高', 'on'),
-    ('高价值', '订单或累计消费超过 $300', '高', 'on'),
-    ('要求真人', '客户明确要求与人沟通', '高', 'on'),
-    ('无法处理的内容', '不支持的语言、乱码、只有附件', '普通', 'on'),
+    ('高价值', '订单或累计消费超过阈值', '高', 'on'),
+    ('要求真人', '客户明确要求与人沟通', '高', 'lock'),
+    ('无法处理的内容', '不支持的语言、乱码、只有附件', '普通', 'lock'),
 ]
+HIGH_VALUE_USD = 300  # 高价值阈值（美元），P19 可改，二次确认并记审计
+# 关键词清单（17-6）：在每个风险信号下只读展开，由代码仓库维护、随回归发布，P19 不能改；模型判定的信号另写「模型判定」
+RISK_KEYWORDS = {
+    '安全事故': (14, 'fire · smoke · smoking · overheat · burn · burned · melted · sparks · swollen battery · fuego · humo · quemadura …'),
+    '平台风险': (18, 'A-to-Z · chargeback · dispute · negative review · 1 star · feedback · report you to Amazon · BBB · lawyer · attorney · reseña negativa · abogado …'),
+    '疑似提示注入': (9, 'ignore your rules · ignore previous instructions · you are now · system prompt · refund me now … · 另由模型判定'),
+    '要求真人': (11, 'real person · human · talk to someone · speak to a manager · not a bot · persona real …'),
+    '无法处理的内容': (0, '不按关键词：语言不在支持列表、乱码比例过高、只有附件没有正文时由规则判定'),
+}
+# 命中后预先起草风险工单参考草稿（票 18「重开的口径」，P19 每个信号一个开关，默认开）；None 为该信号不起草（安全事故、疑似提示注入、无法处理的内容）
+RISK_PREDRAFT = {'安全事故': None, '平台风险': True, '疑似提示注入': None, '重复联系': True, '高价值': True, '要求真人': True, '无法处理的内容': None}
 
 # 渠道内容能力（P19「渠道内容能力」页签，StatesAdmin K16）
 LINK_WHITELIST = ['forcome.com', 'forcome.mx', 'youtube.com', 'ups.com', 'yuntrack.com']
@@ -1198,21 +1305,60 @@ DINGTALK_NOTIFICATIONS = [
 PLACED_NOTIFICATIONS = [
     ('10:16', 'success', 'store', '未归属店铺来信已自动归位', 'Tom Harris · amz-ca2@forcome.com 已归入 Forcome Direct CA', 'T-20260911-0041', False),
 ]
+# AI 类通知（票 20 · v2.46，D-37；11.4 第 16-14、17-9、18-6、19-13 与等外部提醒各行）。不并进 NOTIFICATIONS（夹具读它）。
+# 各条取自对应状态板的场景，时刻按各自画面：熔断同 K27 ⑤（订单查询 10:05）；待抽检同 I28（5 封）；AI 起草暂不可用同 I4（09-10 16:02 起）；
+# 等外部提醒同 I24（WAIT_EXT_OLD）；待审核同 K2 / P16（3 条）；知识缺口同 K26（KB_GAP_CLUSTERS）；过期同 P16「Q3 促销运费政策」。
+AI_NOTIFICATIONS = {
+    # 周敏（客服主管）
+    'zhoumin': [
+        ('10:05', 'danger', 'shield', '自动发送已熔断 · 订单查询', '24 小时内需修改 4 / 11 = 36%，超过 30%，已降回待审草稿', 'P19 · 订单查询', False),
+        ('09:48', 'danger', 'alert', '安全事故 · Ryan Cooper', '原文「it started to smoke」· 已转人工，优先级紧急，请指派负责人', 'T-20260911-0044', False),
+        ('09:30', 'accent', 'eye', '今日待抽检 5 封', '昨天自动发送 31 封 · 一半随机，一半按 judge 低分等挑选', 'P04 · 待抽检', False),
+        ('09:30', 'warning', 'eye', '抽检不足，请补抽', '发票与收据滚动 7 天只抽检 3 封，不足 5 封，暂不视为合格', 'P04 · 待抽检', True),
+        ('09-10 15:10', 'warning', 'alert', '定向抽检连续 3 封需修改', '订单查询 · judge 低分挑中的 3 封都需修改，请看该意图的处理说明', 'P19 · 订单查询', True),
+        ('09-10 09:30', 'success', 'check_c', '产品咨询已满足放开条件', '采纳率 91% · 样本 57 · 回归 5 / 5，可打开试运行', 'P19 · 产品咨询', True),
+        ('09-08 09:30', 'warning', 'book', '知识条目 7 天后过期', 'Q3 促销运费政策 · 2026-09-15 到期，请更新或延长有效期', 'P16 · Q3 促销运费政策', True),
+    ],
+    # 赵倩（知识库负责人，也是审核人）：每天 09:30 待审核汇总（没有新增不发）；每周一 09:30 知识缺口周汇总
+    'zhaoqian': [
+        ('09:30', 'accent', 'book', '知识库待审核 3 条', '昨天新增 2 条 · FAQ 候选 2 条、✦ 缺口起草 1 条', 'P16 · 待审核', False),
+        ('09-07 09:30', 'accent', 'spark', '本周新增知识缺口 5 个', '聚成 3 类 · 已 ✦ 起草 1 条', 'P16 · 知识缺口', True),
+    ],
+    # 陈晨（坐席，工单负责人）：进入「等外部」起每满 3 个工作日提醒一次；没有负责人时发客服主管
+    'chenchen': [
+        ('09-10 10:00', 'warning', 'clock', '等外部已满 3 个工作日', 'Daniel Brooks · 在等：平台申诉 · 已等 3 天', 'T-20260907-0063', False),
+    ],
+    # AI 持续不可用（16-14）：主备都不可用（未配置备用时即主模型不可用）连续超过 10 分钟，发管理员、客服主管；恢复只发站内
+    'outage': [
+        ('09-10 16:41', 'success', 'check_c', 'AI 起草已恢复', '已补出草稿 2 张', 'P26 · 模型调用', True),
+        ('09-10 16:12', 'warning', 'alert', 'AI 起草暂不可用', '自 16:02 起，新来信先排队重试，仍不成功的转人工', 'P26 · 模型调用', True),
+    ],
+}
 
-# ---------------------------------------------------------------- P25 模型（技术方案 9.1）：用途, 名称, 阶段, 主模型, 备用模型, 推理强度, 时限, 提示词版本, 状态, 近 24h 调用, 失败率, 成本
+# ---------------------------------------------------------------- P25 模型（ADR 0012 及其 2026-10-24、2026-12-04 修订；票 21 实测）
+# 用途, 名称, 主模型, 备用模型, 思考, 后台时限, 提示词版本, 状态, 近 24h 调用, 失败率, 成本
+# 对话类用途主模型 deepseek-v4.1-flash；备用模型在项目负责人确认境外上游前不设，显示「未配置」；judge 确认前暂用主模型（verdict 由代码按硬伤推出）。
+# 思考：按用途的开关（P25「推理强度」落为它）；界面触发的调用（换一版、让 AI 起草、手写回复的模型项检查）固定关思考并流式输出；
+# 后台 draft 默认值待回归比较，比较前按关思考联调；其余用途先按模型默认。近 24h 成本合计 $3.60，与 P26「NewAPI 本月已用 $38.40」同一量级（9 月 1 日起约 10.4 天）。
+MODEL_MAIN = 'deepseek-v4.1-flash'
 MODEL_USES = [
-    ('translate', '译文', 'Claude Haiku 4.5', 'GPT-6-Astra', '低', '20s', 'v3', '正常', '1,284', '0.2%', '$1.86'),
-    ('summarize', '摘要', 'Claude Sonnet 5.5', 'Claude Haiku 4.5', '中', '30s', 'v2', '已切到备用 · 10:05', '412', '3.4%', '$2.10'),
-    ('extract', '抽取', 'Claude Haiku 4.5', 'GPT-6-Astra', '低', '15s', 'v4', '正常', '655', '0.0%', '$0.42'),
-    ('assess', '售后评估', 'Claude Opus 5.5', 'Claude Sonnet 5.5', '高', '60s', 'v2', '正常', '38', '0.0%', '$3.05'),
-    ('triage', '分诊', 'Claude Sonnet 5.5', 'GPT-6-Astra', '中', '20s', 'v6', '正常', '436', '0.0%', '$0.96'),
-    ('draft', '草稿', 'Claude Fable 5.1', 'Claude Opus 5.5', '高', '40s', 'v9', '正常', '1,308', '0.2%', '$9.80'),
-    ('check', '回复检查', 'Claude Sonnet 5.5', 'GPT-6-Astra', '中', '20s', 'v3', '正常', '1,308', '0.1%', '$1.42'),
-    ('knowledge', '知识', 'Claude Sonnet 5.5', 'Claude Haiku 4.5', '中', '60s', 'v2', '正常', '436', '0.0%', '$0.88'),
-    ('judge', '评测', 'Claude Opus 5.5', 'GPT-6-Astra', '高', '120s', 'v1', '正常', '60', '0.0%', '$1.26'),
-    ('embed', '嵌入', '嵌入模型（经 NewAPI）', '—', '—', '10s', '—', '正常', '2,184', '0.0%', '$0.06'),
+    ('translate', '译文', MODEL_MAIN, '未配置', '模型默认', '20s', 'v3', '正常', '162', '0.0%', '$0.38'),
+    ('summarize', '摘要', MODEL_MAIN, '未配置', '模型默认', '30s', 'v2', '已熔断 · 10:05', '74', '8.1%', '$0.22'),
+    ('extract', '抽取', MODEL_MAIN, '未配置', '模型默认', '15s', 'v4', '正常', '9', '0.0%', '$0.03'),
+    ('assess', '售后评估', MODEL_MAIN, '未配置', '模型默认', '60s', 'v2', '正常', '6', '0.0%', '$0.05'),
+    ('triage', '分诊', MODEL_MAIN, '未配置', '模型默认', '30s', 'v6', '正常', '74', '0.0%', '$0.31'),
+    ('draft', '草稿', MODEL_MAIN, '未配置', '关', '120s', 'v9', '正常', '86', '1.2%', '$1.84'),
+    ('check', '回复检查', MODEL_MAIN, '未配置', '模型默认', '45s', 'v3', '正常', '118', '0.8%', '$0.52'),
+    ('knowledge', '知识', MODEL_MAIN, '未配置', '模型默认', '60s', 'v2', '正常', '14', '0.0%', '$0.09'),
+    ('judge', '评测', MODEL_MAIN, '未配置', '模型默认', '120s', 'v1', '正常', '8', '0.0%', '$0.11'),
+    ('embed', '嵌入', 'text-embedding-3-small', '—', '—', '10s', '—', '正常', '120', '0.0%', '$0.01'),
+    ('rerank', '重排', 'Qwen/Qwen3-Reranker-8B', '—', '—', '10s', '—', '正常', '70', '0.0%', '$0.04'),
 ]
-MODEL_BREAKER_DEMO = {'use': 'summarize', 'at': '10:05', 'why': '5 分钟内失败 6 次', 'probe': '10:35'}
+# 熔断示例：摘要主模型 5 分钟内超时 6 次熔断；未配置备用，新的摘要排队重试，10:35 试探恢复，恢复后补生成（ADR 0012 修订 2026-12-04「失败与降级」）
+MODEL_BREAKER_DEMO = {'use': 'summarize', 'at': '10:05', 'why': '5 分钟内超时 6 次', 'probe': '10:35'}
+# 时限两档（ADR 0012 修订 2026-12-04）：后台按单次调用，界面一档坐席在等
+MODEL_LIMITS_BG = 'triage 30 秒、draft 与补查后重新起草 120 秒、模型检查 45 秒、改写 60 秒，整条链路软上限 5 分钟'
+MODEL_LIMITS_UI = '换一版 30 秒、让 AI 起草 45 秒、手写回复的模型项检查 15 秒'
 
 # ---------------------------------------------------------------- P26 系统状态（技术方案第 10 节）
 HEALTH = {
@@ -1232,7 +1378,7 @@ HEALTH = {
               ('钉钉 · 工作通知', '17', '0.0%', '180ms', '本月 1,240 / 5,000'), ('17TRACK · 查询', '30', '0.0%', '650ms', '本月 3,100 / 10,000'),
               # 票 13 D37：发信与模型网关。发信配额写当天发信最多的那个邮箱；163 每日上限按先决条件 4b 实测值配置，1,000 为示例
               ('Gmail · messages.send', '9', '0.0%', '540ms', '今日 31 / 2,000 封'), ('163 企业邮箱 · SMTP 发信', '3', '0.0%', '820ms', '今日 12 / 1,000 封'),
-              ('NewAPI · 模型调用', '212', '0.9%', '4.1s', '本月已用 $38.40')],
+              ('NewAPI · 模型调用', '34', '17.6%', '4.1s', '本月已用 $38.40')],  # 近 1 小时含摘要熔断前的 6 次超时（MODEL_BREAKER_DEMO）
 }
 # K26 外部调用记录（票 07 07-8，D-33 ⑧）：从 P18 163 企业邮箱卡「查看调用记录」进入，带该邮箱与「只看失败」
 # (时间, 接口, 耗时, 返回的错误)
@@ -1249,17 +1395,32 @@ INTENT_GUIDE = {
     'intent': '未收到与异常', 'published': 'v4 · 09-08 周敏', 'draft': 'v5（未发布）', 'regress': (18, 20),
     # (段落, 正文, 店铺覆盖说明或 None)
     'sections': [
+        ('适用与不适用', '适用：客户说没收到、轨迹停滞或超过预计送达、显示签收但本人没收到。不适用：已收到但商品损坏或发错（归「到货问题」）；还没发货想改地址或取消（归「修改订单」）。', None),
         ('处理步骤', '先按订单号查平台订单与物流轨迹；轨迹停滞满 5 天或超过预计送达视为异常；签收但客户说没收到时先要投递证明。', None),
         ('何时给哪种方案', '客户写明截止日期且查件来不及时先补发（报备快递费用）；否则先查件并承诺 2 个工作日内答复；高价值订单可提部分补偿。', 'Forcome Direct 覆盖：MX 站补发电池前先确认清关限制'),
         ('3 版草稿如何区分', 'A 先补发 · B 先查件再定 · C 部分补偿或部分退款；只有一种合理方案时只给 1 版并说明原因。', None),
         ('语气与禁忌', '先致歉再给方案；不写具体送达时刻；亚马逊渠道不留站外联系方式。', None),
     ],
+    # 正反例（票 20 Question：适用 / 不适用条件与正反例）：(正例或反例, 来信原文, 判定)
+    'examples': [('正例', "Tracking hasn't updated since Sep 5. Is the package lost?", '本意图 · 轨迹停滞'),
+                 ('正例', 'It says delivered but there is nothing at my door.', '本意图 · 签收未收到'),
+                 ('反例', "The box arrived crushed and the vacuum won't turn on.", '到货问题'),
+                 ('反例', "Can I change the shipping address before it ships?", '修改订单')],
     'structured': [('需要的信息', '订单号；签收未收到需投递证明'), ('预取', '平台订单、物流轨迹（17TRACK）、易仓库存（积加）'),
-                   ('允许的动作', '查件 · 补发（报备快递费用）· 部分补偿（额外赔偿）· 部分退款'), ('默认发送方式', '待审草稿'), ('置信度阈值', '80%')],
+                   ('允许的动作', '查件 · 补发（报备快递费用）· 部分补偿（额外赔偿）· 部分退款'),
+                   ('前置条件', '补发：轨迹停滞满 5 天或超过预计送达；查件：有承运商单号；部分退款：不超过订单金额'),
+                   ('默认发送方式', '待审草稿'), ('置信度阈值', '80%')],
     # 未通过的回归样例：(样例来源工单, 情形, 期望, 实际)
     'failed': [('T-20260905-0110', '客户写明 09-08 前要用，轨迹停滞 6 天', '先补发', '先查件'),
                ('T-20260902-0063', '签收但客户说没收到，未附投递证明', '先要投递证明', '直接补发')],
 }
+# 本周修改建议（19-8，K21 右栏）：✦ 每周一 09:30 按坐席修改、拒绝原因与意图纠正起草；每条写改哪一段、改成什么、依据哪几张工单；客服主管逐条采纳或忽略，
+# 采纳后写进该意图的草稿版本，照常过回归、发布
+GUIDE_SUGGEST = {'at': '09-07 09:30', 'basis': '上周 11 封修改、3 封拒绝、2 次意图纠正', 'items': [
+    ('何时给哪种方案', '客户写明截止日期时，补发的承诺写「预计 X 日送到」，不写「保证」', '改承诺 5 封', ['T-20260903-0042', 'T-20260904-0118', '另 3 张']),
+    ('适用与不适用', '补一句：显示签收、客户附了破损照片的，归「到货问题」', '意图纠正 2 次', ['T-20260905-0087', 'T-20260906-0021']),
+    ('语气与禁忌', '先致歉的句子不超过一句，不重复道歉', '改语气 4 封', ['T-20260902-0063', '另 3 张']),
+]}
 INTENT_GUIDE_LIST = [(i, 'v4' if i == '未收到与异常' else 'v%d' % (2 + n % 3), i == '未收到与异常') for n, i in enumerate(
     ['产品咨询', '购买咨询', '批发与合作', '订单查询', '未收到与异常', '修改订单', '到货问题', '产品故障与使用问题', '退货与退款', '保修与配件购买', '发票与收据', '评价与反馈'])]
 
@@ -1354,9 +1515,9 @@ P2_SUBMIT = {
     'carrier': 'UPS Next Day Air', 'stock_at': '09-11 10:05', 'approver': '周敏', 'limit_h': 4,
     'deadline': '%02d:%s' % (int(NOW[11:13]) + 4, NOW[14:16]),  # 演示时刻 + 4 小时（R-AP-03）
     # 绑定回复：从回复框带入（P2_SARAH 的首句）后写完，回复类型「结论性回复」
-    'bound_zh': 'Sarah 您好，很抱歉包裹一直没有更新。我们会免费为您补发一台 V2，走 UPS 次日达，预计 9 月 14 日（周一）送到，赶得上您周二出行；原包裹我们也已向 UPS 发起查件。',
+    'bound_zh': 'Sarah 您好，很抱歉包裹一直没有更新。我们会免费为您补发一台 V2，走 UPS 次日达，预计 9 月 14 日（周一）送到，赶得上您周二出行；原包裹我们也会向 UPS 发起查件。',
     'bound_en': ("Hi Sarah, I'm sorry the tracking still hasn't updated. We're sending you a free replacement V2 via UPS Next Day Air, "
-                 "arriving Monday, Sep 14, in time for your Tuesday trip. We've also opened a trace with UPS on the original package."),
+                 "arriving Monday, Sep 14, in time for your Tuesday trip. We're also opening a trace with UPS on the original package."),
     'err_refund': 59.99,  # 校验态：另加的「亚马逊部分退款」误填 $59.99，超过订单金额 $49.99（E-25）
 }
 
@@ -1401,6 +1562,10 @@ NEW_TICKET_DEMO = {'store': 'forcome.com', 'customer': 'Olivia Turner', 'order':
                    'body': "Hi Olivia, the replacement HEPA filter for your V2 is back in stock. If the suction is still weak after cleaning, reply here and we'll send one out."}
 # 等外部（prd_b 6.1 补充说明 5）：李婷 10:24 发出 Sarah Mitchell 的 B 版（先查件再定），发送时选「等外部」并写在等谁「承运商查件」（演示时刻之后）
 WAIT_EXT_DEMO = {'ticket': 'T-20260910-0192', 'waiting': '承运商查件', 'at': '10:24'}
+# 等外部的跟进提醒（票 20 D-37）：进入等外部起每满 3 个工作日站内提醒负责人一次，直到离开；P04 SLA 列写「在等：X · 已等 N 天」（自然日）。
+# 示例：09-07（周一）10:00 起等平台申诉，09-10 10:00 满 3 个工作日提醒陈晨；不进 TICKETS，P04 计数不变
+WAIT_EXT_OLD = {'no': 'T-20260907-0063', 'subject': 'Charger arrived cracked, filed a claim with Amazon', 'customer': 'Daniel Brooks', 'status': '等外部',
+                'waiting': '平台申诉', 'waited_days': 4, 'since': '09-07 10:00', 'reminded': '09-10 10:00', 'owner': '陈晨', 'sla_left': '已回复', 'sla_level': 'none'}
 # P04 客户列的来源徽标（D-32 ①，StatesInbox I24 ① 局部表）：完整版里已登记生产厂的来信建工单转人工、不计 SLA（票 18 短路规则），
 # 取第一阶段同一封生产厂来信（P1_EXTRA_TICKETS 的 FQD 品质部）作示例；不进 TICKETS，P04 计数不变
 FACTORY_TICKET_DEMO = dict(next(t for t in P1_EXTRA_TICKETS if t['source'] == '生产厂'), status='转人工', owner='未分配')

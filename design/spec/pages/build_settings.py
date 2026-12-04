@@ -443,7 +443,7 @@ def p22_table():
     rows = []
     for n, lv, a, b in ACTION_MAP:
         amz = chip(a[0], a[1], 11) if a else unsupported('平台不支持', ACTION_UNSUPPORTED[n])
-        rows.append([nowrap(n, 13, T['ink'], 600), risk_tag(lv), amz, chip(b[0], b[1], 11), nowrap(EXEC_BY_LEVEL[lv], 13, T['ink2'])])
+        rows.append([nowrap(n, 13, T['ink'], 600), risk_tag(lv), amz, chip(b[0], b[1], 11), nowrap(ACTION_EXEC_NOTE.get(n, EXEC_BY_LEVEL[lv]), 13, T['ink2'])])
     t = table([('统一动作', 'left'), ('分级', 'left'), ('亚马逊店铺', 'left'), ('Shopify 店铺', 'left'), ('执行方式', 'left')], rows,
               '200px 140px minmax(0, 1fr) minmax(0, 1fr) 280px', py=10)
     head = between(row(label('接口映射') + nowrap('%d 个统一动作 · 2 类店铺' % len(ACTION_MAP), 12, T['ink3']), 8), nowrap('易仓经积加对接', 12, T['ink4']))
@@ -462,7 +462,7 @@ def p22():
 INTENTS = SEND_RULES
 EDITED = SEND_RULE_EDITS
 RULE_TABS = [('发送方式与阈值', None), ('风险信号', len(RISK_SIGNALS)), ('渠道内容能力', None), ('处理说明', None)]
-P19_DESC = '所有修改在底部统一保存；修改阈值与关闭风险信号需二次确认，并记入审计日志。'
+P19_DESC = '所有修改在底部统一保存；修改阈值、打开或升档自动发送、关闭护栏与风险信号都需二次确认，并记入审计日志。'
 
 
 def dirty_dot():
@@ -484,54 +484,127 @@ def cond(c):
     kind, v = c
     if kind == 'ok':
         return row(icon('check_c', 14, T['ok'], 2) + ellipsis(v, 12, T['ok'], 600), 5)
+    if kind == 'trial':
+        return row(icon('clock', 14, T['accent_ink'], 2) + ellipsis(v, 12, T['accent_ink'], 600), 5)
     if kind == 'hard':
         return row(icon('lock', 13, T['ink4']) + ellipsis(v, 12, T['ink3']), 5)
     items = ''.join(row(nowrap('%s %s / %s' % (k, cur, need), 12, T['warn'], 600) + mini_bar(p, 40), 6) for k, cur, need, p in v)
     return row(icon('alert', 14, T['warn'], 2) + row(items, 16), 6)
 
 
+SEND_MODES = ('关', '试运行 50%', '全量')
+MODE_WHY = {'wait': '暂不满足放开条件，不能打开；满足后可选「试运行 50%」', 'hard': '硬规则，不可放开'}
+
+
+def mode_seg(active='关', disabled=None, hard=False):
+    """自动发送三态（17-1）：关 · 试运行 50% · 全量（分段控件的紧凑写法，表格行高不变）。disabled：置灰原因（悬停说明）；hard：硬规则加锁。
+    打开（关 → 试运行）与升档（试运行 → 全量）都二次确认并记审计（17-6）；任何时候可一键降回「关」。"""
+    out = ''
+    for m in SEND_MODES:
+        on = m == active
+        fg = T['ink5'] if disabled else (T['accent_ink'] if on else T['ink3'])
+        box = ' background: #ffffff; border-radius: 6px; box-shadow: %s;' % SHADOW_XS if on else ''
+        out += '<div style="font-size: 12px; line-height: 18px; font-weight: %d; color: %s; padding: 0px 8px; white-space: nowrap;%s">%s</div>' % (600 if on and not disabled else 500, fg, box, m)
+    lock = icon('lock', 12, T['ink4'], 2) if hard else ''
+    return '<div%s style="display: inline-flex; align-items: center; gap: 4px;%s"><div style="display: inline-flex; align-items: center; gap: 2px; background: %s; border-radius: 8px; padding: 2px;">%s</div>%s</div>' % (
+        ' title="%s"' % disabled if disabled else '', ' cursor: not-allowed;' if disabled else '', T['subtle'] if disabled else T['track'], out, lock)
+
+
+def rate_cell(n, ad, sm):
+    """30 天采纳率：样本 < 50 时数值旁写「样本不足」（16-12）；有修改时旁边一个分布图标，悬停看修改类别分布（16-2 过审，K27 ①）。"""
+    if ad == '—':
+        return na()
+    few = sm != '—' and int(sm) < 50
+    mix = EDIT_MIX.get(n)
+    tip = ('近 30 天修改 %d 封：%s' % (mix[0], ' · '.join('%s %d' % (k, c) for k, c in mix[1]))) if mix else ''
+    ic = '<span title="%s" style="display: inline-flex;">%s</span>' % (tip, icon('chart', 13, T['ink4'])) if mix else ''
+    return row((chip('样本不足', 'muted', 10) if few else '') + nowrap(ad, 13, T['ink']) + ic, 6, justify='flex-end')
+
+
 def intent_row(it, k9=False, with_mode=True, edited=False):
-    """with_mode=False：P19 不显示「发送方式」列（与自动发送开关重复）。edited：阈值为未保存的新值，标「已修改」。"""
+    """with_mode=False：P19 不显示「发送方式」列（与自动发送三态重复）。edited：阈值为未保存的新值，标「已修改」。"""
     n, mode, th, ad, sm, c, sw = it
-    tg = toggle(True) if sw == 'on' else (toggle(False) if sw == 'off' else toggle_off_disabled())
+    m = SEND_MODE.get(n, '关')
+    if c[0] == 'hard':
+        tg = mode_seg('关', MODE_WHY['hard'], hard=True)
+    elif c[0] == 'wait':
+        tg = mode_seg('关', MODE_WHY['wait'])
+    else:
+        tg = mode_seg(m)
     if edited and n in EDITED:
         th_html = row(nowrap(EDITED[n][1], 13, T['ink'], 600) + icon('edit', 13, T['ink4']) + edited_tag(), 6)
     else:
         th_html = row(nowrap(th, 13, T['ink'], 600) + icon('edit', 13, T['ink4']), 6) if th != '—' else na()
-    cells = [nowrap(n, 13, T['ink'], 600), cat(mode), th_html, nowrap(ad, 13, T['ink'] if ad != '—' else T['ink4']), nowrap(sm, 13, T['ink2']), cond(c), tg]
+    cv = cond(c)
+    if n in SEND_TRIAL:
+        tr = SEND_TRIAL[n]
+        cv = '<div title="升全量条件：满 7 天、已发 ≥ 20 封、抽检需修改 ≤ 10%%（当前 %s）、期间未熔断" style="display: flex; align-items: center; gap: 8px;">%s%s</div>' % (
+            tr['fix'], cv, nowrap('第 %d / 7 天 · 已发 %d / 20 封' % (tr['day'], tr['sent']), 12, T['ink3']))
+    if n in STORE_REVERT:
+        cv = row(cv + '<span title="%s 单独降回待审草稿（R-ST-05），其余店铺照全量">%s</span>' % ('、'.join(STORE_REVERT[n]), chip('%s 降回' % '、'.join(STORE_REVERT[n]), 'neutral', 11, 'store')), 8)
+    cells = [nowrap(n, 13, T['ink'], 600), cat(mode), th_html, rate_cell(n, ad, sm), nowrap(sm, 13, T['ink2']), cv, tg]
     return cells if with_mode else cells[:1] + cells[2:]
+
+
+def p19_guard():
+    """自动发送护栏（17-4、17-5）：排队时长与三个「不自动发送」开关，一行。"""
+    g = AUTO_GUARD
+    q = row(nowrap('发出前排队', 13, T['ink2'], 600) + input_box(str(g['queue_min']), width='56px', h=28, mono=True) + nowrap('分钟（0–30），排队期间可截下', 12, T['ink3']), 8)
+    sws = row(nowrap('这些情况合格来信也只出待审草稿', 13, T['ink2'], 600) + row(''.join(toggle(True, t) for t in g['switches']), 16) +
+              '<span title="关闭需二次确认，并记入审计日志">%s</span>' % icon('info', 13, T['ink4']), 12)
+    return card(between(q, sws), pad='10px 16px')
 
 
 def p19_send_table():
     cols = [('意图', 'left'), ('置信度阈值', 'left'), ('30 天采纳率', 'right'), ('样本数', 'right'), ('放开条件（当前 / 要求）', 'left'), ('自动发送', 'left')]
-    rows = [intent_row(it, with_mode=False, edited=True) for it in INTENTS]
-    idx = [i for i, it in enumerate(INTENTS) if it[0] in EDITED]
-    t = table(cols, rows, '200px 170px 110px 90px minmax(0, 1fr) 80px', dense=True, row_tones={i: 'warning' for i in idx})
-    head = between(row(label('12 个意图') + nowrap('开关打开为自动发送，关闭为待审草稿', 12, T['ink3']), 8),
+    rules = list(INTENTS) + [PROGRESS_RULE]
+    rows = [intent_row(it, with_mode=False, edited=True) for it in rules]
+    idx = [i for i, it in enumerate(rules) if it[0] in EDITED]
+    t = table(cols, rows, '170px 120px 136px 64px minmax(0, 1fr) 196px', dense=True, py=6, row_tones={i: 'warning' for i in idx})
+    head = between(row(label('12 个意图与进展回复') + nowrap('自动发送分三档：关（待审草稿）· 试运行 50% · 全量', 12, T['ink3']), 8),
                    row(row(icon('lock', 12, T['ink4']) + nowrap('硬规则，不可放开', 12, T['ink3']), 4) + row(icon('alert', 12, T['warn'], 2) + nowrap('暂不满足', 12, T['ink3']), 4) +
                        row(edited_tag() + nowrap('未保存', 12, T['ink3']), 4), 14))
-    rule = row(icon('info', 14, T['ink4']) + muted('放开：连续 30 天采纳率高于 90% 且样本不少于 50 封。熔断：24 小时内被拒绝或修改超过 30%，自动降回待审草稿并通知客服主管。', 12), 6)
+    rule = row(icon('info', 14, T['ink4']) + muted('放开：上线满 14 天后，近 30 天采纳率 > 90%、样本 ≥ 50 封、回归连续 5 次通过，先试运行 50%，满 7 天可升全量。熔断：24 小时内需修改超过 30% 自动降回「关」并通知客服主管。', 12), 6)
     return col(head + t + rule, 10)
 
 
 def p19():
     en, (e_old, e_new) = list(EDITED.items())[0]
     return spage('zhoumin', '处理规则', '处理规则', P19_DESC, '',
-                 p19_send_table(), save_bar(len(EDITED), '%s · 置信度阈值 %s → %s；保存时二次确认，离开页面前会提示' % (en, e_old, e_new)), rule_tabs('发送方式与阈值'))
+                 col(p19_send_table() + p19_guard(), 10), save_bar(len(EDITED), '%s · 置信度阈值 %s → %s；保存时二次确认，离开页面前会提示' % (en, e_old, e_new)), rule_tabs('发送方式与阈值'))
 
 
-def p19_risk():
-    """「风险信号」页签（StatesAdmin K15）：命中即转人工；安全事故、平台风险、疑似提示注入为硬规则锁定，重复联系、高价值关闭需二次确认并写明影响。"""
+def p19_risk(open_kw='平台风险'):
+    """「风险信号」页签（StatesAdmin K15）：命中即转人工，多个命中取优先级最高的一条。安全事故、平台风险、疑似提示注入、要求真人、无法处理的内容锁定（17-6）；
+    重复联系、高价值可关，关闭二次确认并写明影响；高价值阈值可改。每个信号下关键词清单只读展开（代码仓库维护、随回归发布）；
+    「命中后预先起草」开关只给预先起草参考草稿的四类（票 18），其余三类写「不起草」。open_kw：关键词展开的那一条。"""
     out = ''
     for i, (n, d, p, sw) in enumerate(RISK_SIGNALS):
         less = RISK_OFF_IMPACT.get(n)
         tg = toggle_on_locked() if sw == 'lock' else toggle(True)
-        right = row((nowrap('硬规则，不可关闭', 12, T['ink4']) if sw == 'lock' else '') + tg, 8)
+        pre = RISK_PREDRAFT.get(n)
+        pre_html = row(toggle(True) + nowrap('命中后预先起草', 12, T['ink2']), 6) if pre else nowrap('不起草', 12, T['ink4'])
+        right = row(pre_html + '<div style="width: 1px; height: 18px; background: %s;"></div>' % T['line'] + (nowrap('不可关闭', 12, T['ink4']) if sw == 'lock' else '') + tg, 12)
+        if n == '高价值':
+            d = row(nowrap('订单或累计消费超过', 12, T['ink3']) + input_box('%d' % HIGH_VALUE_USD, prefix='$', width='84px', h=26, mono=True) +
+                    nowrap('改阈值需二次确认，记入审计日志', 12, T['ink4']), 6)
+        else:
+            d = '<div style="font-size: 12px; color: %s;">%s</div>' % (T['ink3'], d)
+        kw = RISK_KEYWORDS.get(n)
+        kw_html = ''
+        if kw:
+            cnt, words = kw
+            lab = ('关键词 %d 个' % cnt) if cnt else '判定方式'
+            if n == open_kw:
+                kw_html = col(row(icon('chev_d', 12, T['ink4'], 2) + nowrap(lab, 12, T['ink2'], 600) + chip('只读 · 代码仓库维护，随回归发布', 'muted', 10, 'lock'), 6) +
+                              '<div style="font-size: 12px; color: %s; background: %s; border-radius: 8px; padding: 6px 10px; line-height: 1.6;">%s</div>' % (T['ink2'], T['subtle'], words), 4)
+            else:
+                kw_html = row(icon('chev_r', 12, T['ink4'], 2) + nowrap(lab, 12, T['ink3']), 4)
         warn_ = row(icon('alert', 13, T['warn'], 2) + nowrap('关闭需二次确认：近 30 天约少转人工 %d 封；关闭后命中的来信不再转人工，可能自动发送' % less, 12, T['warn']), 5) if less else ''
-        out += '<div style="display: flex; align-items: center; gap: 16px; padding: 12px 16px;%s"><div style="flex: 1; min-width: 0px; display: flex; flex-direction: column; gap: 3px;"><div style="display: flex; align-items: center; gap: 8px;"><div style="font-size: 13px; font-weight: 600; color: %s;">%s</div>%s</div><div style="font-size: 12px; color: %s;">%s</div>%s</div>%s</div>' % (
-            ' border-top: 1px solid %s;' % T['line2'] if i else '', T['ink'], n, priority(p), T['ink3'], d, warn_, right)
-    head = between(row(label('风险信号') + nowrap('%d 条 · 命中即转人工，优先级取最高一条' % len(RISK_SIGNALS), 12, T['ink3']), 8),
-                   row(row(icon('lock', 12, T['ink4']) + nowrap('硬规则', 12, T['ink3']), 4) + row(icon('alert', 12, T['warn'], 2) + nowrap('关闭需二次确认', 12, T['ink3']), 4), 14))
+        out += '<div style="display: flex; align-items: flex-start; gap: 16px; padding: 10px 16px;%s"><div style="flex: 1; min-width: 0px; display: flex; flex-direction: column; gap: 4px;"><div style="display: flex; align-items: center; gap: 8px;"><div style="font-size: 13px; font-weight: 600; color: %s;">%s</div>%s</div>%s%s%s</div><div style="padding-top: 2px;">%s</div></div>' % (
+            ' border-top: 1px solid %s;' % T['line2'] if i else '', T['ink'], n, priority(p), d, warn_, kw_html, right)
+    head = between(row(label('风险信号') + nowrap('%d 条 · 命中即转人工，多条命中取优先级最高的一条' % len(RISK_SIGNALS), 12, T['ink3']), 8),
+                   row(row(icon('lock', 12, T['ink4']) + nowrap('锁定，不可关闭', 12, T['ink3']), 4) + row(icon('alert', 12, T['warn'], 2) + nowrap('关闭需二次确认', 12, T['ink3']), 4), 14))
     return col(head + '<div style="background: #ffffff; border: 1px solid %s; border-radius: 12px; overflow: hidden; box-shadow: %s;">%s</div>' % (T['line'], SHADOW_XS, out), 10)
 
 
@@ -593,6 +666,10 @@ def guide_body():
                 T['accent_bg'], T['accent_line'], icon('store', 14, T['accent_ink']), text(txt, 12, T['accent_ink'], 600))
         secs += card(between(row(text(title, 13, T['ink'], 700) + tag, 8), icon('edit', 14, T['ink4'])) + text(body, 13, T['ink2']) + ov_html,
                      pad='12px 14px', gap=6, tone='accent' if ov else None)
+    # 正反例（票 20）：一段，正例与反例各两条，写来信原文与该判到哪个意图
+    ex = ''.join(row(chip(k, 'success' if k == '正例' else 'neutral', 10) + ellipsis('「%s」' % q, 12, T['ink2']) + nowrap('→ %s' % r, 12, T['ink3'], 600), 8) for k, q, r in G['examples'])
+    secs += card(between(text('正反例', 13, T['ink'], 700), link('从工单添加', 12, 'plus')) + col(ex, 5) +
+                 muted('正反例随处理说明一起发布，并作为该意图回归样例的一部分。', 12), pad='12px 14px', gap=6)
     struct = card(col(''.join(kvl(k, v) for k, v in G['structured']), 6), title='结构化部分', extra=chip('只读 · 代码执行', 'muted', 11, 'lock'), pad='12px 14px', gap=10)
     fails = ''
     for i, (no, case, want, got) in enumerate(G['failed']):
@@ -607,8 +684,20 @@ def guide_body():
                progress(pct, 'warning', 6) + '<div style="display: flex; flex-direction: column;">%s</div>' % fails,
                title='回归样例', extra=btn('重新运行回归', 'secondary', 'sm', 'refresh'), pad='12px 14px', gap=8)
     note = row(icon('info', 14, T['ink4']) + muted('发布前自动跑该意图的回归样例，未全部通过时「发布」置灰；每次发布记入审计，可查看历史版本与对比。', 12), 6, 'flex-start')
-    right = col(struct + reg + note, 12, 'width: 400px; flex-shrink: 0;')
+    right = col(guide_suggest() + struct + reg + note, 12, 'width: 400px; flex-shrink: 0;')
     return col(head + '<div style="display: flex; gap: 16px; align-items: flex-start;">%s%s</div>' % (col(secs, 10, 'flex: 1; min-width: 0px;'), right), 14, 'flex: 1; min-width: 0px;')
+
+
+def guide_suggest():
+    """本周修改建议（19-8，K21 右栏）：✦ 每周一按坐席修改、拒绝原因与意图纠正起草；逐条采纳或忽略，采纳后写进草稿版本，照常过回归、发布。"""
+    S_ = GUIDE_SUGGEST
+    items = ''
+    for i, (sec, txt, why, tks) in enumerate(S_['items']):
+        items += col(row(nowrap('改「%s」' % sec, 12, T['ink'], 700) + chip(why, 'neutral', 10), 6) + text(txt, 12, T['ink2']) +
+                     between(ellipsis('依据 ' + '、'.join(tks), 11, T['accent']), row(btn('忽略', 'ghost', 'sm') + btn('采纳', 'secondary', 'sm', 'check'), 4, extra='flex-shrink: 0;')), 4,
+                     'padding: 8px 0px;%s' % (' border-top: 1px solid %s;' % T['line2'] if i else ''))
+    head = row(ai_badge('本周修改建议') + nowrap('%s 生成 · 依据 %s' % (S_['at'], S_['basis']), 11, T['ink4']), 6, wrap=True)
+    return card(head + col(items, 0), pad='12px 14px', gap=6, tone='accent')
 
 
 def p19_guide():
@@ -732,9 +821,13 @@ def p20(h=900, phase1=False):
         return spage('liuyang', '团队与权限', '团队与权限', '成员与部门来自钉钉通讯录；在这里分配角色与店铺数据范围。钉钉离职的成员自动停用。', '', p20_body(lang=False),
                      save_bar(0, '角色与数据范围的修改在这里统一保存'), team_tabs('成员'), h=h, phase1=True)
     # 备用审批人说明按 D-29 ②（票 13 D17）：店铺范围内除发起人外无人可审时转给此人；剩 1 小时也提醒此人
-    backup = row(col(nowrap('备用审批人', 12, T['ink2'], 600) + nowrap('店铺范围内除发起人外无人可审时转给此人；剩 1 小时也提醒此人（R-AP-02、R-AP-03）', 11, T['ink4']), 1) + select_box('王磊 · 售后负责人', width='168px', h=32), 10)
-    return spage('liuyang', '团队与权限', '团队与权限', '成员与部门来自钉钉通讯录；在这里分配角色、店铺数据范围与备用审批人。钉钉离职的成员自动停用。', backup, p20_body(),
-                 save_bar(0, '角色、数据范围与备用审批人的修改在这里统一保存'), team_tabs('成员'), h=h)
+    # 销售对接人（18-8）与安全事故通知对象（18-6）同为管理员维护的单项配置，与备用审批人排在一起（v2.46，D-37）
+    cfg = lambda k, hint, v: row(col(nowrap(k, 12, T['ink2'], 600) + nowrap(hint, 11, T['ink4']), 1, 'align-items: flex-end;') + select_box(v, width='196px', h=32), 10, justify='flex-end')
+    backup = col(cfg('备用审批人', '店铺范围内除发起人外无人可审时转给此人；剩 1 小时也提醒此人（R-AP-02、R-AP-03）', '王磊 · 售后负责人') +
+                 cfg('销售对接人', '「批发与合作」的回复发出时，内部摘要以钉钉工作通知发给此人（从钉钉通讯录选）', SALES_CONTACT) +
+                 cfg('安全事故通知', '命中「安全事故」时站内与钉钉通知；默认这两个角色，可另加人', SAFETY_NOTIFY), 8)
+    return spage('liuyang', '团队与权限', '团队与权限', '成员与部门来自钉钉通讯录；在这里分配角色、店铺数据范围、备用审批人与对接人。钉钉离职的成员自动停用。', backup, p20_body(),
+                 save_bar(0, '角色、数据范围、备用审批人与对接人的修改在这里统一保存'), team_tabs('成员'), h=h)
 
 
 ROLE_HEAD = ['坐席', '客服主管', '售后负责人', '知识库负责人', '管理员', '生产厂对接人']
