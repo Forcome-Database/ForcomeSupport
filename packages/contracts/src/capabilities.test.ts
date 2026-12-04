@@ -16,7 +16,7 @@ import { roleLabels, roles, type Role } from './roles';
 
 /*
  * 能力矩阵常量与它的两个出处逐格核对：
- * - PRD 10.1「功能权限」表（design/spec/prd_d.md）：每一行都有对应的能力，阶段与各角色的权限一致；
+ * - PRD 17.2「第一期版功能权限」表（design/spec/prd_d.md 附录「第一期开发记录」，原 10.1，D-36）：每一行都有对应的能力，阶段与各角色的权限一致；
  * - 原型 K17「角色权限」页签（design/spec/pages/build_settings.py 的 MATRIX）：能力的文案、分组、顺序与格子逐字一致，
  *   P20 的角色权限页签（06 号待办）直接由常量渲染。
  * PRD 或原型改了而常量没跟上，这里会失败。
@@ -36,8 +36,8 @@ interface MatrixRow {
 }
 
 function prdMatrix(): { header: string[]; rows: MatrixRow[] } {
-  const start = PRD_D.indexOf('### 10.1');
-  const section = PRD_D.slice(start, PRD_D.indexOf('### 10.2', start));
+  const start = PRD_D.indexOf('### 17.2');
+  const section = PRD_D.slice(start, PRD_D.indexOf('### 17.3', start));
   const [header = [], , ...rows] = section
     .split('\n')
     .filter((line) => line.startsWith('|'))

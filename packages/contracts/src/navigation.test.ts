@@ -5,11 +5,11 @@ import { homeFor, navFor, navSections, type NavSection } from './navigation';
 import { roleByLabel, type Role } from './roles';
 
 /*
- * 导航与默认首页对照 PRD 4.1「第一阶段」表（design/spec/prd_b.md）逐行核对。
+ * 导航与默认首页对照 PRD 4.1「第一阶段」表逐行核对（该表在 design/spec/prd_d.md 附录 17.1「第一阶段导航」，D-36）。
  * 多角色：导航取并集，默认首页按「坐席 / 客服主管 → 售后负责人 → 知识库负责人 / 管理员」取第一个。
  */
 
-const PRD_B = readFileSync(new URL('../../../design/spec/prd_b.md', import.meta.url), 'utf8');
+const PRD_D = readFileSync(new URL('../../../design/spec/prd_d.md', import.meta.url), 'utf8');
 
 const PAGE_TO_SECTION: Record<string, NavSection> = {
   P04: 'tickets',
@@ -18,8 +18,8 @@ const PAGE_TO_SECTION: Record<string, NavSection> = {
 };
 
 function phase1Table(): { role: Role; nav: string[]; home: NavSection | null }[] {
-  const start = PRD_B.indexOf('| 角色 | 第一阶段导航 | 默认首页 |');
-  const lines = PRD_B.slice(start).split('\n');
+  const start = PRD_D.indexOf('| 角色 | 第一阶段导航 | 默认首页 |');
+  const lines = PRD_D.slice(start).split('\n');
   const end = lines.findIndex((line) => !line.startsWith('|'));
   return lines.slice(2, end).map((line) => {
     const [roleLabel = '', nav = '', home = ''] = line

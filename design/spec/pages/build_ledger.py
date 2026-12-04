@@ -71,11 +71,11 @@ def hidden_line(cols=HIDDEN, scroll=True):
     return row(icon('eye', 14, T['ink4']) + nowrap(t, 12, T['ink3']) + link('在「列设置」中显示', 12), 6)
 
 
-def more_cell(active=False):
-    """行尾「更多」：设为已完成、取消售后单、改派负责人（第一阶段）。"""
+def more_cell(active=False, items='设为已完成 · 取消售后单 · 改派负责人'):
+    """行尾「更多」：默认为第一阶段的三项（设为已完成、取消售后单、改派负责人）；历史导入的进行中单为 编辑登记 · 设为已完成 · 取消售后单（S16）。"""
     bg = 'background: %s; box-shadow: inset 0 0 0 1px %s;' % (T['accent_bg'], T['accent_line']) if active else ''
-    return '<div title="更多：设为已完成 · 取消售后单 · 改派负责人" style="width: 24px; height: 24px; border-radius: 6px; display: flex; align-items: center; justify-content: center; %s">%s</div>' % (
-        bg, icon('more', 16, T['accent_ink'] if active else T['ink4']))
+    return '<div title="更多：%s" style="width: 24px; height: 24px; border-radius: 6px; display: flex; align-items: center; justify-content: center; %s">%s</div>' % (
+        items, bg, icon('more', 16, T['accent_ink'] if active else T['ink4']))
 
 
 # ================================================================ P13 登记台账（完整版，第二阶段起）
@@ -151,7 +151,7 @@ def p13_filters():
 
 
 def p13():
-    note = muted('金额统一美元，比索、加元按报备当日汇率折算（第一阶段按费用发生日；例 S-20260911-0020 %s，R-FL-06）；承担金额「≈」为按建议比例估算，悬停看三组比例，以内部结算为准。'
+    note = muted('金额统一美元，比索、加元按报备当日汇率折算（台账手工填写的金额按费用发生日；例 S-20260911-0020 %s，R-FL-06）；承担金额「≈」为按建议比例估算，悬停看三组比例，以内部结算为准。'
                  '进行中的单还没发生的字段显示「—」；已完成的单缺适用字段才标黄「待回填」，售后单号下标「缺 N 项」（含隐藏列）；积加有数据时给出 ✦ 预填建议，核对后「补登」并记入审计日志。' % money_cur(889.00, 'MXN', 49.39), 12)
     body = as_head('登记台账', completion()) + content(p13_filters() + p13_table() + p13_summary() + note, '12px 24px', 8)
     return app('wanglei', '售后', ['售后', '登记台账'], body)
@@ -534,11 +534,18 @@ def p14_batches():
 
 
 def p14():
-    kpis = grid(kpi('工厂承担 · 已确认', money(round(LT['settled'] + LT['pending'], 2)), sub='%d 单 · 2026-09 · 按比例确认时间归月' % (SC['settled'] + SC['pending'])) +
-                kpi('已结算', money(LT['settled']), sub='批次 FQD-A、FZJ-A · %d 单' % SC['settled']) +
-                kpi('待结算', money(LT['pending']), sub='进入 %s生成的 FQD-B · %d 单' % (BATCH_PLAN_WORDS, SC['pending'])) +
-                kpi('比例未定', '≈ ' + money(LT['undecided']), sub='%d 单 · 只列当月 · 不并入已确认、不进批次' % SC['undecided']), 4, 12)
-    filters = between(row(filter_chip('生产厂', '全部') + filter_chip('月份', '2026-09', True) + filter_chip('店铺', '全部'), 8),
+    # 指标两格（D-35 ③）：第一格「工厂承担 · 已确认」带已结算 / 待结算进度条与分项（写法同 P17 工厂承担卡）；第二格「比例未定」不变
+    conf = round(LT['settled'] + LT['pending'], 2)
+    bar, rows_, _ = settle_progress([('已结算', LT['settled'], T['ok_solid'], SC['settled'], ' · 批次 FQD-A、FZJ-A'),
+                                     ('待结算', LT['pending'], T['accent'], SC['pending'], ' · 进入 %s生成的 FQD-B' % BATCH_PLAN_WORDS)], conf)
+    head_ = col('<div style="font-size: 12px; color: %s;">工厂承担 · 已确认</div>' % T['ink3'] +
+                '<div style="font-size: 24px; font-weight: 700; color: %s; font-variant-numeric: tabular-nums; letter-spacing: -0.01em;">%s</div>' % (T['ink'], money(conf)) +
+                '<div style="font-size: 12px; color: %s;">%d 单 · 2026-09 · 按比例确认时间归月</div>' % (T['ink4'], SC['settled'] + SC['pending']), 2)
+    first = card(grid(head_ + col(bar + rows_, 8), template='240px minmax(0, 1fr)', gap=20, extra='align-items: center;'), pad='12px 16px', gap=2)
+    kpis = grid(first + kpi('比例未定', '≈ ' + money(LT['undecided']), sub='%d 单 · 只列当月 · 不并入已确认、不进批次' % SC['undecided']),
+                template='minmax(0, 2.4fr) minmax(0, 1fr)', gap=12)
+    # 站点筛选与 P17 对齐，从 P17 下钻时带上站点（D-35 ②）
+    filters = between(row(filter_chip('生产厂', '全部') + filter_chip('月份', '2026-09', True) + filter_chip('店铺', '全部') + filter_chip('站点', '全部'), 8),
                       row(btn('导出结算单', 'secondary', 'md', 'download'), 8))
     main = filters + kpis + p14_table()
     body = as_head('内部结算') + two_col(main, p14_batches(), 300, 16, '16px 24px')

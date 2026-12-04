@@ -94,7 +94,8 @@ def p07_filters(active='全部 %d' % N_ALL, extra_chips=None):
          '待结算 %d' % QUICK['待结算'], '已完成 %d' % QUICK['已完成'], '全部 %d' % N_ALL]
     chips = extra_chips if extra_chips is not None else (filter_chip('店铺', '全部') + filter_chip('处理方式') + filter_chip('责任') + filter_chip('当前环节') +
                                                          filter_chip('创建路径') + filter_chip('创建时间', '近 30 天'))
-    return between(row(seg(q, active) + divider(True, 20) + chips, 8),
+    # 放不下时换行（筛选条件多、带「清除筛选」时），排序说明不挤压（D-35 ①）
+    return between(row(seg(q, active) + divider(True, 20) + chips, 8, wrap=True, extra='row-gap: 8px; flex: 1; min-width: 0px;'),
                    row(icon('sort', 14, T['ink4']) + nowrap('需我处理在前，再按已等时长', 12, T['ink3']), 6))
 
 
