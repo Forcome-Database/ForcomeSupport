@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""StatesInbox.dc.html —— 收件箱与工单状态 I1–I21（I16–I18 为第一阶段，I19 为第二阶段收件箱，I20、I21 为人工提交审批与转售后确认）。"""
+"""StatesInbox.dc.html —— 收件箱与工单状态 I1–I24（I16–I18 为第一阶段，I19 为第二阶段收件箱，I20、I21 为人工提交审批与转售后确认，I22–I24 为完整版补齐（D-31））。"""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -7,7 +7,8 @@ from ui import *
 from data import *  # 含 P1_FACTORY_MAIL（I18 生产厂来信正文）、P2_*（I19–I21 第二阶段演示）
 from inbox_parts import *
 from common import mtable, cbox, table_empty, scaled
-from as_common import sec_head
+from as_common import sec_head, toggle_off_disabled
+from build_states_as import option_list  # 筛选芯片的下拉列表（I22 调整优先级、I23 关闭原因）
 import build_inbox
 import build_tickets
 from build_tickets import unassigned_head, unassigned_note, i17_table
@@ -73,6 +74,34 @@ def i3():
 
 
 # ---------------------------------------------------------------- I4 AI 未处理
+CN_OFF_WHY = '模型服务暂不可用，不能自动翻译；请直接用客户语言写，恢复后可切回中文写'
+
+
+def cn_off(t='用中文写'):
+    """模型不可用时「用中文写」开关置灰（R-LG-03；spec：模型不可用时改用客户语言直接写），外层 title 悬停说明原因。"""
+    return '<div title="%s" style="display: inline-flex; flex-shrink: 0; white-space: nowrap; cursor: not-allowed;">%s</div>' % (CN_OFF_WHY, toggle_off_disabled(t))
+
+
+def no_zh_col(at):
+    """模型不可用时并排的译文栏：「暂无译文」+ 原因 + 重试，不阻塞处理（spec「译文与摘要」，票 12 #14）。"""
+    return '<div style="border-left: 1px solid %s; padding-left: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;">%s%s%s</div>' % (
+        T['line'], row(icon('translate', 14, T['ink4']) + nowrap('暂无译文', 12, T['ink2'], 600), 5),
+        muted('%s 翻译时模型服务超时，不影响回复与处理。' % at, 12), btn('重试', 'secondary', 'sm', 'refresh'))
+
+
+def i4_extra():
+    """补充小样（票 12 #14）：同一时刻的来信卡与回复框——暂无译文可重试；「用中文写」置灰（悬停说明），直接用英语写。"""
+    two = grid('<div>%s</div>' % MSG_IN['sarah_en'] + no_zh_col('16:00'), gap=14, template='minmax(0, 1.2fr) minmax(0, 1fr)')
+    msg = customer_msg('Sarah Mitchell', '亚马逊买家消息 · 09-10 16:00', two, '', seg(['并排', '原文', '译文'], '并排', 'sm'))
+    why = '亚马逊站内信不支持图片和链接'
+    tb = row(nowrap('回复语言', 12, T['ink3']) + select_box('English', width='104px', h=28) + cn_off() + divider(True, 16) +
+             btn('插入图片', 'secondary', 'sm', 'image', disabled=True, reason=why) + btn('插入链接', 'secondary', 'sm', 'link', disabled=True, reason=why), 8)
+    tip = '<div style="padding-left: 168px;">%s</div>' % tooltip(CN_OFF_WHY)
+    reply = card(tb + tip + textarea_box("Hi Sarah,<br><br>I'm sorry the tracking has been stuck since Sep 5. I'm checking with UPS now", st='focus', h=96, counter='96 / 2000'),
+                 pad='12px 16px', gap=8)
+    return mini(col(msg + reply, 12), VW, 400, pad='20px')
+
+
 def i4():
     t = TK['T-20260910-0192']
     t4 = dict(t, status='转人工')
@@ -81,33 +110,69 @@ def i4():
         T['line'], row_html, queue_row(TK['T-20260910-0195']))
     bn = banner('warning', 'AI 暂不可用，请人工回复', '09-10 16:00 来信时模型服务超时（60 秒未返回）。风险拦截已按关键词规则完成，未命中；本来信未生成草稿，工单记为转人工。恢复后可点「让 AI 起草」。')
     why = '亚马逊站内信不支持图片和链接'
-    reply = card(row(nowrap('回复语言', 12, T['ink3']) + select_box('English', width='104px', h=28) + tg(False, '用中文写') + divider(True, 16) +
+    reply = card(row(nowrap('回复语言', 12, T['ink3']) + select_box('English', width='104px', h=28) + cn_off() + divider(True, 16) +
                      btn('插入图片', 'secondary', 'sm', 'image', disabled=True, reason=why) + btn('插入链接', 'secondary', 'sm', 'link', disabled=True, reason=why), 8) +
                  textarea_box("Hi Sarah,<br><br>I'm sorry the tracking has been stuck since Sep 5. I'm checking with UPS now", st='focus', h=110, counter='96 / 2000') +
                  draft_foot(btn('发送', 'primary', 'md', 'send') + btn('提交审批', 'secondary', 'md') +
                             btn('让 AI 起草', 'secondary', 'md', 'spark', disabled=True, reason='模型服务暂不可用，恢复后自动变为可点'), nowrap('发送前仍会运行回复检查', 12, T['ink3'])),
                  pad='12px 16px', gap=10)
     right = '<div style="flex: 1; min-width: 0px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px;">%s%s</div>' % (bn, reply)
-    frame = mini('<div style="flex: 1; display: flex; min-height: 0px;">%s%s</div>' % (left, right), VW, 360)
-    return variant('I4 AI 未处理', '工单状态记为「转人工」并带「AI 未处理」标记，归入转人工分段（6.1）；中栏黄色横幅说明原因，回复框直接可写，「让 AI 起草」置灰直到恢复。人工回复同样要过回复检查。',
+    a = mini('<div style="flex: 1; display: flex; min-height: 0px;">%s%s</div>' % (left, right), VW, 360)
+    frame = stack(('① Sarah Mitchell 来信时模型超时，2 分钟后的画面', a),
+                  ('② 补充小样：同一时刻的来信卡与回复框——暂无译文，可重试；「用中文写」置灰，直接用英语写', i4_extra()))
+    return variant('I4 AI 未处理', '工单状态记为「转人工」并带「AI 未处理」标记，归入转人工分段（6.1）；中栏黄色横幅说明原因，回复框直接可写，「让 AI 起草」置灰直到恢复。人工回复同样要过回复检查。'
+                   '② 模型不可用时来信卡的译文位置写「暂无译文」与原因，带「重试」，不影响回复与处理；回复框「用中文写」开关置灰，悬停说明原因，直接用客户语言写，模型恢复后可切回中文写。',
                    frame, VW, trigger='模型不可用或生成失败（E-03，第三阶段）。第二阶段的新来信以「人工处理」进入转人工，不显示本状态，见 I19。本例为 Sarah 来信（09-10 16:00）时模型超时、2 分钟后的画面。')
 
 
 # ---------------------------------------------------------------- I5 发送失败
+def send_status(kind, title, sub):
+    """草稿卡底栏的发送状态（行内，不弹浮层）：bad 发送失败（E-04）· warn 进了待发队列（E-02）。"""
+    bg, bd, fg, ic = {'bad': (T['bad_bg'], T['bad_line'], T['bad'], 'alert'), 'warn': (T['warn_bg'], T['warn_line'], T['warn'], 'clock')}[kind]
+    return ('<div style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 8px; padding: 6px 10px;">%s'
+            '<div style="display: flex; flex-direction: column; gap: 1px; min-width: 0px;"><div style="font-size: 12px; font-weight: 600; color: %s; white-space: nowrap;">%s</div>'
+            '<div style="font-size: 11px; color: %s; white-space: nowrap;">%s</div></div></div>') % (bg, bd, icon(ic, 15, fg, 2), fg, title, T['ink3'], sub)
+
+
+def i5_queued():
+    """补充小样（票 12 #7，E-02）：店铺邮箱连接中断时，邮件回复进待发队列，恢复后按提交顺序发出。演示时刻之后的画面（P02 的 10:20 没有中断）。"""
+    q = QUEUED_SEND_DEMO
+    tabs_html = ver_tabs([('A', 'A 先排查', ai_badge('推荐', 11)), ('B', 'B 直接寄滤芯', ''), ('C', 'C 退款', '')], 'A', '')
+    why = '%s 连接中断（%s 起），邮箱恢复后按提交顺序自动发出' % (q['mailbox'], q['since'])
+    foot = draft_foot(btn('邮箱恢复后自动发出', 'primary', 'md', 'clock', disabled=True, reason=why) + btn('复制草稿', 'ghost', 'md', 'copy'),
+                      send_status('warn', '%s 已进待发队列：%s 连接中断 · 草稿已保留' % (q['at'], q['mailbox']),
+                                  '恢复后按提交顺序自动发出，本封排第 %d · 工单仍为「待审草稿」，SLA 继续计时' % q['pos']))
+    dc = draft_card('A 版 · 以 %s 发出' % q['mailbox'], tabs_html, '', build_inbox.olivia_body(), '', check_row(), '', foot)
+    note = row(icon('info', 13, T['ink4']) + nowrap('全站顶部同时显示 G4 红色横幅「%s」。' % G4_BANNER[0], 12, T['ink3']), 6)
+    return mini(col(dc + note, 10), VW, 560, pad='20px')
+
+
+def i5_exhausted():
+    """补充小样（票 12 #7，E-04）：3 次自动重试（1、5、15 分钟后）都失败，底栏改为手动重试，并站内通知发送人（G10 补充小样）。"""
+    tabs_html = ver_tabs(SARAH_VERSIONS, 'B', '')
+    foot = draft_foot(btn('立即重试', 'primary', 'md', 'send') + btn('复制草稿', 'ghost', 'md', 'copy'),
+                      send_status('bad', '%s 发送失败：3 次自动重试均失败 · 草稿已保留' % SEND_EXHAUSTED_AT,
+                                  '10:22、10:27、10:42 各重试一次 · 已站内通知发送人 · SLA 继续计时'))
+    dc = draft_card('B 版无审批项 · 可直接发送', tabs_html, '', body_box(paras(DRAFTS['sarah_B']), hint=EDIT_HINT), '', check_row(), '', foot)
+    return mini(dc, VW, 338, pad='20px')
+
+
 def i5():
     tabs_html = ver_tabs(SARAH_VERSIONS, 'B', '')
     body = body_box(paras(DRAFTS['sarah_B']), hint=EDIT_HINT)
-    status = ('<div style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 8px; padding: 6px 10px;">%s'
-              '<div style="display: flex; flex-direction: column; gap: 1px; min-width: 0px;"><div style="font-size: 12px; font-weight: 600; color: %s; white-space: nowrap;">10:21 发送失败：Gmail 接口超时 · 草稿已保留</div>'
-              '<div style="font-size: 11px; color: %s; white-space: nowrap;">第 1 / 3 次自动重试 · 工单仍为「待审草稿」，SLA 继续计时</div></div></div>') % (
-        T['bad_bg'], T['bad_line'], icon('alert', 15, T['bad'], 2), T['bad'], T['ink3'])
+    status = send_status('bad', '10:21 发送失败：Gmail 接口超时 · 草稿已保留', '第 1 / 3 次自动重试 · 工单仍为「待审草稿」，SLA 继续计时')
     foot = draft_foot(btn('48 秒后自动重试', 'primary', 'md', 'refresh', disabled=True, reason='正在倒计时，48 秒后自动重试；想马上发送请点「立即重试」') +
                       btn('立即重试', 'secondary', 'md', 'send') + btn('复制草稿', 'ghost', 'md', 'copy'), status)
     dc = draft_card('B 版无审批项 · 可直接发送', tabs_html, '', body, '', check_row(), '', foot)
     note = row(icon('info', 13, T['ink4']) + nowrap('停留在本页时只在底栏行内提示，不弹右上浮层；离开页面时才弹浮层（不自动消失，带「立即重试」与「回到工单」）。', 12, T['ink3']), 6)
-    frame = mini(col(dc + note, 10), VW, 380, pad='20px')
-    return variant('I5 发送失败', '失败状态只在底栏行内显示：原因 + 自动重试倒计时（1 分钟后，最多 3 次）+ 立即重试 + 复制草稿；草稿原样保留。坐席离开本页后才弹右上浮层。',
-                   frame, VW, trigger='点「发送」后 Gmail 接口超时或返回错误。')
+    a = mini(col(dc + note, 10), VW, 380, pad='20px')
+    frame = stack(('① 10:21 Sarah Mitchell 的 B 版发送失败，第 1 次自动重试倒计时', a),
+                  ('② 补充小样：店铺邮箱连接中断（E-02）——Olivia Turner 的 A 版进待发队列', i5_queued()),
+                  ('③ 补充小样：3 次自动重试均失败（E-04）——改为手动重试，站内通知发送人', i5_exhausted()))
+    return variant('I5 发送失败', '失败状态只在底栏行内显示：原因 + 自动重试倒计时（1、5、15 分钟后，最多 3 次）+ 立即重试 + 复制草稿；草稿原样保留。坐席离开本页后才弹右上浮层。'
+                   '② 店铺邮箱连接中断时（E-02），邮件回复进待发队列：底栏写「已进待发队列」、中断的邮箱与排队位置，邮箱恢复后按提交顺序自动发出；主按钮置灰并悬停说明，全站同时显示 G4 横幅。'
+                   '③ 3 次自动重试都失败：底栏写「3 次自动重试均失败」与重试时刻，主按钮改为「立即重试」，站内通知发送人（G10 补充小样）。三种情况工单都保持原状态，SLA 继续计时。',
+                   frame, VW, trigger='点「发送」后邮箱服务商返回错误或超时（E-04），或店铺邮箱连接中断（E-02）。')
 
 
 # ---------------------------------------------------------------- I6 他人处理中
@@ -120,8 +185,15 @@ def i6():
     foot = draft_foot(btn('提交审批', 'primary', 'md', icon_right='arrow_r', disabled=True, reason=why) + btn('转人工', 'secondary', 'md', 'handoff', disabled=True, reason=why),
                       row(avatar('晨', 'green', 20) + nowrap('陈晨 编辑中', 12, T['ink2']) + icon('lock', 14, T['ink4']), 6))
     dc = draft_card('09-10 16:01 生成', tabs_html, '', body, '', '', '', foot, head_right=chip('只读', 'muted', 11, 'lock'))
-    frame = mini(col(bn + dc, 12), VW, 450, pad='20px')
-    return variant('I6 他人处理中', '蓝色横幅写明谁、从何时开始处理；草稿正文只读（浅底，点击不进入编辑），所有写操作置灰并悬停说明原因。客服主管看到的按钮为「强制接手」。',
+    a = mini(col(bn + dc, 12), VW, 450, pad='20px')
+    # 补充小样（票 12 #16）：客服主管周敏看到的横幅，按钮为「强制接手」（不再有「申请接手」）；被接手的一方见 G7 补充小样
+    lead = banner('info', '陈晨正在处理这张工单', '10:12 开始编辑回复。你可以查看会话和上下文，回复框只读；5 分钟无操作后自动释放。',
+                  row(btn('强制接手', 'secondary', 'sm', 'lock') + btn('刷新', 'ghost', 'sm', 'refresh'), 6))
+    lead_note = row(icon('info', 13, T['ink4']) + nowrap('强制接手后回复框转为周敏可编辑，陈晨那边转只读并看到 G7 横幅；强制接手记入审计。', 12, T['ink3']), 6)
+    b = mini(col(lead + lead_note, 10), VW, 150, pad='20px')
+    frame = stack(('① 坐席打开陈晨正在编辑的工单', a), ('② 补充小样：客服主管周敏看到的横幅——按钮为「强制接手」', b))
+    return variant('I6 他人处理中', '蓝色横幅写明谁、从何时开始处理；草稿正文只读（浅底，点击不进入编辑），所有写操作置灰并悬停说明原因。'
+                   '② 客服主管看到的按钮为「强制接手」（「更多」菜单里同一项，I22），点后立即接手、记入审计；被接手的一方回复框转只读，见 G7。',
                    frame, VW, trigger='另一名坐席已开始编辑回复（编辑锁，R-TK-06）。')
 
 
@@ -168,7 +240,7 @@ def i9():
     rows = queue_row(t, True, sla('已超时 2h 00m', 'danger'), 'danger') + queue_row(TK['T-20260910-0176'], False, sla('已超时 1h 27m', 'danger'))
     left = '<div style="width: 308px; flex-shrink: 0; background: #ffffff; border-right: 1px solid %s;">%s</div>' % (T['line'], rows)
     head = conv_head(dict(t, sla_left='已超时 2h 00m'), '晨', tags=[], actions=icon_btn('more', 'secondary', 28), sla_label='SLA')
-    bn = banner('danger', 'SLA 已超时 2 小时', '亚马逊来信 09-10 11:15 到达，24 小时内未回复，已计入平台考核。请尽快回复；客服主管周敏已收到通知。',
+    bn = banner('danger', 'SLA 已超时 2 小时', '亚马逊来信 09-10 11:15 到达，24 小时内未回复，已计入平台考核。请尽快回复；工单负责人陈晨与客服主管周敏已收到通知。',
                 btn('插入进展回复模板', 'secondary', 'sm', 'book'))
     right = '<div style="flex: 1; min-width: 0px; display: flex; flex-direction: column;">%s<div style="padding: 14px 20px;">%s</div></div>' % (head, bn)
     frame = mini('<div style="flex: 1; display: flex; min-height: 0px;">%s%s</div>' % (left, right), VW, 300)
@@ -178,8 +250,7 @@ def i9():
 
 # ---------------------------------------------------------------- I10 搜索无结果
 def i10():
-    filt = between(row(filter_chip('状态', '转人工', True) + filter_chip('渠道') + filter_chip('店铺', 'forcome.mx', True) + filter_chip('意图') + filter_chip('情绪') + btn('清除筛选', 'link', 'sm'), 6),
-                   row(nowrap('排序', 12, T['ink3']) + select_box('SLA 剩余 · 升序', width='148px', h=28), 6))
+    filt = row(filter_chip('状态', '转人工', True) + filter_chip('渠道') + filter_chip('店铺', 'forcome.mx', True) + filter_chip('来源') + filter_chip('意图') + filter_chip('情绪') + btn('清除筛选', 'link', 'sm'), 6)
     cols = [('', 'left'), ('工单号', 'left'), ('主题', 'left'), ('渠道与店铺', 'left'), ('客户', 'left'), ('状态', 'left'), ('SLA 剩余', 'left')]
     em = empty('search', '没有符合条件的工单', '当前筛选：状态 转人工 · 店铺 forcome.mx。换个条件，或清除筛选后查看全部 13 张。', btn('清除筛选', 'secondary', 'md', 'x'))
     tbl = table_empty(cols, '16px 116px minmax(0, 1fr) 170px 100px 72px 90px', em)
@@ -462,8 +533,7 @@ def p2_queue(selected):
 
 def p2_msg():
     """来信原文与中文译文并排（翻译是第二阶段已有的 AI 能力）。"""
-    two = grid('<div>%s</div>' % MSG_IN['sarah_en'] +
-               '<div style="color: %s; border-left: 1px solid %s; padding-left: 14px;">%s</div>' % (T['ink2'], T['line'], MSG_IN['sarah_zh']),
+    two = grid('<div>%s</div>' % MSG_IN['sarah_en'] + build_inbox.zh_col(MSG_IN['sarah_zh'], '16:00 生成 · 依据英语原文'),
                gap=14, template='minmax(0, 1.2fr) minmax(0, 1fr)')
     # 未回复的来信卡上可「标记无需回复」（同第一阶段，prd_b 6.1「第二阶段」）
     return customer_msg('Sarah Mitchell', '亚马逊买家消息 · 09-10 16:00', two, '', row(btn('标记无需回复', 'secondary', 'sm', 'check') + seg(['并排', '原文', '译文'], '并排', 'sm'), 8))
@@ -477,9 +547,13 @@ def p2_reply(s=None, via=VIA_AMZ):
     tb = row(nowrap('回复语言', 12, T['ink3']) + select_box('English', width='104px', h=28) + tg(True, '用中文写，自动译成英语') + divider(True, 16) +
              btn('插入模板', 'secondary', 'sm', 'book'), 8)
     zh = col(nowrap('中文（可编辑）', 11, T['ink3'], 600) + textarea_box(s['reply_zh'], st='focus', h=92, counter='%d / 1000' % len(s['reply_zh'])), 4)
-    back = '<div style="margin-top: auto; border-top: 1px dashed %s; padding-top: 6px; font-size: 12px; line-height: 1.5; color: %s;"><span style="font-weight: 600; color: %s;">回译</span>　%s</div>' % (
-        T['line_strong'], T['ink3'], T['ink2'], s['reply_back'])
-    en = col(between(nowrap('英语译文 · 将发送', 11, T['ink3'], 600), nowrap('随中文自动更新', 11, T['ink4'])) +
+    star = '<span style="color: %s; font-weight: 700;">✦</span>' % T['accent']
+    back = '<div style="margin-top: auto; border-top: 1px dashed %s; padding-top: 6px; font-size: 12px; line-height: 1.5; color: %s;">%s <span style="font-weight: 600; color: %s;">回译</span>　%s</div>' % (
+        T['line_strong'], T['ink3'], star, T['ink2'], s['reply_back'])
+    # 译文与回译是 AI 产出：✦ +「生成时间 · 依据」（R-AI-01，票 12 · D1）；回复框为空时还没有译文
+    meta = '%s 生成 · 依据中文稿' % NOW[-5:] if s['reply_en'] else '写中文后自动生成'
+    en = col(between(row('<span style="color: %s; font-weight: 700; font-size: 11px;">✦</span>' % T['accent'] + nowrap('英语译文 · 将发送', 11, T['ink3'], 600), 4),
+                     nowrap(meta, 11, T['ink4'])) +
              '<div style="min-height: 92px; box-sizing: border-box; border: 1px solid %s; background: %s; border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.5; color: %s; display: flex; flex-direction: column; gap: 6px;"><div>%s</div>%s</div>' % (
                  T['line'], T['subtle'], T['ink'], s['reply_en'], back), 4)
     rtype = reply_type_row('结论性回复', None, nowrap(via, 11, T['ink4']))
@@ -491,7 +565,7 @@ def p2_reply(s=None, via=VIA_AMZ):
 def p2_middle(t):
     head = conv_head(t, '婷', actions=merge_btn(t) + btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28),
                      intent=False, status_html=p2_status())
-    return middle(head, ai_summary(P2_SARAH['summary']) + p2_msg() + p2_reply(), pad='10px 20px', gap=10)
+    return middle(head, ai_summary(P2_SARAH['summary'], meta=build_inbox.SUMMARY_META) + p2_msg() + p2_reply(), pad='10px 20px', gap=10)
 
 
 def p2_right():
@@ -547,7 +621,7 @@ def i19():
 
 # ---------------------------------------------------------------- I20 人工提交审批（右侧面板）
 I20_W = 540     # 面板宽
-I20_H = 1190    # 画面高
+I20_H = 1204    # 画面高
 I20_ERR_H = 850
 
 
@@ -567,15 +641,29 @@ def ok_note(t, right=''):
     return between(row(icon('check_c', 14, T['ok_solid'], 2) + nowrap(t, 12, T['ok'], 600), 5), nowrap(right, 11, T['ink4']) if right else '')
 
 
-def resend_action(err=False):
-    """创建售后出库单（补发）：发货仓 · 商品 · 数量 · 承运方式；库存经积加查询。err：承运方式未选。"""
+def recv_missing():
+    """收件人取不到（E-34）：订购超过一个月的亚马逊订单积加不再补充收件人，寄件类动作的收件人转必填，填写记入审计。"""
+    return field(BL.lbl_note('收件人', '积加未取到 · 请填写', True),
+                 col(grid(input_box(None, '姓名', h=28) + input_box(None, '电话', h=28), template='minmax(0, 1fr) 150px', gap=8) +
+                     input_box(None, '街道地址、城市、州、邮编、国家', h=28), 6),
+                 hint='订购超过一个月的亚马逊订单，积加不再补充收件人（E-34）；填写记入审计')
+
+
+def resend_action(err=False, recv=True):
+    """创建售后出库单（补发）：发货仓 · 商品 · 数量 · 承运方式 · 收件人（积加补充，票 12 · D16）；库存经积加查询。
+    err：承运方式未选。recv=False：积加取不到收件人（E-34），收件人转必填。"""
     stock = INVENTORY[(P2_S['sku'], P2_S['stock_at'])]
     carrier = field('承运方式', select_box(None, '选择承运方式', 'error', h=28), error='请选择承运方式') if err else field('承运方式', select_box(P2_S['carrier'], h=28))
     params = grid(field('商品', select_box('V2 黑色（整机）· %s' % P2_S['sku'], h=28)) + field('数量', input_box(str(P2_S['qty']), h=28, mono=True)) + carrier, 3, 8,
                   template='minmax(0, 1.5fr) 48px minmax(0, 1.2fr)', extra='align-items: start;')
-    note = ok_note('%s 库存 %d 件 · 经积加查询 %s' % (P2_S['warehouse'], stock, P2_S['stock_at'][-5:]), '寄往积加收件人 · %s' % P2_SHIP_TO[SARAH_ORDER]['city'][:-4])
+    note = ok_note('%s 库存 %d 件 · 经积加查询 %s' % (P2_S['warehouse'], stock, P2_S['stock_at'][-5:]))
+    if recv:
+        s = P2_SHIP_TO[SARAH_ORDER]
+        rc = kv(row('收件人' + chip('积加', 'neutral', 10), 4), ellipsis('%s · %s · %s' % (s['name'], s['address'], s['phone']), 12, T['ink'], 600))
+    else:
+        rc = recv_missing()
     head = row(select_box('创建售后出库单（补发）', width='212px', h=28) + nowrap('发货仓', 11, T['ink4']) + select_box(P2_S['warehouse'], width='96px', h=28), 8)
-    return item_box(head, params + note)
+    return item_box(head, params + rc + note)
 
 
 def refund_action():
@@ -614,7 +702,8 @@ def i20_body(err=False):
     s4 = p_sec(4, '绑定回复（可选）',
                col(between(nowrap('中文（可编辑）· 已带入回复框里的内容', 11, T['ink3'], 600), nowrap('English · 自动翻译', 11, T['ink4'])) +
                    textarea_box(b_zh, h=60, counter='%d / 1000' % len(b_zh)), 4) +
-               col(between(nowrap('英语译文 · 将发送', 11, T['ink3'], 600), link('查看回译', 11)) +
+               col(between(row('<span style="color: %s; font-weight: 700; font-size: 11px;">✦</span>' % T['accent'] + nowrap('英语译文 · 将发送', 11, T['ink3'], 600), 4),
+                           link('查看回译', 11)) +  # 译文是 AI 产出，同 I19 回复框标 ✦（R-AI-01，票 12 · D1）
                    '<div style="box-sizing: border-box; border: 1px solid %s; background: %s; border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.5; color: %s;">%s</div>' % (
                        T['line'], T['subtle'], T['ink'], b_en), 4) +
                reply_type_row('结论性回复') +
@@ -636,17 +725,33 @@ def i20_drawer(err=False):
                      '%s · %s %s · %s · 合成一张审批单（R-AP-01）' % (SARAH_T['customer'], SARAH_T['channel'], SARAH_T['site'], SARAH_T['store']))
 
 
+def i20_extra():
+    """补充小样（票 12 · D16、#19）：工单已挂未结束的审批单时面板顶部的提示；积加取不到收件人时的收件人字段（E-34）。均为面板局部，宽度同面板。"""
+    no = 'T-20260910-0195'
+    ap = next(a for a in APPROVALS if a['no'] == P2_OPEN_APPROVAL[no])
+    top = banner('info', '本工单已有审批单 %s · %s' % (ap['no'], ap['status']),
+                 '%s %s提交：%s。仍可提交新的审批单。' % (ap['at'], ap['by'], ' · '.join('%s %s' % (k, v) for k, v, _ in ap['filings'])), link('查看审批单', 12))
+    lbl = lambda t: nowrap(t, 12, T['ink3'], 600)
+    inner = col(col(lbl('面板顶部 · %s（%s）挂着 %s 时打开' % (TK[no]['customer'], no, ap['no'])) + top, 6) +
+                col(lbl('① 动作 · 订购超过一个月的亚马逊订单（示意）') + resend_action(recv=False), 6), 16)
+    return mini('<div style="width: %dpx;">%s</div>' % (I20_W, inner), VW, 420, pad='20px')
+
+
 def i20():
     a = BL.drawer_over(page_scaled(i19_page, I20_H), i20_drawer(), VW, I20_H)
     b = BL.drawer_over(page_scaled(i19_page, I20_ERR_H), i20_drawer(True), VW, I20_ERR_H)
     frame = stack(('① 李婷在 Sarah Mitchell 工单（I19）点「提交审批」：补发 + 快递费用报备 + 绑定回复', a),
-                  ('② 校验态：动作参数缺失、报备金额为空、退款金额超过订单金额（E-25）', b))
+                  ('② 校验态：动作参数缺失、报备金额为空、退款金额超过订单金额（E-25）', b),
+                  ('③ 补充小样：工单已挂审批单时的顶部提示；积加取不到收件人时收件人必填（E-34）', i20_extra()))
     return variant('I20 人工提交审批',
                    '右侧面板「提交审批 · %s」，从上到下五节：① 动作（从统一动作中选，可加多项）：创建售后出库单（补发）· %s · V2 黑色 ×%d · %s，旁注库存（经积加查询）；'
                    '② 报备：快递费用 %s（易仓运费试算）；③ 同时创建售后单（路径 B，只在含报备或寄件动作时出现）：处理方式 寄配件 · 易仓有货，责任按规则判定为物流问题，改选需填理由（R-AS-03），承担比例按责任预填（%s，不协商，向 UPS 索赔）；'
                    '④ 绑定回复（可选）：从回复框带入中文、英语译文将发送，回复类型「结论性回复」，积加回传已推送易仓且未缺货后自动发出；⑤ 审批人与时限自动计算（客服主管 %s · %d 小时 · %s 前）与 R-SL-05 提示。'
                    '底部「提交审批」进入 I8 确认，确认后浮层「已提交审批，周敏会在 4 小时内处理」，工单保持转人工并进入「审批中」分段（D-11、AC-P2-03）；第三阶段 AI 草稿带出的审批项用同一面板。'
-                   '② 校验在点「提交审批」时进行：字段下方报错，顶部写错误数，提交按钮保持可点并定位到第一个错误；校验通过才进入 I8。' % (
+                   '② 校验在点「提交审批」时进行：字段下方报错，顶部写错误数，提交按钮保持可点并定位到第一个错误；校验通过才进入 I8。'
+                   '寄件类动作显示积加补充的收件人（姓名 · 地址 · 电话）；③ 工单已挂着未结束的审批单时，面板顶部提示「本工单已有审批单 AP-… · 待审批」，仍可提交；'
+                   '订购超过一个月的亚马逊订单积加取不到收件人，收件人写「积加未取到 · 请填写」并转必填（E-34）。'
+                   '报备的产品成本取 SKU 成本表；报备金额折算美元时，费用发生日及之前都没有汇率则不能提交（E-20）。' % (
                        P2_S['ticket'], P2_S['warehouse'], P2_S['qty'], P2_S['carrier'], money(ORDERS[SARAH_ORDER]['resend_freight']),
                        ratio_words(RATIO_RULE['物流问题']), P2_S['approver'], P2_S['limit_h'], P2_S['deadline']),
                    frame, VW, trigger='在任一未关闭工单的回复框旁点「提交审批」（本例为 I19 的 Sarah Mitchell 工单，演示时刻 %s）。' % NOW[-5:])
@@ -672,9 +777,10 @@ def i21_base(h):
     t = dict(p2_ticket(OLIVIA_T['no']), sla_left=P2_ESCALATE['sla_left'], sla_level='normal', tags=[])
     head = conv_head(t, '婷', actions=merge_btn(t) + btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28),
                      intent=False, status_html=p2_status())
-    two = grid('<div>%s</div>' % f['en'] + '<div style="color: %s; border-left: 1px solid %s; padding-left: 14px;">%s</div>' % (T['ink2'], T['line'], f['zh']),
+    two = grid('<div>%s</div>' % f['en'] + build_inbox.zh_col(f['zh'], '%s 生成 · 依据英语原文' % f['at']),
                gap=14, template='minmax(0, 1.2fr) minmax(0, 1fr)')
-    msg = customer_msg('Olivia Turner', 'Gmail · support@forcome.com · %s · 附照片与视频' % f['at'], two, '', seg(['并排', '原文', '译文'], '并排', 'sm'))
+    msg = customer_msg('Olivia Turner', 'Gmail · support@forcome.com · %s' % f['at'], two, '', seg(['并排', '原文', '译文'], '并排', 'sm'),
+                       attachments=f['attachments'])
     reply = p2_reply({'reply_zh': '', 'reply_en': '', 'reply_back': ''}, '以 support@forcome.com 发出')
     mid = middle(head, msg + reply, pad='10px 20px', gap=10)
     o = ORDERS[OLIVIA_T['order']]
@@ -688,14 +794,23 @@ def i21_base(h):
                badges={'收件箱': P2_COUNTS['需处理']}, h=h, nav=nav_p2)
 
 
-def i21_dialog():
+def i21_dialog(prefill=True):
+    """prefill：故障描述与涉及配件由模型从来信抽取预填（✦ + 抽取时刻与依据，可改，D-29 ⑥）；False 为模型不可用时留空、由坐席填写（票 12 #25）。"""
     e, f = P2_ESCALATE, P2_OLIVIA_FOLLOWUP
     o = ORDERS[OLIVIA_T['order']]
     atts = col(''.join(attach_row(n, k, d, f['at']) for n, k, d in f['attachments']), 6)
-    body = (field('故障描述', textarea_box(e['desc'], h=60, counter='%d / 500' % len(e['desc'])), True) +
+    if prefill:
+        stamp = ai_stamp('%s 从来信抽取' % e['prefill_at'], '依据 %d 封来信 · 可改' % e['prefill_letters'])
+        desc = textarea_box(e['desc'], h=60, counter='%d / 500' % len(e['desc']))
+        part = select_box('✦ %s · %s' % (PARTS[e['part']], e['part']))
+    else:
+        stamp = row(icon('info', 12, T['ink4']) + nowrap('模型暂不可用，未预填，请填写', 11, T['ink4']), 4)
+        desc = textarea_box(None, '描述客户遇到的故障、出现时间与频率', h=60, counter='0 / 500')
+        part = select_box(None, '选择配件')
+    body = (field(row(BL.lbl_note('故障描述', '', True) + stamp, 6), desc) +
             field(BL.lbl_note('来信附件', '多选 · 取自本工单来信', False), atts) +
             field(BL.lbl_note('已做的排查', '可选', False), textarea_box(e['checked'], h=40)) +
-            field(BL.lbl_note('涉及配件', '可选 · 按订单商品选', False), select_box('%s · %s' % (PARTS[e['part']], e['part'])),
+            field(row(BL.lbl_note('涉及配件', '可选 · 按订单商品选', False) + (stamp if prefill else ''), 6), part,
                   hint='订单 %s · %s' % (OLIVIA_T['order'], o['item'])) +
             banner('info', '生成待确认售后单（路径 A，没有发起人）', '由售后负责人王磊在 P08 确认责任与处理方式；王磊收到站内通知。工单转等内部。'))
     return dialog('转售后确认 · %s %s' % (OLIVIA_T['no'], OLIVIA_T['customer']), body,
@@ -723,15 +838,229 @@ def i21_after():
 
 def i21():
     a = scrim_frame(page_scaled(i21_base, I21_H), i21_dialog(), h=I21_H)
+    c = scrim_frame(page_scaled(i21_base, I21_H), i21_dialog(False), h=I21_H)
     frame = stack(('① 李婷在 Olivia Turner 工单点「转售后确认」（%s 来信附照片与视频之后；底图为第二阶段收件箱）' % P2_OLIVIA_FOLLOWUP['at'], a),
-                  ('② 确认后：工单转等内部，关联售后多一张待确认单', i21_after()))
+                  ('② 确认后：工单转等内部，关联售后多一张待确认单', i21_after()),
+                  ('③ 补充小样：模型不可用时打开——故障描述与涉及配件留空，由坐席填写', c))
     return variant('I21 转售后确认',
                    '弹窗「转售后确认 · %s %s」：故障描述（必填）· 来信附件多选（照片、视频，取自本工单来信，默认全选）· 已做的排查（可选）· 涉及配件（可选，按订单商品选）；'
                    '说明「生成待确认售后单（路径 A，没有发起人），由售后负责人王磊在 P08 确认责任与处理方式；工单转等内部」。'
+                   '故障描述与涉及配件打开时由模型从来信抽取预填，标 ✦「%s 从来信抽取 · 依据 %d 封来信 · 可改」，配件下拉值前加「✦ 」；③ 模型不可用时两项留空，写「模型暂不可用，未预填，请填写」。'
+                   '底图来信卡下方为附件条（照片、视频，点开预览），译文标 ✦ 与生成时间。'
                    '确认后浮层「已转售后确认 %s · 等王磊确认」，工单状态转等内部（关联售后单 %s 待确认），王磊收到站内通知（AC-P2-04）。坐席、客服主管可用；第三阶段 AI 排查两轮未解决时自动创建，按钮保留。' % (
-                       OLIVIA_T['no'], OLIVIA_T['customer'], P2_ESCALATE['no'], P2_ESCALATE['no']),
+                       OLIVIA_T['no'], OLIVIA_T['customer'], P2_ESCALATE['prefill_at'], P2_ESCALATE['prefill_letters'], P2_ESCALATE['no'], P2_ESCALATE['no']),
                    frame, VW, trigger='坐席或客服主管在工单上点「转售后确认」。本例在演示时刻之后：Olivia Turner %s 回信说滤芯早已清洗并晾干 24 小时、吸力仍弱，附照片与视频；李婷 %s 转售后确认。' % (
                        P2_OLIVIA_FOLLOWUP['at'], P2_ESCALATE['at']))
+
+
+# ================================================================ 完整版补齐（D-31，票 12）：I22「更多」菜单与负责人 · I23 标记解决、关闭、重开与新建 · I24 状态标记与我方回复卡
+def sub(t):
+    """局部画面里的小标题（同 I19 回复框局部的写法）。"""
+    return text(t, 12, T['ink3'], 600)
+
+
+def note_(t):
+    return row(icon('info', 13, T['ink4']) + text(t, 12, T['ink3']), 6, 'flex-start')
+
+
+def head_strip(head):
+    """会话标题区（白底 + 下边线），放在局部画面顶部。"""
+    return '<div style="background: #ffffff; border-bottom: 1px solid %s;">%s</div>' % (T['line'], head)
+
+
+def popover(title, body, foot, width=280):
+    """按钮下方弹出的小面板（shadcn Popover，与下拉菜单同一套圆角、描边、阴影）。"""
+    return ('<div style="width: %dpx; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s; padding: 12px 14px; '
+            'display: flex; flex-direction: column; gap: 10px;">%s%s%s</div>') % (width, T['line'], SHADOW_MD, text(title, 13, T['ink'], 700), body, foot)
+
+
+# ---------------------------------------------------------------- I22「更多」菜单与负责人
+def i22_menus():
+    t = TK[MORE_DEMO['ticket']]
+    dis = {'转人工': MORE_DEMO['escalated'], '合并': merge_why(t)}
+    lead_dis = dict(dis, **{'强制接手': MORE_DEMO['force_none']})
+    head = conv_head(t, '晨', actions=merge_btn(t) + btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28, active=True))
+    agent = col(sub('坐席（陈晨）') + more_menu('坐席', dis), 6)
+    lead = col(sub('客服主管（周敏）') + more_menu('客服主管', lead_dis), 6)
+    tips = col(sub('置灰项悬停说明') + tooltip('转人工：%s' % dis['转人工']) + tooltip('合并：%s' % dis['合并']) + tooltip('强制接手：%s' % lead_dis['强制接手']),
+               8, 'flex: 1; min-width: 0px;')
+    body = '<div style="padding: 14px 20px; display: flex; gap: 24px; align-items: flex-start;">%s%s%s</div>' % (agent, lead, tips)
+    return mini(head_strip(head) + body, VW, 470, T['subtle'])
+
+
+def i22_claim():
+    t = TK['T-20260910-0176']  # Emily Chen：负责人为空
+    return mini(head_strip(conv_head(t, '')) + '<div style="padding: 12px 20px;">%s</div>' % note_(
+        '负责人为空时标题区负责人位置显示「未分配 · 认领」；点「认领」负责人即为自己，按钮随之消失。「认领」不在「更多」菜单里。'), VW, 160, T['subtle'])
+
+
+def reassign_ticket_dialog():
+    """改派工单负责人（客服主管）：照售后单改派弹窗（StatesAfterSales S15）的样子；接手人只列店铺范围包含该店铺的在职坐席与客服主管，不含现负责人。"""
+    r = REASSIGN_DEMO
+    t = TK[r['ticket']]
+    now_owner = row(nowrap('现在的负责人', 12, T['ink3']) + nowrap(r['from'], 13, T['ink'], 600), 8)
+    ctrl = field('接手人', select_box(r['to']), True, hint='只列店铺范围包含 %s 的在职坐席与客服主管' % t['store'])
+    return dialog('改派 %s？' % t['no'], now_owner + ctrl, btn('取消', 'secondary') + btn('改派', 'primary'), 460, None,
+                  '%s · %s · %s' % (t['customer'], t['store'], t['status']))
+
+
+def i22_priority():
+    r = REASSIGN_DEMO
+    t = TK[r['ticket']]
+    opts = option_list([priority(p) for p in ('紧急', '高', '普通')], priority(t['priority']), 168)
+    left = col(sub('「调整优先级」展开 · 当前「%s」' % t['priority']) + opts, 6)
+    right = col(sub('改派、调整优先级成功后的浮层') +
+                toast('success', '已改派 %s' % t['no'], '负责人：%s → %s，已记入审计日志。' % (r['from'], r['to'].split('（')[0])) +
+                toast('success', '已调整优先级 %s' % t['no'], '优先级：%s → 紧急，已记入审计日志。' % t['priority']), 8)
+    return mini(row(left + right, 40, 'flex-start'), VW, 240, pad='20px')
+
+
+def i22_batch():
+    sel = [TK[n] for n in ('T-20260910-0192', 'T-20260910-0195')]
+    pop = popover('改派 %d 张工单' % len(sel),
+                  field('接手人', select_box('陈晨（坐席）', h=28), True, hint='只列店铺范围同时包含 %s 的在职坐席与客服主管' % '、'.join(t['store'] for t in sel)),
+                  row(spacer() + btn('取消', 'secondary', 'sm') + btn('改派 %d 张' % len(sel), 'primary', 'sm'), 8), 320)
+    return mini(col(build_tickets.batch_bar(len(sel)) + '<div style="padding-left: 118px;">%s</div>' % pop, 6), VW, 284, pad='20px')
+
+
+def i22():
+    frame = stack(('① 「更多」菜单按角色：Mateo Rivas 的工单（转人工）', i22_menus()),
+                  ('② 负责人为空：标题区「未分配 · 认领」（Emily Chen）', i22_claim()),
+                  ('③ 改派（客服主管）：周敏把 Sarah Mitchell 的工单改派给陈晨（底图为 P04，仅示意）', scrim_frame(build_inbox_scaled(build_tickets.p04()), reassign_ticket_dialog())),
+                  ('④ 调整优先级（客服主管）与结果浮层', i22_priority()),
+                  ('⑤ P04 批量改派：点「改派」选接手人', i22_batch()))
+    return variant('I22 「更多」菜单与负责人',
+                   '工单「更多」菜单收件箱（P01–P03）与 P05 共用一处定义（D-31 ④）。坐席：转人工（等客户、等内部、等外部的工单也能手动拉回）· 转客服主管 · 标记解决 · 合并 · 关闭工单；'
+                   '客服主管另加 改派 · 调整优先级 · 强制接手（他人编辑中时接手，I6）。不能用的项置灰，悬停说明原因：已是转人工「工单已是转人工」，合并同标题区「合并」按钮（AC-TK-10），没有人在编辑「没有其他人在编辑这张工单」。'
+                   '② 「认领」不在菜单里：负责人为空时标题区负责人位置显示「未分配 · 认领」，点后负责人为自己。'
+                   '③ 改派：一行「现在的负责人」，「接手人」只列店铺范围包含该店铺的在职坐席与客服主管（不含现负责人），选项写「姓名（角色）」。'
+                   '④ 调整优先级：紧急 · 高 · 普通，当前项打勾；改派、调整优先级成功后浮层写变更前后，记入审计。⑤ P04 批量改派点「改派」弹出选择接手人，只列店铺范围包含所选全部工单店铺的成员。',
+                   frame, VW, trigger='工单标题区点「更多」；负责人为空的工单；客服主管改派、调整优先级，或在 P04 选中多行后点「改派」。')
+
+
+# ---------------------------------------------------------------- I23 标记解决、关闭、重开与新建
+def i23_resolve():
+    t = dict(TK[RESOLVE_DEMO['ticket']], status='已解决')
+    ts = toast('success', '已标记解决', '7 天无来信将于 %s 自动关闭' % RESOLVE_DEMO['close_at'], undo=5, remain=4)
+    inner = head_strip(conv_head(t, '晨')) + '<div style="position: absolute; right: 20px; bottom: 16px;">%s</div>' % ts
+    return mini(inner, VW, 210, T['subtle'])
+
+
+def i23_close():
+    t = TK[RESOLVE_DEMO['ticket']]
+    why = merge_why(t)
+    m = more_menu('坐席', {'合并': why} if why else None)
+    reasons = '<div style="margin: 138px 0px 0px -4px;">%s</div>' % option_list(CLOSE_REASONS, '客户未回复', 168)
+    ts = toast('success', '已关闭 %s' % t['no'], '关闭原因：客户未回复', undo=5, remain=5)
+    return mini(row(m + reasons + spacer() + '<div style="align-self: flex-end;">%s</div>' % ts, 0, 'flex-start', extra='flex: 1;'), VW, 330, pad='20px')
+
+
+def i23_batch():
+    sel = [TK[n] for n in ('T-20260910-0192', 'T-20260910-0195')]
+    tags = col(''.join('<div style="padding: 3px 0px;">%s</div>' % checkbox(n, n == '物流停滞') for n, _d, _c, _s in TAG_LIBRARY), 0)
+    tag_pop = popover('添加标签 · 已选 %d 张' % len(sel), tags + muted('每张工单最多 5 个标签', 12),
+                      row(spacer() + btn('取消', 'secondary', 'sm') + btn('添加', 'primary', 'sm'), 8), 240)
+    close_pop = option_list(CLOSE_REASONS, '客户未回复', 168)
+    ts = toast('success', '已关闭 %d 张工单' % len(sel), '关闭原因：客户未回复', undo=5, remain=5)
+    pops = '<div style="position: relative; height: 236px;">%s%s</div>' % (
+        abs_(col(sub('「添加标签」展开') + tag_pop, 6), 'left: 190px; top: 0px;'),
+        abs_(col(sub('「关闭」展开') + close_pop, 6), 'right: 130px; top: 0px;'))
+    return mini(col(build_tickets.batch_bar(len(sel)) + pops + '<div style="display: flex; justify-content: flex-end;">%s</div>' % ts, 8), VW, 400, pad='20px')
+
+
+def reopen_dialog():
+    t = TK[REOPEN_DEMO['ticket']]
+    ctrl = field('原因', textarea_box(None, '写明为什么重新打开，例如客户在电话里反馈问题仍在', 'error', h=72), True, error='请填写重新打开的原因')
+    return dialog('重新打开 %s？' % t['no'], ctrl + muted('重新打开后工单回到「分诊中」，重新做五步处理。', 12),
+                  btn('取消', 'secondary') + btn('重新打开', 'primary', 'md', 'refresh'), 460, None,
+                  '%s · 已解决 · 7 天无来信将于 09-17 09:00 自动关闭' % t['customer'])
+
+
+I23_NEW_H = 760
+
+
+def new_ticket_drawer():
+    n = NEW_TICKET_DEMO
+    o = ORDERS[n['order']]
+    msg = col(row(nowrap('语言', 12, T['ink3']) + select_box('English', width='104px', h=28) + tg(False, '用中文写，自动译成英语'), 8) +
+              textarea_box(n['body'], st='focus', h=96, counter='%d / 2000' % len(n['body'])), 8)
+    body = (field('店铺', select_box(n['store']), True) +
+            field('客户', input_box('%s · %s' % (n['customer'], OLIVIA['email']), icon_name='search'), True, hint='搜索客户档案，或直接输入邮箱') +
+            field(BL.lbl_note('关联订单', '可选', False), select_box('%s · %s · %s 下单' % (n['order'], o['item'], o['date']))) +
+            field('发件邮箱', input_box(n['from'], st='readonly'), hint='按店铺的进线邮箱发出') +
+            field('主题', input_box(n['subject']), True) +
+            field('首封消息', msg, True))
+    foot = row(nowrap('发出后工单为「等客户」，不计 SLA', 11, T['ink4']) + spacer() + btn('取消', 'secondary') + btn('发出', 'primary', 'md', 'send'), 8, extra='flex: 1;')
+    return BL.drawer('新建工单', body, foot, 480, '选择店铺、客户与关联订单，写首封消息发出')
+
+
+def i23():
+    frame = stack(('① 标记解决：陈晨在 Sofía Márquez 的工单（等客户）点「更多 → 标记解决」', i23_resolve()),
+                  ('② 关闭工单：「更多 → 关闭工单」展开关闭原因，选后直接关闭', i23_close()),
+                  ('③ P04 批量条：添加标签与关闭（两个弹层分开画，不同时展开）', i23_batch()),
+                  ('④ 重新打开（P05，Oliver Grant）：原因为空时点「重新打开」', scrim_frame(build_inbox_scaled(build_tickets.p05()), reopen_dialog())),
+                  ('⑤ 新建工单：周敏在 P04 点「新建工单」', BL.drawer_over(page_scaled(build_tickets.p04, I23_NEW_H), new_ticket_drawer(), VW, I23_NEW_H)))
+    return variant('I23 标记解决、关闭、重开与新建',
+                   '① 标记解决（转人工、等客户、等内部、等外部可用）：工单转已解决，浮层「已标记解决 · 7 天无来信将于 %s 自动关闭」带 5 秒撤销（D-20 ①、D-31 ①）；撤销后回到标记前的状态，自动关闭计时取消。'
+                   '② 关闭工单：「更多」里展开关闭原因（%s），选后直接关闭，不弹确认，5 秒撤销浮层（G5）。'
+                   '③ P04 批量条：「添加标签」从标签库多选，每张工单最多 5 个，超过时提示（示例标签库只有 4 个，画不出超限）；「关闭」展开同一组关闭原因，选后对所选全部工单执行，浮层「已关闭 2 张工单」带撤销。'
+                   '④ 重新打开（P05，已解决或关闭 30 天内）：原因必填，为空时字段下方报错；确认后工单回到分诊中。'
+                   '⑤ 新建工单（P04 右上；从 P06「新建工单（预填该客户）」进入时店铺与客户已预填）：右侧抽屉 店铺 · 客户（搜索档案或输入邮箱）· 关联订单（可选）· 发件邮箱（按店铺进线邮箱，只读）· 主题 · 首封消息（可用中文写，自动翻译）；'
+                   '发出后工单为等客户、不计 SLA（AC-TK-16）。' % (RESOLVE_DEMO['close_at'], ' / '.join(CLOSE_REASONS)),
+                   frame, VW, trigger='坐席或客服主管标记解决、关闭、重新打开工单，在 P04 批量添加标签、批量关闭或新建工单（③⑤ 示例为客服主管周敏）。')
+
+
+# ---------------------------------------------------------------- I24 状态标记与我方回复卡
+def i24_marks():
+    s = dict(TK[WAIT_EXT_DEMO['ticket']], status='等外部', waiting=WAIT_EXT_DEMO['waiting'], sla_left='已回复', sla_level='none')
+    m = dict(TK[EXEC_FAIL_DEMO['ticket']], exec_fail=True, sla_left='10h 17m')
+    q = lambda r: '<div style="width: 308px; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 12px; padding: 6px 8px;">%s</div>' % (T['line'], r)
+    rows_ = row(col(sub('队列「等待中」· %s 发出 B 版并选「等外部」之后' % WAIT_EXT_DEMO['at']) + q(queue_row(s, status_html=build_tickets.ticket_status(s))), 6) +
+                col(sub('队列「待审批」· %s 审批单执行失败之后' % EXEC_FAIL_DEMO['at']) + q(queue_row(m, status_html=build_tickets.ticket_status(m))), 6), 24, 'flex-start')
+    head = head_strip(conv_head(m, '婷', status_html=build_tickets.ticket_status(m)))
+    cols = [('工单号', 'left'), ('主题', 'left'), ('客户', 'left'), ('状态', 'left'), ('负责人', 'left'), ('SLA 剩余', 'left')]
+    trs = [[nowrap(t['no'], 13, T['accent'], 500), ellipsis(t['subject'], 13), ellipsis(t['customer'], 13), build_tickets.ticket_status(t), nowrap(t['owner'], 13), sla(t['sla_left'], t['sla_level'])]
+           for t in (s, m)]
+    tbl = build_tickets.tk_table(cols, trs, '126px minmax(0, 1fr) 100px 200px 44px 76px')
+    return col(mini(rows_, VW, 160, pad='16px 20px'), 0) + \
+        mini(col(sub('工单标题区（Marcus Lee）') + '<div style="border: 1px solid %s; border-radius: 12px; overflow: hidden;">%s</div>' % (T['line'], head) +
+                 sub('P04 状态列（局部，只列相关几列）') + tbl, 6), VW, 310, pad='16px 20px')
+
+
+def i24_send_ext():
+    tabs_html = ver_tabs(SARAH_VERSIONS, 'B', '')
+    ext = row(checkbox('发送后转「等外部」', True) + nowrap('在等谁', 12, T['ink3']) + input_box(WAIT_EXT_DEMO['waiting'], width='120px', h=28), 8)
+    foot = act_foot(btn('发送', 'primary', 'md', 'send'), extra=ext, note='发送后自动打开下一张')
+    dc = draft_card('B 版无审批项 · 可直接发送', tabs_html, '', body_box(paras(DRAFTS['sarah_B']), hint=EDIT_HINT), '', check_row(), '', foot)
+    return mini(dc, VW, 338, pad='20px')
+
+
+def i24_replies():
+    f = P2_OLIVIA_FOLLOWUP
+    md, vo = MANUAL_REPLY_DEMO, OUTSIDE_REPLY_DEMO
+    oliver_via = '经 %s' % next(s['mailbox'] for s in STORES if s['name'] == TK['T-20260904-0098']['store'])
+    a = message('李婷', '%s · 10:40 · 排查步骤' % oliver_via,
+                "Hi Oliver, sorry about the trouble. Could you try a different 12V socket and check the car's cigarette lighter fuse? If it still won't charge, just reply here and we'll sort it out.",
+                'out', avatar('婷', 'grad', 28), ai_badge('A 版 · 未修改', 10))
+    b = message(md['by'], '经 %s · %s · %s' % (md['via'], md['at'], md['type']), DRAFTS['mateo_progress_es'], 'out', avatar('晨', 'grad', 28))
+    c = message(vo['from'], vo['at'], vo['body'], 'out', avatar(icon('send', 13, T['ink2'], 2), 'grey', 28), chip('系统外回复', 'muted', 10))
+    d = customer_msg('Olivia Turner', 'Gmail · support@forcome.com · %s' % f['at'], f['en'], '', attachments=f['attachments'])
+    return mini(col(col(sub('AI 草稿发出 · Oliver Grant 的工单（P05）') + a, 6) + col(sub('坐席手写 · Mateo Rivas 的工单（演示时刻之后）') + b, 6) +
+                    col(sub('系统外回复 · Valeria Ríos 的工单（有人直接在 forcome.mx 邮箱回信）') + c, 6) + col(sub('来信附件 · Olivia Turner 15:46 的来信') + d, 6), 14),
+                VW, 600, pad='20px')
+
+
+def i24():
+    frame = stack(('① 队列行：等外部 · 在等谁；执行失败', i24_marks()),
+                  ('② 发送时选「等外部」：Sarah Mitchell 的 B 版（先查件再定）', i24_send_ext()),
+                  ('③ 我方回复卡三种写法与来信附件条', i24_replies()))
+    return variant('I24 状态标记与我方回复卡',
+                   '① 等外部写「等外部 · 在等谁」（6.1 补充说明 5）；审批通过但动作执行失败的工单保持原状态，加红色「执行失败」标（E-05、A5）。队列行、工单标题区、P04 状态列同一写法（P04 列宽不够时截断，悬停看全文）。'
+                   '② 发送时勾选「发送后转『等外部』」并写在等谁（例：承运商查件、平台申诉、易仓）；不勾选时按 6.1 转等客户或等内部。等外部没有自动关闭，由客户来信、标记解决或手动转人工离开。'
+                   '③ 时间线与收件箱消息区的我方回复卡三种写法（D-31 ⑤）：AI 草稿发出带 ✦ 草稿标「A 版 · 未修改」或「已修改」；坐席手写写「发送人 · 经〈进线邮箱〉· 时刻 · 回复类型」，不带 ✦；'
+                   '系统外发出带灰色小标「系统外回复」，发送人写邮箱地址，没有回复类型，不计为结论性回复，照旧结束对应来信的 SLA 计时（D-26 ④）。来信附件在正文下方显示附件条（照片、视频、文件，点开预览，可下载）。',
+                   frame, VW, trigger='演示时刻之后：李婷 %s 发出 Sarah Mitchell 的 B 版并选等外部；Marcus Lee 的 %s %s 执行失败（同 A5）。回复卡取自不同工单。' % (
+                       WAIT_EXT_DEMO['at'], EXEC_FAIL_DEMO['approval'], EXEC_FAIL_DEMO['at']))
 
 
 def build():
@@ -742,10 +1071,12 @@ def build():
         rows_ += grid(''.join(pair), template='%dpx %dpx' % (VW, VW), gap=32, extra='align-items: start;')
     # 第二阶段三个状态：I20 面板最高，放右列；I19、I21 叠在左列
     rows_ += grid(col(i19() + i21(), 36) + i20(), template='%dpx %dpx' % (VW, VW), gap=32, extra='align-items: start;')
+    # 完整版补齐（D-31）：I22–I24
+    rows_ += grid(col(i22() + i24(), 36) + i23(), template='%dpx %dpx' % (VW, VW), gap=32, extra='align-items: start;')
     body = col(rows_, 36)
     leg = row(state('待审草稿') + state('待审批') + state('转人工') + manual_tag() + state('待回复') + state('已失效') + sla('5h 40m', 'warning') + sla('已超时 2h 00m', 'danger'), 6)
-    return board('收件箱与工单状态', 'I1–I21：P01–P06 的加载、空、生成、失败、并发、确认、超时、筛选、合并、渠道内容能力、未归属店铺与草稿版本上限状态；第一阶段的工单列表、未归属店铺来信队列与工单详情（I16–I18，D-22、D-24）；'
-                 '第二阶段收件箱，以及人工提交审批与转售后确认（I19–I21，D-25）。画面数据取自 data.py，演示时刻 %s（I9 为 13:15 的画面，I21 为 15:52 的画面）。' % NOW_LABEL,
+    return board('收件箱与工单状态', 'I1–I24：P01–P06 的加载、空、生成、失败、并发、确认、超时、筛选、合并、渠道内容能力、未归属店铺与草稿版本上限状态；第一阶段的工单列表、未归属店铺来信队列与工单详情（I16–I18，D-22、D-24）；'
+                 '第二阶段收件箱，以及人工提交审批与转售后确认（I19–I21，D-25）；「更多」菜单与负责人，标记解决、关闭、重开与新建，状态标记与我方回复卡（I22–I24，D-31）。画面数据取自 data.py，演示时刻 %s（I9 为 13:15 的画面，I21 为 15:52 的画面）。' % NOW_LABEL,
                  body, 1920, 800, leg)
 
 

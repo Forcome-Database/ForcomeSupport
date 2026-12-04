@@ -39,9 +39,15 @@ def queue_seg(active='需处理', counts=None, segments=None):
 P2_SEGMENTS = ['需处理', '审批中', '等待中', '全部']  # 第二阶段收件箱分段（prd_c「收件箱第二阶段」）
 
 
-def manual_tag(size=11):
-    """第二阶段转人工行的「人工处理」小标（原因写人工处理，不是 E-03 的「AI 未处理」，中性灰）。"""
-    return chip(P2_REASON, 'muted', size)
+def manual_tag(size=11, reason=None):
+    """转人工行的原因小标（中性灰）：默认「人工处理」（第二阶段新来信，不是 E-03 的「AI 未处理」）；
+    reason 给出时写该原因，如关联售后单需要回复客户时的「售后待回复」（D-27 ①、AC-P2-07）。"""
+    return chip(reason or P2_REASON, 'muted', size)
+
+
+def fail_tag(size=11):
+    """「执行失败」标（E-05；审批通过但动作执行失败，工单保持原状态并带此标）：危险色浅底，队列行、标题区、P04 状态列共用。"""
+    return chip('执行失败', 'danger', size, 'alert')
 
 
 def esc_state(size=11):
@@ -112,17 +118,30 @@ def _sla_pct(t):
     return int((int(m.group(1)) * 60 + int(m.group(2))) * 100 / (24 * 60)) if m else 0
 
 
+def merge_why(t):
+    """合并不可用的原因（R-TK-04、AC-TK-10）；有候选工单时为 None。标题区「合并」按钮与「更多」菜单的合并项共用。"""
+    if merge_candidates(t['no']):
+        return None
+    return '%s 在 %s 没有其他未关闭的工单，无可合并对象（合并仅限同店铺、同客户）' % (t['customer'], t['store'])
+
+
 def merge_btn(t, size='sm'):
     """「合并」按钮（R-TK-04）：按 data.merge_candidates 判断；同店铺同客户没有其他未关闭工单时置灰，悬停说明原因。"""
-    if merge_candidates(t['no']):
+    why = merge_why(t)
+    if not why:
         return btn('合并', 'secondary', size, 'merge')
-    why = '%s 在 %s 没有其他未关闭的工单，无可合并对象（合并仅限同店铺、同客户）' % (t['customer'], t['store'])
     return btn('合并', 'secondary', size, 'merge', disabled=True, reason=why)
+
+
+def claim_owner():
+    """负责人为空时标题区负责人位置：灰字「未分配」+「认领」按钮（认领不在「更多」菜单里，票 06 ④）。"""
+    return row(nowrap('未分配', 12, T['ink4']) + btn('认领', 'accent_outline', 'sm', 'user'), 6)
 
 
 def conv_head(t, owner_av, tags=None, actions=None, sla_label=None, intent=True, status_html=None):
     """会话标题区（三行，P01–P03 共用）：主题 + 操作 / 编号 · 渠道与店铺 · 负责人 · 状态 · 优先级 | SLA 胶囊 / 意图 · 标签。
-    intent=False（第二阶段 I19）：没有 AI 分诊，第三行只有标签；status_html 覆盖状态胶囊（如「转人工 + 人工处理」）。"""
+    intent=False（第二阶段 I19）：没有 AI 分诊，第三行只有标签；status_html 覆盖状态胶囊（如「转人工 + 人工处理」）。
+    负责人为「未分配」时负责人位置换成「未分配 · 认领」。"""
     acts = actions if actions is not None else (merge_btn(t) + btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28))
     r1 = between('<div style="flex: 1; min-width: 0px;">%s</div>' % ellipsis(t['subject'], 17, T['ink'], 600), row(acts, 6))
     lbl = sla_label or ('内部目标' if t.get('sla_kind') else '亚马逊 24h SLA' if t['channel'] == '亚马逊' else 'SLA')
@@ -133,7 +152,7 @@ def conv_head(t, owner_av, tags=None, actions=None, sla_label=None, intent=True,
     else:
         s_ = sla_meter(lbl, ('剩 ' + t['sla_left']) if t['sla_left'][0].isdigit() else t['sla_left'], {'danger': 'danger', 'warning': 'warning'}.get(t['sla_level'], 'normal'), _sla_pct(t))
     meta = row(nowrap(t['no'], 12, T['ink4']) + channel(t['channel'], t['site'], t['store']) + divider(True, 12) +
-               row(avatar(owner_av, 'grad', 18) + nowrap(t['owner'], 12, T['ink2']), 5) + divider(True, 12) +
+               (claim_owner() if t['owner'] == '未分配' else row(avatar(owner_av, 'grad', 18) + nowrap(t['owner'], 12, T['ink2']), 5)) + divider(True, 12) +
                row((status_html or status_chip(t['status'])) + priority(t['priority']), 4), 8)
     r2 = between(meta, s_, extra='flex-wrap: wrap; row-gap: 6px;')  # 窄画面（状态板）时 SLA 胶囊换到下一行
     r3 = row((cat(t['intent']) + (divider(True, 12) if tg_ else '') if intent else '') + tg_ + add, 6)
@@ -157,10 +176,18 @@ def tg(on, t):
     return '<div style="white-space: nowrap; flex-shrink: 0;">%s</div>' % toggle(on, t)
 
 
-def ai_summary(t, title='对话摘要'):
-    """对话摘要：一行显示，超出省略，右侧「展开」。"""
-    return '<div style="display: flex; align-items: center; gap: 10px; background: #ffffff; border: 1px solid %s; border-radius: 12px; padding: 8px 12px; box-shadow: %s; flex-shrink: 0;">%s<div style="flex: 1; min-width: 0px; font-size: 13px; color: %s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">%s</div>%s</div>' % (
-        T['line'], SHADOW_XS, ai_badge(title), T['ink2'], t, link('展开', 12, 'chev_d'))
+def ai_summary(t, title='对话摘要', meta=None):
+    """对话摘要：一行显示，超出省略，右侧「生成时间 · 依据」（R-AI-01）与「展开」。"""
+    m = nowrap(meta, 11, T['ink4']) if meta else ''
+    return '<div style="display: flex; align-items: center; gap: 10px; background: #ffffff; border: 1px solid %s; border-radius: 12px; padding: 8px 12px; box-shadow: %s; flex-shrink: 0;">%s<div style="flex: 1; min-width: 0px; font-size: 13px; color: %s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">%s</div>%s%s</div>' % (
+        T['line'], SHADOW_XS, ai_badge(title), T['ink2'], t, m, link('展开', 12, 'chev_d'))
+
+
+def ai_stamp(label_, meta, size=11):
+    """AI 产出的小标注（译文、回译等，R-AI-01）：✦ + 名称 + 灰字「生成时间 · 依据」，一行不换行。"""
+    return ('<div style="display: inline-flex; align-items: center; gap: 4px; font-size: %dpx; white-space: nowrap; flex-shrink: 0;">'
+            '<span style="color: %s; font-weight: 700;">✦</span><span style="color: %s; font-weight: 600;">%s</span><span style="color: %s;">· %s</span></div>') % (
+        size, T['accent'], T['ink3'], label_, T['ink4'], meta)
 
 
 def paras(s, repl=None):
@@ -341,11 +368,43 @@ def draft_card(meta, tabs_html, toolbar, body, evid='', check='', approval='', f
         T['accent_line'], SHADOW_CARD, GRAD, head, inner, f)
 
 
-def customer_msg(name, meta, body, av, toggle_html=None, kind='in', extra=''):
+def attach_tile(name, kind, note):
+    """来信附件一块：缩略图标（照片 / 视频 / 文件）+ 文件名 + 类型与说明；点开预览，可下载。"""
+    ic = {'照片': 'image'}.get(kind.split(' ')[0], 'eye' if kind.startswith('视频') else 'file')
+    thumb = '<div style="width: 32px; height: 26px; border-radius: 6px; background: %s; border: 1px solid %s; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">%s</div>' % (
+        T['subtle'], T['line'], icon(ic, 14, T['ink3']))
+    return '<div style="display: inline-flex; align-items: center; gap: 8px; border: 1px solid %s; background: #ffffff; border-radius: 8px; padding: 4px 10px 4px 4px; min-width: 0px;">%s%s</div>' % (
+        T['line'], thumb, col(nowrap(name, 12, T['ink'], 600) + nowrap('%s · %s' % (kind, note) if note else kind, 11, T['ink3']), 0))
+
+
+def attach_strip(items):
+    """来信附件条（放在来信正文下方）：items [(文件名, 类型, 说明)]。"""
+    return '<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;">%s</div>' % ''.join(attach_tile(*a) for a in items)
+
+
+def customer_msg(name, meta, body, av, toggle_html=None, kind='in', extra='', attachments=None):
+    """来信卡。attachments：[(文件名, 类型, 说明)]，在正文下方显示附件条（来信附件，D-25）。"""
     ex = (spacer() + toggle_html) if toggle_html else ''
     if not av:  # 客户头像：灰色渐变 + 姓名首字母（内部成员用品牌渐变）
         av = avatar(''.join(w[0] for w in name.split()[:2]).upper(), 'customer', 28)
+    if attachments:
+        body = body + attach_strip(attachments)
     return message(name, meta, body, kind, av, extra + ex)
+
+
+# ---------------------------------------------------------------- 工单「更多」菜单（票 06 ④：按角色写全，收件箱与 P05 共用一处定义）
+MERGE_NONE = '没有可合并的工单'
+
+
+def more_menu(role='坐席', disabled=None, width=208):
+    """工单「更多」菜单。坐席：转人工 · 转客服主管 · 标记解决 · 合并 · 关闭工单；客服主管另加 改派 · 调整优先级 · 强制接手。
+    disabled：{菜单项: 悬停原因}，置灰并悬停说明（如合并「没有可合并的工单 · …」、强制接手「没有其他人在编辑」）。「认领」不在菜单里。"""
+    d = disabled or {}
+    it = lambda t, ic: (t, ic, 'muted', d[t]) if t in d else (t, ic, None)
+    items = [it('转人工', 'handoff'), it('转客服主管', 'user'), it('标记解决', 'check_c'), it('合并', 'merge'), '-', it('关闭工单', 'x_c')]
+    if role == '客服主管':
+        items += ['-', it('改派', 'users'), it('调整优先级', 'sort'), it('强制接手', 'lock')]
+    return menu(items, width)
 
 
 # ---------------------------------------------------------------- 右栏

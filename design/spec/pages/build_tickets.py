@@ -6,11 +6,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ui import *
 from data import *
 from common import *
-from inbox_parts import merge_btn, customer_msg
+from inbox_parts import merge_btn, customer_msg, fail_tag
 
 TK = {t['no']: t for t in TICKETS}
 TC = ticket_counts()
-# 按 SLA 剩余升序；已解决的排在最后（按最近来信倒序）——data.TICKET_LIST_ORDER
+# 默认排序同第一阶段（v2.32，票 06 ②）：已超时在前，其后按 SLA 剩余升序；没有计时中 SLA 的未关闭 → 已解决 → 已关闭，组内按最近来信倒序——data.TICKET_LIST_ORDER
 LIST_ORDER = TICKET_LIST_ORDER
 
 
@@ -21,9 +21,11 @@ def sort_head(t, on=False, asc=True):
         T['accent_ink'] if on else T['ink3'], t, arrow)
 
 
-TICKET_COLS = [('', 'left'), ('工单号', 'left'), ('优先级', 'left'), ('主题', 'left'), ('渠道与店铺', 'left'), ('客户', 'left'), ('意图', 'left'),
-               ('情绪', 'left'), ('状态', 'left'), ('负责人', 'left'), (sort_head('SLA 剩余', True), 'left'), (sort_head('最近来信'), 'left')]
-TICKET_TPL = '16px 126px 50px minmax(0, 1fr) 178px 100px 124px 40px 70px 44px 112px 76px'
+# 完整版加回来源、订单号两列（站点在「渠道与店铺」里），同第一阶段（票 06 ②）；列多，列间距收到 8
+TICKET_COLS = [('', 'left'), ('工单号', 'left'), ('优先级', 'left'), ('主题', 'left'), ('来源', 'left'), ('渠道与店铺', 'left'), ('客户', 'left'), ('订单号', 'left'),
+               ('意图', 'left'), ('情绪', 'left'), ('状态', 'left'), ('负责人', 'left'), (sort_head('SLA 剩余', True), 'left'), (sort_head('最近来信'), 'left')]
+TICKET_TPL = '16px 126px 50px minmax(0, 1fr) 40px 160px 92px 148px 120px 40px 70px 44px 108px 76px'
+TICKET_GAP = 8
 
 
 def prio_mark(p):
@@ -34,14 +36,23 @@ def prio_mark(p):
         bars, T['ink2'] if p != '普通' else T['ink4'], p)
 
 
+def ticket_status(t, size=11):
+    """状态列：等外部带「· 在等谁」（6.1 补充说明 5）；挂着执行失败的审批单时另加「执行失败」标（E-05）。字段 waiting / exec_fail 只在补充小样里给。"""
+    s = state(t['status'], size, (' · ' + t['waiting']) if t.get('waiting') else '')
+    return row(s + fail_tag(size), 4) if t.get('exec_fail') else s
+
+
 def ticket_row(t, on=False):
     tags = row(''.join(pill(x) for x in t['tags']), 4, extra='flex-shrink: 0;') if t['tags'] else ''
     subj = '<div style="display: flex; align-items: center; gap: 6px; min-width: 0px;">%s%s</div>' % (ellipsis(t['subject'], 13, T['ink'], 500), tags)
     owner = nowrap(t['owner'], 13, T['ink4'] if t['owner'] == '未分配' else T['ink'])
     v = t['sla_left'] + (' · 内部' if t.get('sla_kind') and t['sla_level'] != 'none' else '')
-    return [cbox(on), nowrap(t['no'], 13, T['accent'], 500), prio_mark(t['priority']), subj, channel(t['channel'], t['site'], t['store']),
-            ellipsis(t['customer'], 13), cat(t['intent']), sentiment(t['sentiment']),
-            state(t['status']), owner, sla(v, t['sla_level']), nowrap(t['last_in'][6:] if t['last_in'].startswith(NOW[5:10]) else t['last_in'], 12, T['ink3'])]
+    src_ = t.get('source', '客户')
+    src = nowrap('客户', 12, T['ink4']) if src_ == '客户' else source_badge(src_)
+    order = nowrap(t['order'] or '—', 12, T['ink2'] if t['order'] else T['ink4'])
+    return [cbox(on), nowrap(t['no'], 13, T['accent'], 500), prio_mark(t['priority']), subj, src, channel(t['channel'], t['site'], t['store']),
+            ellipsis(t['customer'], 13), order, cat(t['intent']), sentiment(t['sentiment']),
+            ticket_status(t), owner, sla(v, t['sla_level']), nowrap(t['last_in'][6:] if t['last_in'].startswith(NOW[5:10]) else t['last_in'], 12, T['ink3'])]
 
 
 # 当前负载（未关闭工单数）按 TICKETS 计算（data.owner_load），用于「推荐负责人」
@@ -60,12 +71,12 @@ def assign_hint(t):
         btn('分配给%s' % who_, 'accent_outline', 'sm', 'check'), btn('选其他人', 'ghost', 'sm'))
 
 
-def tk_table(cols, rows, template, selected=(), bars=None, after=None, py=7):
+def tk_table(cols, rows, template, selected=(), bars=None, after=None, py=7, gap=12):
     """工单列表表格（本页专用）：选中行浅靛蓝底、不加色条（色条只表示风险），选中行里的胶囊改白底描边以免与底色撞色；
-    after: {行下标: html} 在该行下插入整宽建议条。"""
+    after: {行下标: html} 在该行下插入整宽建议条。gap：列间距（完整版 P04 列多，用 8）。"""
     head = ''.join('<div style="text-align: %s; min-width: 0px;">%s</div>' % (a, c) for c, a in cols)
-    out = '<div style="display: grid; grid-template-columns: %s; gap: 12px; padding: 9px 16px; background: %s; border-bottom: 1px solid %s; font-size: 11px; font-weight: 700; color: %s; letter-spacing: 0.02em; white-space: nowrap; align-items: center;">%s</div>' % (
-        template, T['subtle'], T['line'], T['ink3'], head)
+    out = '<div style="display: grid; grid-template-columns: %s; gap: %dpx; padding: 9px 16px; background: %s; border-bottom: 1px solid %s; font-size: 11px; font-weight: 700; color: %s; letter-spacing: 0.02em; white-space: nowrap; align-items: center;">%s</div>' % (
+        template, gap, T['subtle'], T['line'], T['ink3'], head)
     for i, r in enumerate(rows):
         on = i in selected
         tone = (bars or {}).get(i)
@@ -75,8 +86,8 @@ def tk_table(cols, rows, template, selected=(), bars=None, after=None, py=7):
             for bgc, bdc in ((T['accent_bg'], T['accent_line']), (T['warn_bg'], T['warn_line']), (T['bad_bg'], T['bad_line']), (T['track'], T['line']), (T['ok_bg'], T['ok_line'])):
                 cells = cells.replace('background: %s; border: 1px solid %s;' % (bgc, bgc), 'background: #ffffff; border: 1px solid %s;' % bdc)
                 cells = cells.replace('background: %s; border-radius: 6px; padding: 0px 7px; line-height: 20px;' % bgc, 'background: #ffffff; box-shadow: inset 0 0 0 1px %s; border-radius: 6px; padding: 0px 7px; line-height: 20px;' % bdc)
-        out += '<div style="display: grid; grid-template-columns: %s; gap: 12px; padding: %dpx 16px; background: %s; border-bottom: 1px solid %s; font-size: 13px; color: %s; align-items: center; font-variant-numeric: tabular-nums; %s">%s</div>' % (
-            template, py, T['accent_bg'] if on else '#ffffff', T['line2'], T['ink'], bar, cells)
+        out += '<div style="display: grid; grid-template-columns: %s; gap: %dpx; padding: %dpx 16px; background: %s; border-bottom: 1px solid %s; font-size: 13px; color: %s; align-items: center; font-variant-numeric: tabular-nums; %s">%s</div>' % (
+            template, gap, py, T['accent_bg'] if on else '#ffffff', T['line2'], T['ink'], bar, cells)
         out += (after or {}).get(i, '')
     return '<div style="background: #ffffff; border: 1px solid %s; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; box-shadow: %s;">%s</div>' % (T['line'], SHADOW_XS, out)
 
@@ -87,7 +98,7 @@ def ticket_table(nos, selected_nos=(), bars=None, hints=True):
     cols = list(TICKET_COLS)
     cols[0] = (cbox_partial() if sel else cbox(False), 'left')
     after = {i: assign_hint(TK[n]) for i, n in enumerate(nos) if TK[n]['owner'] == '未分配'} if hints else {}
-    return tk_table(cols, rows, TICKET_TPL, sel, bars or {i: 'danger' for i, n in enumerate(nos) if TK[n]['status'] == '转人工'}, after)
+    return tk_table(cols, rows, TICKET_TPL, sel, bars or {i: 'danger' for i, n in enumerate(nos) if TK[n]['status'] == '转人工'}, after, gap=TICKET_GAP)
 
 
 def quick_views(active='全部'):
@@ -98,10 +109,12 @@ def quick_views(active='全部'):
 
 
 def ticket_filters(active=None):
+    """筛选行：加回站点、来源（票 06 ②）；排序同第一阶段只在表头（SLA 剩余、最近来信），条件与排序写在地址栏，不另设排序下拉。"""
     active = active or {}
-    names = [('状态', None), ('渠道', None), ('店铺', None), ('意图', None), ('情绪', None), ('标签', None), ('负责人', None), ('最近来信', '近 30 天')]
+    names = [('状态', None), ('渠道', None), ('店铺', None), ('站点', None), ('来源', None), ('意图', None), ('情绪', None), ('标签', None), ('负责人', None),
+             ('最近来信', '近 30 天')]
     left = ''.join(filter_chip(n, active.get(n, v), n in active or (v is not None)) for n, v in names) + filter_chip('未归属店铺')
-    return between(row(quick_views() + divider(True, 20) + left, 6, wrap=True), row(nowrap('排序', 12, T['ink3']) + select_box('SLA 剩余 · 升序', width='148px', h=28), 6))
+    return row(quick_views() + divider(True, 20) + left, 6, wrap=True)
 
 
 def ticket_metrics(active=None):
@@ -123,12 +136,13 @@ def batch_bar(n=2):
 
 
 # ================================================================ P04 工单列表（周敏）
-def p04():
+def p04(h=900):
+    """h：状态板拿它作抽屉底图时可加高（StatesInbox I23 新建工单），页面本身固定 900。"""
     head = page_head('工单', '全部渠道 · 全部店铺', btn('导出', 'secondary', 'md', 'download') + btn('新建工单', 'primary', 'md', 'plus'))
     inner = ticket_metrics() + ticket_filters() + col(batch_bar(2) + ticket_table(LIST_ORDER, ('T-20260910-0192', 'T-20260910-0195')), 8) + \
         between(muted('共 13 条 · 每页 20 条'), row(btn('上一页', 'secondary', 'sm', disabled=True, reason='已是第一页') + nowrap('1 / 1', 12, T['ink2']) +
                                                btn('下一页', 'secondary', 'sm', disabled=True, reason='已是最后一页（共 13 条，每页 20 条）'), 8))
-    return app('zhoumin', '工单', ['工单', '全部工单'], head + content(inner, '14px 24px 12px 24px', 12))
+    return app('zhoumin', '工单', ['工单', '全部工单'], head + content(inner, '14px 24px 12px 24px', 12), h=h)
 
 
 # ================================================================ P05 工单详情 · 全程记录（李婷 · Oliver Grant）
@@ -173,13 +187,19 @@ def sla_line(arr, res, tone, note):
         T['ink3'], arr, T['ink'], res, chip(note, tone, 10) if note else '')
 
 
-def order_card(no, pad=RCARD_PAD, synced=None):
+def order_card(no, pad=RCARD_PAD, synced=None, recv=False):
     """订单卡（平台镜像，SP-API 非受限角色：不含买家姓名与地址明细，只有城市、州、国家），数据取 data.ORDERS；
-    标题右侧「平台镜像 · 最近同步」取 data.CHANNEL_SYNC['SP-API']。P05 与第一阶段 I18 共用。"""
+    标题右侧「平台镜像 · 最近同步」取 data.CHANNEL_SYNC['SP-API']。recv=True：亚马逊订单另显示积加补充的收件人（data.P2_SHIP_TO，票 12 · D9），
+    积加取不到时写「积加未取到」（E-34）。"""
     o = ORDERS[no]
     head = between(nowrap(no, 13, T['ink'], 700), row(state(o['status']) + nowrap(o['delivered'], 12, T['ink3']), 6))
+    rc = ''
+    if recv:
+        s = P2_SHIP_TO.get(no)
+        who_ = '%s · %s' % (s['name'], s['address']) if s else '积加未取到'
+        rc = kv(row('收件人' + chip('积加', 'neutral', 10), 4), ellipsis(who_, 12, T['ink'] if s else T['ink4'], 600 if s else 400))
     body = col(head + col(kv('商品', o['item']) + kv('金额', '%s（≈ %s）' % (o['amount'], money(o['usd']))) +
-                          grid(kv('履约方式', o['fulfil']) + kv('承诺送达', o['promise']), 2, 20) + kv('收件城市', o['ship_to']) +
+                          grid(kv('履约方式', o['fulfil']) + kv('承诺送达', o['promise']), 2, 20) + kv('收件城市', o['ship_to']) + rc +
                           kv('承运商', '%s %s' % (o['carrier'], o['tracking'])), 3), 6)
     return card(body, title='订单', extra=nowrap('平台镜像 · 最近同步 %s' % (synced or CHANNEL_SYNC['SP-API']), 11, T['ink3']), pad=pad, gap=8)
 
@@ -219,28 +239,32 @@ def inline_kv(k, v):
 def p05():
     t = TK['T-20260904-0098']
     head = detail_head('Charger cable not working', state('已解决') + channel('亚马逊', 'CA', 'Forcome Direct') + btn('添加标签', 'link', 'sm', 'plus'),
-                       btn('重新打开', 'secondary', 'md', 'refresh') + merge_btn(t, 'md') + btn('内部备注', 'secondary', 'md', 'message') + btn('导出记录', 'secondary', 'md', 'download'),
+                       btn('重新打开', 'secondary', 'md', 'refresh') + merge_btn(t, 'md') + btn('内部备注', 'secondary', 'md', 'message') + btn('导出记录', 'secondary', 'md', 'download') +
+                       icon_btn('more', 'secondary', 32),
                        meta=''.join([nowrap(t['no'], 12, T['ink3']), nowrap('·', 12, T['ink4']), nowrap('客户 <span style="color: %s; font-weight: 600;">Oliver Grant</span>' % T['accent'], 12, T['ink3']),
                                      nowrap('·', 12, T['ink4']), nowrap('订单 204-5566778-9900112', 12, T['ink3']), nowrap('·', 12, T['ink4']),
                                      nowrap('负责人 李婷', 12, T['ink3']), nowrap('·', 12, T['ink4']), nowrap('09-10 09:00 已解决，7 天无来信将于 09-17 自动关闭', 12, T['ink3'])]))
     ov = avatar('OG', 'customer', 28)
     me = avatar('婷', 'grad', 28)
     a_chip = ai_badge('A 版 · 未修改', 10)
+    via = '经 %s' % next(s['mailbox'] for s in STORES if s['name'] == t['store'])  # 我方回复卡：发送人 · 经〈进线邮箱〉· 时刻 · 回复类型（票 06 ⑤）
     AS14 = [a for a in AFTERSALES if a['no'] == 'S-20260905-0014'][0]
     ap, trk = HISTORY_APPROVALS['S-20260905-0014'], AS14['tracking']
     # 日期分隔：2026-09-11 为周五（NOW_LABEL），09-04 周五、09-05 周六、09-06 周日、09-10 周四
     tl = col(''.join([
         day_sep('09-04 周五'),
         message('Oliver Grant', '亚马逊买家消息 · 10:12', "Hi, the charger cable doesn't work. I plug it in and nothing happens, no light on the vacuum at all.", 'in', ov),
-        ev('10:13', '系统', '意图「产品故障与使用问题」，未命中风险信号；生成 3 版草稿，推荐 A 版排查'),
-        message('李婷', '经亚马逊买家消息发出 · 10:40', "Hi Oliver, sorry about the trouble. Could you try a different 12V socket and check the car's cigarette lighter fuse? If it still won't charge, just reply here and we'll sort it out.", 'out', me, a_chip),
+        ev('10:13', '系统', '意图「产品故障与使用问题」，未命中风险信号；生成 3 版草稿，推荐 A 版排查，工单转「待审草稿」'),
+        message('李婷', '%s · 10:40 · 排查步骤' % via, "Hi Oliver, sorry about the trouble. Could you try a different 12V socket and check the car's cigarette lighter fuse? If it still won't charge, just reply here and we'll sort it out.", 'out', me, a_chip),
         day_sep('09-05 周六'),
         message('Oliver Grant', '亚马逊买家消息 · 08:58', 'Tried another socket, still nothing. But it charges fine with my own USB-C cable.', 'in', ov),
-        ev('08:59', '系统', '排查树结论「充电线故障」，创建售后单 %s（待确认）' % lk(AS14['no'])),
+        ev('08:59', '系统', '排查树结论「充电线故障」，创建售后单 %s（待确认），工单转「等内部」' % lk(AS14['no'])),
         ev('09:10', '人工', '王磊确认：寄配件 · 易仓有货 · 产品质量问题；报备快递费用 %s' % money(AS14['freight'])),
         ev('09:40', '人工', '周敏批准 %s，经积加创建易仓出库单' % lk(ap)),
         ev('15:20', '易仓', '易仓发出，UPS %s' % lk(trk)),
-        message('李婷', '经亚马逊买家消息发出 · 15:30 · 工单转「等客户」', "Hi Oliver, a replacement charging cable is on its way via UPS, tracking %s. Please keep the old cable, no return needed." % trk, 'out', me, a_chip),
+        ev('15:20', '系统', '单号已回传，需回复客户：工单转「分诊中」，生成单号回复草稿'),
+        message('李婷', '%s · 15:30 · 结论性回复' % via, "Hi Oliver, a replacement charging cable is on its way via UPS, tracking %s. Please keep the old cable, no return needed." % trk, 'out', me, a_chip),
+        ev('15:30', '系统', '回复已发出，工单转「等客户」'),
         day_sep('09-06 周日'),
         ev('10:05', '工厂', '张工（生产厂 FZJ）在工厂工作台接受承担比例：%s' % ratio_words(R_FAC)),
         day_sep('09-10 周四'),
@@ -256,17 +280,21 @@ def p05():
                     divider() +
                     kv('关联售后单', row(nowrap(AS14['no'], 12, T['accent'], 600) + state(AS14['status']), 6)) +
                     kv('关联审批单', row(nowrap(ap, 12, T['accent'], 600) + state('已执行'), 6)), 6), title='工单信息', pad=RCARD_PAD, gap=8)
-    order = order_card(t['order'])
+    order = order_card(t['order'], recv=True)
     slab = card(col(sla_line('09-04 10:12', '首次回复 28m', 'success', '达标') + sla_line('09-05 08:58', '首次回复 6h 32m', 'success', '达标') +
                     sla_line('09-10 09:00', '致谢，无需回复', 'muted', None), 6), title='SLA 结果', extra=nowrap('亚马逊 24 小时', 11, T['ink3']), pad=RCARD_PAD, gap=8)
-    fl = vflow([(chip('新建', 'neutral', 11), '09-04 10:12', 'done'), (state('待审草稿'), '09-04 10:13', 'done'), (state('等客户'), '09-04 10:40', 'done'),
-                (state('等内部'), '09-05 08:59', 'done'), (state('等客户'), '09-05 15:30', 'done'), (state('已解决'), '09-10 09:00', 'current'),
+    # 状态流转（票 12 · D7）：分诊中一般不到 1 分钟，与其后的状态写在同一步，旁注触发（新来信、单号已回传）
+    def via_triage(st, why=''):
+        return row(state('分诊中') + nowrap('→', 11, T['ink4']) + st + (nowrap(why, 11, T['ink4']) if why else ''), 4)
+    fl = vflow([(via_triage(state('待审草稿'), '新建'), '09-04 10:13', 'done'), (state('等客户'), '09-04 10:40', 'done'),
+                (via_triage(state('等内部'), '新来信'), '09-05 08:59', 'done'), (via_triage(state('待审草稿'), '单号已回传'), '09-05 15:20', 'done'),
+                (state('等客户'), '09-05 15:30', 'done'), (via_triage(state('已解决'), '新来信 · 致谢'), '09-10 09:00', 'current'),
                 (chip('已关闭', 'muted', 11), '预计 09-17 自动', 'todo')], 2)
     flow = card(fl, title='状态流转', extra=nowrap('7 天无来信自动关闭', 11, T['ink3']), pad=RCARD_PAD, gap=8)
     ai = card(col(kv('回复', '2 次，均采纳 A 版未修改 · 已计入采纳率') + kv('知识', '充电线不充电排查（命中 2 次）'), 5),
               title='AI 记录', extra=chip('FAQ 候选 · 李婷 09-10 提交 · 待审核', 'accent', 11, 'star'), pad=RCARD_PAD, gap=8)
     right = info + order + slab + flow + ai
-    body = head + '<div style="flex: 1; min-height: 0px; display: flex; gap: 16px; padding: 14px 24px 16px 24px;"><div style="flex: 1; min-width: 0px; display: flex; flex-direction: column;">%s</div><div style="width: 380px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px;">%s</div></div>' % (left, right)
+    body = head + '<div style="flex: 1; min-height: 0px; display: flex; gap: 16px; padding: 14px 24px 16px 24px;"><div style="flex: 1; min-width: 0px; display: flex; flex-direction: column;">%s</div><div style="width: 380px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px;">%s</div></div>' % (left, right)
     return app('liting', '工单', ['工单', 'T-20260904-0098'], body)
 
 
@@ -297,11 +325,11 @@ def p1_row(t):
             sla(t['sla_left'] + (' · 内部' if internal else ''), t['sla_level']), nowrap(short_time(t['last_in']), 12, T['ink3'])]
 
 
-def drill_chip(lbl):
-    """「来自报表」筛选芯片（可移除）：从 P17 下钻进入时带上与指标同口径的条件（prd_c P04 第一阶段、P17）。"""
+def drill_chip(lbl, prefix='来自报表', ic='chart'):
+    """可移除的筛选芯片：从 P17 下钻进入时「来自报表：…」（prd_c P04 第一阶段、P17）；全局搜索「查看全部」进入时「搜索：…」（D-31 ③，GlobalStates G10 ⑦）。"""
     return ('<div style="height: 28px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: %s; background: %s; border: 1px solid %s; border-radius: 8px; padding: 0px 6px 0px 8px; white-space: nowrap;">'
-            '%s来自报表：<span style="font-weight: 600; color: %s;">%s</span><div title="移除这条筛选" style="display: flex; padding: 2px; border-radius: 4px; cursor: pointer;">%s</div></div>') % (
-        T['ink3'], T['accent_bg'], T['accent_line'], icon('chart', 13, T['accent_ink']), T['accent_ink'], lbl, icon('x', 12, T['accent_ink'], 2))
+            '%s%s：<span style="font-weight: 600; color: %s;">%s</span><div title="移除这条筛选" style="display: flex; padding: 2px; border-radius: 4px; cursor: pointer;">%s</div></div>') % (
+        T['ink3'], T['accent_bg'], T['accent_line'], icon(ic, 13, T['accent_ink']), prefix, T['accent_ink'], lbl, icon('x', 12, T['accent_ink'], 2))
 
 
 # ---------------------------------------------------------------- 第一阶段未归属店铺来信队列（I17；P04 打开队列的整页为待办 15 的补充，协调者 2026-10-07 决定）

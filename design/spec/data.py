@@ -548,8 +548,19 @@ INBOX_QUEUE_ORDER = ['T-20260902-0071', 'T-20260910-0176', 'T-20260910-0192', 'T
 # 默认分段「需处理」= 待审草稿 + 转人工（按 SLA 升序）；计数由 QUEUE_COUNTS 推出
 INBOX_NEED_ORDER = [n for n in INBOX_QUEUE_ORDER if {t['no']: t for t in TICKETS}[n]['status'] in ('待审草稿', '转人工')]
 INBOX_SEG_COUNTS = dict(QUEUE_COUNTS, 需处理=QUEUE_COUNTS['待审草稿'] + QUEUE_COUNTS['转人工'])
-# P04 工单列表：按 SLA 剩余升序；已解决的排在最后（按最近来信倒序）
-TICKET_LIST_ORDER = INBOX_QUEUE_ORDER + ['T-20260904-0098', 'T-20260909-0131']
+# P04 工单列表的默认排序沿用第一阶段写法（v2.32，票 06 ②）：已超时在前，其后按 SLA 剩余升序；没有计时中 SLA 的未关闭工单 → 已解决 → 已关闭，
+# 组内按最近来信倒序
+def _p04_key(t):
+    m = _sla_minutes(t)
+    if t['sla_left'].startswith('已超时'):
+        return (0, 0)
+    if m is not None:
+        return (1, m)
+    last = int(t['last_in'].replace('-', '').replace(' ', '').replace(':', ''))  # MMDDHHMM
+    return ({'已解决': 3, '已关闭': 4}.get(t['status'], 2), -last)
+
+
+TICKET_LIST_ORDER = [t['no'] for t in sorted(TICKETS, key=_p04_key)]
 
 
 def owner_load():
@@ -1280,8 +1291,12 @@ P2_SARAH = {
     'reply_back': 'Sarah 您好，很抱歉物流信息一直没有更新。',
 }
 # I19 右栏订单卡：亚马逊订单的平台镜像（SP-API 非受限角色，只有城市、州、国家）+ 积加补充的收件人（prd_c「收件箱第二阶段」）
-P2_SHIP_TO = {'113-4567890-1234567': {'city': 'Evanston, IL, US', 'name': 'Sarah Mitchell', 'address': '1847 Maple Ave, Evanston, IL 60201',
-                                      'phone': '+1 847-555-0193'}}
+# P05 Oliver Grant 的订单卡同样显示积加补充的收件人（票 12 · D9）
+# 城市、邮编与订单镜像 AMAZON_ORDERS_P1 的 ship_to 一致（Sarah 在 Seattle, WA；Oliver 在 Toronto, ON M5V 2T6）
+P2_SHIP_TO = {'113-4567890-1234567': {'city': 'Seattle, WA, US', 'name': 'Sarah Mitchell', 'address': '1847 N 45th St, Seattle, WA 98103',
+                                      'phone': '+1 206-555-0193'},
+              '204-5566778-9900112': {'city': 'Toronto, ON, CA', 'name': 'Oliver Grant', 'address': '355 King St W, Toronto, ON M5V 2T6',
+                                      'phone': '+1 416-555-0147'}}
 
 # ---------------------------------------------------------------- 人工提交审批（StatesInbox I20）：李婷在 Sarah Mitchell 工单上组织补发
 INVENTORY[('FC-V2-BLK', '09-11 10:05')] = 12  # 易仓 US · V2 黑色整机（经积加查询）
@@ -1310,11 +1325,57 @@ P2_OLIVIA_FOLLOWUP = {
 P2_ESCALATE = {
     'ticket': 'T-20260911-0031', 'at': '15:52', 'by': '李婷',
     'no': 'S-20260911-%04d' % (max(int(a['no'][-4:]) for a in AFTERSALES if a['no'][2:10] == '20260911') + 1),
-    'desc': '使用约 5 周后吸力明显下降。客户每次用后都清空集尘杯；滤芯清洗并晾干 24 小时后吸力仍弱，视频可见吸口吸力不足。',
+    # 故障描述与涉及配件为 ✦ 抽取预填（extract 只读来信文字，D-29 ⑥）：只写来信里说了的事，不写「视频可见」之类看过附件才知道的内容（票 12 · D12）
+    'desc': '用了几周后吸力明显下降。客户每次用后都清空集尘杯；滤芯清洗后晾干一整天，吸力仍弱。来信附吸力测试视频与晾干后的滤芯照片。',
     'checked': '已按排查树清洁滤芯并晾干 24 小时，吸力仍弱',
     'part': 'FC-V2-HF01',
+    'prefill_at': '15:52', 'prefill_letters': 2,  # 打开弹窗时抽取，依据本工单 2 封来信（09:12、15:46）
     'sla_left': '23h 54m',  # 15:46 来信的内部目标 24 小时，15:52 时剩余
 }
+
+
+# ---------------------------------------------------------------- 收件箱与工单的补充小样（票 12：StatesInbox I22–I24 与 I4–I6、I20、I21 的补充小样，GlobalStates G7、G10）
+# 「更多」菜单（票 06 ④）：坐席陈晨与客服主管周敏打开 Mateo Rivas 工单（转人工）的菜单；置灰项悬停写原因
+MORE_DEMO = {'ticket': 'T-20260902-0071', 'escalated': '工单已是转人工', 'force_none': '没有其他人在编辑这张工单'}
+# 改派（客服主管）：周敏把 Sarah Mitchell 的工单从李婷改派给陈晨；接手人只列店铺范围包含该店铺的在职坐席与客服主管
+REASSIGN_DEMO = {'ticket': 'T-20260910-0192', 'from': '李婷', 'to': '陈晨（坐席）', 'options': ['陈晨（坐席）', '周敏（客服主管）']}
+# 标记解决（票 06 ①）：陈晨把 Sofía Márquez（等客户）标记解决；7 天自动关闭从工单内最近一封来信起算（D-26 ②），撤销后回到等客户、计时取消
+RESOLVE_DEMO = {'ticket': 'T-20260909-0128', 'close_at': '09-16 17:20'}
+# 关闭原因（P01「关闭工单」）
+CLOSE_REASONS = ['已解决', '客户未回复', '重复工单', '其他（填写）']
+# 重新打开（P05）：已解决或关闭 30 天内可用，原因必填，工单回到分诊中
+REOPEN_DEMO = {'ticket': 'T-20260904-0098', 'reason': ''}
+# 新建工单（P04，AC-TK-16）：周敏在 P04 点「新建工单」，给 Olivia Turner 主动告知滤芯补货；发出后工单为等客户、不计 SLA
+# （从 P06 客户档案「新建工单（预填该客户）」进入时店铺与客户已预填）
+NEW_TICKET_DEMO = {'store': 'forcome.com', 'customer': 'Olivia Turner', 'order': '#1063', 'from': 'support@forcome.com',
+                   'subject': 'Replacement HEPA filters are back in stock',
+                   'body': "Hi Olivia, the replacement HEPA filter for your V2 is back in stock. If the suction is still weak after cleaning, reply here and we'll send one out."}
+# 等外部（prd_b 6.1 补充说明 5）：李婷 10:24 发出 Sarah Mitchell 的 B 版（先查件再定），发送时选「等外部」并写在等谁「承运商查件」（演示时刻之后）
+WAIT_EXT_DEMO = {'ticket': 'T-20260910-0192', 'waiting': '承运商查件', 'at': '10:24'}
+# 执行失败（E-05，同 StatesApproval A5）：Marcus Lee 的 AP-20260911-002 批准后易仓出库单创建失败，工单保持待审批并标「执行失败」
+EXEC_FAIL_DEMO = {'ticket': 'T-20260910-0195', 'approval': 'AP-20260911-002', 'at': '11:13'}
+# 我方回复卡三种写法（票 06 ⑤）：坐席手写（陈晨 10:22 发出 Mateo Rivas 的进展回复）与系统外回复（09-09 09:30 有人直接在 forcome.mx 邮箱回复 Valeria Ríos）
+MANUAL_REPLY_DEMO = {'by': '陈晨', 'via': 'amz-direct@forcome.com', 'at': '10:22', 'type': '进展回复'}
+OUTSIDE_REPLY_DEMO = {'from': 'support@forcome.mx', 'at': '09-09 09:30', 'ticket': 'T-20260909-0131',
+                      'body': 'Hola Valeria, le recomendamos cambiar el filtro HEPA cada 3 a 6 meses, según el uso. Saludos, Forcome México'}
+# 待发队列（E-02）：店铺邮箱连接中断时发出的邮件回复进待发队列，邮箱恢复后按提交顺序发出。
+# 演示时刻之后：support@forcome.com 10:24 起连接中断，李婷 10:31 发送 Olivia Turner 的 A 版，排第 2（P02 的 10:20 画面没有中断，不受影响）
+QUEUED_SEND_DEMO = {'ticket': 'T-20260911-0031', 'mailbox': 'support@forcome.com', 'since': '10:24', 'at': '10:31', 'pos': 2}
+# 发送失败用尽重试（E-04）：10:21 首次失败，按 1、5、15 分钟重试 3 次仍失败（最后一次 10:42），通知发送人手动重试
+SEND_EXHAUSTED_AT = '10:42'
+# G10 补充小样：第二期起的工单类通知（11.4，二起），画面为 13:15（同 I9）
+TICKET_NOTIFICATIONS = {
+    'zhoumin': [
+        ('11:15', 'danger', 'clock', '来信 SLA 已超时', 'Mateo Rivas · 亚马逊来信 09-10 11:15 到达，24 小时未回复', 'T-20260902-0071', False),
+        ('12:05', 'warning', 'alert', '重复联系 2 次，已升为紧急', 'Sofía Márquez · 结论性回复后第 2 次来信', 'T-20260909-0128', False),
+    ],
+    'liting': [
+        ('12:30', 'accent', 'box', '售后单需要回复客户', 'Laura Bennett · S-20260911-0018 单号已回传，已生成单号回复草稿', 'T-20260910-0201', False),
+        ('10:42', 'danger', 'send', '回复发送失败', 'Sarah Mitchell · 3 次自动重试均失败，草稿已保留，请手动重试', 'T-20260910-0192', False),
+    ],
+}
+# 全局搜索（票 06 ③）：周敏在顶栏搜「20260911」，按工单号、订单号、客户、售后单号分组，每组最多 5 条
+SEARCH_DEMO = {'q': '20260911'}
 
 
 # ---------------------------------------------------------------- 第二阶段的手工登记单（StatesAfterSales S16，prd_b 6.5「第一阶段手工登记的单在第二阶段」边界）

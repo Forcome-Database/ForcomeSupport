@@ -9,10 +9,14 @@ from inbox_parts import *
 
 
 # ================================================================ P01 收件箱 · 亚马逊工单（李婷 · Sarah Mitchell）
+SUMMARY_META = '09-10 16:01 生成 · 依据 1 封来信与订单物流'  # 对话摘要的「生成时间 · 依据」（R-AI-01，票 12 · D1）；I19 同一张工单共用
+
+
 def p01_middle():
     t = SARAH_T
     head = conv_head(t, '婷', actions=merge_btn(t) + btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28))
-    summary = ai_summary('9 月 3 日下单 V2 黑色，UPS 自 9 月 5 日无扫描，已超预计送达（9 月 9 日）。客户 9 月 15 日前要用。首次来信，情绪负面，未命中风险信号。')
+    summary = ai_summary('9 月 3 日下单 V2 黑色，UPS 自 9 月 5 日无扫描，已超预计送达（9 月 9 日）。客户 9 月 15 日前要用。首次来信，情绪负面，未命中风险信号。',
+                         meta=SUMMARY_META)
     msg = sarah_msg()
     tabs_html = ver_tabs(SARAH_VERSIONS, 'A', sarah_huan())
     reason = ai_reason(SARAH_REASON)
@@ -142,9 +146,14 @@ def mateo_submitted():
     return card(head + body, pad='9px 14px', gap=7, tone='warning')
 
 
+def zh_col(zh, stamp):
+    """并排显示时的中文译文栏：首行 ✦ 标注「中文译文 · 生成时间 · 依据」（R-AI-01，票 12 · D1），下面是译文。"""
+    return '<div style="color: %s; border-left: 1px solid %s; padding-left: 14px; display: flex; flex-direction: column; gap: 2px;">%s<div>%s</div></div>' % (
+        T['ink2'], T['line'], ai_stamp('中文译文', stamp), zh)
+
+
 def mateo_msg():
-    two = grid('<div>%s</div>' % DRAFTS['mateo_in_es'] +
-               '<div style="color: %s; border-left: 1px solid %s; padding-left: 14px;">%s</div>' % (T['ink2'], T['line'], DRAFTS['mateo_in_zh']),
+    two = grid('<div>%s</div>' % DRAFTS['mateo_in_es'] + zh_col(DRAFTS['mateo_in_zh'], '11:15 生成 · 依据西班牙语原文'),
                gap=14, template='minmax(0, 1.3fr) minmax(0, 1fr)')
     return customer_msg('Mateo Rivas', '亚马逊买家消息 · 09-10 11:15 · 第 2 封来信', two, '', seg(['并排', '原文', '译文'], '并排', 'sm'))
 
@@ -155,7 +164,8 @@ def progress_reply():
              btn('插入图片', 'secondary', 'sm', 'image', disabled=True, reason=why) + btn('插入链接', 'secondary', 'sm', 'link', disabled=True, reason=why) +
              row(icon('info', 13, T['ink4']) + nowrap('站内信不支持', 11, T['ink3']), 4), 8)
     zh = col(row(nowrap('中文（可编辑）', 11, T['ink3'], 600) + chip('来自模板 · 进展回复（不含承诺）', 'muted', 11, 'book'), 6) + textarea_box(DRAFTS['mateo_progress_zh'], st='focus', h=84, counter='%d / 1000' % len(DRAFTS['mateo_progress_zh'])), 4)
-    es = col(between(nowrap('西班牙语译文 · 将发送', 11, T['ink3'], 600), link('查看回译', 11)) +
+    es = col(between(row('<span style="color: %s; font-weight: 700; font-size: 11px;">✦</span>' % T['accent'] + nowrap('西班牙语译文 · 将发送', 11, T['ink3'], 600), 4),
+                     row(nowrap('10:20 生成 · 依据中文稿', 11, T['ink4']) + link('查看回译', 11), 8)) +
              '<div style="min-height: 84px; box-sizing: border-box; border: 1px solid %s; background: %s; border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.5; color: %s;">%s</div>' % (
                  T['line'], T['subtle'], T['ink'], DRAFTS['mateo_progress_es']), 4)
     # 回复类型（R-TK-03）：插入进展模板后自动选「进展回复」；发送渠道说明放在这一行右侧，按钮行留给五个操作
