@@ -31,7 +31,13 @@ def f1():
 def f2():
     pick = row(BF.date_picker() + col(text('点「可寄出日期」打开日历：今天（09-11）以前的日期置灰并划线，不能选择；今天带描边，已选日期为实心。', 12, T['ink2']) +
                                        text('手动输入早于今天的日期时，失焦即提示「不能早于今天（09-11）」。', 12, T['ink3']), 6, 'max-width: 300px;'), 20, 'flex-start')
-    return frame(cap('金额为空、为 0，日期早于今天') + BF.quote_form('err_a') + cap('金额超过两位小数') + BF.quote_form('err_b') + cap('日期选择：今天以前不可选') + pick)
+    return frame(cap('金额为空、为 0，日期早于今天') + BF.quote_form('err_a') + cap('金额超过两位小数') + BF.quote_form('err_b') + cap('日期选择：今天以前不可选') + pick + f2_more())
+
+
+def f2_more():
+    """F2 补充小样：点「无法供货」的二次确认弹窗，原因为空点「确认无法供货」时报错（D-29 ④）。"""
+    return cap('F2 补充小样 · 无法供货：二次确认，原因必填（0 / 200），为空时报错；默认焦点在「取消」') + \
+        '<div style="display: flex; justify-content: center; padding: 8px 0px;">%s</div>' % BF.unable_dialog(True)
 
 
 # ---------------------------------------------------------------- F3 提交成功
@@ -41,7 +47,20 @@ def f3():
                   head_right=nowrap('提交于 ' + q['at'], 12, T['ink3']), badges={},
                   thread_extra=sys_comment(q['at'], '陈工提交报价：产品成本 %s、运费 %s，已写入登记台账，已通知王磊。' % (money(q['product']), money(q['freight']))))
     t = toast('success', '报价已提交', 'S-20260911-0019 已转为「已提交」。FSH 审批通过后会生成寄件任务并推送给你。')
-    return toast_at(scaled(page, 1440, 900, 0.6), t, W, 540)
+    return col(toast_at(scaled(page, 1440, 900, 0.6), t, W, 540) + f3_more(), 0)
+
+
+def f3_more():
+    """F3 补充小样：无法供货之后（任务移到已完成、中栏只读结论）；报价被 FSH 退回（「需要你处理」里带「已退回」，中栏横幅写退回人与原因）。"""
+    u, r = UNABLE_DEMO, RETURN_DEMO
+    done = toast('success', '已提交：无法供货', '%s 已移到「已完成」，已通知王磊。' % u['no'])
+    a = row(BF.f_list(sel=None, override={u['no']: ('已完成', '无法供货')}) +
+            col(done + BF.f_detail_head('询价 · %s' % u['no'], '已完成', nowrap('提交于 ' + u['at'], 12, T['ink3'])) + BF.unable_card(), 12, 'flex: 1; min-width: 0px; padding-top: 10px;'), 16, 'flex-start')
+    ret = task_head('询价 · %s' % r['no'], '已退回', nowrap('退回于 ' + r['at'], 12, T['ink3']), ['派发 08:21', '已报价 $14.70（09:40）', 'FSH 对接人 王磊'])
+    b = row(BF.f_list(sel=r['no'], override={r['no']: ('已退回', '%s %s 退回报价' % (r['by'], r['at']))}) +
+            col(ret + BF.returned_banner() + muted('陈工同时收到钉钉工作通知（报价被退回，11.4），点开直接进这张任务。', 12), 12, 'flex: 1; min-width: 0px; padding-top: 10px;'), 16, 'flex-start')
+    return frame(cap('F3 补充小样 · 无法供货之后：浮层；任务从「需要你处理」移到「已完成 9 项」，中栏为只读结论（%s %s）' % (u['no'], u['at'])) + a +
+                 cap('F3 补充小样 · 报价被退回：任务回到「需要你处理」并带「已退回」徽标；中栏顶部横幅「退回人 时刻 退回报价：原因」（%s，FSH 侧见 S3 补充小样）' % r['no']) + b, W, bg=T['canvas'])
 
 
 # ---------------------------------------------------------------- F4 回填单号
@@ -55,7 +74,7 @@ def f4():
                      field('实际运费', input_box('%.2f' % ORDERS['111-2233445-5566778']['freight_actual'], prefix='$', suffix='USD', mono=True), True, hint='FSH 已批准 $11.50') +
                      field('寄出日期', input_box('2026-09-14', icon_name='calendar', mono=True), True) +
                      field('面单照片', row(img_thumb('面单 1', 64, 32) + btn('上传', 'secondary', 'sm', 'upload'), 8)), 4, 12) +
-                banner('warning', '实际运费 $13.20 超出 FSH 已批准金额 $11.50 的 10%（+14.8%）', '可以照常提交。提交后 FSH 会自动发起补充审批，不影响已寄出的包裹。') +
+                banner('warning', '实际运费 $13.20 超出 FSH 已批准金额 $11.50 的 %s（+14.8%%）' % FILING_OVER, '可以照常提交。提交后 FSH 会自动发起补充审批，不影响已寄出的包裹。') +
                 between(muted('单号与实际运费提交后直接写入 FSH 登记台账，并由 FSH 回复客户。', 12), btn('提交单号', 'primary', 'md', 'send')),
                 '回填单号', nowrap('单号只能包含字母和数字', 12, T['ink3']), pad='14px 16px', gap=12)
     return frame(head + recv + form, bg='#ffffff', pad='16px 20px')
@@ -150,7 +169,7 @@ def f9():
     nav = '<div style="margin-top: auto; background: #ffffff; border-top: 1px solid %s; display: grid; grid-template-columns: repeat(3, 1fr); padding: 8px 0px 14px 0px;">%s</div>' % (
         T['line'], ''.join('<div style="display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: %d; color: %s;">%s%s</div>' % (
             700 if n == '待办' else 500, T['accent'] if n == '待办' else T['ink3'], icon(ic, 20, T['accent'] if n == '待办' else T['ink3']), n) for n, ic in [('待办', 'inbox'), ('已完成', 'check_c'), ('结算', 'money')]))
-    p1 = phone(m_bar(col(row(text('待办', 16, T['ink'], 700) + chip(str(len(opens)), 'accent', 11), 6) + nowrap('生产厂 FQD · 陈工', 12, T['ink3']), 2), icon_btn('bell', 'secondary', 32)) +
+    p1 = phone(m_bar(col(row(text('待办', 16, T['ink'], 700) + chip(str(len(opens)), 'accent', 11), 6) + nowrap('生产厂 FQD · 陈工', 12, T['ink3']), 2)) +  # 没有铃铛（P21：通知走钉钉工作通知）
                '<div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 10px;">%s</div>' % cards + nav)
     need = '<div style="background: #ffffff; border: 1px solid %s; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px;">%s%s%s%s</div>' % (
         T['line'], kv('配件', '软管 FC-V2-HS02 ×%d' % AS[BF.SEL]['qty']), kv('寄往', '%s %s' % (BF.DEST['country'], BF.DEST['zip'])), text('软管在接口处开裂，吸尘时漏气。', 13, T['ink2']), row(img_thumb('照片 1', 56, 40) + img_thumb('照片 2', 56, 40), 8))
@@ -174,15 +193,15 @@ def build():
     V = lambda t, spec, f, trig: variant(t, spec, f, W, trigger=trig)
     body = col(
         grid(V('F1 待办为空', '左栏与中栏显示空状态，说明新任务从哪里来；底部本月应承担保留。', f1(), '本厂没有待处理或已提交的任务') +
-             V('F2 报价校验', '金额必填、大于 0、最多两位小数；可寄出日期不早于今天，日历里今天以前置灰不可选。失焦校验单项，提交时校验全部。「无法供货」在表单左下，与「提交报价」拉开。', f2(), '提交报价时表单不符合要求'), 2, 32) +
-        grid(V('F3 提交成功', '成功浮层；左栏任务从「需要你处理」移到「等待 FSH」，中栏表单变为只读结果；本单沟通追加系统记录。报价直接写入登记台账（R-FT-03）。', f3(), '报价校验通过并提交') +
-             V('F4 回填单号', '寄件任务可见收件人姓名、完整地址、电话（R-FT-02）；回填快递单号与实际运费。实际运费超 FSH 已批准金额 10% 以上时黄色提示将触发补充审批（内部名：补充报备，R-FL-05）。', f4(),
+             V('F2 报价校验', '金额必填、大于 0、最多两位小数；可寄出日期不早于今天，日历里今天以前置灰不可选。失焦校验单项，提交时校验全部。「无法供货」在表单左下（危险描边），与「提交报价」拉开。下方为补充小样（无法供货的二次确认）。', f2(), '提交报价时表单不符合要求'), 2, 32) +
+        grid(V('F3 提交成功', '成功浮层；左栏任务从「需要你处理」移到「等待 FSH」，中栏表单变为只读结果；本单沟通追加系统记录。报价直接写入登记台账（R-FT-03）。下方为补充小样（无法供货之后、报价被退回）。', f3(), '报价校验通过并提交') +
+             V('F4 回填单号', '寄件任务可见收件人姓名、完整地址、电话（R-FT-02）；回填快递单号与实际运费。实际运费超 FSH 已批准金额 %s 以上（超额阈值取 P23）时黄色提示将触发补充审批（内部名：补充报备，R-FL-05）。' % FILING_OVER, f4(),
                'FSH 审批通过后生成寄件任务，生产厂寄出后回填'), 2, 32) +
         grid(V('F5 费用分摊答复', '内部名：比例协商。接受、还价、拒绝三选一；还价按成本、运费、其他三项分别填工厂承担比例与理由，拒绝需填理由。第 3 轮后仍未达成转待升级（R-AS-06）。', f5(), 'FSH 在工厂工作台发起费用分摊') +
              V('F6 越权', '打开他厂单据链接时显示无权限，不透露单据内容，记审计日志（E-24）。', f6(), '生产厂对接人访问不属于本厂的售后单或任务'), 2, 32) +
         grid(V('F7 网络失败', '上：失败浮层不自动消失，表单内容保留；下：网络恢复后自动重新提交，并用成功浮层告知结果。等待期间也可点「立即重试」。', f7(), '提交报价、单号或答复时网络中断或服务超时') +
              V('F8 结算确认', '批次明细与合计（工厂承担 $21.95）；「确认」或「有异议」二选一，有异议必须填理由，批次保持待确认并通知王磊（E-30、AC-AS-19）。', f8(), '批次 2026-09-FQD-B 于 09-30 月末生成并推送（未来画面）'), 2, 32) +
-        grid(V('F9 手机端', '375 宽单栏：待办分「需要你处理 / 等待 FSH」两组 + 底部导航；卡片时间完整显示。任务详情输入框高 44px，含备注；右上「本单沟通」入口；吸底按钮左右 16px 边距、高 44px。字段、校验与桌面端一致。', f9(), '陈工在钉钉里点开工作通知（钉钉内免登，无需另外登录）'), 2, 32),
+        grid(V('F9 手机端', '375 宽单栏：待办分「需要你处理 / 等待 FSH」两组 + 底部导航，顶栏没有铃铛（通知走钉钉工作通知）；卡片时间完整显示。任务详情输入框高 44px，含备注；右上「本单沟通」入口；吸底按钮左右 16px 边距、高 44px。字段、校验与桌面端一致。', f9(), '陈工在钉钉里点开工作通知（钉钉内免登，无需另外登录）'), 2, 32),
         40)
     return board('工厂工作台状态', '生产厂 FQD 对接人陈工在工厂工作台的空、校验、成功、回填、答复、越权、失败、结算确认与手机端状态（F1–F9）。演示时刻 %s；寄件与费用分摊为 FSH 审批通过后的后续画面。' % NOW_LABEL, body, 1920, 2879)
 

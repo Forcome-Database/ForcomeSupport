@@ -167,8 +167,8 @@ def i5():
     note = row(icon('info', 13, T['ink4']) + nowrap('停留在本页时只在底栏行内提示，不弹右上浮层；离开页面时才弹浮层（不自动消失，带「立即重试」与「回到工单」）。', 12, T['ink3']), 6)
     a = mini(col(dc + note, 10), VW, 380, pad='20px')
     frame = stack(('① 10:21 Sarah Mitchell 的 B 版发送失败，第 1 次自动重试倒计时', a),
-                  ('② 补充小样：店铺邮箱连接中断（E-02）——Olivia Turner 的 A 版进待发队列', i5_queued()),
-                  ('③ 补充小样：3 次自动重试均失败（E-04）——改为手动重试，站内通知发送人', i5_exhausted()))
+                  ('② 补充小样 · %s：店铺邮箱连接中断（E-02）——Olivia Turner 的 A 版进待发队列' % QUEUED_SEND_DEMO['at'], i5_queued()),
+                  ('③ 补充小样 · %s（接 ①）：3 次自动重试均失败（E-04）——改为手动重试，站内通知发送人' % SEND_EXHAUSTED_AT, i5_exhausted()))
     return variant('I5 发送失败', '失败状态只在底栏行内显示：原因 + 自动重试倒计时（1、5、15 分钟后，最多 3 次）+ 立即重试 + 复制草稿；草稿原样保留。坐席离开本页后才弹右上浮层。'
                    '② 店铺邮箱连接中断时（E-02），邮件回复进待发队列：底栏写「已进待发队列」、中断的邮箱与排队位置，邮箱恢复后按提交顺序自动发出；主按钮置灰并悬停说明，全站同时显示 G4 横幅。'
                    '③ 3 次自动重试都失败：底栏写「3 次自动重试均失败」与重试时刻，主按钮改为「立即重试」，站内通知发送人（G10 补充小样）。三种情况工单都保持原状态，SLA 继续计时。',
@@ -270,7 +270,7 @@ def i11():
     dlg = dialog('合并工单', body, btn('取消', 'secondary') + btn('合并到 T-20260902-0071', 'primary', 'md', 'merge'), 520)
     bg = build_inbox_scaled(build_inbox.p03())
     return variant('I11 合并工单', '选择主工单（单选）；候选只来自同店铺、同客户的未关闭工单；不同店铺的工单不出现。成功后跳转主工单并浮层提示。',
-                   scrim_frame(bg, dlg), VW, trigger='演示时刻之后到达的新来信 %s（%s，Mateo Rivas 另开的一封）：在工单列表对它点「合并」。背景为 P03 画面（%s，此时尚无其他未关闭工单），仅示意。' % (MERGE_DEMO['no'], MERGE_DEMO['at'], NOW[-5:]))
+                   scrim_frame(bg, dlg), VW, trigger='演示时刻之后到达的新来信 %s（%s，Mateo Rivas 另开的一封）：打开它点「更多 → 合并」。背景为 P03 画面（%s，此时尚无其他未关闭工单），仅示意。' % (MERGE_DEMO['no'], MERGE_DEMO['at'], NOW[-5:]))
 
 
 # ---------------------------------------------------------------- I12 合并客户身份
@@ -563,7 +563,7 @@ def p2_reply(s=None, via=VIA_AMZ):
 
 
 def p2_middle(t):
-    head = conv_head(t, '婷', actions=merge_btn(t) + btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28),
+    head = conv_head(t, '婷', actions=btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28),
                      intent=False, status_html=p2_status())
     return middle(head, ai_summary(P2_SARAH['summary'], meta=build_inbox.SUMMARY_META) + p2_msg() + p2_reply(), pad='10px 20px', gap=10)
 
@@ -775,7 +775,7 @@ def i21_base(h):
     """I21 底图：第二阶段收件箱（I19 同一界面）选中 Olivia Turner，中栏为她 15:46 的回信与空回复框；导航不含知识库。"""
     f = P2_OLIVIA_FOLLOWUP
     t = dict(p2_ticket(OLIVIA_T['no']), sla_left=P2_ESCALATE['sla_left'], sla_level='normal', tags=[])
-    head = conv_head(t, '婷', actions=merge_btn(t) + btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28),
+    head = conv_head(t, '婷', actions=btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28),
                      intent=False, status_html=p2_status())
     two = grid('<div>%s</div>' % f['en'] + build_inbox.zh_col(f['zh'], '%s 生成 · 依据英语原文' % f['at']),
                gap=14, template='minmax(0, 1.2fr) minmax(0, 1fr)')
@@ -822,7 +822,7 @@ def i21_after():
     """确认后：工单转等内部（原因「待售后确认 S-…」），关联售后多一张待确认单，浮层提示。"""
     e = P2_ESCALATE
     t = dict(p2_ticket(OLIVIA_T['no']), status='等内部', sla_left=e['sla_left'], sla_level='normal', tags=[])
-    head = conv_head(t, '婷', actions=merge_btn(t) + btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28), intent=False)
+    head = conv_head(t, '婷', actions=btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28), intent=False)
     ascard = '<div style="width: 330px; flex-shrink: 0; box-sizing: border-box; border: 1px solid %s; border-radius: 12px; background: %s; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px;">%s%s%s%s</div>' % (
         T['line'], T['surface'], between(text('关联售后 / 审批', 13, T['ink'], 600), nowrap('1 张', 11, T['ink3'])),
         between(nowrap(e['no'], 12, T['accent'], 700), state('待确认')), text('确认责任与处理方式 · 等售后负责人 王磊', 12, T['ink'], 600),
@@ -879,7 +879,7 @@ def i22_menus():
     t = TK[MORE_DEMO['ticket']]
     dis = {'转人工': MORE_DEMO['escalated'], '合并': merge_why(t)}
     lead_dis = dict(dis, **{'强制接手': MORE_DEMO['force_none']})
-    head = conv_head(t, '晨', actions=merge_btn(t) + btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28, active=True))
+    head = conv_head(t, '晨', actions=btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28, active=True))
     agent = col(sub('坐席（陈晨）') + more_menu('坐席', dis), 6)
     lead = col(sub('客服主管（周敏）') + more_menu('客服主管', lead_dis), 6)
     tips = col(sub('置灰项悬停说明') + tooltip('转人工：%s' % dis['转人工']) + tooltip('合并：%s' % dis['合并']) + tooltip('强制接手：%s' % lead_dis['强制接手']),
@@ -894,14 +894,24 @@ def i22_claim():
         '负责人为空时标题区负责人位置显示「未分配 · 认领」；点「认领」负责人即为自己，按钮随之消失。「认领」不在「更多」菜单里。'), VW, 160, T['subtle'])
 
 
-def reassign_ticket_dialog():
-    """改派工单负责人（客服主管）：照售后单改派弹窗（StatesAfterSales S15）的样子；接手人只列店铺范围包含该店铺的在职坐席与客服主管，不含现负责人。"""
+REASSIGN_SUB_TOP = 183  # 子菜单与「改派」一项对齐：菜单内边距 5 + 前 5 项 × 33 + 两条分隔线 × 9 - 子菜单内边距 5
+
+
+def i22_reassign():
+    """单张工单改派（客服主管，D-32 ⑦）：「更多 → 改派」展开子菜单，每人后面写当前未结工单数；点了即生效，给 5 秒撤销。
+    接手人只列店铺范围包含该店铺的在职坐席与客服主管，不含现负责人（票 07）。"""
     r = REASSIGN_DEMO
     t = TK[r['ticket']]
-    now_owner = row(nowrap('现在的负责人', 12, T['ink3']) + nowrap(r['from'], 13, T['ink'], 600), 8)
-    ctrl = field('接手人', select_box(r['to']), True, hint='只列店铺范围包含 %s 的在职坐席与客服主管' % t['store'])
-    return dialog('改派 %s？' % t['no'], now_owner + ctrl, btn('取消', 'secondary') + btn('改派', 'primary'), 460, None,
-                  '%s · %s · %s' % (t['customer'], t['store'], t['status']))
+    load = owner_load()
+    people = [(p, load.get(p.split('（')[0], 0)) for p in r['options']]
+    dis = {'合并': merge_why(t), '强制接手': MORE_DEMO['force_none']}
+    m = more_menu('客服主管', dis, active='改派')
+    sub_ = '<div style="margin: %dpx 0px 0px -6px;">%s</div>' % (REASSIGN_SUB_TOP, reassign_submenu(t['store'], people))
+    ts = toast('success', '已改派 %s' % t['no'], '负责人：%s → %s，已记入审计日志。' % (r['from'], r['to'].split('（')[0]), undo=5, remain=4)
+    body = '<div style="padding: 14px 20px; display: flex; align-items: flex-start;">%s%s%s%s</div>' % (
+        m, sub_, spacer(), '<div style="align-self: flex-end;">%s</div>' % col(sub('点「陈晨」后（周敏视角）') + ts, 6))
+    head = head_strip(conv_head(t, '婷', actions=btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28, active=True)))
+    return mini(head + body, VW, 470, T['subtle'])
 
 
 def i22_priority():
@@ -909,10 +919,9 @@ def i22_priority():
     t = TK[r['ticket']]
     opts = option_list([priority(p) for p in ('紧急', '高', '普通')], priority(t['priority']), 168)
     left = col(sub('「调整优先级」展开 · 当前「%s」' % t['priority']) + opts, 6)
-    right = col(sub('改派、调整优先级成功后的浮层') +
-                toast('success', '已改派 %s' % t['no'], '负责人：%s → %s，已记入审计日志。' % (r['from'], r['to'].split('（')[0])) +
+    right = col(sub('调整优先级成功后的浮层') +
                 toast('success', '已调整优先级 %s' % t['no'], '优先级：%s → 紧急，已记入审计日志。' % t['priority']), 8)
-    return mini(row(left + right, 40, 'flex-start'), VW, 240, pad='20px')
+    return mini(row(left + right, 40, 'flex-start'), VW, 190, pad='20px')
 
 
 def i22_batch():
@@ -926,15 +935,15 @@ def i22_batch():
 def i22():
     frame = stack(('① 「更多」菜单按角色：Mateo Rivas 的工单（转人工）', i22_menus()),
                   ('② 负责人为空：标题区「未分配 · 认领」（Emily Chen）', i22_claim()),
-                  ('③ 改派（客服主管）：周敏把 Sarah Mitchell 的工单改派给陈晨（底图为 P04，仅示意）', scrim_frame(build_inbox_scaled(build_tickets.p04()), reassign_ticket_dialog())),
+                  ('③ 改派（客服主管）：周敏在 Sarah Mitchell 的工单点「更多 → 改派」，子菜单里点「陈晨」即改派', i22_reassign()),
                   ('④ 调整优先级（客服主管）与结果浮层', i22_priority()),
-                  ('⑤ P04 批量改派：点「改派」选接手人', i22_batch()))
+                  ('⑤ P04 批量改派：点「改派」选接手人（一次改几张要看清，保留选择器）', i22_batch()))
     return variant('I22 「更多」菜单与负责人',
                    '工单「更多」菜单收件箱（P01–P03）与 P05 共用一处定义（D-31 ④）。坐席：转人工（等客户、等内部、等外部的工单也能手动拉回）· 转客服主管 · 标记解决 · 合并 · 关闭工单；'
-                   '客服主管另加 改派 · 调整优先级 · 强制接手（他人编辑中时接手，I6）。不能用的项置灰，悬停说明原因：已是转人工「工单已是转人工」，合并同标题区「合并」按钮（AC-TK-10），没有人在编辑「没有其他人在编辑这张工单」。'
+                   '客服主管另加 改派 · 调整优先级 · 强制接手（他人编辑中时接手，I6）。不能用的项置灰，悬停说明原因：已是转人工「工单已是转人工」，没有可合并的工单时写明原因（AC-TK-10；标题区不放「合并」，D-32 ②），没有人在编辑「没有其他人在编辑这张工单」。'
                    '② 「认领」不在菜单里：负责人为空时标题区负责人位置显示「未分配 · 认领」，点后负责人为自己。'
-                   '③ 改派：一行「现在的负责人」，「接手人」只列店铺范围包含该店铺的在职坐席与客服主管（不含现负责人），选项写「姓名（角色）」。'
-                   '④ 调整优先级：紧急 · 高 · 普通，当前项打勾；改派、调整优先级成功后浮层写变更前后，记入审计。⑤ P04 批量改派点「改派」弹出选择接手人，只列店铺范围包含所选全部工单店铺的成员。',
+                   '③ 改派（D-32 ⑦）：「更多 → 改派」展开子菜单，每人一行「姓名（角色）」，右侧写当前未结工单数；只列店铺范围包含该店铺的在职坐席与客服主管（不含现负责人），说明写在子菜单底部。点了即改派，不弹确认，浮层写变更前后并带 5 秒撤销，记入审计。'
+                   '④ 调整优先级：紧急 · 高 · 普通，当前项打勾；成功后浮层写变更前后，记入审计。⑤ P04 批量改派保留选择器：点「改派」弹出选择接手人，只列店铺范围包含所选全部工单店铺的成员，按钮写明张数。',
                    frame, VW, trigger='工单标题区点「更多」；负责人为空的工单；客服主管改派、调整优先级，或在 P04 选中多行后点「改派」。')
 
 
@@ -1018,13 +1027,15 @@ def i24_marks():
     rows_ = row(col(sub('队列「等待中」· %s 发出 B 版并选「等外部」之后' % WAIT_EXT_DEMO['at']) + q(queue_row(s, status_html=build_tickets.ticket_status(s))), 6) +
                 col(sub('队列「待审批」· %s 审批单执行失败之后' % EXEC_FAIL_DEMO['at']) + q(queue_row(m, status_html=build_tickets.ticket_status(m))), 6), 24, 'flex-start')
     head = head_strip(conv_head(m, '婷', status_html=build_tickets.ticket_status(m)))
+    f = dict(FACTORY_TICKET_DEMO)
     cols = [('工单号', 'left'), ('主题', 'left'), ('客户', 'left'), ('状态', 'left'), ('负责人', 'left'), ('SLA 剩余', 'left')]
-    trs = [[nowrap(t['no'], 13, T['accent'], 500), ellipsis(t['subject'], 13), ellipsis(t['customer'], 13), build_tickets.ticket_status(t), nowrap(t['owner'], 13), sla(t['sla_left'], t['sla_level'])]
-           for t in (s, m)]
-    tbl = build_tickets.tk_table(cols, trs, '126px minmax(0, 1fr) 100px 200px 44px 76px')
+    trs = [[nowrap(t['no'], 13, T['accent'], 500), ellipsis(t['subject'], 13), build_tickets.customer_cell(t), build_tickets.ticket_status(t, waiting=False),
+            nowrap(t['owner'], 13, T['ink4'] if t['owner'] == '未分配' else T['ink']), build_tickets.sla_cell(t)]
+           for t in (s, m, f)]
+    tbl = build_tickets.tk_table(cols, trs, '126px minmax(0, 1fr) 150px 132px 44px 108px')
     return col(mini(rows_, VW, 160, pad='16px 20px'), 0) + \
         mini(col(sub('工单标题区（Marcus Lee）') + '<div style="border: 1px solid %s; border-radius: 12px; overflow: hidden;">%s</div>' % (T['line'], head) +
-                 sub('P04 状态列（局部，只列相关几列）') + tbl, 6), VW, 310, pad='16px 20px')
+                 sub('P04（局部，只列相关几列）：状态列只写「等外部」，在等谁写在 SLA 列；来源不是客户时客户名旁显示徽标') + tbl, 6), VW, 350, pad='16px 20px')
 
 
 def i24_send_ext():
@@ -1051,11 +1062,11 @@ def i24_replies():
 
 
 def i24():
-    frame = stack(('① 队列行：等外部 · 在等谁；执行失败', i24_marks()),
-                  ('② 发送时选「等外部」：Sarah Mitchell 的 B 版（先查件再定）', i24_send_ext()),
+    frame = stack(('① %s 之后的等外部 · 在等谁；%s 之后的执行失败' % (WAIT_EXT_DEMO['at'], EXEC_FAIL_DEMO['at']), i24_marks()),
+                  ('② %s 发送时选「等外部」：Sarah Mitchell 的 B 版（与 I5 的发送失败是另一种情形）' % WAIT_EXT_DEMO['at'], i24_send_ext()),
                   ('③ 我方回复卡三种写法与来信附件条', i24_replies()))
     return variant('I24 状态标记与我方回复卡',
-                   '① 等外部写「等外部 · 在等谁」（6.1 补充说明 5）；审批通过但动作执行失败的工单保持原状态，加红色「执行失败」标（E-05、A5）。队列行、工单标题区、P04 状态列同一写法（P04 列宽不够时截断，悬停看全文）。'
+                   '① 等外部写「等外部 · 在等谁」（6.1 补充说明 5）；审批通过但动作执行失败的工单保持原状态，加红色「执行失败」标（E-05、A5）。队列行与工单标题区写「等外部 · 在等谁」，P04 状态列只写「等外部」、在等谁写在 SLA 列（该列原本写「已回复」，D-32 ⑤）；P04 客户列在来源不是客户时于客户名旁显示来源徽标（D-32 ①，示例为已登记生产厂的来信：转人工、不计 SLA）。'
                    '② 发送时勾选「发送后转『等外部』」并写在等谁（例：承运商查件、平台申诉、易仓）；不勾选时按 6.1 转等客户或等内部。等外部没有自动关闭，由客户来信、标记解决或手动转人工离开。'
                    '③ 时间线与收件箱消息区的我方回复卡三种写法（D-31 ⑤）：AI 草稿发出带 ✦ 草稿标「A 版 · 未修改」或「已修改」；坐席手写写「发送人 · 经〈进线邮箱〉· 时刻 · 回复类型」，不带 ✦；'
                    '系统外发出带灰色小标「系统外回复」，发送人写邮箱地址，没有回复类型，不计为结论性回复，照旧结束对应来信的 SLA 计时（D-26 ④）。来信附件在正文下方显示附件条（照片、视频、文件，点开预览，可下载）。',

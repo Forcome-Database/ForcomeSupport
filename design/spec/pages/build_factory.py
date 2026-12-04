@@ -63,11 +63,14 @@ def group_head(t, n, tone='accent', sub_=None):
 
 
 def f_list(sel='S-20260911-0019', empty=False, override=None):
-    """override: {售后单号: (状态, 说明)}。待办分两组：需要你处理（待处理）/ 等待 FSH（已提交）。"""
+    """override: {售后单号: (状态, 说明)}。待办分两组：需要你处理（待处理、已退回，6.8）/ 等待 FSH（已提交）；
+    override 成「已完成」的任务（如无法供货）移到底部「已完成 N 项」。"""
     override = override or {}
     st_of = lambda t: override.get(t['aftersales'], (t['state'],))[0]
-    mine = [] if empty else [t for t in OPEN_TASKS if st_of(t) == '待处理']
-    wait = [] if empty else [t for t in OPEN_TASKS if st_of(t) != '待处理']
+    todo = ('待处理', '已退回')
+    mine = [] if empty else [t for t in OPEN_TASKS if st_of(t) in todo]
+    wait = [] if empty else [t for t in OPEN_TASKS if st_of(t) not in todo and st_of(t) != '已完成']
+    n_done = len(DONE_TASKS) + sum(1 for t in OPEN_TASKS if st_of(t) == '已完成')
     head = '<div style="padding: 14px 16px 12px 16px; border-bottom: 1px solid %s;">%s</div>' % (
         T['line'], between(row('<div style="font-size: 16px; font-weight: 700; color: %s;">待办</div>' % T['ink'] + nowrap('%d 项' % (len(mine) + len(wait)), 12, T['ink3']), 8),
                            nowrap('按截止时间', 12, T['ink3'])))
@@ -84,7 +87,7 @@ def f_list(sel='S-20260911-0019', empty=False, override=None):
         rows += rows_of(mine) if mine else '<div style="padding: 10px 16px; border-bottom: 1px solid %s;">%s</div>' % (T['line2'], nowrap('暂无，新任务会推送到钉钉工作通知', 12, T['ink4']))
         rows += group_head('等待 FSH', len(wait), 'muted', 'FSH 处理后会通知你') + rows_of(wait)
         rows += '<div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid %s;">%s%s</div>' % (
-            T['line2'], row(icon('chev_r', 14, T['ink3']) + nowrap('已完成 %d 项' % len(DONE_TASKS), 12, T['ink2'], 600), 6), nowrap('展开', 12, T['accent'], 500))
+            T['line2'], row(icon('chev_r', 14, T['ink3']) + nowrap('已完成 %d 项' % n_done, 12, T['ink2'], 600), 6), nowrap('展开', 12, T['accent'], 500))
         body = '<div style="flex: 1; min-height: 0px; display: flex; flex-direction: column;">%s</div>' % rows
     foot = '<div style="padding: 12px 16px; border-top: 1px solid %s; background: %s; display: flex; flex-direction: column; gap: 4px;">%s%s%s</div>' % (
         T['line'], T['subtle'], between(nowrap('本月本厂应承担（已确认）', 12, T['ink3']), nowrap(money(round(LT['settled'] + LT['pending'], 2)), 14, T['ink'], 700)),
@@ -192,6 +195,32 @@ def next_card():
 def f_middle(form_st='default', st='待处理', extra_top='', form_html=None, head_right=None):
     return '<div style="flex: 1; min-width: 0px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; overflow: hidden;">%s%s%s%s%s</div>' % (
         f_detail_head(st=st, right=head_right), extra_top, need_card(), form_html if form_html is not None else quote_form(form_st), next_card())
+
+
+def unable_dialog(err=False):
+    """无法供货（询价任务，D-29 ④）：原因必填（0 / 200），二次确认，默认焦点在「取消」。"""
+    if err:
+        reason = field('无法供货的原因', textarea_box(None, '例如已停产、缺料、交期太长', 'error', 64, '0 / 200'), True, error='请填写无法供货的原因')
+    else:
+        reason = field('无法供货的原因', textarea_box(UNABLE_DEMO['reason'], st='focus', h=64, counter='%d / 200' % len(UNABLE_DEMO['reason'])), True)
+    body = reason + col(bullet('任务移到「已完成」，结论记为「无法供货」，不能再提交报价。') +
+                        bullet('FSH 对接人王磊会收到通知，改用其他处理方式。'), 4)
+    return dialog('确认无法供货？', body, btn('取消', 'secondary', st='focus') + btn('确认无法供货', 'danger'), 460, 'danger',
+                  'FSH 将改用其他处理方式 · 询价 %s · 默认焦点在「取消」' % UNABLE_DEMO['no'])
+
+
+def unable_card():
+    """无法供货之后中栏的只读结论卡。"""
+    return card(row(icon('x_c', 14, T['bad'], 2) + nowrap('陈工 %s 提交：无法供货' % UNABLE_DEMO['at'], 12, T['ink2'], 600), 6) +
+                kv('原因', UNABLE_DEMO['reason'], bold=False) +
+                muted('已通知 FSH 对接人王磊，FSH 改用其他处理方式；这张询价不需要你再处理。', 12),
+                '结论', state('已完成'), pad='14px 16px', gap=10)
+
+
+def returned_banner():
+    """报价被 FSH 退回（6.8「已退回」）：中栏顶部横幅写退回人、时刻与原因。"""
+    r = RETURN_DEMO
+    return banner('danger', '%s %s 退回报价：%s' % (r['by'], r['at'], r['reason']), '请修改后重新提交；原报价保留在下方，可直接改。')
 
 
 # ---------------------------------------------------------------- 右栏 · 本单沟通

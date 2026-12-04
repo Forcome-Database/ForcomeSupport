@@ -66,7 +66,7 @@ STATE_TONE = {
     # 审批单 / 报备
     '已批准': 'success', '已驳回': 'danger', '已超时': 'danger', '执行中': 'accent', '已执行': 'success', '执行失败': 'danger', '已撤回': 'muted', '暂停待确认': 'warning',
     # 人工操作清单
-    '待执行': 'warning', '已回填': 'success',
+    '待执行': 'warning', '已回填': 'success', '差异待确认': 'warning',
     # 协商
     '不适用': 'muted', '未发起': 'muted', '待工厂答复': 'accent', '工厂还价': 'warning', '待升级': 'danger', '已确认': 'success',
     # 结算
@@ -723,8 +723,8 @@ def tooltip(t):
 
 
 def menu(items, width=200):
-    """下拉菜单（shadcn DropdownMenu）。items: [(文字, icon或None, 'danger'|None|'muted')]，'-' 为分隔线。
-    第四项可选：置灰项的悬停原因（'muted' 时写进 title，鼠标为禁用样式）。"""
+    """下拉菜单（shadcn DropdownMenu）。items: [(文字, icon或None, 'danger'|None|'muted'|'active')]，'-' 为分隔线。
+    第四项可选：置灰项的悬停原因（'muted' 时写进 title，鼠标为禁用样式）。'active'：子菜单展开中的项（浅底高亮，右侧箭头）。"""
     out = ''
     for it in items:
         if it == '-':
@@ -732,9 +732,12 @@ def menu(items, width=200):
             continue
         t, ic, tone = it[:3]
         why = it[3] if len(it) > 3 else None
-        c = {'danger': T['bad'], 'muted': T['ink4']}.get(tone, T['ink2'])
+        c = {'danger': T['bad'], 'muted': T['ink4'], 'active': T['ink']}.get(tone, T['ink2'])
         tip = ' title="%s"' % why if why else ''
         cur = ' cursor: not-allowed;' if why else ''
+        if tone == 'active':
+            cur += ' background: %s;' % T['subtle']
+            t = '<span style="flex: 1;">%s</span>%s' % (t, icon('chev_r', 14, T['ink4']))
         out += '<div%s style="display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; font-size: 13px; color: %s;%s">%s%s</div>' % (tip, c, cur, icon(ic, 15, c) if ic else '', t)
     return '<div style="width: %dpx; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s; padding: 5px;">%s</div>' % (width, T['line'], SHADOW_MD, out)
 

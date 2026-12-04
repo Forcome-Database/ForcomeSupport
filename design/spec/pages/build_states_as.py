@@ -27,7 +27,7 @@ def s1():
     _, s2_def, _ = BA.p08_sections()
     _, s2_ovr, _ = BA.p08_sections(override=True)
     foot = between(muted('提交时校验全部必填项，并滚动到第一个错误。', 12), btn('确认并提交报备', 'primary', 'md', icon_right='arrow_r'))
-    return frame(cap('默认 · 已按 AI 建议预选（✦ AI 预选），不改选无需理由') + s2_def + cap('改判为「其他」但未填理由') + s2_ovr + foot)
+    return col(frame(cap('默认 · 已按 AI 建议预选（✦ AI 预选），不改选无需理由') + s2_def + cap('改判为「其他」但未填理由') + s2_ovr + foot) + s1_more(), 0)
 
 
 # ---------------------------------------------------------------- S2 库存查询失败
@@ -42,16 +42,16 @@ def s3():
              ('生产厂寄件', '', 'todo'), ('单号回复客户', '', 'todo'), ('完成', '', 'todo')]
     bn = banner('danger', '报备已被驳回 · 客服主管周敏 10:52',
                 '驳回原因：运费高于同线路均价 30%，请生产厂改走云途普货后重新报价。这是系统发起的报备，售后单保持进行中，当前环节「报备审批 · 待重新提交」；寄件任务未生成。',
-                row(btn('退回生产厂报价', 'primary', 'sm') + btn('修改金额后重新提交', 'secondary', 'sm') + btn('查看审批单', 'ghost', 'sm'), 6))
+                row(btn('退回报价', 'primary', 'sm') + btn('修改金额后重新提交', 'secondary', 'sm') + btn('查看审批单', 'ghost', 'sm'), 6))
     extra = card(log_row('10:52', '周敏', '驳回 AP-20260911-003（快递费用 $11.50），原因已通知王磊。') +
                  log_row('10:52', '系统', '当前环节改为「报备审批 · 待重新提交」；生产厂 FQD 的报价保留，可退回陈工改承运方式后重新报价。'), '执行记录', pad='12px 16px', gap=8)
     a = AS['S-20260911-0018']
-    blk = blocker('你：退回生产厂报价，或修改金额后重新提交', since='刚刚（10:52 驳回）', level='danger',
+    blk = blocker('你：退回报价，或修改金额后重新提交', since='刚刚（10:52 驳回）', level='danger',
                   why_not='催办、撤回不可用：报备已被驳回')
-    return detail_top('HEPA 滤芯组件补发 · Laura Bennett', state('进行中'),
-                      meta_line(['售后单 S-20260911-0018', '寄配件 · 易仓无货', '产品质量问题', ch(a)]),
-                      btn('查看原工单', 'secondary', 'md', 'external') + btn('终止流程', 'danger_outline'), steps,
-                      [('比例协商', state('未发起'), '报备通过后自动发起'), ('内部结算', state('未定'), '')], bn, extra, blk)
+    return col(detail_top('HEPA 滤芯组件补发 · Laura Bennett', state('进行中'),
+                          meta_line(['售后单 S-20260911-0018', '寄配件 · 易仓无货', '产品质量问题', ch(a)]),
+                          btn('查看原工单', 'secondary', 'md', 'external') + btn('终止流程', 'danger_outline'), steps,
+                          [('比例协商', state('未发起'), '报备通过后自动发起'), ('内部结算', state('未定'), '')], bn, extra, blk) + s3_more(), 0)
 
 
 # ---------------------------------------------------------------- S4 库存用尽自动切换
@@ -67,8 +67,8 @@ def s4():
                  log_row('10:58', '李婷', '回填：已在积加取消原补单。') +
                  log_row('10:58', '系统', '切换为易仓无货，原报备作废；在工厂工作台派发询价：整机黑色 ×1 · 寄往美国。'), '执行记录', pad='12px 16px', gap=8)
     a = AS['S-20260911-0021']
-    blk = blocker('生产厂 FQD 报价（10:52 派发询价）', left='2 个工作日', level='normal',
-                  why_not='派发满 1 小时后才能催办', can_do=btn('催办', 'secondary', 'sm', 'bell', disabled=True, reason='派发满 1 小时后才能催办（11:52 起）'))
+    blk = blocker('生产厂 FQD 报价（10:58 派发询价）', left='2 个工作日', level='normal',
+                  why_not='派发满 1 小时后才能催办', can_do=btn('催办', 'secondary', 'sm', 'bell', disabled=True, reason='派发满 1 小时后才能催办（11:58 起）'))
     return detail_top('整机换发 · Marcus Lee', state('进行中'),
                       meta_line(['售后单 S-20260911-0021', '寄配件 · 易仓无货', '物流问题', ch(a)]),
                       btn('查看原工单', 'secondary', 'md', 'external') + btn('改处理方式'), steps,
@@ -92,7 +92,7 @@ def s5():
              stepper(base + [('生产厂报价', '卡住 · 超时 2 个工作日', 'error')] + tail) +
              muted('已催办 1 次仍未报价。建议电话跟进陈工，或改处理方式。', 12),
              pad='12px 16px', gap=12, tone='danger')
-    return frame(cap('已催 1 次') + a + cap('卡住') + b)
+    return col(frame(cap('已催 1 次') + a + cap('卡住') + b) + s5_more(), 0)
 
 
 # ---------------------------------------------------------------- S6 终止流程
@@ -140,7 +140,7 @@ def s9():
                    bullet('<b>不可撤销</b>：批次生成后其中售后单的比例不能再改，需调整时在下一批次冲销。'), 4)
     dlg = dialog('提前生成批次 2026-09-FQD-B？', body, btn('取消', 'secondary', st='focus') + btn('生成并推送生产厂', 'primary', 'md', 'send'), 540, 'warning',
                  '生产厂 FQD · 原定 %s自动生成 · 生成后不可撤销，默认焦点在「取消」' % BATCH_PLAN_WORDS)
-    return overlay(scaled(BL.p14(), 1440, 900, 0.6), dlg, W, 540)
+    return col(overlay(scaled(BL.p14(), 1440, 900, 0.6), dlg, W, 540) + s9_more(), 0)
 
 
 # ---------------------------------------------------------------- S10 列表为空
@@ -151,12 +151,12 @@ def s10():
         T['subtle'], T['line'], T['ink3'], ''.join('<div>%s</div>' % c for c in ['售后单号', '客户', '渠道与店铺', '处理方式', '责任', '状态']))
     box = '<div style="background: #ffffff; border: 1px solid %s; border-radius: 8px; overflow: hidden; box-shadow: %s;">%s%s</div>' % (
         T['line'], SHADOW_XS, head, empty('search', '没有符合条件的售后单', '当前筛选：店铺 forcome.mx · 责任 其他。换个条件试试，或清除筛选查看全部 13 张。', btn('清除筛选', 'secondary', 'md', 'x')))
-    return frame(fl + box)
+    return col(frame(fl + box) + s10_more(), 0)
 
 
 # ---------------------------------------------------------------- S12 录入最终比例确认
 def s12():
-    return overlay(scaled(BA.p12(), 1440, 900, 0.6), BA.p12_confirm_dialog(), W, 540)
+    return col(overlay(scaled(BA.p12(), 1440, 900, 0.6), BA.p12_confirm_dialog(), W, 540) + s12_more(), 0)
 
 
 # ---------------------------------------------------------------- S11 导出
@@ -391,7 +391,7 @@ def s15():
                 cap('保存后 · 「缺 1 项」消失') + after_bf +
                 row(muted('补登记入审计日志（P27）。页头完整率：', 12) + BL.completion(c_bf), 10, wrap=True), 10)
     two = col(cap('② 取消售后单 · 二次确认，原因必填') + over_page(BL.cancel_dialog(), 680, drawer_=False), 8)
-    return col(frame(grid(col(one + three, 24) + two, 2, 32, extra='align-items: start;'), WIDE) + s15_more() + s15_reassign(), 0)
+    return col(frame(grid(col(one + three, 24) + two, 2, 32, extra='align-items: start;'), WIDE) + s15_more() + s15_reassign() + s15_claim(), 0)
 
 
 def s15_more():
@@ -475,44 +475,215 @@ def s15_reassign():
 
 # ---------------------------------------------------------------- S16 第二阶段的手工登记单（prd_b 6.5 边界，D-27）
 def s16():
-    fl = row(filter_chip('当前环节', '手工登记', True) + filter_chip('创建路径', '手工登记 · 历史导入', True) + spacer() + nowrap('3 张 · 不计入「需我处理」与售后角标', 12, T['ink4']), 8)
+    """P07 片段（列同 P07）+ P13 片段（生产厂、协商、结算三列只在 P13）；P13 行尾「更多」只对这些遗留的手工登记单显示（票 08-8）。"""
+    fl = row(filter_chip('创建路径', '第一期手工登记、历史导入', True) + spacer() + nowrap('3 张 · 进行中的不计入「需我处理」与售后角标', 12, T['ink4']), 8)
     tone = {'normal': T['ink'], 'warning': T['warn'], 'muted': T['ink3']}
-    rows_ = [[nowrap(r[0], 13, T['accent'], 600), nowrap(r[1], 13, T['ink2']), state(r[3]), nowrap(r[4], 12, T['ink2']), nowrap(r[5], 12, T['ink2']),
-              nowrap(r[6], 12, T['ink2']), nowrap(r[7], 12, T['ink2']), text(r[8], 12, tone[r[9]], 600 if r[9] == 'warning' else 400)] for r in P2_MANUAL_ROWS]
-    tbl = table([('售后单号', 'left'), ('客户', 'left'), ('状态', 'left'), ('当前环节', 'left'), ('在等谁', 'left'), ('生产厂', 'left'), ('协商', 'left'), ('结算', 'left')],
-                rows_, '120px 92px 64px 116px 48px 48px 112px minmax(0, 1fr)', dense=True)
-    lock = card(between(row(label('编辑登记 · S-20260911-0018') + nowrap('点行打开（S14 同一抽屉）', 12, T['ink4']), 8), '') +
+    p07_rows = [[nowrap(r[0], 13, T['ink'], 600), nowrap(r[1], 13, T['ink2']), nowrap(r[2], 12, T['ink2']), state(r[3]), nowrap(r[4], 12, T['ink2']),
+                 nowrap(r[5], 12, T['ink2'] if r[5] != '—' else T['ink4']), nowrap('王磊', 12, T['ink4'])] for r in P2_MANUAL_ROWS]
+    p07_tbl = table([('售后单号', 'left'), ('客户', 'left'), ('渠道与店铺', 'left'), ('状态', 'left'), ('当前环节', 'left'), ('在等谁', 'left'), ('负责人', 'left')],
+                    p07_rows, '120px 92px 124px 64px minmax(0, 1fr) 112px 44px', dense=True)
+    p13_rows = [[nowrap(r[0], 13, T['accent'], 600), nowrap(r[1], 13, T['ink2']), state(r[3]), nowrap(r[6], 12, T['ink2']), nowrap(r[7], 12, T['ink2']),
+                 text(r[8], 12, tone[r[9]], 600 if r[9] == 'warning' else 400), BL.more_cell()] for r in P2_MANUAL_ROWS]
+    p13_tbl = table([('售后单号', 'left'), ('客户', 'left'), ('状态', 'left'), ('生产厂', 'left'), ('协商', 'left'), ('结算', 'left'), ('', 'right')],
+                    p13_rows, '120px 92px 64px 48px 112px minmax(0, 1fr) 24px', dense=True)
+    no = P2_MANUAL_ROWS[0][0]
+    lock = card(between(row(label('编辑登记 · %s' % no) + nowrap('点行打开（S14 同一抽屉）', 12, T['ink4']), 8), '') +
                 kv('承担比例', '三组均 FSH 0 / 工厂 100 · 已按登记值确认 · 只读', bold=False) +
                 row(icon('info', 13, T['ink4']) + nowrap('需要调整：批次生成前在 P12「重开协商」，批次生成后在下一批次冲销', 12, T['ink3']), 5), pad='10px 14px', gap=6)
-    notes = muted('上线时比例确认时间记为上线时刻，只进 9 月月末批次（当月提前生成的批次不收）；工厂比例大于 0 但生产厂为空的单结算为「未定」，补登生产厂后转待结算；历史导入的单结算为「不适用」，不进批次。', 12)
-    return frame(fl + tbl + lock + notes)
+    notes = muted('上线时比例确认时间记为上线时刻，只进 9 月月末批次（当月提前生成的批次不收）；工厂比例大于 0 但生产厂为空的单结算为「未定」，补登生产厂后转待结算；历史导入的单结算为「不适用」，不进批次。'
+                  'P13 行尾「更多」（编辑登记、设为已完成、取消）只对这些遗留的手工登记单显示；流程单没有「更多」，改派在 P07 与售后单详情。', 12)
+    return frame(fl + cap('P07 片段（列同 P07）') + p07_tbl + cap('P13 片段（生产厂、协商、结算只在 P13；行尾「更多」）') + p13_tbl + lock + notes)
+
+
+# ================================================================ 补充小样（探路票 14，D-34）：售后、审批与工厂的原型补齐
+def more_frame(title, html):
+    """补充小样：接在主图下方、与主图同宽（W）。"""
+    return frame(cap(title) + html, W, bg=T['canvas'])
+
+
+def s1_more():
+    """S1 补充小样：P08 收件人（积加补充 / 积加未取到时必填与报错，E-34）；路径 B 被驳回后 P08 只读（R-AP-07）；
+    P07「新建售后单」选择来源工单（AC-AS-27）；手工新建单的 P08 右栏（票 08-6）。"""
+    s_ok, _, _ = BA.p08_sections()
+    s_miss, _, _ = BA.p08_sections(recv_missing=True, recv_err=True)
+    m = AS['S-20260911-0020']
+    head = detail_head('确认责任与处理方式 · Mateo Rivas · 一周内故障', state('待确认'), btn('查看原工单', 'secondary', 'md', 'external'),
+                       meta_line(['售后单 S-20260911-0020', ch(m), '来源工单 T-20260902-0071', '陈晨发起（路径 B）']))
+    ro = banner('warning', '等坐席重新提交',
+                '审批单 AP-20260911-001 已被驳回，这张单锁定给发起人陈晨：她在工单 T-20260902-0071 修改后重新提交，沿用同一单号（R-AP-07）。'
+                '你这里只读：三项都不能改，底栏只保留「查看原工单」，没有「确认并提交报备」「退回继续排查」「取消售后单」。')
+    readonly = '<div style="background: #ffffff; border: 1px solid %s; border-radius: 12px; overflow: hidden;">%s<div style="padding: 0px 16px 14px 16px;">%s</div></div>' % (T['line'], head, ro)
+    d, f = MANUAL_NEW_DEMO, P2_OLIVIA_FOLLOWUP
+    t = [x for x in TICKETS if x['no'] == d['ticket']][0]
+    found = '<div style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 8px; padding: 8px 12px;">%s%s%s</div>' % (
+        T['ok_bg'], T['ok_line'], icon('check_c', 14, T['ok_solid'], 2), nowrap(t['no'], 13, T['ink'], 600),
+        ellipsis('%s · %s · %s %s · 订单 %s' % (t['customer'], t['store'], t['channel'], t['site'], t['order']), 12, T['ink2']))
+    body = field('来源工单', input_box(t['no'], st='focus', mono=True), hint='输入工单号，离开输入框时查询，带入店铺、站点、订单号与客户；没有来源工单时不填，改为手填这四项') + found + \
+        field('描述', textarea_box(d['desc'], h=56, counter='%d / 200' % len(d['desc'])), True)
+    dlg = dialog('新建售后单', body, btn('取消', 'secondary') + btn('下一步：确认责任与处理方式', 'primary', 'md', icon_right='arrow_r'), 520, None,
+                 '新建后为待确认，按路径 A 处理，没有发起人（5.4）；进入 P08')
+    quote = '<div style="font-size: 12px; color: %s; line-height: 1.55; border-left: 2px solid %s; padding-left: 10px;">%s<div style="display: flex; gap: 6px; align-items: baseline; color: %s;">%s<span>%s</span></div></div>' % (
+        T['ink2'], T['line_strong'], f['en'], T['ink3'], ai_badge('译文', 11), f['zh'])
+    desc_ = lambda t: col(nowrap('描述', 11, T['ink4']) + text(t, 12, T['ink']), 2)
+    with_t = card(desc_(d['desc']) +
+                  col(nowrap('客户最近一封来信 · %s' % f['at'], 11, T['ink4']) + quote +
+                      row(''.join(img_thumb(a[1].split(' · ')[0] if '视频' in a[1] else a[1], 56, 36) for a in f['attachments']), 8), 6),
+                  '手工新建 · 来源工单 %s' % d['ticket'], link('查看原工单', 12, 'external'), pad='12px 14px', gap=8)
+    no_t = card(desc_(d['desc_no_ticket']), '手工新建 · 没有来源工单', pad='12px 14px', gap=8)
+    return more_frame('S1 补充小样 · 收件人：亚马逊订单显示积加补充的收件人（姓名 · 地址 · 电话）', s_ok) + \
+        more_frame('积加未取到（订购超过一个月的亚马逊订单）：收件人转必填，写「积加未取到 · 请填写」；提交时为空在字段下报错（E-34）', s_miss) + \
+        more_frame('路径 B 被驳回、锁定给原发起人的待确认单：P08 整页只读，顶部提示「等坐席重新提交」，按钮只保留「查看原工单」（AC-AP-10）', readonly) + \
+        more_frame('P07「新建售后单」：选择来源工单（可不填），填描述后进入 P08（AC-AS-27）', '<div style="display: flex; justify-content: center;">%s</div>' % dlg) + \
+        more_frame('手工新建的单在 P08 右栏第二张卡（替换「排查记录与客户原话」）：描述 + 来源工单客户最近一封来信的原话与 ✦ 译文；没选来源工单时只有描述。'
+                   '示例假设李婷没有转售后确认，王磊 %s 手工新建，标题区元信息写「王磊手工新建 %s」' % (d['at'], d['at']),
+                   grid(with_t + no_t, 2, 16, extra='align-items: start;'))
+
+
+def s3_more():
+    """S3 补充小样：退回报价（原因必填）与结果——生产厂任务转「已退回」，步骤条回到「生产厂报价」。"""
+    r = RETURN_DEMO
+    body = field('退回原因', textarea_box(r['reason'], st='focus', h=56, counter='%d / 200' % len(r['reason'])), True) + \
+        col(bullet('陈工的询价任务转「已退回」，回到他的待办，并收到钉钉工作通知（11.4）。') +
+            bullet('当前环节回到「生产厂报价」；陈工重新报价后按新金额重新发起报备。') +
+            bullet('报备待审批时退回（P09 报备卡上的「退回报价」），报备自动撤回；已驳回的保持已驳回。'), 4)
+    dlg = dialog('退回生产厂 FQD 的报价？', body, btn('取消', 'secondary', st='focus') + btn('退回报价', 'danger', 'md', 'chev_l'), 480, 'danger',
+                 '%s · 陈工 09:40 报价 $14.70（成本 $3.20 + 运费 $11.50）· 默认焦点在「取消」' % r['no'])
+    steps = [('确认', '08:20', 'done'), ('派发询价', '08:21', 'done'), ('生产厂报价', '已退回 %s · 等陈工重新报价' % r['at'], 'current'), ('报备审批', '', 'todo'),
+             ('生产厂寄件', '', 'todo'), ('单号回复客户', '', 'todo'), ('完成', '', 'todo')]
+    after = card(blocker('生产厂 FQD 重新报价（%s 退回）' % r['at'], since='刚刚', level='normal', why_not='满 1 小时后才能催办（11:55 起）') + stepper(steps), pad='12px 16px', gap=12)
+    ok = toast('success', '已退回报价', '陈工会收到钉钉工作通知；原因已写入本单沟通与执行记录。')
+    return more_frame('S3 补充小样 · 退回报价：原因必填（0 / 200），为空时报「请填写退回原因」；默认焦点在「取消」', '<div style="display: flex; justify-content: center;">%s</div>' % dlg) + \
+        more_frame('退回后：浮层；生产厂任务转「已退回」（工厂侧见 F3 补充小样），步骤条回到「生产厂报价」', ok + after)
+
+
+def s5_more():
+    """S5 补充小样：生产厂点「无法供货」之后的 FSH 侧（6.8、票 08-1）——售后单保持进行中，当前环节「确认责任与处理方式 · 生产厂无法供货」，
+    计入需我处理与售后角标；P07 的行。"""
+    u = UNABLE_DEMO
+    a = AS[u['no']]
+    title = row(nowrap('%s · 软管 ×2 · %s' % (u['no'], a['customer']), 13, T['ink'], 700) + state('进行中'), 8)
+    bn = banner('danger', '生产厂 FQD 无法供货 · 陈工 %s' % u['at'], '原因：%s询价任务已结束，请改处理方式（退款或部分补偿、调整安装方式）或终止流程。' % u['reason'])
+    blk = blocker('你：改处理方式或终止流程', since='刚刚（%s）' % u['at'], level='danger',
+                  can_do=btn('改处理方式', 'secondary', 'sm') + btn('终止流程', 'danger_outline', 'sm'))
+    steps = stepper([('确认', '08:49', 'done'), ('派发询价', '08:50', 'done'), ('生产厂报价', '无法供货 %s' % u['at'], 'error'),
+                     ('报备审批', '', 'todo'), ('生产厂寄件', '', 'todo'), ('单号回复客户', '', 'todo'), ('完成', '', 'todo')])
+    c = card(title + bn + blk + steps + muted('当前环节「确认责任与处理方式 · 生产厂无法供货」，在等售后单负责人；已通知王磊（站内 + 钉钉工作通知，11.4）。', 12),
+             pad='12px 16px', gap=12, tone='danger')
+    cols = [('售后单号', 'left'), ('客户', 'left'), ('状态', 'left'), ('当前环节', 'left'), ('在等谁', 'left'), ('已等', 'left')]
+    rows_ = [[nowrap(u['no'], 13, T['ink'], 600), ellipsis(a['customer'], 13), state('进行中'), ellipsis('确认责任与处理方式 · 生产厂无法供货', 13, T['ink2']),
+              ellipsis('售后负责人 王磊', 13, T['ink2']), nowrap('刚刚', 13, T['bad'], 600)]]
+    tbl = table(cols, rows_, '124px 96px 72px minmax(0, 1fr) 112px 52px', row_tones={0: 'warning'}, py=6)
+    return more_frame('S5 补充小样 · 生产厂无法供货之后（FSH 侧）：售后单保持进行中，当前卡点「在等 你：改处理方式或终止流程」，步骤条「生产厂报价」标红', c) + \
+        more_frame('P07 的行：左侧黄条，计入「需我处理」与售后角标（王磊 2 → 3），改处理方式或终止流程后移出', tbl)
+
+
+def s9_more():
+    """S9 补充小样：结算异议（E-30）——批次卡「待确认 · 有异议」+ 理由 +「重新推送」；冲销（E-26）——下一批次的冲销行。"""
+    d, r = DISPUTE_DEMO, REVERSAL_DEMO
+    b = BATCH[d['batch']]
+    amt_ = round(sum(factory_share(AS[x]) for x in b['items']), 2)
+    why = '<div style="display: flex; flex-direction: column; gap: 2px; border-left: 2px solid %s; padding-left: 10px;">%s%s</div>' % (
+        T['bad_line'], nowrap('%s %s 有异议' % (d['by'], d['at']), 12, T['bad'], 600), text(d['reason'], 12, T['ink2']))
+    dis = card(between(row(nowrap(b['no'], 13, T['ink'], 600) + cat(b['factory']), 6), row(state('待确认') + chip('有异议', 'danger', 11, 'alert'), 6)) +
+               kv('售后单 · 工厂承担', '%d 单 · %s' % (len(b['items']), money(amt_))) + kv('生成', '09-30 18:00 月末自动') + why +
+               muted('核对后点「重新推送」请陈工再次确认；需改比例的不改本批次，在下一批次冲销（E-26）。', 12) +
+               btn('重新推送', 'primary', 'sm', 'send', full=True), pad='11px 13px', gap=6, tone='danger')
+    diff = round(r['new'] - r['old'], 2)
+    nxt = card(between(row(nowrap(r['batch'], 13, T['ink'], 600) + cat('FQD'), 6), state('待生成')) +
+               kv('冲销', '1 笔 · −%s' % money(-diff)) + kv('计划生成', '10-31 月末自动'), pad='11px 13px', gap=6, tone='accent')
+    cols = [('售后单号', 'left'), ('原批次', 'left'), ('原工厂承担', 'right'), ('新工厂承担', 'right'), ('冲销', 'right'), ('原因', 'left')]
+    rows_ = [[nowrap(r['no'], 13, T['accent'], 600), nowrap(r['from'], 12, T['ink2']), money(r['old']), money(r['new']),
+              nowrap('−' + money(-diff), 13, T['bad'], 700), ellipsis(r['reason'], 12, T['ink3'])]]
+    rev = col(row(chip('冲销', 'danger', 11) + nowrap('进入 10-31 月末生成的批次 %s · 不改原批次' % r['batch'], 12, T['ink2']), 8) +
+              table(cols, rows_, '124px 104px 76px 76px 64px minmax(0, 1fr)', dense=True), 8)
+    return more_frame('S9 补充小样 · 结算异议：批次保持「待确认」，卡上写「有异议」与理由，按钮「重新推送」（E-30、AC-AS-19；生产厂侧见 F8）',
+                      grid(dis + col(nxt + muted('需改比例的单：王磊与陈工商定后录入新比例，原批次不动，差额作为冲销行进入下一批次（P14 月份 2026-10）。', 12), 10), 2, 16, extra='align-items: start;')) + \
+        more_frame('下一批次的冲销行（E-26）：写原批次、原与新工厂承担、冲销金额与原因', rev)
+
+
+def s10_more():
+    """S10 补充小样：P07 批量催办（票 08-9）——勾到等生产厂的行时催生产厂对接人；结果浮层分别计数；全部 1 小时内催过时按钮禁用。"""
+    u = URGE_DEMO
+    bar = '<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; background: %s; border: 1px solid %s; border-radius: 12px; padding: 6px 12px 6px 16px;">%s%s</div>' % (
+        T['accent_bg'], T['accent_line'],
+        row(nowrap('已选 %d 张 · 等审批 3 · 等生产厂 1' % len(u['sel']), 13, T['accent_ink'], 600) + btn('批量催办', 'secondary', 'sm', 'bell') +
+            ellipsis('审批人收站内与钉钉工作通知，生产厂对接人收钉钉工作通知 · 每张每小时最多 1 次', 12, T['ink3']), 10, extra='min-width: 0px;'),
+        link('取消选择', 12))
+    ok = toast('success', '已催办 %d 张（内部 %d · 生产厂 %d）· 跳过 %d 张（1 小时内已催过）' % (u['inner'] + u['factory'], u['inner'], u['factory'], len(u['skipped'])),
+               '跳过：%s（09:50 已催，10:50 后可再催）' % '、'.join(u['skipped']))
+    off = row(btn('批量催办', 'secondary', 'sm', 'bell', disabled=True, reason='所选的单 1 小时内都已催过，每张每小时最多 1 次') +
+              tooltip('所选的单 1 小时内都已催过，每张每小时最多 1 次'), 8)
+    return more_frame('S10 补充小样 · 批量催办：勾到「等生产厂」的行时催该生产厂对接人（钉钉工作通知），等审批的催审批人（站内 + 钉钉工作通知）；每张每小时最多 1 次，生产厂任务派发满 1 小时后才能催', bar) + \
+        more_frame('催办结果：浮层分别计数内部与生产厂，跳过的写原因（1 小时内已催过 / 派发未满 1 小时）；示例假设 %s 09:50 已催过' % u['skipped'][0], ok) + \
+        more_frame('所选的单都不能催时「批量催办」禁用，悬停写原因', off)
+
+
+def s12_more():
+    """S12 补充小样（P10）：重开协商——原因必填弹窗与报错；批次生成后按钮禁用并悬停原因；重开后协商「待工厂答复 · 第 1 轮」。"""
+    a = AS['S-20260910-0017']
+    body = field('重开原因', textarea_box(None, '例如生产厂补充了来料批次证据，需要重新商定', 'error', 56, '0 / 200'), True, error='请填写重开原因') + \
+        col(bullet('协商回到「待工厂答复 · 第 1 轮」，轮次从 1 重新计算；陈工收到钉钉工作通知，3 个工作日内答复。') +
+            bullet('结算回到「未定」，不进入批次 2026-09-FQD-B；重新确认后按确认时间归月。'), 4)
+    dlg = dialog('重开协商 S-20260910-0017？', body, btn('取消', 'secondary', st='focus') + btn('重开协商', 'primary', 'md', 'refresh'), 480, None,
+                 '比例已确认：陈工 09-10 17:10 接受%s · 批次 %s生成前可用' % (ratio_words(a['ratios']), BATCH_PLAN_WORDS))
+    off = row(btn('重开协商', 'secondary', 'sm', 'refresh', disabled=True, reason='批次 2026-09-FQD-B 已生成，需在下一批次冲销') +
+              tooltip('批次 2026-09-FQD-B 已生成，需在下一批次冲销'), 8)
+    after = parallel_bar([('比例协商', state('待工厂答复'), '第 1 轮 · 王磊重开 · 3 个工作日内答复'), ('内部结算', state('未定'), '比例确认后进入确认当月的批次')])
+    return more_frame('S12 补充小样 · 重开协商（P10）：原因必填，为空时报「请填写重开原因」（AC-AS-17）；默认焦点在「取消」', '<div style="display: flex; justify-content: center;">%s</div>' % dlg) + \
+        more_frame('批次生成后「重开协商」禁用，悬停「批次 … 已生成，需在下一批次冲销」', off) + \
+        more_frame('重开后并行条：比例协商「待工厂答复」第 1 轮，内部结算「未定」', after)
+
+
+def s15_claim():
+    """S15 补充小样 · 更新索赔结果（票 08-2，R-AS-08）：P11 并行条「更新索赔结果」走补登；四种状态，选「已赔付」时赔付金额（原币）与赔付日期必填；
+    赔付金额记「索赔回收」，不冲减售后成本。"""
+    c = CLAIM_DEMO
+
+    def claim_dialog(err):
+        if err:
+            amount = field('赔付金额（原币）', input_box(None, '如 12.00', 'error', prefix='$', suffix='USD', mono=True), True, error='选「已赔付」时请填写赔付金额')
+            date = field('赔付日期', input_box(None, '选择日期', 'error', icon_name='calendar'), True, error='请选择赔付日期')
+        else:
+            amount = field('赔付金额（原币）', input_box('%.2f' % c['amount'], prefix='$', suffix=c['cur'], mono=True), True)
+            date = field('赔付日期', input_box(c['date'], icon_name='calendar', mono=True), True)
+        body = grid(field('索赔对象', input_box(c['carrier'], st='readonly')) + field('索赔状态', select_box('已赔付'), True), 2, 12) + grid(amount + date, 2, 12) + \
+            muted('赔付金额记为「索赔回收」，不冲减售后成本；台账与导出单列「索赔回收」。保存后记入审计日志。', 12)
+        return dialog('更新索赔结果 · %s' % c['no'], body, btn('取消', 'secondary') + btn('保存', 'primary'), 460, None,
+                      'Priya Raman · 退款或部分补偿 · 物流问题 · 王磊 09-02 提交 USPS 延误索赔')
+    states = col(nowrap('索赔状态（R-AS-08）', 12, T['ink3']) + option_list(['待发起', '索赔中', '已赔付', '已拒赔'], '已赔付', 180), 6)
+    after = parallel_bar([('比例协商', state('不适用'), '物流问题 · FSH $12.00 · 工厂 $0.00'), ('内部结算', state('不适用'), ''),
+                          ('索赔', '', row(nowrap('USPS · 已赔付 %s · %s' % (money(c['amount']), c['date'][5:]), 12, T['ink2']) + btn('更新索赔结果', 'secondary', 'sm', 'edit'), 8))])
+    ok = toast('success', '索赔结果已更新', '%s · USPS 已赔付 %s，记入索赔回收；已记入审计日志。' % (c['no'], money(c['amount'])))
+    left = col(cap('选「已赔付」时赔付金额与赔付日期必填，为空时报错') + claim_dialog(True) + cap('状态四选一；「待发起」「索赔中」「已拒赔」不填金额') + states, 10)
+    right = col(cap('填好后保存') + claim_dialog(False) + cap('保存后：浮层；P11 并行条写「USPS · 已赔付 $12.00 · 09-18」；P13 的「索赔回收」列（默认隐藏）与导出写赔付金额，售后成本不变') + ok + after, 10)
+    return frame(cap('S15 补充小样 · 更新索赔结果（P11 并行条「更新索赔结果」，走补登，用户 10-24 确认）') + grid(left + right, 2, 32, extra='align-items: start;'), WIDE, gap=10)
 
 
 def build():
     V = lambda t, spec, f, trig: variant(t, spec, f, W, trigger=trig)
     VW = lambda t, spec, f, trig: variant(t, spec, f, WIDE + 32, trigger=trig)  # 横跨两列
     body = col(
-        grid(V('S1 责任类型 AI 预选与改判', '责任类型默认预选 AI 建议并标「✦ AI 预选」，不改选无需理由；改选其他类型即为改判，必须填理由（R-AS-03）。报错在字段下方，提交按钮保持可点，点击后定位到第一个错误。', s1(),
+        grid(V('S1 责任类型 AI 预选与改判', '责任类型默认预选 AI 建议并标「✦ AI 预选」，不改选无需理由；改选其他类型即为改判，必须填理由（R-AS-03）。报错在字段下方，提交按钮保持可点，点击后定位到第一个错误。下方为补充小样（收件人、路径 B 被驳回后只读、新建售后单选择来源工单、手工新建单的右栏）。', s1(),
                '进入 P08 时预选；改选责任类型后点「确认并提交报备」未填改判理由') +
              col(V('S2 库存查询失败', '第 3 项显示失败原因与重试；可手工选择分支继续确认，手工选择记审计日志。', s2(), '进入 P08 时经积加查询库存超时或报错') +
                  V('S8 录入最终比例校验', '三组费用各填工厂承担比例，必须是 0–100 的整数，FSH 自动补足 100；输入框下实时显示两方金额，比例有误时合计暂不计算；商定依据不少于 10 个字；商定人双方必选。', s8(), 'P12 点「录入最终比例」时校验不通过'), 32), 2, 32) +
-        grid(V('S12 录入最终比例确认', '校验通过后弹确认框（不可逆）：列三组比例与两方金额、商定人；确认后比例锁定，协商「已确认」、结算「待结算」。默认焦点在「取消」。', s12(),
+        grid(V('S12 录入最终比例确认', '校验通过后弹确认框（不可逆）：列三组比例与两方金额、商定人；确认后比例锁定，协商「已确认」、结算「待结算」。默认焦点在「取消」。下方为补充小样（P10 重开协商）。', s12(),
                'P12 点「录入最终比例」且 S8 校验通过') +
-             V('S9 生成结算批次', '每个生产厂每月至少一个批次：月末自动生成，也可提前生成；提前批次只收当时比例已确认的售后单，月末批次收其余。弹窗只列比例已确认的售后单与两方承担金额（比例悬停可见）；生成不可撤销，默认焦点在「取消」；确认后批次「待确认」并推送生产厂，双方确认后已结算。', s9(),
+             V('S9 生成结算批次', '每个生产厂每月至少一个批次：月末自动生成，也可提前生成；提前批次只收当时比例已确认的售后单，月末批次收其余。弹窗只列比例已确认的售后单与两方承担金额（比例悬停可见）；生成不可撤销，默认焦点在「取消」；确认后批次「待确认」并推送生产厂，双方确认后已结算。下方为补充小样（结算异议与冲销）。', s9(),
                'P14 在 FQD-B 批次卡点「提前生成批次」，或月末自动生成前预览'), 2, 32) +
-        grid(V('S3 报备被驳回', '详情顶部红色横幅：驳回人、时间、原因。系统发起的报备被驳回（或撤回）时售后单保持进行中，当前环节「报备审批 · 待重新提交」，步骤条当前环节标红；可退回生产厂重新报价，或修改金额后重新提交（R-AP-07）。', s3(),
+        grid(V('S3 报备被驳回', '详情顶部红色横幅：驳回人、时间、原因。系统发起的报备被驳回（或撤回）时售后单保持进行中，当前环节「报备审批 · 待重新提交」，步骤条当前环节标红；可「退回报价」请生产厂重新报价，或修改金额后重新提交（R-AP-07）。下方为补充小样（退回报价）。', s3(),
                '客服主管在审批页驳回生产厂报价后系统发起的快递费用报备') +
              V('S4 库存用尽自动切换', '黄色横幅说明发生了什么与已自动完成的处理：原报备作废、派发询价、通知售后负责人（R-AS-04）。步骤条换成易仓无货分支。', s4(),
                '报备通过后易仓创建出库单返回库存不足'), 2, 32) +
-        grid(V('S5 生产厂超时', '超时限自动催办 1 次，步骤条标「已催 1 次」（黄）；再过 2 个工作日标「卡住」（红）并通知售后负责人（E-07）。', s5(),
+        grid(V('S5 生产厂超时', '超时限自动催办 1 次，步骤条标「已催 1 次」（黄）；再过 2 个工作日标「卡住」（红）并通知售后负责人（E-07）。下方为补充小样（生产厂无法供货之后）。', s5(),
                '询价 2、寄件 3、比例答复 3、结算确认 5 个工作日内未提交（截止时刻按 R-CL-02）') +
              V('S6 终止流程', '危险弹窗，原因必填；说明已产生的费用照常登记、待审批的报备自动撤回、生产厂任务取消。', s6(), '在售后单详情点「终止流程」'), 2, 32) +
         grid(V('S7 客户改地址', '寄出前：系统自动更新并通知易仓或生产厂，横幅提示即可；寄出后：由售后负责人选择改派或补发（R-AS-05）。', s7(), '客户新来信或坐席修改了收货地址') +
-             V('S10 列表为空', '筛选无结果时保留表头与筛选条件，给出清除筛选；快捷筛选（含待协商、待结算）计数随筛选变为 0。', s10(), 'P07 筛选条件组合没有匹配的售后单'), 2, 32) +
+             V('S10 列表为空', '筛选无结果时保留表头与筛选条件，给出清除筛选；快捷筛选（含待协商、待结算）计数随筛选变为 0。下方为补充小样（批量催办的写法、结果与禁用）。', s10(), 'P07 筛选条件组合没有匹配的售后单'), 2, 32) +
         grid(V('S11 导出', '同 K5：点击后按钮转为「导出中」并转圈，服务端按当前筛选与字段权限同步生成；完成后浏览器直接下载，成功浮层写文件名与单数；不留存文件，没有导出记录页；导出记入审计。失败按 G5（见 S13 补充小样）。', s11(), 'P13 点「导出 Excel」') +
-             V('S16 第二阶段的手工登记单', 'P07 按当前环节「手工登记」筛选：进行中的单当前环节「手工登记 · 待补登」、等负责人，协商按登记值「已确认」，结算「待结算」只进上线当月的月末批次；'
-               '生产厂为空的单结算「未定 · 待补生产厂」；历史导入的单结算「不适用」。点行打开编辑登记抽屉，承担比例只读（prd_b 6.5 边界，D-27）。', s16(),
-               '第二阶段王磊在 P07 筛选第一阶段遗留的手工登记单'), 2, 32) +
+             V('S16 第二阶段的手工登记单', 'P07 按创建路径「第一期手工登记、历史导入」筛选；上为 P07 片段（列同 P07），下为 P13 片段（生产厂、协商、结算三列只在 P13）。进行中的单当前环节「手工登记 · 待补登」、在等「售后负责人 王磊」，协商按登记值「已确认」，结算「待结算」只进上线当月的月末批次；'
+               '生产厂为空的单结算「未定 · 待补生产厂」；历史导入的单结算「不适用」。点行打开编辑登记抽屉，承担比例只读（prd_b 6.5 边界，D-27）；P13 行尾「更多」只对这些遗留单显示。', s16(),
+               '第二阶段王磊在 P07 按创建路径筛选第一阶段遗留的手工登记单与历史导入的单'), 2, 32) +
         VW('S13 第一阶段登记台账', '王磊视角，按 P13「第一阶段」：标题「登记台账」，没有「售后单」「内部结算」页签；右上 新建登记 · 列设置 · 导出 Excel；页头完整率「9 月登记完整率 %s · %d / %d · 目标 ≥ 98%%」；'
            '筛选 日期（费用发生日）· 店铺 · 处理方式 · 责任 · 状态 · 负责人；列 售后单号（S-20260909-0016 带「缺 1 项」）· 客户 · 店铺与站点 · 处理方式 · 责任 · 状态 · 快递单号 · 产品成本 · 运费 · 额外赔偿 · 费用合计 · FSH 承担 $ · 工厂承担 $'
            '（已隐藏 配件 × 数量、负责人、其他、生产厂）；没有报备、协商、结算列与「✦ 积加有单号」，工厂承担不带「≈」；进行中未发生的字段为「—」，已完成缺字段标黄「待回填」；S-20260911-0020 额外赔偿写「$49.39 · MX$889.00 · 汇率 09-10」；'
@@ -525,7 +696,7 @@ def build():
            '责任为物流问题时列出索赔对象与索赔状态，三组工厂比例都为 0 时不显示生产厂。来源工单离开输入框时查询，带入店铺、站点、订单号、客户（仍可改，保存时店铺须一致）；选店铺带出默认站点与默认负责人，费用发生日默认今天，寄配件数量默认 1。'
            '编辑登记为同一抽屉，标题「编辑登记 · S-…」，已完成的单只能由售后负责人补登缺失的适用字段与修改汇率，修改记审计。非美元金额按费用发生日取汇率（当天没有取此前最近一个有汇率的日期），费用发生日及之前都没有汇率时不能保存，报「费用发生日及之前没有汇率，暂时不能折算美元」；修改汇率后汇率日期为费用发生日、来源记「手工修改」，P13 金额的悬停说明随之写手工修改的汇率。下方为补充小样（第一阶段实现时确认）。', s14(), 'P13 点「新建登记」或售后单号') +
         VW('S15 设为已完成、取消与补登', '三张小图：① 设为已完成：直接执行，浮层「S-20260911-0018 已完成 · 缺 2 项，已标黄待回填 · 撤销 4s」；② 取消售后单：二次确认弹窗「取消 S-20260911-0021？」，原因必填（0 / 200），逐项列出已登记费用并勾选取消后保留的已产生部分（默认全部保留），'
-           '说明「已取消的单不能恢复；保留的费用照常计入售后成本」，默认焦点在「取消」；③ 补登：售后负责人点已完成单的「待回填」单元格行内编辑快递单号，保存后浮层「已补登 · 已记入审计日志」，「缺 N 项」随之减少。下方为补充小样（第一阶段实现时确认）。', s15(),
+           '说明「已取消的单不能恢复；保留的费用照常计入售后成本」，默认焦点在「取消」；③ 补登：售后负责人点已完成单的「待回填」单元格行内编辑快递单号，保存后浮层「已补登 · 已记入审计日志」，「缺 N 项」随之减少。下方为补充小样（第一阶段实现时确认；改派负责人；更新索赔结果）。', s15(),
            'P13 行尾「更多」或已完成单的「待回填」单元格'),
         40)
     return board('售后状态', '售后单确认、详情、协商、台账、结算的状态与异常（S1–S16；S13–S15 为第一阶段登记台账，S16 为第二阶段的手工登记单）。详情画面同 P09–P12：标题旁只留状态徽标，步骤条上方「当前卡点」；禁用按钮悬停给出原因。示例单号与金额与高保真页面一致；演示时刻 %s，超时类画面按时限推算到之后的时刻。' % NOW_LABEL, body, 1920, 7545)

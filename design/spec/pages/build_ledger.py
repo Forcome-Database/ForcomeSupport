@@ -147,7 +147,7 @@ def p13_filters():
     left = row(filter_chip('费用发生日', '2026-09-01 至 09-11', True) + filter_chip('店铺', '全部') + filter_chip('处理方式') + filter_chip('责任') +
                filter_chip('状态') + filter_chip('负责人') + filter_chip('报备') + filter_chip('结算'), 8)
     right = row(btn('列设置', 'secondary', 'md', 'sort') + btn('导出 Excel', 'secondary', 'md', 'download'), 8)
-    return col(between(left, right) + hidden_line(), 8)
+    return col(between(left, right) + hidden_line(HIDDEN + ['索赔回收']), 8)  # 索赔回收（票 08-2）默认隐藏，只在完整版
 
 
 def p13():
@@ -493,7 +493,7 @@ def p14_table():
     cols = [('售后单号', 'left'), ('生产厂', 'left'), ('客户', 'left'), ('责任', 'left'), ('费用合计', 'right'), ('FSH / 工厂 %', 'left'), ('协商', 'left'), ('工厂承担', 'right'), ('说明', 'left')]
     tpl = '124px 44px 96px 88px 84px 92px 76px 80px minmax(0, 1fr)'
     heads = {'已结算': '批次 FQD-A、FZJ-A · 09-08 提前生成 · 09-10 双方确认', '待结算': '比例已确认 · 进入 %s生成的批次 2026-09-FQD-B' % BATCH_PLAN_WORDS,
-             '未定': '比例未定 · 不进批次，按建议比例估算'}
+             '未定': '比例未定 · 只列当月 · 按建议比例估算，不并入合计、不进批次'}
     groups = []
     for st, nos in GROUPS:
         rows = []
@@ -509,7 +509,10 @@ def p14_table():
                          fee_amt(share if quoted else None, ss, 13, 700), NEXT[no]() if no in NEXT else ellipsis(NOTE[no], 12, T['ink3'])])
         est = '≈ ' if st == '未定' else ''
         groups.append((row(state(st) + nowrap(heads[st], 12, T['ink2']), 8), '%d 单 · 小计 <b style="color: %s;">%s%s</b>' % (len(nos), T['ink3'] if est else T['ink'], est, money(round(sub, 2))), rows))
-    footer = [nowrap('合计 · %d 单' % SC['all'], 13, T['ink'], 700), '', '', '', '', '', '', money(LT['factory']), nowrap('已确认 %s · 未定 ≈ %s' % (money(round(LT['settled'] + LT['pending'], 2)), money(LT['undecided'])), 12, T['ink3'])]
+    # 合计只算比例已确认的单；比例未定的单列在「未定」组（张数与 ≈ 金额），不并入合计（Leader 2026-12-04 补定，D-33 ⑤）
+    conf = round(LT['settled'] + LT['pending'], 2)
+    footer = [nowrap('合计 · 已确认 %d 单' % (SC['settled'] + SC['pending']), 13, T['ink'], 700), '', '', '', '', '', '', money(conf),
+              nowrap('比例未定 %d 单 ≈ %s 单列在上方，不并入' % (SC['undecided'], money(LT['undecided'])), 12, T['ink3'])]
     return group_table(cols, groups, tpl, footer)
 
 
@@ -531,10 +534,10 @@ def p14_batches():
 
 
 def p14():
-    kpis = grid(kpi('工厂承担（含估算）', money(LT['factory']), sub='%d 单 · 2026-09 · 以内部结算为准' % SC['all']) +
+    kpis = grid(kpi('工厂承担 · 已确认', money(round(LT['settled'] + LT['pending'], 2)), sub='%d 单 · 2026-09 · 按比例确认时间归月' % (SC['settled'] + SC['pending'])) +
                 kpi('已结算', money(LT['settled']), sub='批次 FQD-A、FZJ-A · %d 单' % SC['settled']) +
                 kpi('待结算', money(LT['pending']), sub='进入 %s生成的 FQD-B · %d 单' % (BATCH_PLAN_WORDS, SC['pending'])) +
-                kpi('比例未定', '≈ ' + money(LT['undecided']), sub='%d 单 · 按建议比例估算 · 不进批次' % SC['undecided']), 4, 12)
+                kpi('比例未定', '≈ ' + money(LT['undecided']), sub='%d 单 · 只列当月 · 不并入已确认、不进批次' % SC['undecided']), 4, 12)
     filters = between(row(filter_chip('生产厂', '全部') + filter_chip('月份', '2026-09', True) + filter_chip('店铺', '全部'), 8),
                       row(btn('导出结算单', 'secondary', 'md', 'download'), 8))
     main = filters + kpis + p14_table()

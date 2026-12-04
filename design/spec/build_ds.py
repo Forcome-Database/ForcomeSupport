@@ -283,7 +283,8 @@ body = col(''.join([
 save('DesignSystem.dc.html', board('设计规范', '视觉 v3：顶栏分段导航 + 浅灰底浮动面板 + 靛蓝主色，AI 用靛蓝→青色渐变标识（参考 forcome-support-console.html）。本板定义色彩、字体、间距、组件、状态与研发映射；所有高保真页面只使用这里的组件，开发用 shadcn/ui + Tailwind CSS v4。', body, 1920, 2400))
 
 # ---------------------------------------------------------------- 全局状态
-from data import NOW_LABEL, TICKETS, G7_OCC, G4_BANNER
+from data import NOW_LABEL, TICKETS, G7_OCC, G4_BANNER_FULL as G4_BANNER  # 完整版写法：另写回复进入待发队列（票 13）
+from data import G4_BANNER as G4_BANNER_P1  # 第一阶段写法（K20 补充小样同；第一期实现按此）
 _g7_t = next(t for t in TICKETS if t['no'] == 'T-20260902-0071')  # G7 并发示例：陈晨负责的工单
 page_skel = app('liting', '收件箱', ['收件箱', '待处理'], '<div style="flex: 1; display: flex; gap: 12px; padding: 10px 14px 12px 14px; min-height: 0px;"><div style="width: 308px; background: #ffffff; border: 1px solid %s; border-radius: 16px; overflow: hidden;">%s</div><div style="flex: 1; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; background: #ffffff; border-radius: 16px;">%s%s%s%s</div><div style="width: 332px; background: #ffffff; border: 1px solid %s; border-radius: 16px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px;">%s%s%s%s</div></div>' % (
     T['line'], skel_rows(8), skel('50%', 16), skel('100%', 90, 8), skel('100%', 200, 8), skel('40%', 32, 6), T['line'], skel('40%', 10), skel('80%', 10), skel('100%', 120, 8), skel('100%', 80, 8)), w=1440, h=900)
@@ -313,6 +314,7 @@ key_404 = card(empty('search', '找不到这张工单', G3_DESC, row(btn('返回
 key_offline = col(banner('danger', *G4_BANNER) +
                   card(load_error('网络连接已断开', '回复草稿已保存在本机。恢复连接后自动重试未完成的提交，并用浮层提示结果。', btn('立即重试', 'secondary', 'md', 'refresh')), pad='0px 16px', style='box-shadow: %s;' % SHADOW_LG) +
                   toast('neutral', '网络已恢复 · 已自动重新提交 1 项', '回复 T-20260910-0192 已发出。'), 10, 'width: 560px;')
+g4_p1 = col(nowrap('第一阶段写法 · 不写回复进入待发队列（同 K20 补充小样）', 12, T['ink2'], 600) + banner('danger', *G4_BANNER_P1), 8, 'width: 720px;')
 
 toasts_frame = mini(col(toast('success', '已提交审批', '周敏会在 4 小时内处理，结果会通知你。') + toast('error', '保存失败：网络不可用', '修改已保存在本机，网络恢复后自动重试并提示结果。', link('立即重试')) + toast('success', '已关闭工单 T-20260910-0192', undo=5, remain=3), 10, 'align-items: flex-end;'), 700, 330, pad='20px')
 confirm_frame = mini('<div style="flex: 1; display: flex; align-items: center; justify-content: center; background: rgba(16,24,40,0.45);">%s</div>' % dialog('执行退款 MX$889.00？', muted('退款经 SP-API 立即发给买家 Mateo Rivas，执行后不能撤销。', 13) + kv('订单', '302-8811234-9901122') + kv('金额', money_cur(889.00, 'MXN')), btn('取消', 'secondary', st='focus') + btn('执行退款', 'danger'), 440, 'danger'), 700, 330)
@@ -426,9 +428,11 @@ g10_a = col(cap('① 点铃铛 · 全部（周敏，未读 %d）' % UNREAD) +
                 T['canvas'], T['line'], topbar_crop(640), notif_panel(NOTIFICATIONS, UNREAD, can_open=zm_can_open)), 8)
 # 没有通知：第一阶段的说明不写「审批、」（11.4 审批类通知二起，待办 31 用户确认 10-06）；置灰的「全部已读」悬停写原因（协调者决定 10-06）
 EMPTY_NOTE_P1 = '渠道异常、未归属店铺来信等需要你知道的事会出现在这里。'
+EMPTY_NOTE = '审批、' + EMPTY_NOTE_P1  # 完整版（第二阶段起）前加「审批、」（D44，票 13）
 g10_b = col(cap('② 没有通知时 · 悬停置灰的「全部已读」') +
             '<div style="position: relative; padding-top: 40px;"><div style="position: absolute; right: 0px; top: 0px;">%s</div>%s</div>' % (
-                tooltip('没有未读通知'), notif_panel([], 0, '全部', empty('bell', '暂无通知', EMPTY_NOTE_P1, compact=True))), 8)
+                tooltip('没有未读通知'), notif_panel([], 0, '全部', empty('bell', '暂无通知', EMPTY_NOTE, compact=True))) +
+            cap('第一阶段 · 说明不写「审批、」') + notif_panel([], 0, '全部', empty('bell', '暂无通知', EMPTY_NOTE_P1, compact=True)), 8)
 g10_c = col(cap('③ 点头像 · 头像菜单') +
             '<div style="width: 420px; height: 300px; position: relative; background: %s; border: 1px solid %s; border-radius: 12px; overflow: hidden;">%s<div style="position: absolute; right: 12px; top: 62px;">%s</div></div>' % (
                 T['canvas'], T['line'], topbar_crop(420), avatar_menu(ZM)) +
@@ -491,7 +495,19 @@ g10_g = col(cap('⑦ 顶栏搜索「%s」· 按组显示命中（周敏）' % _q
 g10_h = col(cap('⑧ 工单类通知 · 周敏（客服主管）· 13:15') + notif_list(TICKET_NOTIFICATIONS['zhoumin']) +
             cap('李婷（坐席，工单负责人与发送人）') + notif_list(TICKET_NOTIFICATIONS['liting']) +
             muted('第二期起（11.4「二起」）：来信 SLA 已超时发客服主管与工单负责人（站内 + 钉钉工作通知）；重复联系 2 次、工单升为紧急发客服主管；关联售后单需要回复客户发工单负责人（未分配时为客服主管）；回复发送失败、自动重试用尽发发送人（I5 ③）。对象为工单号，点进该工单。', 12, 'width: 360px;'), 8)
-g10_more = '<div style="width: 1792px; box-sizing: border-box; padding: 20px; background: %s; display: flex; gap: 24px; align-items: flex-start;">%s%s%s</div>' % (T['canvas'], g10_f, g10_g, g10_h)
+from data import REASSIGN_NOTICES
+# ⑨ 工单待改派（票 13，D-33 ③）；⑩ 钉钉工作通知第二阶段起为卡片消息，几条合成一条时点「打开」进入主应用并自动展开铃铛面板（D-29 ③）
+g10_i = col(cap('⑨ 李婷钉钉离职、自动停用 · 周敏（客服主管）· 10:12') + notif_list(REASSIGN_NOTICES) +
+            muted('只在钉钉离职自动停用时产生：负责的未关闭工单进入「未分配」，按店铺各发一条，只发给店铺范围包含该店铺的在职客服主管，只发站内；说明末尾写一并转交的审批单与人工操作清单。点进 P04「未分配」并带该店铺筛选。', 12, 'width: 360px;'), 8)
+_dt_lines = ''.join(text('· %s：%s（%s · 09-11 %s）' % (n[3], n[4], n[5], n[0]), 12, T['ink2']) for n in REASSIGN_NOTICES)
+_dt_card = card(nowrap('【Forcome Support】%d 条新通知' % len(REASSIGN_NOTICES), 14, T['ink'], 600) + col(_dt_lines, 4) +
+                '<div style="border-top: 1px solid %s; padding-top: 10px; display: flex; justify-content: center;">%s</div>' % (T['line'], link('打开', 13)),
+                pad='14px 16px', gap=10, style='width: 400px; box-sizing: border-box;')
+g10_j = col(cap('⑩ 钉钉工作通知 · 卡片消息（第二阶段起，D-29 ③）') + _dt_card +
+            muted('5 分钟内的几条合成一条：标题行下逐条列出，底部「打开」。只有一条时点「打开」在钉钉内免登进入该对象；几条合成一条时进入主应用并自动展开铃铛面板（即 ⑨ 的面板）。第一阶段为文本消息，没有「打开」。', 12, 'width: 400px;'), 8)
+g10_more = ('<div style="width: 1792px; box-sizing: border-box; padding: 20px; background: %s; display: flex; flex-direction: column; gap: 24px;">'
+            '<div style="display: flex; gap: 24px; align-items: flex-start;">%s%s%s</div><div style="display: flex; gap: 24px; align-items: flex-start;">%s%s</div></div>') % (
+    T['canvas'], g10_f, g10_g, g10_h, g10_i, g10_j)
 
 g10_frame = '<div style="width: 1510px; box-sizing: border-box; padding: 20px; background: %s; display: flex; flex-direction: column; gap: 24px;"><div style="display: flex; gap: 24px; align-items: flex-start;">%s%s%s</div><div style="display: flex; gap: 24px; align-items: flex-start;">%s%s</div></div>' % (T['canvas'], g10_a, g10_b, g10_c, g10_d, g10_e)
 
@@ -576,7 +592,7 @@ gs_body = col(
     grid(variant('G1 整页加载', '首屏数据超过 300ms 未返回时显示骨架屏，保留外壳与导航；超过 10 秒转为加载失败（第 9 节）。', scaled(page_skel)) +
          variant('G2 无权限（403）', '导航里不显示无权限入口；从链接直接进入无权页面时显示本页，写明哪个角色能看（例「「渠道与店铺」只对管理员开放。你当前的角色是坐席，如需开通请联系管理员刘洋」）。按钮只有「返回首页」，回到该角色的默认首页（4.1，本例坐席为收件箱）；没有「申请权限」。', focus(page_403, key_403)), 2, 32) +
     grid(variant('G3 找不到（404）', '单号不存在或链接不完整时显示（例「工单 T-20260801-9999 不存在，请检查编号或链接是否完整」），提供按订单号搜索的出口；不写保留策略（个人信息长期保留，D-21）。', focus(page_404, key_404)) +
-         variant('G4 网络断开 + 集成中断', '浏览器断网：整页提示，未发送的草稿保存在本机；恢复连接后自动重试未完成的提交与同步，并用 G5 浮层提示结果（成功为中性「已自动重新提交 N 项」，仍失败给「立即重试」），与 F7、K6 一致。Gmail、163 企业邮箱、积加、SP-API 或 Shopify 中断：全站顶部红色横幅，写「管理员、客服主管已收到通知」；横幅不可关闭，连接恢复后自动消失并自动补收。「查看渠道状态」按钮只对管理员显示（本图为坐席李婷视角，不显示）。钉钉同步异常不出全站横幅，只在 P18 钉钉卡显示、只给管理员站内提醒（6.9）。', focus(page_offline, key_offline, h=500)), 2, 32) +
+         variant('G4 网络断开 + 集成中断', '浏览器断网：整页提示，未发送的草稿保存在本机；恢复连接后自动重试未完成的提交与同步，并用 G5 浮层提示结果（成功为中性「已自动重新提交 N 项」，仍失败给「立即重试」），与 F7、K6 一致。Gmail、163 企业邮箱、SP-API、Shopify、积加或 17TRACK 中断：全站顶部红色横幅，写清暂存与排队（店铺邮箱：来信暂存、回复进入待发队列，恢复后按提交顺序自动发出；SP-API、积加：已批准的动作排队，恢复后按顺序执行；17TRACK：物流轨迹暂停更新，恢复后自动补查）与「管理员、客服主管已收到通知」；几个同时中断时从上到下 Gmail → 163 企业邮箱 → 亚马逊 → Shopify → 积加 → 17TRACK（K7）；横幅不可关闭，连接恢复后自动消失并自动补收。「查看渠道状态」按钮只对管理员显示（本图为坐席李婷视角，不显示）。钉钉同步异常不出全站横幅，只在 P18 钉钉卡显示、只给管理员站内提醒（6.9）。下方为第一阶段写法（不写回复进入待发队列）。', col(focus(page_offline, key_offline, h=500) + g4_p1, 14)), 2, 32) +
     grid(variant('G5 浮层提示', '右上角堆叠，最多 3 条。成功与信息 3 秒消失；失败与警示不自动消失，必须给出重试或下一步；断网导致的失败在恢复后自动重试并再次提示结果（同 G4）。可逆操作（关闭工单、驳回、撤回）直接执行，弹 5 秒「撤销」浮层，倒计时结束前不消失。', toasts_frame, 700) +
          variant('G6 二次确认（只用于不可逆操作）', '执行退款、终止流程、停用成员、录入最终比例（锁定）、生成结算批次前确认；默认焦点在「取消」，Esc 取消。关闭工单、驳回、撤回等可逆操作不确认，改为 G5 的撤销浮层；驳回、终止的原因仍必填。', confirm_frame, 700), 2, 32) +
     grid(variant('G7 并发与数据范围', '同一工单只允许一人编辑回复；编辑期间来新信则提醒「编辑期间客户又来了一封信」（同 I7），回复框里写的内容保留；客服主管强制接手后，原编辑人看到信息色横幅「周敏已强制接手这张工单」，回复框转只读，已写内容保留可复制（I6 ②）；访问无权店铺的数据用信息色横幅说明范围（不是错误）。乐观锁冲突（保存时发现记录已被他人修改）：提示「这条记录刚被王磊修改（10:18）」并写明对方改了哪些项，你的输入保留不丢；给出「查看最新」与「覆盖保存」，覆盖需二次确认（默认焦点在「取消」），覆盖记入审计日志。', conflict_frame, 700) +
@@ -589,8 +605,10 @@ gs_body = col(
             '⑥ 店铺切换：点顶栏「店铺」，下拉列「全部店铺」与本人数据范围内的店铺，当前项打勾；选中后工单、售后、审批、报表都只看该店铺，刷新后保持。'
             '⑦ 全局搜索：按工单号、订单号、客户、售后单号四组显示命中，每组最多 5 条，组头写组名与命中数、右侧「查看全部」，命中的字样用强调浅底标出；只搜本人数据范围内的店铺，没有命中的组不显示。'
             '「查看全部」跳到对应列表（工单号、订单号、客户 → P04，售后单号 → P07），筛选行带上可移除的芯片「搜索：<词>」，不另做搜索结果页（D-31 ③）。'
-            '⑧ 第二期起的工单类通知（11.4）：来信 SLA 已超时、重复联系 2 次升为紧急、关联售后单需要回复客户、回复发送失败且自动重试用尽；写法同 ①，对象为工单号。',
-            g10_more, 1792, trigger='点顶栏「店铺」；在顶栏搜索框输入；工单类事件发生（⑧ 为 13:15 的画面，同 I9）。') +
+            '⑧ 第二期起的工单类通知（11.4）：来信 SLA 已超时、重复联系 2 次升为紧急、关联售后单需要回复客户、回复发送失败且自动重试用尽；写法同 ①，对象为工单号。'
+            '⑨ 工单待改派（v2.42，D-33 ③）：成员钉钉离职、自动停用后，按店铺各发一条给店铺范围内的在职客服主管，说明末尾写一并转交的审批单与清单，点进 P04「未分配」。'
+            '⑩ 钉钉工作通知第二阶段起为卡片消息（D-29 ③）：几条合成一条时点「打开」进入主应用并自动展开铃铛面板。',
+            g10_more, 1792, trigger='点顶栏「店铺」；在顶栏搜索框输入；工单类事件发生（⑧ 为 13:15 的画面，同 I9）；成员钉钉离职、自动停用（⑨ ⑩，10:12）。') +
     grid(variant('G11 登录', '居中卡片：产品名、「用钉钉扫码登录」二维码（2 分钟过期，过期后二维码上加蒙层与「刷新」），下方说明「成员与部门来自钉钉通讯录，由管理员在本系统分配角色后才能进入」。在钉钉内打开时免登（第二阶段）。会话 7 天无操作过期（G12）。', g11_frame, 880,
                  trigger='未登录或会话过期后访问任意页面。') +
          variant('G12 登录被拒', '同一张登录卡片换成被拒说明，三种：未分配角色、账号已停用、会话过期（「重新扫码登录」）。第一阶段不分配「生产厂对接人」角色，已分配者扫码后看到「工厂工作台第二阶段上线，目前无法进入」（4.1）。', g12_frame, 880,

@@ -76,9 +76,14 @@ def drawer_over(inner, drw, w, h):
 # 客户来信经店铺进线邮箱收发，每个邮箱各自选服务商 Gmail 或 163 企业邮箱（D-28，待办 34）
 P18_DESC = '订单由平台直读；库存、易仓出库单与运费经积加；物流轨迹经 17TRACK；退款、改地址、取消走平台官方接口；客户来信经店铺进线邮箱（Gmail 或 163 企业邮箱）收发。店铺决定订单匹配、回复身份、签名与数据权限。'
 P18_DESC_P1 = '订单由平台直读；客户来信经店铺进线邮箱（Gmail 或 163 企业邮箱）收取。店铺决定订单匹配与数据权限。'
+RULE_CARD_STATE_P1 = ('卡片显示该渠道下最差的状态，并列出异常的邮箱或店铺；店铺表「状态」列显示该店铺各连接的状态。'
+                      '同步延迟按数据源阈值：邮箱、订单 10 分钟，钉钉 2 小时；连续 3 次失败为连接异常。'
+                      '钉钉例外：异常只在钉钉卡显示、只提醒管理员，不出全站横幅（6.9）。')
+# 完整版另有积加、17TRACK 两张卡，阈值同 P26 数据源（D8，票 13）
 RULE_CARD_STATE = ('卡片显示该渠道下最差的状态，并列出异常的邮箱或店铺；店铺表「状态」列显示该店铺各连接的状态。'
-                   '同步延迟按数据源阈值：邮箱、订单 10 分钟，钉钉 2 小时；连续 3 次失败为连接异常。'
+                   '同步延迟按数据源阈值：邮箱、订单、积加 10 分钟，17TRACK 5 小时，钉钉 2 小时；连续 3 次失败为连接异常。'
                    '钉钉例外：异常只在钉钉卡显示、只提醒管理员，不出全站横幅（6.9）。')
+CALL_LOG_BTN = lambda: btn('查看调用记录', 'ghost', 'sm')  # 去 P26 外部调用记录，带该渠道筛选与「只看失败」（票 07 07-8，不另做错误日志页）
 
 
 def test_btn():
@@ -111,23 +116,47 @@ def sqs_line(st=SQS_STATE):
 
 
 def amazon_card(err=False):
+    """完整版亚马逊卡：异常按店铺写（同第一阶段，D7），另写已批准的退款、取消排队；订单回补行照第一阶段四种写法保留（票 07 07-1）。"""
     if err:
+        e = AMAZON_ISSUE
         return ch_card('store', '亚马逊 SP-API', state('连接异常'),
-                       ['10:05 起连续 3 次调用失败：授权令牌已过期', '退款、取消与订单同步暂停，恢复后自动补执行与补拉；买家消息经店铺邮箱收取，不受影响'],
-                       row(btn('重新授权', 'primary', 'sm', 'refresh') + btn('查看错误日志', 'ghost', 'sm'), 6), 'bad', 'danger', sync=CHANNEL_SYNC['SP-API 异常'])
-    return ch_card('store', '亚马逊 SP-API', state('已连接'), ['2 个店铺 · 退款、取消（审批后执行）', '订单经 SP-API 准实时同步', sqs_line()], '', 'ok', sync=CHANNEL_SYNC['SP-API'])
+                       ['%s 访问失败（%s 起连续 %d 次）：请检查 SP-API 应用凭据与卖家授权' % (e['store'], e['since'], e['failures']),
+                        '该店铺订单暂停同步，恢复后自动补拉；%s；来信照常收取' % AMAZON_QUEUE, sqs_line()],
+                       row(btn('重新检测', 'primary', 'sm', 'refresh') + CALL_LOG_BTN(), 6), 'bad', 'danger', sync=e['last'])
+    return ch_card('store', '亚马逊 SP-API', state('已连接'), ['2 个店铺 · 退款、取消（审批后执行）', '订单经 SP-API 准实时同步', sqs_line(), amazon_backfill_line()],
+                   '', 'ok', sync=CHANNEL_SYNC['SP-API'])
+
+
+def write_scope_line():
+    """Shopify 应用的写权限（D15）：退款、改地址、取消要 write_orders；没授权的店铺写「未授权」（黄），这些动作不能执行。"""
+    return row(nowrap('写权限 write_orders', 12, T['ink3']) + chip('2 个店铺已授权', 'success', 11, 'check'), 6)
 
 
 def shopify_card():
-    return ch_card('store', 'Shopify Admin API', state('已连接'), ['2 个店铺 · 退款、改地址、取消、订单备注', '订单经 Admin API 准实时同步'], '', 'ok', sync=CHANNEL_SYNC['Shopify'])
+    return ch_card('store', 'Shopify Admin API', state('已连接'), ['2 个店铺 · 退款、改地址、取消、订单备注', '订单经 Admin API 准实时同步', write_scope_line(), shopify_backfill_line()],
+                   '', 'ok', sync=CHANNEL_SYNC['Shopify'])
 
 
-def track_card():
-    """17TRACK 物流轨迹（第二阶段起）：注册单号后每 4 小时一轮，工单打开时即时查询。"""
-    return ch_card('truck', '17TRACK 物流轨迹', state('已连接'), ['每 4 小时一轮 · 工单打开时即时查询 · 本月额度 3,100 / 10,000'], '', 'ok', sync=CHANNEL_SYNC['17TRACK'])
+def track_card(st='已连接'):
+    """17TRACK 物流轨迹（第二阶段起）：注册单号后每 4 小时一轮，工单打开时即时查询。同步延迟阈值 5 小时；连接异常连续 3 次失败（票 13）。"""
+    quota = '每 4 小时一轮 · 工单打开时即时查询 · 本月额度 3,100 / 10,000'
+    if st == '同步延迟':
+        return ch_card('truck', '17TRACK 物流轨迹', state('同步延迟'), ['%s 后未同步成功，超过 5 小时' % TRACK_LATE['last'], TRACK_PAUSE, quota],
+                       '', 'warn', 'warning', sync=TRACK_LATE['last'])
+    if st == '连接异常':
+        e = TRACK_ISSUE
+        return ch_card('truck', '17TRACK 物流轨迹', state('连接异常'), ['%s 起连续 %d 次查询失败：%s' % (e['since'], e['failures'], TRACK_GUIDE), TRACK_PAUSE],
+                       row(btn('重新检测', 'primary', 'sm', 'refresh') + CALL_LOG_BTN(), 6), 'bad', 'danger', sync=e['last'])
+    return ch_card('truck', '17TRACK 物流轨迹', state('已连接'), [quota], '', 'ok', sync=CHANNEL_SYNC['17TRACK'])
 
 
-def jijia_card():
+def jijia_card(err=False):
+    """积加 ERP：连接异常时写原因与恢复指引、已批准的动作排队（票 13，照亚马逊卡的写法）。"""
+    if err:
+        e = JIJIA_ISSUE
+        return ch_card('link', '积加 ERP', state('连接异常'),
+                       ['%s 起连续 %d 次调用失败：%s' % (e['since'], e['failures'], JIJIA_GUIDE), '库存、出库单与运费暂停更新；%s' % JIJIA_QUEUE],
+                       row(btn('重新检测', 'primary', 'sm', 'refresh') + CALL_LOG_BTN(), 6), 'bad', 'danger', sync=e['last'])
     return ch_card('link', '积加 ERP', state('已连接'), ['亚马逊订单收件人', '库存、售后出库单、单号与运费（积加对接易仓）'], '', 'ok', sync=CHANNEL_SYNC['积加'])
 
 
@@ -142,8 +171,8 @@ def mailbox_count_line(provider):
 def gmail_card(err=False):
     if err:
         return ch_card('message', 'Gmail', state('连接异常'),
-                       ['support@forcome.mx 访问失败（10:05 起连续 3 次）：' + GMAIL_GUIDE, '该邮箱来信暂存，恢复后自动补拉；回复进入待发队列'],
-                       row(btn('重新检测', 'primary', 'sm', 'refresh') + btn('查看错误日志', 'ghost', 'sm'), 6), 'bad', 'danger', sync=CHANNEL_SYNC['Gmail 异常'])
+                       ['support@forcome.mx 访问失败（10:05 起连续 3 次）：' + GMAIL_GUIDE, '该邮箱来信暂存，恢复后自动补拉', MAIL_SEND_QUEUE],
+                       row(btn('重新检测', 'primary', 'sm', 'refresh') + CALL_LOG_BTN(), 6), 'bad', 'danger', sync=CHANNEL_SYNC['Gmail 异常'])
     return ch_card('message', 'Gmail', state('已连接'), [mailbox_count_line('Gmail'), '新邮件推送，实时收取'], '', 'ok', sync=CHANNEL_SYNC['Gmail'])
 
 
@@ -153,8 +182,8 @@ def qiye_card(err=False):
     e = QIYE_ISSUE
     if err:
         return ch_card('inbox', QIYE, state('连接异常'),
-                       ['%s 访问失败（%s 起连续 %d 次）：%s' % (e['mailbox'], e['since'], e['failures'], QIYE_GUIDE), '该邮箱来信暂存，恢复后自动补拉；回复进入待发队列'],
-                       row(btn('重新检测', 'primary', 'sm', 'refresh') + btn('查看错误日志', 'ghost', 'sm'), 6), 'bad', 'danger', sync=e['last'])
+                       ['%s 访问失败（%s 起连续 %d 次）：%s' % (e['mailbox'], e['since'], e['failures'], QIYE_GUIDE_FULL), '该邮箱来信暂存，恢复后自动补拉', MAIL_SEND_QUEUE],
+                       row(btn('重新检测', 'primary', 'sm', 'refresh') + CALL_LOG_BTN(), 6), 'bad', 'danger', sync=e['last'])
     return ch_card('inbox', QIYE, state('已连接'), [mailbox_count_line(QIYE), 'IMAP 常驻连接，新邮件实时收取；SMTP 发送回复'], '', 'ok', sync=CHANNEL_SYNC[QIYE])
 
 
@@ -319,7 +348,9 @@ RULE_ROUTE = ('亚马逊按买家消息的收件邮箱与发件域名（amazon.c
               '一个店铺可以登记多个进线邮箱（含别名）。识别不出的来信进入「未归属店铺」队列，由客服主管指定店铺，不生成草稿。')
 # 第一阶段没有草稿，不写「不生成草稿」（D-26：进线邮箱可填多个，含别名；待办 07 实现时与用户确认，10-05）
 RULE_ROUTE_P1 = RULE_ROUTE.replace('，不生成草稿。', '。')
-RULE_LAYER = '配置按「全局 → 平台 → 店铺」取值。店铺可覆盖签名、政策口径、模板、素材与链接白名单、SLA 内部目标；意图、风险信号、动作分级只能全局配置。'
+# 票 07 07-2：签名只在本页店铺抽屉维护（管理员）；SLA、模板、处理说明的店铺覆盖各在对应设置页（客服主管），本页只读汇总
+RULE_LAYER = ('配置按「全局 → 平台 → 店铺」取值。签名是每个店铺自己的，在店铺抽屉里填；处理说明（政策口径）、模板适用店铺、素材与链接白名单、SLA 内部目标可按店铺覆盖，'
+              '由客服主管在处理规则、模板、SLA 页维护，「覆盖项」列只读汇总、点击跳到对应页；意图、风险信号、动作分级只能全局配置。')
 
 
 def default_site(s_):
@@ -349,7 +380,7 @@ def store_status(s_, issue=None):
 def p18_stores(phase1=False, issues=None):
     """店铺表。phase1=True 不显示覆盖项列（第一阶段没有店铺签名与覆盖项）；issues: {店铺 id: (连接, 状态)}。"""
     issues = issues or {}
-    cols = [('店铺', 'left'), ('站点（加粗为默认）', 'left'), ('进线邮箱', 'left'), ('平台标识', 'left')] + ([] if phase1 else [('覆盖项', 'left')]) + [('状态', 'left'), ('', 'right')]
+    cols = [('店铺', 'left'), ('站点（加粗为默认）', 'left'), ('进线邮箱', 'left'), ('平台标识', 'left')] + ([] if phase1 else [('覆盖项（只读）', 'left')]) + [('状态', 'left'), ('', 'right')]
     rows = []
     for s_ in STORES:
         amz = s_['platform'] == '亚马逊'
@@ -357,10 +388,11 @@ def p18_stores(phase1=False, issues=None):
         e = col(nowrap(s_['mailbox'], 13, T['ink'], 600) + nowrap('%s · %s' % ('亚马逊买家消息' if amz else 'Shopify 客服邮箱', s_['provider']), 11, T['ink4']), 2)
         k, v = s_['sid'].rsplit(' ', 1) if amz else ('店铺域名', s_['sid'])
         sid = col(nowrap(k, 11, T['ink4']) + copy_val(v), 2)
-        over = [row(''.join(chip(o, 'outline', 11) for o in STORE_OVERRIDES[s_['id']]), 4)] if not phase1 else []
+        ov = STORE_OVERRIDES[s_['id']]
+        over = [row(''.join(link(o, 12) for o in ov), 4, wrap=True, extra='column-gap: 10px;') if ov else muted('—', 12)] if not phase1 else []
         rows.append([col(nowrap(s_['name'], 13, T['ink'], 600) + '<div style="display: flex;">%s</div>' % channel(s_['platform'], None, None, 11), 4),
                      site_cell(s_), e, sid] + over + [store_status(s_, issues.get(s_['id'])), link('编辑', 12)])
-    tpl = '190px 130px 230px 250px %s140px 40px' % ('' if phase1 else 'minmax(0, 1fr) ')
+    tpl = '170px 110px 220px 230px %s140px 40px' % ('' if phase1 else 'minmax(0, 1fr) ')
     if phase1:
         tpl = '200px 150px 260px minmax(0, 1fr) 160px 40px'
     t = table(cols, rows, tpl, py=12)
@@ -372,7 +404,7 @@ def p18_stores(phase1=False, issues=None):
 
 def p18(h=900, phase1=False):
     """P18；phase1=True 为第一阶段版（K20）：页头说明、渠道卡、店铺表按 prd_c P18「第一阶段」，没有吸底保存栏。"""
-    ch_head = row(label('渠道连接') + info_tip('卡片状态按店铺计算', RULE_CARD_STATE), 10)
+    ch_head = row(label('渠道连接') + info_tip('卡片状态按店铺计算', RULE_CARD_STATE_P1 if phase1 else RULE_CARD_STATE), 10)
     inner = col(ch_head + (p18_channels_p1() if phase1 else p18_channels()), 10) + p18_stores(phase1)
     return spage('liuyang', '渠道与店铺', '渠道与店铺', P18_DESC_P1 if phase1 else P18_DESC, btn('查看审计日志', 'secondary', 'md', 'history'),
                  inner, h=h, phase1=phase1)
@@ -419,7 +451,9 @@ def p22_table():
 
 
 def p22():
-    return spage('liuyang', '动作映射', '动作映射', '统一动作到各平台接口的映射。分级只能全局配置；改映射后在底部统一保存，并记入审计日志。', btn('查看审计日志', 'secondary', 'md', 'history'),
+    # 页头说明与 PRD 统一（票 13 D24）；说明卡四项见 p22_explain
+    return spage('liuyang', '动作映射', '动作映射', '%d 个统一动作按店铺平台映射到适配器；高风险动作都需审批（R-AP-01）。分级只能全局配置；改映射后在底部统一保存，并记入审计日志。' % len(ACTION_MAP),
+                 btn('查看审计日志', 'secondary', 'md', 'history'),
                  p22_explain() + p22_table(), save_bar(0, '修改接口映射后在这里统一保存，并记入审计日志'))
 
 
@@ -602,7 +636,7 @@ def p23_ratio():
     rows = []
     for r in ('客户使用问题', '产品质量问题', '物流问题', '其他'):
         tag, tip = RESP_NOTES[r]
-        rows.append([nowrap(r, 13, T['ink'], 600), nowrap(tip, 13, T['ink2']), chip(tag, 'accent' if tag == '需协商' else 'neutral', 11)] +
+        rows.append([nowrap(r, 13, T['ink'], 600), nowrap(tip, 13, T['ink2']), row(chip(tag, 'accent' if tag == '需协商' else 'neutral', 11) + icon('edit', 13, T['ink4']), 6)] +
                     [edit_val(share_txt(RATIO_RULE[r][k]), 13, T['ink'] if RATIO_RULE[r][k][0] != RATIO_RULE[r][k][1] else T['ink2']) for _, k in RATIO_LABELS])
     t = table(cols, rows, '180px minmax(0, 1fr) 100px 150px 150px 150px', py=12)
     head = between(row(label('建议承担方') + nowrap('四类责任 × 三组费用 · 比例顺序 FSH / 工厂', 12, T['ink3']), 8),
@@ -612,15 +646,18 @@ def p23_ratio():
 
 
 def p23_filing():
-    cells = ''.join(col(nowrap(k, 12, T['ink3']) + edit_val(v, 14), 6, 'padding: 14px 16px; min-width: 0px;%s' % (' border-left: 1px solid %s;' % T['line2'] if i else ''))
-                    for i, (k, v) in enumerate(FILING_RULES))
-    box = '<div style="display: grid; grid-template-columns: 1fr 1fr 1.2fr 0.8fr 1.4fr; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s;">%s</div>' % (T['line'], SHADOW_XS, cells)
-    head = row(label('报备规则') + nowrap('快递费用、额外赔偿先报备、审批通过后才能支付', 12, T['ink3']), 8)
+    # 只有时限、提醒与超额阈值可改（带铅笔）；报备类型、审批人、金额门槛只读（票 13 D28）
+    cells = ''.join(col(nowrap(k, 12, T['ink3']) + (edit_val(v, 14) if ed else nowrap(v, 14, T['ink2'], 600)), 6,
+                        'padding: 14px 16px; min-width: 0px;%s' % (' border-left: 1px solid %s;' % T['line2'] if i else ''))
+                    for i, (k, v, ed) in enumerate(FILING_RULES))
+    box = '<div style="display: grid; grid-template-columns: 1.1fr 0.8fr 0.7fr 0.8fr 0.6fr 1.5fr; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s;">%s</div>' % (T['line'], SHADOW_XS, cells)
+    head = between(row(label('报备规则') + nowrap('快递费用、额外赔偿先报备、审批通过后才能支付', 12, T['ink3']), 8),
+                   row(icon('edit', 13, T['ink4']) + nowrap('可改：时限、提醒与超额阈值', 12, T['ink4']), 4))
     return col(head + box, 10)
 
 
 def p23():
-    return spage('zhoumin', '售后规则', '售后规则', '建议承担方与报备规则。修改只影响之后新建的售后单与报备；所有修改在底部统一保存，并记入审计日志。', '',
+    return spage('zhoumin', '售后规则', '售后规则', '建议承担方与报备规则。修改只影响之后新建的审批单与售后单；所有修改在底部统一保存，并记入审计日志。', '',
                  p23_ratio() + p23_filing(), save_bar(0, '修改承担方或报备规则后在这里统一保存'))
 
 
@@ -631,9 +668,11 @@ def factory_card(code):
     h = [k for k, v in STAFF.items() if v.get('factory') == code and v['role'] == '生产厂负责人'][0]
     skus = [k for k, v in PART_FACTORY.items() if v == code]
     head = between(row(tile('factory', 'accent', 36) + col(nowrap('生产厂 ' + code, 15, T['ink'], 700) + nowrap(f['scope'], 12, T['ink3']), 2), 12), chip('%d 个 SKU' % len(skus), 'neutral', 11))
-    sku_t = table([('SKU', 'left'), ('名称', 'left'), ('类别', 'left')],
-                  [[nowrap(k, 13, T['ink'], 600), nowrap(PARTS[k], 13, T['ink2']), nowrap(PART_CATEGORY[k], 13, T['ink2'])] for k in skus],
-                  '140px minmax(0, 1fr) 90px', dense=True)
+    # 「成本」列（票 07 07-6）：与 SKU 归属一起导入、一起维护，修改记审计；没填写「未填成本」（I20 同一写法，不阻止提交）
+    cost = lambda k: nowrap('$%.2f' % SKU_COST[k], 13, T['ink2']) if SKU_COST.get(k) is not None else chip('未填成本', 'warning', 11)
+    sku_t = table([('SKU', 'left'), ('名称', 'left'), ('类别', 'left'), ('成本', 'right')],
+                  [[nowrap(k, 13, T['ink'], 600), nowrap(PARTS[k], 13, T['ink2']), nowrap(PART_CATEGORY[k], 13, T['ink2']), cost(k)] for k in skus],
+                  '120px minmax(0, 1fr) 70px 80px', dense=True)
     sku_sec = col(between(row(label('负责的 SKU') + nowrap('售后单按 SKU 派发给本厂', 12, T['ink4']), 8), btn('编辑负责的 SKU', 'secondary', 'sm', 'edit')) + sku_t, 8)
 
     def person(k, role, sub_, right):
@@ -645,14 +684,14 @@ def factory_card(code):
     # 来信邮箱：识别生产厂来信（来源「生产厂」，R-FT-06、E-27）；第一阶段为种子数据，第二阶段起在这里维护（D-27）
     mail_sec = col(between(row(label('来信邮箱') + nowrap('用于识别生产厂来信', 12, T['ink4']), 8), btn('编辑', 'secondary', 'sm', 'edit')) +
                    row(''.join(chip(m, 'neutral', 12) for m in f['mail']), 6, wrap=True), 8)
-    return card(head + sku_sec + mail_sec + ppl_sec, pad='16px 18px', gap=16)
+    foot = row(icon('info', 14, T['ink4']) + muted('成员来自钉钉；只看本厂任务，寄件完成 30 天后隐藏收件信息', 12), 6)
+    return card(head + sku_sec + ppl_sec + mail_sec + foot, pad='16px 18px', gap=16)  # 卡内顺序 SKU → 成员 → 来信邮箱，卡底注（票 13 D30）
 
 
 def p24():
-    note = row(icon('info', 14, T['ink4']) + muted('成员来自钉钉通讯录。对接人只看本厂任务，寄件完成 30 天后隐藏收件信息；负责人只在比例协商升级时商定，不分配系统角色。', 12), 6)
     cards = '<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start;">%s%s</div>' % (factory_card('FQD'), factory_card('FZJ'))
-    return spage('liuyang', '工厂账号', '工厂账号', '集团内两家生产厂。售后单按 SKU 归属派发，报价、协商与结算按厂分开。', btn('从钉钉添加生产厂成员', 'primary', 'md', 'plus'),
-                 cards + note, save_bar(0, '成员与负责的 SKU 的修改在这里统一保存'))
+    return spage('liuyang', '工厂账号', '工厂账号', '生产厂成员来自钉钉；售后单按 SKU 归属派发到生产厂，各厂只看本厂任务（R-FT-07）。', btn('从钉钉添加生产厂成员', 'primary', 'md', 'plus'),
+                 cards, save_bar(0, '生产厂成员、负责的 SKU 与成本的修改在这里统一保存'))
 
 
 # ================================================================ P20 团队与权限
@@ -692,7 +731,8 @@ def p20(h=900, phase1=False):
     if phase1:
         return spage('liuyang', '团队与权限', '团队与权限', '成员与部门来自钉钉通讯录；在这里分配角色与店铺数据范围。钉钉离职的成员自动停用。', '', p20_body(lang=False),
                      save_bar(0, '角色与数据范围的修改在这里统一保存'), team_tabs('成员'), h=h, phase1=True)
-    backup = row(col(nowrap('备用审批人', 12, T['ink2'], 600) + nowrap('唯一有权审批的人是发起人时转给此人（R-AP-02）', 11, T['ink4']), 1) + select_box('王磊 · 售后负责人', width='168px', h=32), 10)
+    # 备用审批人说明按 D-29 ②（票 13 D17）：店铺范围内除发起人外无人可审时转给此人；剩 1 小时也提醒此人
+    backup = row(col(nowrap('备用审批人', 12, T['ink2'], 600) + nowrap('店铺范围内除发起人外无人可审时转给此人；剩 1 小时也提醒此人（R-AP-02、R-AP-03）', 11, T['ink4']), 1) + select_box('王磊 · 售后负责人', width='168px', h=32), 10)
     return spage('liuyang', '团队与权限', '团队与权限', '成员与部门来自钉钉通讯录；在这里分配角色、店铺数据范围与备用审批人。钉钉离职的成员自动停用。', backup, p20_body(),
                  save_bar(0, '角色、数据范围与备用审批人的修改在这里统一保存'), team_tabs('成员'), h=h)
 
@@ -784,7 +824,7 @@ def perm_matrix(phase1=False):
 
 
 if __name__ == '__main__':
-    save('Settings.dc.html', p18())
+    save('Settings.dc.html', p18(940))  # 完整版渠道卡多了回补、写权限等行（票 13），整页 940 高
     save('SettingsActions.dc.html', p22())
     save('SettingsRules.dc.html', p19())
     save('SettingsAfterSales.dc.html', p23())

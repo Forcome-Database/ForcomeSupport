@@ -119,14 +119,15 @@ def _sla_pct(t):
 
 
 def merge_why(t):
-    """合并不可用的原因（R-TK-04、AC-TK-10）；有候选工单时为 None。标题区「合并」按钮与「更多」菜单的合并项共用。"""
+    """合并不可用的原因（R-TK-04、AC-TK-10）；有候选工单时为 None。「更多」菜单的合并项用它悬停说明（D-32 ②：标题区不再放「合并」）。"""
     if merge_candidates(t['no']):
         return None
     return '%s 在 %s 没有其他未关闭的工单，无可合并对象（合并仅限同店铺、同客户）' % (t['customer'], t['store'])
 
 
 def merge_btn(t, size='sm'):
-    """「合并」按钮（R-TK-04）：按 data.merge_candidates 判断；同店铺同客户没有其他未关闭工单时置灰，悬停说明原因。"""
+    """「合并」按钮（R-TK-04）：按 data.merge_candidates 判断；同店铺同客户没有其他未关闭工单时置灰，悬停说明原因。
+    D-32 ② 起标题区不放「合并」（只在「更多」菜单里），本函数留给需要单独画按钮的地方。"""
     why = merge_why(t)
     if not why:
         return btn('合并', 'secondary', size, 'merge')
@@ -141,8 +142,8 @@ def claim_owner():
 def conv_head(t, owner_av, tags=None, actions=None, sla_label=None, intent=True, status_html=None):
     """会话标题区（三行，P01–P03 共用）：主题 + 操作 / 编号 · 渠道与店铺 · 负责人 · 状态 · 优先级 | SLA 胶囊 / 意图 · 标签。
     intent=False（第二阶段 I19）：没有 AI 分诊，第三行只有标签；status_html 覆盖状态胶囊（如「转人工 + 人工处理」）。
-    负责人为「未分配」时负责人位置换成「未分配 · 认领」。"""
-    acts = actions if actions is not None else (merge_btn(t) + btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28))
+    负责人为「未分配」时负责人位置换成「未分配 · 认领」。标题区按钮为 内部备注 · 更多；「合并」只在「更多」菜单里（D-32 ②）。"""
+    acts = actions if actions is not None else (btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28))
     r1 = between('<div style="flex: 1; min-width: 0px;">%s</div>' % ellipsis(t['subject'], 17, T['ink'], 600), row(acts, 6))
     lbl = sla_label or ('内部目标' if t.get('sla_kind') else '亚马逊 24h SLA' if t['channel'] == '亚马逊' else 'SLA')
     tg_ = ''.join(pill(x) for x in (t['tags'] if tags is None else tags))
@@ -396,15 +397,28 @@ def customer_msg(name, meta, body, av, toggle_html=None, kind='in', extra='', at
 MERGE_NONE = '没有可合并的工单'
 
 
-def more_menu(role='坐席', disabled=None, width=208):
+def more_menu(role='坐席', disabled=None, width=208, active=None):
     """工单「更多」菜单。坐席：转人工 · 转客服主管 · 标记解决 · 合并 · 关闭工单；客服主管另加 改派 · 调整优先级 · 强制接手。
-    disabled：{菜单项: 悬停原因}，置灰并悬停说明（如合并「没有可合并的工单 · …」、强制接手「没有其他人在编辑」）。「认领」不在菜单里。"""
+    disabled：{菜单项: 悬停原因}，置灰并悬停说明（如合并「没有可合并的工单 · …」、强制接手「没有其他人在编辑」）。「认领」不在菜单里。
+    active：子菜单展开中的项（如「改派」，D-32 ⑦），浅底高亮带右箭头。"""
     d = disabled or {}
-    it = lambda t, ic: (t, ic, 'muted', d[t]) if t in d else (t, ic, None)
+    it = lambda t, ic: (t, ic, 'muted', d[t]) if t in d else (t, ic, 'active' if t == active else None)
     items = [it('转人工', 'handoff'), it('转客服主管', 'user'), it('标记解决', 'check_c'), it('合并', 'merge'), '-', it('关闭工单', 'x_c')]
     if role == '客服主管':
         items += ['-', it('改派', 'users'), it('调整优先级', 'sort'), it('强制接手', 'lock')]
     return menu(items, width)
+
+
+def reassign_submenu(store, people, width=264):
+    """「更多 → 改派」展开的子菜单（D-32 ⑦）：每人一行「姓名（角色）」，右侧当前未结工单数；点了即改派，给 5 秒撤销。
+    people：[(姓名（角色）, 未结工单数)]，只列店铺范围包含该店铺的在职坐席与客服主管，不含现负责人；底部灰字说明范围。"""
+    rows_ = ''.join('<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 6px; font-size: 13px; color: %s;%s">%s%s</div>' % (
+        T['ink2'], ' background: %s;' % T['subtle'] if i == 0 else '', nowrap(p, 13, T['ink2']), nowrap('%d 张未结' % n, 12, T['ink4']))
+        for i, (p, n) in enumerate(people))
+    foot = '<div style="height: 1px; background: %s; margin: 4px 0px;"></div><div style="padding: 4px 10px 5px 10px; font-size: 11px; line-height: 1.5; color: %s;">只列店铺范围包含 %s 的在职坐席与客服主管</div>' % (
+        T['line2'], T['ink4'], store)
+    return '<div style="width: %dpx; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s; padding: 5px;">%s%s</div>' % (
+        width, T['line'], SHADOW_MD, rows_, foot)
 
 
 # ---------------------------------------------------------------- 右栏

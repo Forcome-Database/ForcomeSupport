@@ -14,7 +14,7 @@ SUMMARY_META = '09-10 16:01 生成 · 依据 1 封来信与订单物流'  # 对�
 
 def p01_middle():
     t = SARAH_T
-    head = conv_head(t, '婷', actions=merge_btn(t) + btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28))
+    head = conv_head(t, '婷', actions=btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28))  # 「合并」只在「更多」里（D-32 ②）
     summary = ai_summary('9 月 3 日下单 V2 黑色，UPS 自 9 月 5 日无扫描，已超预计送达（9 月 9 日）。客户 9 月 15 日前要用。首次来信，情绪负面，未命中风险信号。',
                          meta=SUMMARY_META)
     msg = sarah_msg()
@@ -177,7 +177,7 @@ def progress_reply():
 
 def p03_middle():
     t = MATEO_T
-    head = conv_head(t, '晨', tags=[], actions=merge_btn(t) + btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28))
+    head = conv_head(t, '晨', tags=[], actions=btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28))
     risk = banner('danger', '命中风险信号：平台风险 · 差评威胁 · 已转人工',
                   '原文「…<b>dejar una reseña negativa</b>」，优先级紧急；另：重复联系 1 次。AI 不自动起草，也不自动发送。')
     hist = '<div style="display: flex; align-items: center; gap: 8px; padding: 0px 2px;">%s<div style="font-size: 12px; color: %s; flex: 1; min-width: 0px;">本工单 09-02 首次来信，已建售后单 <span style="color: %s; font-weight: 600;">S-20260903-0012</span>（电池，生产厂直寄运输中）</div>%s</div>' % (
