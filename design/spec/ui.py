@@ -723,15 +723,19 @@ def tooltip(t):
 
 
 def menu(items, width=200):
-    """下拉菜单（shadcn DropdownMenu）。items: [(文字, icon或None, 'danger'|None|'muted')]，'-' 为分隔线。"""
+    """下拉菜单（shadcn DropdownMenu）。items: [(文字, icon或None, 'danger'|None|'muted')]，'-' 为分隔线。
+    第四项可选：置灰项的悬停原因（'muted' 时写进 title，鼠标为禁用样式）。"""
     out = ''
     for it in items:
         if it == '-':
             out += '<div style="height: 1px; background: %s; margin: 4px 0px;"></div>' % T['line2']
             continue
-        t, ic, tone = it
+        t, ic, tone = it[:3]
+        why = it[3] if len(it) > 3 else None
         c = {'danger': T['bad'], 'muted': T['ink4']}.get(tone, T['ink2'])
-        out += '<div style="display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; font-size: 13px; color: %s;">%s%s</div>' % (c, icon(ic, 15, c) if ic else '', t)
+        tip = ' title="%s"' % why if why else ''
+        cur = ' cursor: not-allowed;' if why else ''
+        out += '<div%s style="display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; font-size: 13px; color: %s;%s">%s%s</div>' % (tip, c, cur, icon(ic, 15, c) if ic else '', t)
     return '<div style="width: %dpx; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s; padding: 5px;">%s</div>' % (width, T['line'], SHADOW_MD, out)
 
 
@@ -875,16 +879,17 @@ def _segnav(items, active, badges=None):
     return '<div style="display: flex; align-items: center; gap: 2px; background: %s; padding: 3px; border-radius: 8px; flex-shrink: 0;">%s</div>' % (T['track'], out)
 
 
-def _topbar(items, active, user, badges=None, scope='全部店铺', show_scope=True, right_extra='', search_ph='搜索工单、订单号、客户邮箱', brand_sub='Support', scope_label='店铺', scope_fixed=False, show_search=True, bell_n=None, show_bell=True):
+def _topbar(items, active, user, badges=None, scope='全部店铺', show_scope=True, right_extra='', search_ph='搜索工单、订单号、客户邮箱', brand_sub='Support', scope_label='店铺', scope_fixed=False, show_search=True, bell_n=None, show_bell=True, search_value=None):
     """56px 白色顶栏：品牌 · 分段导航 · 店铺范围 · 搜索（Ctrl K 命令面板）· 密度（舒适 / 紧凑）· 通知 · 当前用户。第一期只有浅色，不放主题切换。
-    第一阶段（prd_b 4.1）不显示店铺范围与搜索：show_scope=False、show_search=False。bell_n 为铃铛未读数（None 只显示红点）。"""
+    第一阶段（prd_b 4.1）不显示店铺范围与搜索：show_scope=False、show_search=False。bell_n 为铃铛未读数（None 只显示红点）。
+    search_value：搜索框里已输入的词（GlobalStates G10 ⑦ 全局搜索）。"""
     scope_html = '<div style="height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; border: 1px solid %s; border-radius: 8px; padding: 0px 10px; background: #ffffff; white-space: nowrap;">%s<div style="font-size: 12px; color: %s;">%s：<span style="font-weight: 600; color: %s;">%s</span></div>%s</div>' % (
         T['line'], icon('lock' if scope_fixed else 'store', 14, T['ink4']), T['ink3'], scope_label, T['ink'], scope, '' if scope_fixed else icon('chev_d', 12, T['ink4'])) if show_scope else ''
     role = user['role']
     me = '<div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">%s<div style="display: flex; flex-direction: column; line-height: 1.25;"><div style="font-size: 13px; font-weight: 600; color: %s; white-space: nowrap;">%s</div><div style="font-size: 11px; color: %s; white-space: nowrap;">%s</div></div></div>' % (
         avatar(user['avatar'], 'grad', 30), T['ink'], user['name'], T['ink4'], role)
     bell = icon_btn('bell', size=32, badge=True if bell_n is None else bell_n) if show_bell else ''  # 工厂工作台没有站内通知（通知走钉钉，11.4）
-    right = right_extra + scope_html + (search_box(search_ph, '240px') if show_search else '') + icon_btn('rows', size=32) + bell + me
+    right = right_extra + scope_html + (search_box(search_ph, '240px', search_value) if show_search else '') + icon_btn('rows', size=32) + bell + me
     return '<div style="height: 56px; flex-shrink: 0; box-sizing: border-box; background: #ffffff; border-bottom: 1px solid %s; display: flex; align-items: center; gap: 16px; padding: 0px 16px;">%s%s<div style="margin-left: auto; display: flex; align-items: center; gap: 8px;">%s</div></div>' % (
         T['line'], _brand(brand_sub), _segnav(items, active, badges), right)
 

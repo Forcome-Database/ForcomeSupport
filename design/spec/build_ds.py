@@ -335,9 +335,9 @@ def g7_occ():
 
 
 conflict_frame = mini(col(
-    nowrap('编辑锁 · 草稿失效 · 数据范围', 12, T['ink2'], 600) +
-    banner('info', '陈晨正在处理这张工单', '09-11 10:12 开始编辑回复。你可以查看会话和上下文，回复框只读。', row(btn('申请接手', 'secondary', 'sm') + btn('刷新', 'ghost', 'sm', 'refresh'), 6)) + banner('warning', '这张工单在你编辑期间收到新来信', '09-11 10:18 %s 又发来 1 封。你的草稿已保留，请阅读新消息后再发送。' % _g7_t['customer'], btn('查看新消息', 'secondary', 'sm')) + banner('info', '这张工单不在你的店铺范围内', '工单属于店铺 forcome.mx。你的数据范围不含该店铺，需要查看请联系管理员刘洋开通。', btn('联系管理员', 'secondary', 'sm')) +
-    nowrap('乐观锁冲突 · 保存时发现记录已被他人修改 → 点「覆盖保存」二次确认', 12, T['ink2'], 600, ) + g7_occ(), 10), 700, 800, pad='20px')
+    nowrap('编辑锁 · 编辑期间新来信 · 被强制接手 · 数据范围', 12, T['ink2'], 600) +
+    banner('info', '陈晨正在处理这张工单', '09-11 10:12 开始编辑回复。你可以查看会话和上下文，回复框只读。', row(btn('申请接手', 'secondary', 'sm') + btn('刷新', 'ghost', 'sm', 'refresh'), 6)) + banner('warning', '编辑期间客户又来了一封信', '09-11 10:18 %s 又发来 1 封。你在回复框里写的内容已保留，请阅读新消息后再发送。' % _g7_t['customer'], btn('查看新消息', 'secondary', 'sm')) + banner('info', '周敏已强制接手这张工单', '09-11 10:16 起由客服主管周敏处理，你的回复框转为只读；你写的内容已保留，可复制。', btn('刷新', 'ghost', 'sm', 'refresh')) + banner('info', '这张工单不在你的店铺范围内', '工单属于店铺 forcome.mx。你的数据范围不含该店铺，需要查看请联系管理员刘洋开通。', btn('联系管理员', 'secondary', 'sm')) +
+    nowrap('乐观锁冲突 · 保存时发现记录已被他人修改 → 点「覆盖保存」二次确认', 12, T['ink2'], 600, ) + g7_occ(), 10), 700, 870, pad='20px')
 unsaved_frame = mini(col(
     nowrap('草稿类（回复框、内部备注）· 自动保存，离开不弹窗', 12, T['ink2'], 600) +
     row(toast('neutral', '草稿已保存', '离开后保留 7 天，下次打开这张工单时恢复。'), 0, justify='flex-end') +
@@ -373,10 +373,10 @@ ZM_BADGES = {k: v for k, v in BADGES.get('zhoumin', {}).items() if k in ZM_NAV}
 UNREAD = sum(1 for n in NOTIFICATIONS if not n[6])
 
 
-def topbar_crop(w, bell_n=UNREAD):
-    """顶栏 1:1 右侧裁切（店铺范围 · 搜索 · 密度 · 铃铛 · 头像）。"""
+def topbar_crop(w, bell_n=UNREAD, search_value=None):
+    """顶栏 1:1 右侧裁切（店铺范围 · 搜索 · 密度 · 铃铛 · 头像）。search_value：搜索框里已输入的词（G10 ⑦）。"""
     return '<div style="width: %dpx; height: 56px; overflow: hidden; position: relative; flex-shrink: 0;"><div style="position: absolute; right: 0px; top: 0px; width: 1440px;">%s</div></div>' % (
-        w, UI._topbar(ZM_NAV, '审批', ZM, ZM_BADGES, bell_n=bell_n))
+        w, UI._topbar(ZM_NAV, '审批', ZM, ZM_BADGES, bell_n=bell_n, search_value=search_value))
 
 
 # 周敏（客服主管）能打开哪些对象的目标页：P18 渠道与店铺只对管理员开放（PRD 10.1）。打不开的通知点一条只标为已读、不跳转，
@@ -445,6 +445,54 @@ g10_e = col(cap('⑤ 登记新店铺后来信自动归位 · 按店铺发（周�
             '<div style="width: 360px; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s; padding: 6px; display: flex; flex-direction: column; gap: 2px;">%s</div>' % (
                 T['line'], SHADOW_MD, ''.join(notif_item(n) for n in PLACED_NOTIFICATIONS)) +
             muted('管理员新增店铺或给店铺加进线邮箱（含别名）后，未归属店铺队列里收件地址匹配的来信自动归位、归并成工单；每封一条，只发给店铺范围包含该店铺的客服主管，只发站内。说明写「客户 · 收件地址 已归入 店铺」，对象为归并成的工单号，点进 P04。', 12, 'width: 360px;'), 8)
+# ---------------------------------------------------------------- G10 补充小样（完整版补齐，D-31 ③ 与 11.4 第二期起的工单类通知）
+from data import TICKET_NOTIFICATIONS, SEARCH_DEMO, STORES
+from build_states_as import option_list  # 筛选芯片的下拉列表（Popover 内的 Command 列表）
+from build_tickets import drill_chip      # P04 可移除的筛选芯片
+SCOPE_X, SEARCH_X = 64, 216              # 顶栏 1:1 右侧裁切里「店铺」与搜索框的左边距（裁切宽 640）
+
+
+def hl(s, q):
+    """命中的字样用强调浅底标出。"""
+    return s.replace(q, '<span style="background: %s; color: %s; border-radius: 3px;">%s</span>' % (T['accent_bg'], T['accent_ink'], q))
+
+
+def search_group(title, hits, q):
+    """全局搜索的一组命中：组头「组名 · 命中数」+「查看全部」，最多 5 条。hits：[(编号, 客户, 状态)]。"""
+    head = '<div style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 2px 8px;">%s%s</div>' % (
+        nowrap('%s · %d' % (title, len(hits)), 11, T['ink4'], 600), link('查看全部', 12))
+    rows_ = ''.join('<div style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px;%s">%s%s<div style="flex: 1;"></div>%s</div>' % (
+        ' background: %s;' % T['subtle'] if i == 0 and title == '工单号' else '', nowrap(hl(no, q), 13, T['ink'], 600), ellipsis(who, 12, T['ink3']), state(st, 10))
+        for i, (no, who, st) in enumerate(hits[:5]))
+    return head + rows_
+
+
+def notif_list(items):
+    return '<div style="width: 360px; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s; padding: 6px; display: flex; flex-direction: column; gap: 2px;">%s</div>' % (
+        T['line'], SHADOW_MD, ''.join(notif_item(n) for n in items))
+
+
+def crop_box(w, h, top_html, pop, left):
+    return '<div style="width: %dpx; height: %dpx; position: relative; background: %s; border: 1px solid %s; border-radius: 12px; overflow: hidden;">%s<div style="position: absolute; left: %dpx; top: 62px;">%s</div></div>' % (
+        w, h, T['canvas'], T['line'], top_html, left, pop)
+
+
+g10_f = col(cap('⑥ 点顶栏「店铺」· 店铺切换（周敏）') +
+            crop_box(640, 280, topbar_crop(640), option_list(['全部店铺'] + [s['name'] for s in STORES], '全部店铺', 200), SCOPE_X) +
+            muted('列「全部店铺」与本人数据范围内的店铺（周敏为全部 %d 个）；选中后工单、售后、审批、报表都只看该店铺，刷新后保持。' % len(STORES), 12, 'width: 640px;'), 8)
+_q = SEARCH_DEMO['q']
+_sep = '<div style="height: 1px; background: %s; margin: 4px 0px;"></div>' % T['line2']
+_search_pop = '<div style="width: 400px; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s; padding: 6px; display: flex; flex-direction: column; gap: 2px;">%s%s%s<div style="padding: 6px 8px 2px 8px; font-size: 11px; color: %s;">只搜你数据范围内的店铺；没有命中的组不显示</div></div>' % (
+    T['line'], SHADOW_MD, search_group('工单号', [(t['no'], t['customer'], t['status']) for t in TICKETS if _q in t['no']], _q), _sep,
+    search_group('售后单号', [(a['no'], a['customer'], a['status']) for a in AFTERSALES if _q in a['no']], _q), T['ink4'])
+g10_g = col(cap('⑦ 顶栏搜索「%s」· 按组显示命中（周敏）' % _q) +
+            crop_box(640, 440, topbar_crop(640, search_value=_q), _search_pop, SEARCH_X) +
+            cap('点「工单号」组的「查看全部」：P04 筛选行带上可移除的芯片') + row(drill_chip(_q, '搜索', 'search') + muted('共 2 条', 12), 10), 8)
+g10_h = col(cap('⑧ 工单类通知 · 周敏（客服主管）· 13:15') + notif_list(TICKET_NOTIFICATIONS['zhoumin']) +
+            cap('李婷（坐席，工单负责人与发送人）') + notif_list(TICKET_NOTIFICATIONS['liting']) +
+            muted('第二期起（11.4「二起」）：来信 SLA 已超时发客服主管与工单负责人（站内 + 钉钉工作通知）；重复联系 2 次、工单升为紧急发客服主管；关联售后单需要回复客户发工单负责人（未分配时为客服主管）；回复发送失败、自动重试用尽发发送人（I5 ③）。对象为工单号，点进该工单。', 12, 'width: 360px;'), 8)
+g10_more = '<div style="width: 1792px; box-sizing: border-box; padding: 20px; background: %s; display: flex; gap: 24px; align-items: flex-start;">%s%s%s</div>' % (T['canvas'], g10_f, g10_g, g10_h)
+
 g10_frame = '<div style="width: 1510px; box-sizing: border-box; padding: 20px; background: %s; display: flex; flex-direction: column; gap: 24px;"><div style="display: flex; gap: 24px; align-items: flex-start;">%s%s%s</div><div style="display: flex; gap: 24px; align-items: flex-start;">%s%s</div></div>' % (T['canvas'], g10_a, g10_b, g10_c, g10_d, g10_e)
 
 
@@ -531,12 +579,18 @@ gs_body = col(
          variant('G4 网络断开 + 集成中断', '浏览器断网：整页提示，未发送的草稿保存在本机；恢复连接后自动重试未完成的提交与同步，并用 G5 浮层提示结果（成功为中性「已自动重新提交 N 项」，仍失败给「立即重试」），与 F7、K6 一致。Gmail、163 企业邮箱、积加、SP-API 或 Shopify 中断：全站顶部红色横幅，写「管理员、客服主管已收到通知」；横幅不可关闭，连接恢复后自动消失并自动补收。「查看渠道状态」按钮只对管理员显示（本图为坐席李婷视角，不显示）。钉钉同步异常不出全站横幅，只在 P18 钉钉卡显示、只给管理员站内提醒（6.9）。', focus(page_offline, key_offline, h=500)), 2, 32) +
     grid(variant('G5 浮层提示', '右上角堆叠，最多 3 条。成功与信息 3 秒消失；失败与警示不自动消失，必须给出重试或下一步；断网导致的失败在恢复后自动重试并再次提示结果（同 G4）。可逆操作（关闭工单、驳回、撤回）直接执行，弹 5 秒「撤销」浮层，倒计时结束前不消失。', toasts_frame, 700) +
          variant('G6 二次确认（只用于不可逆操作）', '执行退款、终止流程、停用成员、录入最终比例（锁定）、生成结算批次前确认；默认焦点在「取消」，Esc 取消。关闭工单、驳回、撤回等可逆操作不确认，改为 G5 的撤销浮层；驳回、终止的原因仍必填。', confirm_frame, 700), 2, 32) +
-    grid(variant('G7 并发与数据范围', '同一工单只允许一人编辑回复；编辑期间来新信则草稿失效提醒；访问无权店铺的数据用信息色横幅说明范围（不是错误）。乐观锁冲突（保存时发现记录已被他人修改）：提示「这条记录刚被王磊修改（10:18）」并写明对方改了哪些项，你的输入保留不丢；给出「查看最新」与「覆盖保存」，覆盖需二次确认（默认焦点在「取消」），覆盖记入审计日志。', conflict_frame, 700) +
+    grid(variant('G7 并发与数据范围', '同一工单只允许一人编辑回复；编辑期间来新信则提醒「编辑期间客户又来了一封信」（同 I7），回复框里写的内容保留；客服主管强制接手后，原编辑人看到信息色横幅「周敏已强制接手这张工单」，回复框转只读，已写内容保留可复制（I6 ②）；访问无权店铺的数据用信息色横幅说明范围（不是错误）。乐观锁冲突（保存时发现记录已被他人修改）：提示「这条记录刚被王磊修改（10:18）」并写明对方改了哪些项，你的输入保留不丢；给出「查看最新」与「覆盖保存」，覆盖需二次确认（默认焦点在「取消」），覆盖记入审计日志。', conflict_frame, 700) +
          variant('G8 未保存离开', '草稿类（回复框、内部备注）自动保存，离开时只弹「草稿已保存」浮层，不拦截。表单类（设置页）有未保存修改时弹窗：继续编辑 · 放弃修改 · 保存并离开，默认焦点在「继续编辑」。', unsaved_frame, 700), 2, 32) +
     variant('G9 密度切换', '第一期提供舒适（默认）与紧凑两档（Q-24）。顶栏「密度」按钮切换，按用户保存；只改字号、行距与内边距，不改布局和信息量。紧凑：正文 12、次要 11（中文最小 11）、队列行内边距 6、行距 2、表格行高 32。两档一致：队列卡片左侧色条只表示风险（转人工红），选中用浅底 + 描边。', dens_frame, 1500,
             trigger='点顶栏「密度」按钮（图标：三条横线）。') +
     variant('G10 站内通知', '顶栏铃铛带未读数（本例 %d）；点开 360px 面板，页签「全部 · 未读」，每条写类型图标、标题、说明、对象编号与时间（当天只写时:分，之前的写「月-日 时:分」，不在今年的写全年份，同 P27），未读带圆点并用浅底；点一条即跳到对象并标为已读——查看者打不开目标页的（如客服主管收到的渠道通知，P18 只对管理员开放）只标为已读、不跳转，对象编号为灰字（同 P27）；右上「全部已读」，没有未读时置灰、悬停写「没有未读通知」；没有通知时显示空状态（第一阶段说明不写「审批、」，第二阶段起写「审批、渠道异常、未归属店铺来信等……」）。头像菜单：姓名、角色与部门（来自钉钉），「审计日志」所有角色可见（P27，按 10.2 过滤），「密度」同 G9，「退出登录」。示例为完整版；第一阶段只有 11.4 中阶段为「一起」的通知类型。④ 钉钉同步失败只提醒管理员（刘洋视角，待办 05，10-06 用户确认）：连续失败的第 1 次「钉钉同步失败」、第 3 次「钉钉连接异常」，对象「P18 · 钉钉」，之后不重复，恢复后不发。⑤ 登记新店铺后来信自动归位（待办 15，协调者 2026-10-07 决定）：标题「未归属店铺来信已自动归位」，说明「Tom Harris · amz-ca2@forcome.com 已归入 Forcome Direct CA」，对象为归并成的工单号，点进 P04；按店铺发、只发站内。' % UNREAD,
             g10_frame, 1510, trigger='点顶栏铃铛；点顶栏头像。示例为周敏 · 客服主管（data.NOTIFICATIONS）；④ 为刘洋 · 管理员（data.DINGTALK_NOTIFICATIONS）；⑤ 为周敏（data.PLACED_NOTIFICATIONS）。') +
+    variant('G10 补充小样（完整版补齐，D-31）',
+            '⑥ 店铺切换：点顶栏「店铺」，下拉列「全部店铺」与本人数据范围内的店铺，当前项打勾；选中后工单、售后、审批、报表都只看该店铺，刷新后保持。'
+            '⑦ 全局搜索：按工单号、订单号、客户、售后单号四组显示命中，每组最多 5 条，组头写组名与命中数、右侧「查看全部」，命中的字样用强调浅底标出；只搜本人数据范围内的店铺，没有命中的组不显示。'
+            '「查看全部」跳到对应列表（工单号、订单号、客户 → P04，售后单号 → P07），筛选行带上可移除的芯片「搜索：<词>」，不另做搜索结果页（D-31 ③）。'
+            '⑧ 第二期起的工单类通知（11.4）：来信 SLA 已超时、重复联系 2 次升为紧急、关联售后单需要回复客户、回复发送失败且自动重试用尽；写法同 ①，对象为工单号。',
+            g10_more, 1792, trigger='点顶栏「店铺」；在顶栏搜索框输入；工单类事件发生（⑧ 为 13:15 的画面，同 I9）。') +
     grid(variant('G11 登录', '居中卡片：产品名、「用钉钉扫码登录」二维码（2 分钟过期，过期后二维码上加蒙层与「刷新」），下方说明「成员与部门来自钉钉通讯录，由管理员在本系统分配角色后才能进入」。在钉钉内打开时免登（第二阶段）。会话 7 天无操作过期（G12）。', g11_frame, 880,
                  trigger='未登录或会话过期后访问任意页面。') +
          variant('G12 登录被拒', '同一张登录卡片换成被拒说明，三种：未分配角色、账号已停用、会话过期（「重新扫码登录」）。第一阶段不分配「生产厂对接人」角色，已分配者扫码后看到「工厂工作台第二阶段上线，目前无法进入」（4.1）。', g12_frame, 880,
