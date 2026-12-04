@@ -126,6 +126,34 @@ Map: [第二期探路地图](../map.md)
 - prd_d：E-09、E-17、E-26、E-30；11.4 加两行；AC-AP-07、AC-AS-03、AC-AS-21 改文案；新增 AC-AP-19、AC-AP-20、AC-AS-28 – AC-AS-32。
 - 「第一阶段」「第二阶段」小节没有重排，只改了 P08「第二阶段」的一个时刻（D26）与 P07「第二阶段衔接」的一个筛选写法（D-34 ⑦）。
 
+### 补充修改（2026-12-04，Leader）
+
+Leader 2026-12-04 对票 13、14 汇报的 7 条体验问题逐条定，PRD v2.44 记 D-35。落点缩写同上（另：ASC = `pages/as_common.py`）。
+
+| # | 定下的改法 | 落点 |
+|---|---|---|
+| 1 | S10 筛选行放不下时换行，「清除筛选」始终可见，不删筛选芯片；P07 主画面同一行一并改成可换行 | SAs `s10` 筛选行 `wrap=True`；BA `p07_filters` 左侧芯片组可换行（P07 主画面 1440 宽下本来不裁，画面不变）；prd_c P07、8A S10 |
+| 2 | P14 加「站点」筛选，与 P17 对齐，从 P17 下钻时带上站点 | BL P14 筛选行加「站点 全部」；prd_c P14 筛选、P17 工厂承担卡的下钻写法（去掉「P14 没有站点筛选」）；prd_b 4.4 P17 行 |
+| 3 | P14 指标改成两格：「工厂承担 · 已确认」带已结算 / 待结算进度条与两个数字（写法同 P17 工厂承担卡）；「比例未定」不变 | 进度条与分项抽成 ASC `settle_progress()`，P17（RP）与 P14（BL）共用，P17 画面输出不变；BL 第一格左为金额与单数、右为进度条与两行分项；prd_c P14 指标 |
+| 4 | A9 折叠卡的「备用审批人」横幅移到卡片顶部，与展开卡一致 | RP `ap_card_collapsed` 加 `banner` 参数（放在卡头下方；原 `extra_top` 仍是卡底的超时、提醒、处理锁行）；SAp `a9_scope` 改用 `banner`；PRD 8A A9 原本就写「卡片顶部」，不用改 |
+| 5 | P25、P26 的第三阶段残留并入票 10 的 10-9 一起删 | 见票 10 Comments「10-9 执行记录」 |
+| 6 | 1440×900 下要滚动的几页不改，记录保留 | 不改（P18 1440x940、P26 1440x980；P08 积加未取到收件人时超过 900） |
+| 7 | 生产厂任务取消后通知对接人 | prd_d 11.4 那一行加「任务已取消」，另加写法段；prd_b 6.8「已取消」行；prd_c P21、8A S6；新增 AC-AS-33。StatesFactory 没有通知样例的画法，按约定只改 PRD。工厂任务没有独立编号（11.1、11.2），通知里的「任务」按工作台写法「类型 · 售后单号」（例「询价 · S-20260911-0019」），记入 D-35 ⑦ |
+
+检查（在 `design/spec` 下）：
+
+```
+$ PYTHONIOENCODING=utf-8 python check.py --shots AfterSalesList.dc.html AfterSalesSettlement.dc.html StatesAfterSales.dc.html StatesApproval.dc.html Reports.dc.html
+AfterSalesList.dc.html         1440x900 OK
+AfterSalesSettlement.dc.html   1440x900 OK
+StatesAfterSales.dc.html       1920x18006 OK
+StatesApproval.dc.html         1920x5697 OK
+Reports.dc.html                1440x900 OK
+```
+
+- `.dc.html` 有变化的是 AfterSalesList（只多了换行样式）、AfterSalesSettlement、StatesAfterSales（S10 筛选行换行后高 59px）、StatesApproval；Reports 的 `.dc.html` 不变（共用部件输出一致）。核对截图存在 `../assets/shots/14补-*.png`。
+- `pnpm fixtures:verify` 一致；`shot_phase1.py` 全部 OK，第一阶段画板无变化；原型与契约守护测试 16 个文件全部通过。
+
 ## Comments
 
 ```

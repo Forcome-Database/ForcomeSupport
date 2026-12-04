@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ui import *
 from data import *
 from common import *
+from as_common import settle_progress
 
 AP = {a['no']: a for a in APPROVALS}
 
@@ -87,15 +88,16 @@ def draft_like_foot(left, right=''):
     return '<div style="display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid %s;">%s<div style="flex: 1;"></div>%s</div>' % (T['line2'], left, right)
 
 
-def ap_card_collapsed(a, chips, summary, st=None, left_level=None, left_text=None, extra_top='', tone=None, actions=None, extra_body=''):
-    """折叠卡：左为单号、元信息与摘要；中为金额独立列（右对齐）；右为倒计时与按钮。"""
+def ap_card_collapsed(a, chips, summary, st=None, left_level=None, left_text=None, extra_top='', tone=None, actions=None, extra_body='', banner=''):
+    """折叠卡：左为单号、元信息与摘要；中为金额独立列（右对齐）；右为倒计时与按钮。
+    banner 放在卡头下方（与展开卡的「备用审批人」横幅同位，D-35 ④）；extra_top 为卡底的状态行（超时、提醒、处理锁）。"""
     acts = actions if actions is not None else row(btn('批准', 'secondary', 'sm', 'check') + btn('驳回', 'secondary', 'sm', 'x'), 6)
     head = between(row(icon('chev_r', 14, T['ink4'], 2) + nowrap(a['no'], 14, T['ink'], 700) + chips, 8), ap_right(a, st, left_level, left_text))
     left = col(ap_meta(a) + text(summary, 12, T['ink2']), 5, 'flex: 1; min-width: 0px; padding-left: 22px;')
     amt = '<div style="min-width: 104px; flex-shrink: 0; display: flex; justify-content: flex-end;">%s</div>' % amt_block(a['no'])
     body = '<div style="display: flex; gap: 16px; align-items: flex-end;">%s%s%s</div>' % (left, amt, acts)
     eb = '<div style="padding-left: 22px;">%s</div>' % extra_body if extra_body else ''
-    return card(head + body + eb + extra_top, pad='10px 18px', gap=7, tone=tone)
+    return card(head + banner + body + eb + extra_top, pad='10px 18px', gap=7, tone=tone)
 
 
 AP_SUMMARY = {
@@ -394,13 +396,7 @@ def p17():
     sc = settle_counts()
     conf = round(lt['settled'] + lt['pending'], 2)
     parts = [('已结算', lt['settled'], T['ok_solid'], sc['settled'], ' · 批次 FQD-A、FZJ-A'), ('待结算', lt['pending'], T['accent'], sc['pending'], ' · 进入 09-30 月末生成的 FQD-B')]
-    seg_bar = ''.join('<div style="width: %.2f%%; height: 100%%; background: %s;%s"></div>' % (
-        v * 100.0 / conf, c, ' margin-right: 2px; border-radius: 4px 0px 0px 4px;' if i == 0 else ' border-radius: 0px 4px 4px 0px;') for i, (n, v, c, k, note) in enumerate(parts))
-    bar = '<div style="display: flex; height: 14px;">%s</div>' % seg_bar
-    sw = lambda c: '<div style="width: 10px; height: 10px; border-radius: 2px; background: %s;"></div>' % c
-    line = lambda c, n, k, v, vc, w: '<div style="display: flex; align-items: center; gap: 8px; font-size: 12px;">%s<div style="flex: 1; color: %s;">%s</div><div style="color: %s; width: 40px; text-align: right;">%d 单</div><div style="font-weight: %d; color: %s; width: 72px; text-align: right; font-variant-numeric: tabular-nums;">%s</div></div>' % (
-        sw(c), T['ink2'], n, T['ink3'], k, w, vc, v)
-    rows_ = col(''.join(line(c, n + '（%.0f%%）' % (v * 100.0 / conf) + note, k, money(v), T['ink'], 600) for n, v, c, k, note in parts), 8)
+    bar, rows_, line = settle_progress(parts, conf)  # 与 P14 第一格共用（D-35 ③）
     und = '<div style="border-top: 1px solid %s; padding-top: 8px;">%s</div>' % (T['line2'], line(T['line_strong'], '比例未定 · 按建议比例估算，不并入已确认、不进批次', sc['undecided'], '≈ ' + money(lt['undecided']), T['ink3'], 500))
     per = lambda c: '<div>生产厂 %s 已确认 <b style="color: %s;">%s</b>%s</div>' % (
         c, T['ink'], money(round(factory_totals(c)['settled'] + factory_totals(c)['pending'], 2)), ' · 未定 ≈ %s' % money(factory_totals(c)['undecided']) if factory_totals(c)['undecided'] else '')

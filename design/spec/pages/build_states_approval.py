@@ -293,7 +293,7 @@ def a9_scope():
     a = dict(P.AP['AP-20260911-001'], by='周敏')
     top = '<div style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 6px; padding: 7px 12px; font-size: 12px; color: %s;">%s<span><b style="color: %s;">备用审批人：王磊</b>　店铺 Forcome Direct 的数据范围内除发起人周敏外没有能审批报备的人，系统已转给你（R-AP-02）。</span></div>' % (
         T['accent_bg'], T['accent_line'], T['ink2'], icon('user', 14, T['accent'], 2), T['accent_ink'])
-    c = P.ap_card_collapsed(a, cat('报备 · 额外赔偿') + cat('动作 · SP-API'), '报备额外赔偿 MX$889.00（与退款为同一笔）+ SP-API 亚马逊退款。', None, None, '剩 3h 10m', top)
+    c = P.ap_card_collapsed(a, cat('报备 · 额外赔偿') + cat('动作 · SP-API'), '报备额外赔偿 MX$889.00（与退款为同一笔）+ SP-API 亚马逊退款。', None, None, '剩 3h 10m', banner=top)
     return cap('A9 补充小样 · 店铺范围内无人可审（D-29 ②）：示例假设另一位客服主管赵倩的店铺范围不含 Forcome Direct；备用审批人不受店铺范围限制') + \
         mini(c, VW, 196, pad='20px')
 

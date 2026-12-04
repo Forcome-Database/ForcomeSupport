@@ -534,11 +534,18 @@ def p14_batches():
 
 
 def p14():
-    kpis = grid(kpi('工厂承担 · 已确认', money(round(LT['settled'] + LT['pending'], 2)), sub='%d 单 · 2026-09 · 按比例确认时间归月' % (SC['settled'] + SC['pending'])) +
-                kpi('已结算', money(LT['settled']), sub='批次 FQD-A、FZJ-A · %d 单' % SC['settled']) +
-                kpi('待结算', money(LT['pending']), sub='进入 %s生成的 FQD-B · %d 单' % (BATCH_PLAN_WORDS, SC['pending'])) +
-                kpi('比例未定', '≈ ' + money(LT['undecided']), sub='%d 单 · 只列当月 · 不并入已确认、不进批次' % SC['undecided']), 4, 12)
-    filters = between(row(filter_chip('生产厂', '全部') + filter_chip('月份', '2026-09', True) + filter_chip('店铺', '全部'), 8),
+    # 指标两格（D-35 ③）：第一格「工厂承担 · 已确认」带已结算 / 待结算进度条与分项（写法同 P17 工厂承担卡）；第二格「比例未定」不变
+    conf = round(LT['settled'] + LT['pending'], 2)
+    bar, rows_, _ = settle_progress([('已结算', LT['settled'], T['ok_solid'], SC['settled'], ' · 批次 FQD-A、FZJ-A'),
+                                     ('待结算', LT['pending'], T['accent'], SC['pending'], ' · 进入 %s生成的 FQD-B' % BATCH_PLAN_WORDS)], conf)
+    head_ = col('<div style="font-size: 12px; color: %s;">工厂承担 · 已确认</div>' % T['ink3'] +
+                '<div style="font-size: 24px; font-weight: 700; color: %s; font-variant-numeric: tabular-nums; letter-spacing: -0.01em;">%s</div>' % (T['ink'], money(conf)) +
+                '<div style="font-size: 12px; color: %s;">%d 单 · 2026-09 · 按比例确认时间归月</div>' % (T['ink4'], SC['settled'] + SC['pending']), 2)
+    first = card(grid(head_ + col(bar + rows_, 8), template='240px minmax(0, 1fr)', gap=20, extra='align-items: center;'), pad='12px 16px', gap=2)
+    kpis = grid(first + kpi('比例未定', '≈ ' + money(LT['undecided']), sub='%d 单 · 只列当月 · 不并入已确认、不进批次' % SC['undecided']),
+                template='minmax(0, 2.4fr) minmax(0, 1fr)', gap=12)
+    # 站点筛选与 P17 对齐，从 P17 下钻时带上站点（D-35 ②）
+    filters = between(row(filter_chip('生产厂', '全部') + filter_chip('月份', '2026-09', True) + filter_chip('店铺', '全部') + filter_chip('站点', '全部'), 8),
                       row(btn('导出结算单', 'secondary', 'md', 'download'), 8))
     main = filters + kpis + p14_table()
     body = as_head('内部结算') + two_col(main, p14_batches(), 300, 16, '16px 24px')

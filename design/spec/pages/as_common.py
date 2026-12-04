@@ -9,6 +9,19 @@ from data import *
 from data import _parts
 
 AS = {a['no']: a for a in AFTERSALES}
+
+
+def settle_progress(parts, conf):
+    """已确认工厂承担的进度条与分项行（P17 工厂承担卡、P14 第一格共用，D-35 ③）。
+    parts: [(名称, 金额, 颜色, 单数, 注)]；conf 为已确认合计。返回 (进度条, 分项行, 单行函数)。"""
+    seg_bar = ''.join('<div style="width: %.2f%%; height: 100%%; background: %s;%s"></div>' % (
+        v * 100.0 / conf, c, ' margin-right: 2px; border-radius: 4px 0px 0px 4px;' if i == 0 else ' border-radius: 0px 4px 4px 0px;') for i, (n, v, c, k, note) in enumerate(parts))
+    bar = '<div style="display: flex; height: 14px;">%s</div>' % seg_bar
+    sw = lambda c: '<div style="width: 10px; height: 10px; border-radius: 2px; background: %s;"></div>' % c
+    line = lambda c, n, k, v, vc, w: '<div style="display: flex; align-items: center; gap: 8px; font-size: 12px;">%s<div style="flex: 1; color: %s;">%s</div><div style="color: %s; width: 40px; text-align: right;">%d 单</div><div style="font-weight: %d; color: %s; width: 72px; text-align: right; font-variant-numeric: tabular-nums;">%s</div></div>' % (
+        sw(c), T['ink2'], n, T['ink3'], k, w, vc, v)
+    rows_ = col(''.join(line(c, n + '（%.0f%%）' % (v * 100.0 / conf) + note, k, money(v), T['ink'], 600) for n, v, c, k, note in parts), 8)
+    return bar, rows_, line
 STORE = {s['name']: s for s in STORES}
 FT = {(t['type'], t['aftersales']): t for t in FACTORY_TASKS}
 

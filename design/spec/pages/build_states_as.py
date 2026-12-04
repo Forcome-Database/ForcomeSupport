@@ -146,7 +146,8 @@ def s9():
 # ---------------------------------------------------------------- S10 列表为空
 def s10():
     q = ['需我处理 0', '等审批 0', '等生产厂 0', '待协商 0', '待结算 0', '已完成 0', '全部 0']
-    fl = row(seg(q, '全部 0') + filter_chip('店铺', 'forcome.mx', True) + filter_chip('责任', '其他', True) + link('清除筛选', 12), 8)
+    # 放不下时换行，「清除筛选」始终可见（D-35 ①）
+    fl = row(seg(q, '全部 0') + filter_chip('店铺', 'forcome.mx', True) + filter_chip('责任', '其他', True) + link('清除筛选', 12), 8, wrap=True, extra='row-gap: 8px;')
     head = '<div style="display: grid; grid-template-columns: 124px 100px 1fr 90px 90px 90px; gap: 12px; padding: 9px 16px; background: %s; border-bottom: 1px solid %s; font-size: 11px; font-weight: 700; color: %s;">%s</div>' % (
         T['subtle'], T['line'], T['ink3'], ''.join('<div>%s</div>' % c for c in ['售后单号', '客户', '渠道与店铺', '处理方式', '责任', '状态']))
     box = '<div style="background: #ffffff; border: 1px solid %s; border-radius: 8px; overflow: hidden; box-shadow: %s;">%s%s</div>' % (
