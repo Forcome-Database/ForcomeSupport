@@ -10,7 +10,7 @@ import {
 import { roleNames } from './roles';
 
 /*
- * 站内通知的类型与接收人（PRD 11.4「通知」，待办 31）：第一期的每种通知都对上 11.4 中阶段为「一起」的一行——
+ * 站内通知的类型与接收人（PRD 11.4「通知」，待办 31；表读 prd_d.md 附录 17.3「第一期版通知」，原 11.4，D-36）：第一期的每种通知都对上 11.4 中阶段为「一起」的一行——
  * 接收人的角色、是否同时发钉钉工作通知。下面的对照表照 11.4 手写（独立的出处），另把 PRD 的表读出来核对没有漂移：
  * PRD 加了或改了「一起」的行而常量没跟上，这里会失败。
  */
@@ -24,8 +24,8 @@ function prdNotificationRows(): {
   channels: string;
   stage: string;
 }[] {
-  const start = PRD_D.indexOf('### 11.4');
-  const section = PRD_D.slice(start, PRD_D.indexOf('\n## ', start));
+  const start = PRD_D.indexOf('### 17.3');
+  const section = PRD_D.slice(start, PRD_D.indexOf('### 17.4', start));
   return section
     .split('\n')
     .filter((line) => line.startsWith('|'))

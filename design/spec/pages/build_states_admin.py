@@ -1036,7 +1036,7 @@ def k26():
     body = (filt + between(row(toggle(True, '只看失败') + muted('%s · 失败 %d 条' % (D['range'], len(D['rows'])), 12), 12), link('清除筛选', 12)) + t +
             row(icon('info', 14, T['ink4']) + muted('可按渠道（邮箱、店铺）、用途与时间筛选；清除筛选看全部调用。只记时间、接口、结果、耗时与返回的错误。', 12), 6, 'flex-start'))
     drw = BS.drawer('外部调用记录', body, btn('关闭', 'secondary'), 560, '从「渠道与店铺」163 企业邮箱卡「查看调用记录」进入，已带该邮箱与「只看失败」。')
-    return col(cap('163 企业邮箱 amz-auto@forcome.com 连接异常时点渠道卡「查看调用记录」· P26 上打开右侧抽屉') + BS.drawer_over(page, drw, 1440, 980), 10)
+    return col(cap('163 企业邮箱 amz-auto@forcome.com 连接异常时点渠道卡「查看调用记录」· P26 上打开右侧抽屉') + BS.drawer_over(page, drw, 1440, BSM.P26_H), 10)
 
 
 SPEC = {

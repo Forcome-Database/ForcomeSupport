@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""设置补充页：P25 模型（SettingsModels）、P26 系统状态（SettingsHealth），刘洋 · 管理员，第二阶段起（D-21）。
+"""设置补充页：P25 模型（SettingsModels）、P26 系统状态（SettingsHealth），刘洋 · 管理员（D-21）。
 沿用 build_settings.spage 外壳与左侧设置菜单（当前项高亮）；数据取 data.MODEL_USES、MODEL_BREAKER_DEMO、HEALTH。
 只用 ui.py 组件与 T 色板组合。"""
 import sys, os
@@ -9,7 +9,6 @@ from ui import *
 from data import *
 import build_settings as BS
 
-STAGE = {'二': '第二阶段', '三': '第三阶段'}
 USES = {u[0]: u for u in MODEL_USES}
 
 
@@ -29,23 +28,19 @@ def table_bg(cols, rows, template, row_bg=None, row_tones=None, py=8):
 
 
 def model_state(st):
-    """用途状态：正常 / 已切到备用（熔断）/ 第三阶段启用。"""
+    """用途状态：正常 / 已切到备用（熔断）。"""
     if st == '正常':
         return chip('正常', 'success', 11, dot=True)
-    if st.startswith('已切到备用'):
-        return chip(st, 'warning', 11, dot=True)
-    return chip(st, 'muted', 11)
+    return chip(st, 'warning', 11, dot=True)
 
 
 def p25_table():
-    cols = [('用途', 'left'), ('阶段', 'left'), ('主模型', 'left'), ('备用模型', 'left'), ('推理强度', 'left'), ('时限', 'right'), ('提示词', 'left'),
+    cols = [('用途', 'left'), ('主模型', 'left'), ('备用模型', 'left'), ('推理强度', 'left'), ('时限', 'right'), ('提示词', 'left'),
             ('状态', 'left'), ('近 24h 调用', 'right'), ('失败率', 'right'), ('成本', 'right'), ('', 'right')]
     rows, bg, tones = [], {}, {}
     brk = MODEL_BREAKER_DEMO['use']
-    for i, (code, name, stage, main, backup, effort, tmo, pv, st, calls, fail, cost) in enumerate(MODEL_USES):
-        later = stage == '三'
-        c = T['ink4'] if later else T['ink']
-        c2 = T['ink4'] if later else T['ink2']
+    for i, (code, name, main, backup, effort, tmo, pv, st, calls, fail, cost) in enumerate(MODEL_USES):
+        c, c2 = T['ink'], T['ink2']
         use = row(nowrap(name, 13, c, 600) + nowrap(code, 12, T['ink4']), 6)
         main_html = nowrap(main, 13, c)
         back_html = nowrap(backup, 13, c2)
@@ -54,19 +49,18 @@ def p25_table():
             back_html = row(nowrap(backup, 13, T['ink']) + chip('使用中', 'accent', 11), 6)
             bg[i], tones[i] = T['warn_bg'], 'warning'
         fail_c = T['warn'] if code == brk else c2
-        rows.append([use, chip(STAGE[stage], 'muted' if later else 'neutral', 11), main_html, back_html, nowrap(effort, 13, c2), nowrap(tmo, 13, c2), nowrap(pv, 13, c2),
+        rows.append([use, main_html, back_html, nowrap(effort, 13, c2), nowrap(tmo, 13, c2), nowrap(pv, 13, c2),
                      model_state(st), nowrap(calls, 13, c2), nowrap(fail, 13, fail_c, 600 if code == brk else 400), nowrap(cost, 13, c2), link('编辑', 12)])
-    return table_bg(cols, rows, '140px 68px 160px minmax(0, 1fr) 56px 44px 44px 128px 64px 52px 52px 28px', bg, tones, py=8)
+    return table_bg(cols, rows, '140px 160px minmax(0, 1fr) 56px 44px 44px 128px 64px 52px 52px 28px', bg, tones, py=8)
 
 
 def p25():
     b = MODEL_BREAKER_DEMO
     u = USES[b['use']]
-    brk = banner('warning', '%s %s 主模型 %s 已熔断，%s 起切到备用 %s' % (u[1], u[0], u[3], b['at'], u[4]),
+    brk = banner('warning', '%s %s 主模型 %s 已熔断，%s 起切到备用 %s' % (u[1], u[0], u[2], b['at'], u[3]),
                  '%s；%s 自动试探恢复，成功后切回主模型。熔断按「用途 × 模型」统计；渠道切换由 NewAPI 网关负责，模型切换在这里。' % (b['why'], b['probe']),
                  link('查看失败记录', 12, 'chev_r'))
-    n2 = sum(1 for x in MODEL_USES if x[2] == '二')
-    head = between(row(label('用途') + nowrap('%d 个 · 第二阶段启用 %d 个，第三阶段的用途灰显' % (len(MODEL_USES), n2), 12, T['ink3']), 8),
+    head = between(row(label('用途') + nowrap('%d 个' % len(MODEL_USES), 12, T['ink3']), 8),
                    row(icon('edit', 13, T['ink4']) + nowrap('「编辑」打开右侧抽屉：主备模型、推理强度、输出上限、时限、提示词版本、模式版本', 12, T['ink4']), 4))
     notes = col(row(icon('info', 14, T['ink4']) + muted('60 秒总时限只管分诊与草稿（E-03），其他用途各自时限；备用也失败时，同步用途走 E-03 降级。', 12), 6) +
                 row(icon('lock', 14, T['ink4']) + muted('triage、draft、check 与意图相关：改动后须重新通过回归样例，才能用于自动发送（R-SD-06），抽屉内写明。', 12), 6), 6)
@@ -76,6 +70,7 @@ def p25():
 
 
 # ================================================================ P26 系统状态
+P26_H = 1040  # 模型熔断列出全部 10 个用途后的页面高度（D-36 去掉第三阶段灰显后由 4 行变 10 行）
 def minutes(t):
     """「6m」「40s」→ 分钟；「—」为 0。"""
     if t.endswith('m'):
@@ -126,11 +121,10 @@ def p26_calls(H=None):
 
 
 def p26_models():
-    """模型熔断：第二阶段启用的用途 × 主模型，当前熔断与近 24 小时切换次数（MODEL_BREAKER_DEMO 为当天唯一一次熔断）。"""
+    """模型熔断：各用途 × 主模型，当前熔断与近 24 小时切换次数（MODEL_BREAKER_DEMO 为当天唯一一次熔断）。"""
     b = MODEL_BREAKER_DEMO
     rows, tones = [], {}
-    live = [u for u in MODEL_USES if u[2] == '二']
-    for i, (code, name, _, main, backup, *_rest) in enumerate(live):
+    for i, (code, name, main, backup, *_rest) in enumerate(MODEL_USES):
         hit = code == b['use']
         if hit:
             tones[i] = 'warning'
@@ -139,8 +133,7 @@ def p26_models():
         rows.append([row(nowrap(name, 13, T['ink'], 600) + nowrap(code, 12, T['ink4']), 6), nowrap(main, 13, T['ink2']), st,
                      nowrap('1' if hit else '0', 13, T['ink'] if hit else T['ink4'], 600 if hit else 400)])
     t = table([('用途', 'left'), ('主模型', 'left'), ('当前', 'left'), ('近 24h 切换', 'right')], rows, '150px 140px minmax(0, 1fr) 80px', dense=True, row_tones=tones)
-    later = len(MODEL_USES) - len(live)
-    return block('模型熔断', '按用途 × 模型 · 第三阶段的 %d 个用途未启用' % later, t, link('去模型设置', 12, 'chev_r'))
+    return block('模型熔断', '按用途 × 模型', t, link('去模型设置', 12, 'chev_r'))
 
 
 def p26(H=None):
@@ -152,7 +145,7 @@ def p26(H=None):
     foot = '<div style="display: flex; align-items: center; gap: 16px; background: #ffffff; border: 1px solid %s; border-radius: 8px; padding: 9px 14px; margin-top: auto;">%s</div>' % (T['line'], ''.join([
         row(icon('check_c', 14, T['ok'], 2) + item('worker 心跳', H['heartbeat']), 6), divider(True, 14), nowrap('宿主机存活检查通过', 12, T['ink3']), divider(True, 14),
         item('每日备份', H['backup']), divider(True, 14), item('WAL 归档', H['wal']), divider(True, 14), item('最近恢复演练', H['drill'])]))
-    return BS.spage('liuyang', '系统状态', '系统状态', '后台每分钟自检，异常同时发钉钉群机器人。', actions, grid_ + foot, h=H.get('h', 980))
+    return BS.spage('liuyang', '系统状态', '系统状态', '后台每分钟自检，异常同时发钉钉群机器人。', actions, grid_ + foot, h=H.get('h', P26_H))
 
 
 if __name__ == '__main__':

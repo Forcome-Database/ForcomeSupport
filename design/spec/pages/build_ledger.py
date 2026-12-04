@@ -71,11 +71,11 @@ def hidden_line(cols=HIDDEN, scroll=True):
     return row(icon('eye', 14, T['ink4']) + nowrap(t, 12, T['ink3']) + link('在「列设置」中显示', 12), 6)
 
 
-def more_cell(active=False):
-    """行尾「更多」：设为已完成、取消售后单、改派负责人（第一阶段）。"""
+def more_cell(active=False, items='设为已完成 · 取消售后单 · 改派负责人'):
+    """行尾「更多」：默认为第一阶段的三项（设为已完成、取消售后单、改派负责人）；历史导入的进行中单为 编辑登记 · 设为已完成 · 取消售后单（S16）。"""
     bg = 'background: %s; box-shadow: inset 0 0 0 1px %s;' % (T['accent_bg'], T['accent_line']) if active else ''
-    return '<div title="更多：设为已完成 · 取消售后单 · 改派负责人" style="width: 24px; height: 24px; border-radius: 6px; display: flex; align-items: center; justify-content: center; %s">%s</div>' % (
-        bg, icon('more', 16, T['accent_ink'] if active else T['ink4']))
+    return '<div title="更多：%s" style="width: 24px; height: 24px; border-radius: 6px; display: flex; align-items: center; justify-content: center; %s">%s</div>' % (
+        items, bg, icon('more', 16, T['accent_ink'] if active else T['ink4']))
 
 
 # ================================================================ P13 登记台账（完整版，第二阶段起）
@@ -151,7 +151,7 @@ def p13_filters():
 
 
 def p13():
-    note = muted('金额统一美元，比索、加元按报备当日汇率折算（第一阶段按费用发生日；例 S-20260911-0020 %s，R-FL-06）；承担金额「≈」为按建议比例估算，悬停看三组比例，以内部结算为准。'
+    note = muted('金额统一美元，比索、加元按报备当日汇率折算（台账手工填写的金额按费用发生日；例 S-20260911-0020 %s，R-FL-06）；承担金额「≈」为按建议比例估算，悬停看三组比例，以内部结算为准。'
                  '进行中的单还没发生的字段显示「—」；已完成的单缺适用字段才标黄「待回填」，售后单号下标「缺 N 项」（含隐藏列）；积加有数据时给出 ✦ 预填建议，核对后「补登」并记入审计日志。' % money_cur(889.00, 'MXN', 49.39), 12)
     body = as_head('登记台账', completion()) + content(p13_filters() + p13_table() + p13_summary() + note, '12px 24px', 8)
     return app('wanglei', '售后', ['售后', '登记台账'], body)
