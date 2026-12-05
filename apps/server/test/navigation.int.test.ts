@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestHarness, type TestHarness } from './harness';
 
 /*
- * 角色、导航与默认首页（PRD 4.1「第一阶段」表）；第一期只有生产厂对接人角色的成员登录被拒（AC-P1-21、G12）。
+ * 角色、导航与默认首页（PRD 4.1 导航表，7 个入口）；只有生产厂对接人角色的成员登录被拒（G12 第四种「请在钉钉手机端打开」）。
  * 导航与默认首页由后端按角色算好放在 /api/me，前端照它显示（能力矩阵在 contracts，前后端同一份）。
  * 先跑登录被拒与管理员联系人（它们断言只有示例数据里的管理员刘洋），再跑会新增兼岗管理员的多角色用例。
  */
@@ -23,12 +23,12 @@ async function me(client: Awaited<ReturnType<TestHarness['loginAs']>>) {
   return currentMemberSchema.parse(await res.json());
 }
 
-describe('第一期只有生产厂对接人角色的成员登录被拒（AC-P1-21、G12）', () => {
+describe('只有生产厂对接人角色的成员登录被拒（G12 第四种）', () => {
   it('开发登录列出生产厂对接人，但登录返回无权限，不建会话、不记登录', async () => {
     const list = (await (await t.api.get('/api/dev/members')).json()) as {
       members: { id: string; name: string; roles: Role[] }[];
     };
-    // 成员表里的在职成员（示例数据的 8 位）：五种客服系统角色，加上第一期会被拒的生产厂对接人
+    // 成员表里的在职成员（示例数据的 8 位）：五种客服系统角色，加上内网登录会被拒的生产厂对接人
     expect(new Set(list.members.flatMap((m) => m.roles))).toEqual(
       new Set([
         'agent',
@@ -48,8 +48,8 @@ describe('第一期只有生产厂对接人角色的成员登录被拒（AC-P1-2
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({
       error: 'login_denied',
-      reason: 'factory_phase1',
-      message: '工厂工作台第二阶段上线，目前无法进入。',
+      reason: 'factory_portal_only',
+      message: '你的角色是生产厂对接人，请在钉钉手机端从「工作台」打开「工厂工作台」。',
     });
     expect(res.headers.getSetCookie()).toEqual([]);
     expect((await t.api.get('/api/me')).status).toBe(401);
@@ -65,8 +65,8 @@ describe('第一期只有生产厂对接人角色的成员登录被拒（AC-P1-2
       factoryCode: 'FQD',
     });
     const current = await me(await t.loginAs({ memberId }));
-    expect(current.nav).toEqual(['tickets', 'aftersales']);
-    expect(current.home).toBe('tickets');
+    expect(current.nav).toEqual(['inbox', 'tickets', 'aftersales', 'approvals', 'knowledge']);
+    expect(current.home).toBe('inbox');
   });
 
   it('另两种被拒（G12）：未分配角色写出管理员，已停用写明原因', async () => {
@@ -110,12 +110,20 @@ describe('第一期只有生产厂对接人角色的成员登录被拒（AC-P1-2
   });
 });
 
-describe('登录后的导航与默认首页（PRD 4.1 第一阶段表）', () => {
+describe('登录后的导航与默认首页（PRD 4.1 导航表）', () => {
   const table: [string, NavSection[], NavSection][] = [
-    ['坐席', ['tickets', 'aftersales'], 'tickets'],
-    ['客服主管', ['tickets', 'aftersales', 'reports'], 'tickets'],
-    ['售后负责人', ['tickets', 'aftersales', 'reports'], 'aftersales'],
-    ['知识库负责人', ['tickets', 'reports'], 'reports'],
+    ['坐席', ['inbox', 'tickets', 'aftersales', 'approvals', 'knowledge'], 'inbox'],
+    [
+      '客服主管',
+      ['inbox', 'tickets', 'aftersales', 'approvals', 'knowledge', 'reports', 'settings'],
+      'inbox',
+    ],
+    [
+      '售后负责人',
+      ['inbox', 'tickets', 'aftersales', 'approvals', 'knowledge', 'reports'],
+      'aftersales',
+    ],
+    ['知识库负责人', ['tickets', 'knowledge', 'reports'], 'knowledge'],
     ['管理员', ['reports', 'settings'], 'reports'],
   ];
 
@@ -127,13 +135,17 @@ describe('登录后的导航与默认首页（PRD 4.1 第一阶段表）', () =>
 
   it('多角色成员导航取并集，默认首页按 坐席/客服主管 → 售后负责人 → 知识库负责人/管理员 取第一个', async () => {
     const cases: [Role[], NavSection[], NavSection][] = [
-      [['knowledge_owner', 'admin'], ['tickets', 'reports', 'settings'], 'reports'],
+      [['knowledge_owner', 'admin'], ['tickets', 'knowledge', 'reports', 'settings'], 'knowledge'],
       [
         ['admin', 'aftersales_owner'],
-        ['tickets', 'aftersales', 'reports', 'settings'],
+        ['inbox', 'tickets', 'aftersales', 'approvals', 'knowledge', 'reports', 'settings'],
         'aftersales',
       ],
-      [['aftersales_owner', 'agent'], ['tickets', 'aftersales', 'reports'], 'tickets'],
+      [
+        ['aftersales_owner', 'agent'],
+        ['inbox', 'tickets', 'aftersales', 'approvals', 'knowledge', 'reports'],
+        'inbox',
+      ],
     ];
     for (const [roles, nav, home] of cases) {
       const memberId = await t.addMember({

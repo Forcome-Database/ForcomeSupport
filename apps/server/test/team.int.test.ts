@@ -273,7 +273,7 @@ describe('从钉钉添加成员（AC-ST-06）', () => {
     expect(await me(client)).toMatchObject({
       roles: ['agent'],
       stores: { all: false, storeIds: [DIRECT] },
-      home: 'tickets',
+      home: 'inbox',
     });
     expect(await storeOptions(client)).toEqual(['Forcome Direct']);
     // 最近登录随之更新
@@ -315,7 +315,7 @@ describe('修改角色与店铺范围（吸底保存栏统一保存，K6）', ()
   it('修改后该成员下一次请求即按新权限生效：角色、店铺范围、默认首页与导航；不用重新登录', async () => {
     const zhaoqian = memberId('zhaoqian');
     const client = await t.loginAs({ member: 'zhaoqian' });
-    expect(await me(client)).toMatchObject({ roles: ['knowledge_owner'], home: 'reports' });
+    expect(await me(client)).toMatchObject({ roles: ['knowledge_owner'], home: 'knowledge' });
     // 知识库负责人没有台账
     expect((await client.get('/api/aftersales/ledger')).status).toBe(403);
     expect(await storeOptions(client)).toHaveLength(fixture.stores.length);
@@ -329,8 +329,8 @@ describe('修改角色与店铺范围（吸底保存栏统一保存，K6）', ()
     expect(await me(client)).toMatchObject({
       roles: ['agent', 'knowledge_owner'],
       stores: { all: false, storeIds: [FORCOME_COM] },
-      home: 'tickets',
-      nav: ['tickets', 'aftersales', 'reports'],
+      home: 'inbox',
+      nav: ['inbox', 'tickets', 'aftersales', 'approvals', 'knowledge', 'reports'],
     });
     expect((await client.get('/api/aftersales/ledger')).status).toBe(200);
     expect(await storeOptions(client)).toEqual(['forcome.com']);

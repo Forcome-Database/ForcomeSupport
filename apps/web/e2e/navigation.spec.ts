@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /*
- * 外壳（待办 04）：按角色的导航与默认首页（PRD 4.1 第一阶段表）、无权限页面 G2（AC-ST-03）、
- * 密度切换并保存在服务端（AC-ST-04、G9）与保存失败的浮层（G5）、退出登录、
- * 只有生产厂对接人角色的成员登录被拒（AC-P1-21、G12）。
+ * 外壳（第一期待办 04）：按角色的导航与默认首页（PRD 4.1 导航表，7 个入口；合并期待办 01）、收件箱 / 审批 / 知识库的开发占位页、
+ * 无权限页面 G2（AC-ST-03）、密度切换并保存在服务端（AC-ST-04、G9）与保存失败的浮层（G5）、退出登录、
+ * 只有生产厂对接人角色的成员登录被拒（G12 第四种「请在钉钉手机端打开」）。
  * 开发测试环境长期运行、数据会累积：改了密度的用例最后改回舒适，开头也不假定当前是哪一档。
  */
 
@@ -24,12 +24,12 @@ async function logout(page: Page): Promise<void> {
 
 const navLinks = (page: Page) => page.getByRole('navigation', { name: '导航' }).getByRole('link');
 
-test('各角色登录后进入自己的默认首页，导航只有第一期有权限的入口', async ({ page }) => {
+test('各角色登录后进入自己的默认首页（PRD 4.1），导航只有有权限的入口', async ({ page }) => {
   const table: [string, string, string[]][] = [
-    ['李婷', '/tickets', ['工单', '售后']],
-    ['周敏', '/tickets', ['工单', '售后', '报表']],
-    ['王磊', '/aftersales/ledger', ['工单', '售后', '报表']],
-    ['赵倩', '/reports', ['工单', '报表']],
+    ['李婷', '/inbox', ['收件箱', '工单', '售后', '审批', '知识库']],
+    ['周敏', '/inbox', ['收件箱', '工单', '售后', '审批', '知识库', '报表', '设置']],
+    ['王磊', '/aftersales/ledger', ['收件箱', '工单', '售后', '审批', '知识库', '报表']],
+    ['赵倩', '/knowledge', ['工单', '知识库', '报表']],
     ['刘洋', '/reports', ['报表', '设置']],
   ];
   for (const [name, home, nav] of table) {
@@ -38,7 +38,7 @@ test('各角色登录后进入自己的默认首页，导航只有第一期有�
     await expect(navLinks(page)).toHaveText(nav);
     // 当前页面对应的入口标为当前项
     await expect(navLinks(page).and(page.locator('[aria-current="page"]'))).toHaveCount(1);
-    // 第一阶段顶栏不显示店铺范围切换与全局搜索
+    // 顶栏还没有全局搜索（不在本片）
     await expect(page.getByRole('banner').getByRole('searchbox')).toHaveCount(0);
     await logout(page);
   }
@@ -57,8 +57,30 @@ test('坐席从链接打开设置页显示无权限，只能返回首页（AC-ST
   await expect(main.getByRole('button')).toHaveCount(0);
 
   await main.getByRole('link', { name: '返回首页' }).click();
-  await expect(page).toHaveURL((url) => url.pathname === '/tickets');
+  await expect(page).toHaveURL((url) => url.pathname === '/inbox');
   await expect(page.getByText('没有访问权限')).toHaveCount(0);
+});
+
+test('收件箱、审批、知识库三个入口先落到开发占位页，页面里只有一行「本页由待办 NN 实现」', async ({
+  page,
+}) => {
+  await loginAs(page, '李婷');
+  const nav = page.getByRole('navigation', { name: '导航' });
+  for (const [entry, path, text] of [
+    ['收件箱', '/inbox', '本页由待办 06 实现'],
+    ['审批', '/approvals', '本页由待办 23 实现'],
+    ['知识库', '/knowledge', '本页由待办 20 实现'],
+  ] as const) {
+    await nav.getByRole('link', { name: entry }).click();
+    await expect(page).toHaveURL((url) => url.pathname === path);
+    await expect(page.getByRole('main')).toHaveText(text);
+    await expect(nav.getByRole('link', { name: entry })).toHaveAttribute('aria-current', 'page');
+  }
+  // 没有权限的占位页同样显示 G2：管理员没有审批
+  await logout(page);
+  await loginAs(page, '刘洋');
+  await page.goto('/approvals');
+  await expect(page.getByText('没有访问权限')).toBeVisible();
 });
 
 async function chooseDensity(page: Page, label: '舒适' | '紧凑'): Promise<void> {
@@ -140,13 +162,17 @@ test('头像菜单：审计日志、密度、退出登录', async ({ page }) => 
   await expect(page).toHaveURL(/\/dev-login$/);
 });
 
-test('只有生产厂对接人角色的成员登录被拒，显示无法进入（AC-P1-21、G12）', async ({ page }) => {
+test('只有生产厂对接人角色的成员登录被拒，显示「请在钉钉手机端打开」（G12 第四种）', async ({
+  page,
+}) => {
   await page.goto('/dev-login');
   await page.getByRole('button', { name: /陈工/ }).click();
 
-  await expect(page.getByText('暂时无法进入')).toBeVisible();
-  await expect(page.getByText('工厂工作台第二阶段上线，目前无法进入。')).toBeVisible();
-  await expect(page.getByText('陈工 · FQD / 品质部 · 生产厂对接人')).toBeVisible();
+  await expect(page.getByText('请在钉钉手机端打开', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('你的角色是生产厂对接人，请在钉钉手机端从「工作台」打开「工厂工作台」。'),
+  ).toBeVisible();
+  await expect(page.getByText('陈工 · FQD / 品质部 · 生产厂对接人')).toHaveCount(0);
 
   await page.getByRole('button', { name: '返回登录页' }).click();
   await expect(page.getByRole('heading', { name: '开发登录' })).toBeVisible();

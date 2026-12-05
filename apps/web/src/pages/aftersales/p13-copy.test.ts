@@ -39,11 +39,9 @@ import {
   EXPORT,
   FILTERS,
   FOREIGN_AMOUNT,
-  LEAVE,
   MISSING,
   MISSING_FILTER,
   MORE,
-  NEW_REGISTRATION,
   NOT_KEPT,
   NOTE,
   OWNER_CELL,
@@ -60,11 +58,13 @@ import {
 } from './p13-copy';
 
 /*
- * P13 与新建登记抽屉的界面文案与原型逐字一致（CLAUDE.md「文案逐字照原型」，ADR 0007 修订）：直接读原型生成物——第一期参照页
+ * P13 与登记抽屉的界面文案与原型逐字一致（CLAUDE.md「文案逐字照原型」，ADR 0007 修订）：直接读原型生成物——第一期参照页
  * P13_AfterSalesLog（售后负责人）与 P13_AfterSalesLog_agent（坐席），状态板 StatesAfterSales（S10、S14）。原型改了文案而代码没跟上、
  * 或反过来，都会失败。原型由 design/spec 下的脚本生成（README「修改与重建」），改原型后要重新生成再跑这里。
  * 实现时补的文案（10-05 用户确认）先回写进 S14 下方的补充小样（build_states_as.s14_more），再在这里核对。
- * 示例数据：S14 的新建登记是 forcome.com · Olivia Turner · 寄配件（HEPA 滤芯组件 FC-V2-HF01 × 1，产品成本 $3.20、运费 $6.80）。
+ * 示例数据：S14 的登记抽屉是 forcome.com · Olivia Turner · 寄配件（HEPA 滤芯组件 FC-V2-HF01 × 1，产品成本 $3.20、运费 $6.80）。
+ * 台账上已没有新建登记的入口（D-36）：新建抽屉独有的文案（「新建登记」按钮与标题、说明、费用说明、底部说明、「保存登记」、
+ * 保存成功浮层、未保存离开）随合并期待办 01 删去，这里只核对编辑登记沿用的部分。
  */
 
 const read = (path: string) =>
@@ -92,13 +92,11 @@ describe('expectIn 本身', () => {
 });
 
 describe('P13 第一期参照页', () => {
-  it('页头：标题、两种角色的说明、「新建登记」只在售后负责人的画面里', () => {
+  it('页头：标题、两种角色的说明', () => {
     expectText(P13, PAGE_TITLE);
     expectText(P13, pages.aftersalesLedger.label);
     expectIn(P13, PAGE_DESCRIPTION.finance);
     expectIn(P13_AGENT, PAGE_DESCRIPTION.readOnly);
-    expectText(P13, NEW_REGISTRATION);
-    expect(P13_AGENT.includes(`>${NEW_REGISTRATION}<`)).toBe(false);
   });
 
   it('列名：默认显示的列两个画面都有，七个金额列只在售后负责人的画面里；默认隐藏的四列写在「已隐藏 N 列」里', () => {
@@ -255,10 +253,8 @@ describe('S13 补充小样（用户确认 10-05）与 S11 导出', () => {
   });
 });
 
-describe('S14 新建登记抽屉', () => {
-  it('抽屉标题、说明、各节标题与右侧灰字、处理方式三张卡片', () => {
-    expectText(STATES, DRAWER.createTitle);
-    expectIn(STATES, DRAWER.description);
+describe('S14 登记抽屉（编辑登记沿用的部分）', () => {
+  it('各节标题与右侧灰字、处理方式三张卡片', () => {
     expectIn(STATES, `>${DRAWER.sections.method}<`);
     expectText(STATES, DRAWER.sections.methodNote);
     expectText(STATES, DRAWER.sections.basic);
@@ -296,7 +292,6 @@ describe('S14 新建登记抽屉', () => {
     expectIn(STATES, `${labels.sourceTicket}<`);
     expectIn(STATES, `>${DRAWER.sourceTicketNote}<`);
     expectIn(STATES, `${labels.ownerId}<`);
-    expectIn(STATES, `>${DRAWER.ownerNotes.only}<`);
     expectText(STATES, DRAWER.ownerOption('王磊'));
     expectIn(STATES, `${labels.factory}<`);
     expectIn(STATES, `>${DRAWER.factoryFromPart('FC-V2-HF01')}<`);
@@ -308,7 +303,6 @@ describe('S14 新建登记抽屉', () => {
     expectText(STATES, DRAWER.afterShipping);
     expectIn(STATES, `${labels.ratios}<`);
     expectIn(STATES, `>${DRAWER.ratioNote}<`);
-    expectText(STATES, DRAWER.feesHint);
   });
 
   it('非美元金额框下的折算（S14 编辑登记小图：S-20260911-0020 的 MX$889.00）', () => {
@@ -337,13 +331,10 @@ describe('S14 新建登记抽屉', () => {
     expectText(STATES, DRAWER.ratioTotalError);
   });
 
-  it('底部与保存时校验：说明、按钮、错误横幅、字段下方的三条报错', () => {
-    expectText(STATES, DRAWER.footerNote);
+  it('底部与保存时校验：有错误时的说明、「取消」、错误横幅标题、字段下方的三条报错', () => {
     expectText(STATES, DRAWER.footerNoteWithErrors);
     expectText(STATES, DRAWER.cancel);
-    expectText(STATES, DRAWER.save);
     expectText(STATES, DRAWER.errorsTitle(3));
-    expectText(STATES, DRAWER.errorsDescription(DRAWER.labels.responsibilityReason));
     expectIn(STATES, registrationMessages.ratio);
     expectIn(STATES, registrationMessages.refundCompensation);
     expectIn(STATES, registrationMessages.reasonMissing);
@@ -357,9 +348,7 @@ describe('S14 补充小样（第一阶段实现时确认，10-05 用户确认）
     expectText(STATES, DRAWER.placeholder);
   });
 
-  it('负责人旁的灰字三种与未选店铺时的悬停说明', () => {
-    expectIn(STATES, `>${DRAWER.ownerNotes.only}<`);
-    expectIn(STATES, `>${DRAWER.ownerNotes.self}<`);
+  it('负责人旁的灰字（编辑登记只说明范围）与未选店铺时的悬停说明', () => {
     expectIn(STATES, `>${DRAWER.ownerNotes.choose}<`);
     expect(DRAWER.ownerNotes.none).toBe(DRAWER.ownerNotes.choose);
     expectIn(STATES, `>${DRAWER.ownerNeedsStore}<`);
@@ -387,14 +376,11 @@ describe('S14 补充小样（第一阶段实现时确认，10-05 用户确认）
     }
   });
 
-  it('保存与来源工单查询的结果浮层（G5）、新建时的未保存离开（G8）', () => {
-    expectText(STATES, SAVE_RESULT.savedTitle);
-    expectIn(STATES, SAVE_RESULT.savedDescription('S-20260911-0023', 'Olivia Turner'));
+  it('保存与来源工单查询的失败浮层（G5）', () => {
     // 失败浮层的标题由 notify 拼成「<动作>失败：原因」（ADR 0007）
     expectIn(STATES, `>${SAVE_RESULT.failedAction}失败：网络不可用<`);
     expectIn(STATES, SAVE_RESULT.failedDescription);
     expectIn(STATES, `>${LOOKUP.failedAction}失败：网络不可用<`);
-    expectIn(STATES, LEAVE);
   });
 });
 

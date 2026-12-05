@@ -4,6 +4,7 @@ import {
   notificationQuerySchema,
   notificationTypeDefinitions,
   notificationUnreadSchema,
+  recipientRoles,
   type NotificationContent,
 } from '@forcome/contracts';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
@@ -37,7 +38,8 @@ import { member } from './schema';
  */
 
 /**
- * 按 11.4 发站内通知：接收人是有该类型接收人角色之一的在职成员（多角色只收一条）；按店铺发的类型只发给店铺范围包含
+ * 按 11.4 发站内通知：接收人是有该类型接收人角色之一的在职成员（多角色只收一条；contracts 的 recipientRoles 只取按角色的
+ * 接收人，按对象取的接收人如「工单负责人」「提交人」随用到它们的待办实现）；按店铺发的类型只发给店铺范围包含
  * 关联对象店铺的成员。要同时发钉钉工作通知的类型（11.4「渠道」，contracts 的 definition.dingtalk）给同一批人中有钉钉账号的
  * 排入工作通知。返回发给了谁（成员 ID）；历史回放里都不发，返回空列表。
  */
@@ -52,7 +54,7 @@ export async function notifyMembers(tx: Tx, content: NotificationContent): Promi
     })
     .from(member)
     .where(
-      and(eq(member.status, 'active'), arrayOverlaps(member.roles, [...definition.recipients])),
+      and(eq(member.status, 'active'), arrayOverlaps(member.roles, recipientRoles(content.type))),
     )
     .orderBy(member.id);
   const storeId = content.storeId;

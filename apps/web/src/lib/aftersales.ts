@@ -2,7 +2,7 @@ import type { LedgerQuery } from '@forcome/contracts';
 import { queryOptions } from '@tanstack/react-query';
 import { api } from './api';
 
-/** 售后单与台账的查询；新建登记、编辑、设为已完成、取消后整组失效 */
+/** 售后单与台账的查询；编辑、补登、设为已完成、取消、改派后整组失效 */
 export const AFTERSALES_QUERY_KEY = ['aftersales'] as const;
 
 /** P13 登记台账与当月登记完整率（筛选条件放在地址栏） */
@@ -26,7 +26,7 @@ export const aftersalesQuery = (number: string) =>
     queryFn: () => api.aftersales(number),
   });
 
-/** 新建登记与编辑登记抽屉的选项（负责人、默认比例、生产厂、配件） */
+/** 编辑登记抽屉与改派弹窗的选项（负责人、默认比例、生产厂、配件） */
 export const registrationOptionsQuery = queryOptions({
   queryKey: [...AFTERSALES_QUERY_KEY, 'registration-options'],
   queryFn: api.registrationOptions,

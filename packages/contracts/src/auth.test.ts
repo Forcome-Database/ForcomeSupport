@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { contactAdmins, loginDenialMessage, loginDenialTitles } from './auth';
+import { contactAdmins, loginDenialMessage, loginDenialReasons, loginDenialTitles } from './auth';
 
 describe('登录被拒的画面文案（G12，原型 deny()）', () => {
+  it('三种原因：未分配角色、账号已停用、生产厂对接人在内网扫码（第四种，合并期规格 2.1）', () => {
+    expect(loginDenialReasons).toEqual(['no_role', 'disabled', 'factory_portal_only']);
+  });
+
   it('标题照原型', () => {
     expect(loginDenialTitles).toEqual({
       no_role: '还没有分配角色',
       disabled: '账号已停用',
-      factory_phase1: '暂时无法进入',
+      factory_portal_only: '请在钉钉手机端打开',
     });
   });
 
@@ -17,8 +21,8 @@ describe('登录被拒的画面文案（G12，原型 deny()）', () => {
     expect(loginDenialMessage('disabled', ['刘洋'])).toBe(
       '你的账号已停用（钉钉离职或管理员停用）。',
     );
-    expect(loginDenialMessage('factory_phase1', ['刘洋'])).toBe(
-      '工厂工作台第二阶段上线，目前无法进入。',
+    expect(loginDenialMessage('factory_portal_only', ['刘洋'])).toBe(
+      '你的角色是生产厂对接人，请在钉钉手机端从「工作台」打开「工厂工作台」。',
     );
   });
 

@@ -7,7 +7,7 @@ import type {
 } from '@forcome/contracts';
 import { PENDING_OWNER } from '@forcome/contracts';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { CircleCheck, Store, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
+import { Bell, CircleCheck, Store, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
 import type { IconTileTone } from '@/components/icon-tile';
 import { api } from './api';
 import { isBackgroundFetch } from './background-fetch';
@@ -67,10 +67,17 @@ export function unreadBadge(unread: number): string | null {
   return unread > 99 ? '99+' : String(unread);
 }
 
-/** 每种通知的类型图标与色调（原型 data.NOTIFICATIONS：恢复绿勾、连接异常红三角、未归属店铺橙色店铺） */
-export const notificationLooks: Readonly<
-  Record<NotificationType, { icon: LucideIcon; tone: IconTileTone }>
-> = {
+/** 一种通知的类型图标与色调 */
+export interface NotificationLook {
+  readonly icon: LucideIcon;
+  readonly tone: IconTileTone;
+}
+
+/**
+ * 已有页面的通知类型的图标与色调（原型 data.NOTIFICATIONS：恢复绿勾、连接异常红三角、未归属店铺橙色店铺）。11.4 的其余类型
+ * 已在 contracts 定义（待办 01），图标、色调与跳转随产生它们的待办补上（G10 全部类型的核对在待办 59），没补的用 notificationLook 的兜底
+ */
+const notificationLooks: Readonly<Partial<Record<NotificationType, NotificationLook>>> = {
   channel_recovered: { icon: CircleCheck, tone: 'success' },
   channel_disconnected: { icon: TriangleAlert, tone: 'danger' },
   // 原型没画的三种按同一套写法：钉钉同步失败同连接异常；自动归位是未归属来信有了着落（绿色店铺）；改派队列同 P13「待分配」的警示色
@@ -80,12 +87,20 @@ export const notificationLooks: Readonly<
   reassign_queue: { icon: Users, tone: 'warning' },
 };
 
+/** 还没定图标的通知类型用铃铛、灰色 */
+const FALLBACK_LOOK: NotificationLook = { icon: Bell, tone: 'muted' };
+
+/** 这种通知的类型图标与色调 */
+export function notificationLook(type: NotificationType): NotificationLook {
+  return notificationLooks[type] ?? FALLBACK_LOOK;
+}
+
 /**
  * 点一条跳到哪个页面（G10「点一条即跳到对象」）：按通知类型定，要带的地址参数见 notificationSearch。
  * 自动归位的通知进归并成的工单的 P05（同一项能力「查看工单」，
- * 工单号见 notificationTicket，待办 17）。
+ * 工单号见 notificationTicket，待办 17）。没列的类型（目标页还没做）点了只标为已读、不跳转
  */
-export const notificationTargets: Readonly<Record<NotificationType, PageDefinition>> = {
+const notificationTargets: Readonly<Partial<Record<NotificationType, PageDefinition>>> = {
   channel_disconnected: pages.settingsChannels,
   channel_recovered: pages.settingsChannels,
   dingtalk_sync_failed: pages.settingsChannels,
@@ -121,7 +136,7 @@ export function notificationTarget(
   member: CurrentMember,
 ): PageDefinition | null {
   const page = notificationTargets[notification.type];
-  return canOpenPage(member, page) ? page : null;
+  return page && canOpenPage(member, page) ? page : null;
 }
 
 /** 标为已读的对象：点了的一条，或「全部已读」 */

@@ -162,7 +162,8 @@ test('管理员点渠道连接异常跳到 P18；客服主管打不开 P18，点
   await row.click();
   await expect(row).toHaveAttribute('data-read', 'true');
   await expect(panel(page)).toBeVisible();
-  await expect(page).toHaveURL((url) => url.pathname === '/tickets');
+  // 不跳转：还在客服主管的默认首页（收件箱，PRD 4.1）
+  await expect(page).toHaveURL((url) => url.pathname === '/inbox');
 });
 
 /** 北京时间的日期（YYYY-MM-DD）：今天往前 daysAgo 天 */

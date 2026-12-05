@@ -70,15 +70,12 @@ export function LoginCallbackPage() {
         <LoginDenied
           reason={denied.reason}
           message={denied.message}
-          member={denied.member}
           action={
-            // 第一期只有生产厂对接人角色的那一种，原型没有按钮
-            denied.reason === 'factory_phase1' ? undefined : (
-              <Button variant="outline" onClick={() => void navigate({ to: '/login', search: {} })}>
-                <ChevronLeft />
-                {BACK_TO_LOGIN}
-              </Button>
-            )
+            // 三种被拒都是「返回登录页」（原型 G12）
+            <Button variant="outline" onClick={() => void navigate({ to: '/login', search: {} })}>
+              <ChevronLeft />
+              {BACK_TO_LOGIN}
+            </Button>
           }
         />
       </AuthCard>

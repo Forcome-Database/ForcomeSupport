@@ -208,9 +208,9 @@ describe('按角色建会话', () => {
   it('示例数据里没有的角色或成员给出明确的错误', async () => {
     await expect(t.loginAs('仓库管理员')).rejects.toThrow(/没有角色「仓库管理员」/);
     await expect(t.loginAs({ member: 'nobody' })).rejects.toThrow(/没有成员 nobody/);
-    // 生产厂对接人第一期不能进入（PRD 4.1、AC-P1-21）：开发登录列出了，登录被拒
+    // 只有生产厂对接人角色的不能进入客服系统（G12 第四种）：开发登录列出了，登录被拒
     await expect(t.loginAs({ member: 'chengong' })).rejects.toThrow(
-      /开发登录失败（403）.*工厂工作台第二阶段上线/,
+      /开发登录失败（403）.*请在钉钉手机端/,
     );
   });
 });

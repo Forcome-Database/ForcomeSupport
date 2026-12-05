@@ -1,6 +1,12 @@
 import type { CurrentMember, Notification, Role } from '@forcome/contracts';
 import { describe, expect, it } from 'vitest';
-import { notificationTarget, notificationTicket, unreadBadge } from './notifications';
+import { Bell, CircleCheck } from 'lucide-react';
+import {
+  notificationLook,
+  notificationTarget,
+  notificationTicket,
+  unreadBadge,
+} from './notifications';
 import { pages } from './pages';
 
 /* 铃铛角标的写法与点一条的去向（G10；打不开目标页的只标为已读，同 P27 v2.20 的可点规则） */
@@ -80,5 +86,13 @@ describe('点一条跳到哪里', () => {
     expect(notificationTarget(notification('reassign_queue'), supervisor)).toBe(
       pages.aftersalesLedger,
     );
+  });
+});
+
+describe('11.4 里目标页还没做的通知类型（待办 01 补齐了类型常量）', () => {
+  it('没定跳转的类型点了只标为已读，图标用铃铛、灰色；已有的类型照旧', () => {
+    expect(notificationTarget(notification('sla_breached'), member('supervisor'))).toBeNull();
+    expect(notificationLook('sla_breached')).toEqual({ icon: Bell, tone: 'muted' });
+    expect(notificationLook('channel_recovered')).toEqual({ icon: CircleCheck, tone: 'success' });
   });
 });

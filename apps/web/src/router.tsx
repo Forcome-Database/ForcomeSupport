@@ -35,6 +35,7 @@ import { ledgerSearchSchema } from '@/pages/aftersales/ledger-search';
 import { AuditPage } from '@/pages/audit/audit-page';
 import { auditSearchSchema } from '@/pages/audit/audit-search';
 import { DevLoginPage } from '@/pages/dev-login';
+import { DevPlaceholderPage } from '@/pages/dev-placeholder';
 import { LogoutPage } from '@/pages/logout';
 import { LoginCallbackPage } from '@/pages/login/login-callback';
 import { LoginPage, loginSearchSchema } from '@/pages/login/login-page';
@@ -51,8 +52,8 @@ import { ticketsSearchSchema } from '@/pages/tickets/tickets-search';
  * 没登录（含会话 7 天无操作过期）时，开启了开发登录（非生产环境）就去开发登录页，否则去钉钉扫码登录页（G11，/login；
  * 过期的先显示 G12「已退出登录」）；扫码确认后钉钉把浏览器带到 /login/dingtalk 换会话（待办 05）。
  * 「/」按角色进入默认首页（PRD 4.1）；各页面按能力把关，没有权限时在原地址显示 G2。
- * 第一期各页面的内容随各自的待办加进来；P27 已有（30）、P20 已有（06）、P05 已有（17）；
- * P18 已有（07），P04 已是第一期完整版（18），P13 已是第一期完整版（19–22），P17 已有工单部分（24，售后成本卡与导出随 25）。
+ * 已有 P04、P05、P13、P17、P18、P20、P27（第一期做的）；收件箱、审批、知识库三个入口先落到开发占位页（合并期待办 01），
+ * 分别由待办 06、23、20 换成 P01、P15、P16。
  */
 
 interface RouterContext {
@@ -157,7 +158,7 @@ function SignedIn({ member }: { member: CurrentMember }) {
   );
 }
 
-/** 「/」：按角色进入默认首页（坐席 / 客服主管 P04，售后负责人 P13，知识库负责人 / 管理员 P17） */
+/** 「/」：按角色进入默认首页（PRD 4.1：坐席 / 客服主管收件箱，售后负责人 P13，知识库负责人知识库，管理员 P17） */
 const homeRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/',
@@ -199,6 +200,35 @@ const ticketDetailRoute = createRoute({
   },
 });
 
+/** 收件箱、审批、知识库的开发占位页（待办 01）：照样按能力把关，没有时显示 G2 */
+const inboxRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: pages.inbox.path,
+  component: () => (
+    <PageGate page={pages.inbox}>
+      <DevPlaceholderPage page="inbox" />
+    </PageGate>
+  ),
+});
+const approvalsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: pages.approvals.path,
+  component: () => (
+    <PageGate page={pages.approvals}>
+      <DevPlaceholderPage page="approvals" />
+    </PageGate>
+  ),
+});
+const knowledgeRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: pages.knowledge.path,
+  component: () => (
+    <PageGate page={pages.knowledge}>
+      <DevPlaceholderPage page="knowledge" />
+    </PageGate>
+  ),
+});
+
 /** P13 登记台账：筛选条件在地址栏（点完整率筛出缺字段的已完成单，待办 21） */
 const ledgerRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -235,7 +265,7 @@ const teamRoute = createRoute({
   ),
 });
 
-/** P17 报表（第一阶段的工单部分，待办 24）：筛选条件在地址栏（PRD P17「第一阶段」） */
+/** P17 报表（工单部分与售后成本卡，第一期的待办 24、25）：筛选条件在地址栏 */
 const reportsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: pages.reports.path,
@@ -259,7 +289,7 @@ const auditRoute = createRoute({
   ),
 });
 
-/** 「/aftersales」「/settings」：第一期售后只有 P13，设置先落到 P18（各自再按能力把关） */
+/** 「/aftersales」「/settings」：售后先落到 P13，设置先落到 P18（各自再按能力把关；客服主管的设置落点随待办 05） */
 const aftersalesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/aftersales',
@@ -282,10 +312,13 @@ const routeTree = rootRoute.addChildren([
   logoutRoute,
   appRoute.addChildren([
     homeRoute,
+    inboxRoute,
     ticketsRoute,
     ticketDetailRoute,
     aftersalesRoute,
     ledgerRoute,
+    approvalsRoute,
+    knowledgeRoute,
     reportsRoute,
     settingsRoute,
     channelsRoute,

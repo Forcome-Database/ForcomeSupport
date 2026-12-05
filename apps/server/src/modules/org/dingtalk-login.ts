@@ -72,7 +72,10 @@ const loginRoute = createRoute({
       loginFailedSchema,
       '授权码已失效或用过、这次登录的 state 对不上（请求参数不对也是 400）',
     ),
-    403: json(loginDeniedSchema, '登录被拒（G12：未分配角色、已停用；第一期只有生产厂对接人角色）'),
+    403: json(
+      loginDeniedSchema,
+      '登录被拒（G12：未分配角色、已停用、只有生产厂对接人角色——请在钉钉手机端打开）',
+    ),
     502: json(loginFailedSchema, '连不上钉钉'),
   },
 });

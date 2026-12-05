@@ -60,14 +60,12 @@ import {
   type LedgerOptions,
   type LedgerQuery,
   type LoginDenialReason,
-  type LoginDenied,
   type LoginFailureReason,
   type MailboxTestInput,
   type MailboxTestResult,
   type NotificationList,
   type NotificationView,
   type Preferences,
-  type RegistrationInput,
   type RegistrationOptions,
   type RegistrationUpdate,
   type SourceTicket,
@@ -128,16 +126,14 @@ export function failureReason(error: unknown): string {
   return error instanceof ApiRequestError ? error.message : '请稍后再试';
 }
 
-/** 登录被拒（G12）：reason 决定显示哪一种被拒画面；扫码登录时另给出被拒的是谁（生产厂对接人那一种写在卡片上） */
+/** 登录被拒（G12）：reason 决定显示哪一种被拒画面（后端另给的「被拒的是谁」只记录与排查用，画面上不显示） */
 export class LoginDeniedError extends ApiRequestError {
   override name = 'LoginDeniedError';
   readonly reason: LoginDenialReason;
-  readonly member: LoginDenied['member'];
 
-  constructor(reason: LoginDenialReason, message: string, member?: LoginDenied['member']) {
+  constructor(reason: LoginDenialReason, message: string) {
     super(403, 'login_denied', message);
     this.reason = reason;
-    this.member = member;
   }
 }
 
@@ -174,7 +170,7 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
     const body: unknown = await response.json().catch(() => null);
     const denied = loginDeniedSchema.safeParse(body);
     if (denied.success) {
-      throw new LoginDeniedError(denied.data.reason, denied.data.message, denied.data.member);
+      throw new LoginDeniedError(denied.data.reason, denied.data.message);
     }
     const failed = loginFailedSchema.safeParse(body);
     if (failed.success) {
@@ -462,7 +458,7 @@ export const api = {
   exportAuditLog: (filter: AuditLogFilter): Promise<ExportedFile> =>
     download(`/api/audit/export${queryString(filter)}`, 'audit-log.xlsx'),
 
-  /** 新建登记抽屉的选项：可选负责人、责任类型的默认比例、生产厂、配件与所属生产厂 */
+  /** 编辑登记抽屉与改派弹窗的选项：可选负责人、责任类型的默认比例、生产厂、配件与所属生产厂 */
   registrationOptions: (): Promise<RegistrationOptions> =>
     call('/api/aftersales/registration-options', registrationOptionsSchema),
 
@@ -473,10 +469,6 @@ export const api = {
   /** 某个费用发生日可用的汇率（每个币种取当天，缺失时取此前最近一个有汇率的日期；一个都没有为 null） */
   exchangeRates: (date: string): Promise<ExchangeRatesOn> =>
     call(`/api/aftersales/exchange-rates?date=${encodeURIComponent(date)}`, exchangeRatesOnSchema),
-
-  /** 新建登记；字段填错时抛 ApiRequestError（fields 为各字段的错误） */
-  register: (input: RegistrationInput): Promise<LedgerItem> =>
-    call('/api/aftersales/registrations', ledgerItemSchema, jsonBody('POST', input)),
 
   /** 一张售后单的完整登记（编辑登记抽屉 S14） */
   aftersales: (number: string): Promise<AftersalesDetail> =>

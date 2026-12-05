@@ -370,16 +370,12 @@ export {
   can,
   capabilities,
   capabilityGroups,
-  CURRENT_PHASE,
   grantsFor,
-  isLive,
   rolesWith,
   type Capability,
   type CapabilityDefinition,
   type CapabilityGroup,
-  type CapabilityStage,
   type Grant,
-  type Phase,
 } from './capabilities';
 export {
   canViewFinance,
@@ -418,7 +414,15 @@ export {
   type AdapterMode,
 } from './integration';
 export { currencies, currencySchema, formatMoney, type Currency } from './money';
-export { homeFor, navFor, navSections, navSectionSchema, type NavSection } from './navigation';
+export {
+  badgeSectionsFor,
+  homeFor,
+  navBadges,
+  navFor,
+  navSections,
+  navSectionSchema,
+  type NavSection,
+} from './navigation';
 export {
   devNotificationRequestSchema,
   devNotificationResponseSchema,
@@ -429,6 +433,7 @@ export {
   notificationObjectTypes,
   notificationObjectTypeSchema,
   notificationQuerySchema,
+  notificationRecipientKinds,
   notificationSchema,
   notificationTimeWords,
   notificationTypeDefinitions,
@@ -437,12 +442,15 @@ export {
   notificationUnreadSchema,
   notificationViews,
   notificationViewSchema,
+  recipientRoles,
   type DevNotificationRequest,
   type Notification,
   type NotificationContent,
   type NotificationList,
   type NotificationObjectType,
   type NotificationQuery,
+  type NotificationRecipient,
+  type NotificationRecipientKind,
   type NotificationType,
   type NotificationTypeDefinition,
   type NotificationUnread,

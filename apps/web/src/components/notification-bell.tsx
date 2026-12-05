@@ -17,7 +17,7 @@ import {
   fetchByUser,
   markReadInCache,
   notificationListQuery,
-  notificationLooks,
+  notificationLook,
   notificationsKey,
   notificationSearch,
   notificationTarget,
@@ -279,7 +279,7 @@ function NotificationItem({
   now: string;
   onOpen: (navigates: boolean) => void;
 }) {
-  const look = notificationLooks[item.type];
+  const look = notificationLook(item.type);
   const target = notificationTarget(item, member);
   const className = cn(
     'flex w-full items-start gap-2.5 rounded-md px-2.5 py-2.25 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',

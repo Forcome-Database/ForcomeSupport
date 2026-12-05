@@ -73,12 +73,13 @@ test('登录页（G11）：二维码与说明，2 分钟后过期加蒙层，「
   expect(second?.value).not.toBe(first);
 });
 
-test('扫码确认后进入该角色的默认首页（坐席 → P04），会话与开发登录相同', async ({
+test('扫码确认后进入该角色的默认首页（坐席 → 收件箱，先是开发占位页），会话与开发登录相同', async ({
   page,
   baseURL,
 }) => {
   await scan(page, 'liting');
-  await expect(page).toHaveURL((url) => url.pathname === '/tickets');
+  await expect(page).toHaveURL((url) => url.pathname === '/inbox');
+  await expect(page.getByText('本页由待办 06 实现', { exact: true })).toBeVisible();
   const topbar = page.getByRole('banner');
   await expect(topbar.getByText('李婷', { exact: true })).toBeVisible();
   await expect(topbar.getByText('坐席', { exact: true })).toBeVisible();
@@ -93,7 +94,7 @@ test('扫码确认后进入该角色的默认首页（坐席 → P04），会话
 
   // 已登录时打开登录页回到默认首页
   await page.goto('/login');
-  await expect(page).toHaveURL((url) => url.pathname === '/tickets');
+  await expect(page).toHaveURL((url) => url.pathname === '/inbox');
 });
 
 test('未分配角色（G12）：写明原因与管理员，「返回登录页」回到二维码', async ({ page }) => {
@@ -109,16 +110,19 @@ test('未分配角色（G12）：写明原因与管理员，「返回登录页�
   await expect(card(page).getByRole('heading', { name: '用钉钉扫码登录' })).toBeVisible();
 });
 
-test('只有生产厂对接人角色（第一期，AC-P1-21）：写明是谁，「暂时无法进入」，没有按钮', async ({
+test('只有生产厂对接人角色（G12 第四种）：「请在钉钉手机端打开」，不写是谁，「返回登录页」', async ({
   page,
 }) => {
   await scan(page, 'chengong');
-  await expect(card(page).getByText('陈工 · FQD / 品质部 · 生产厂对接人')).toBeVisible();
-  await expect(card(page).getByText('暂时无法进入', { exact: true })).toBeVisible();
+  await expect(card(page).getByText('请在钉钉手机端打开', { exact: true })).toBeVisible();
   await expect(
-    card(page).getByText('工厂工作台第二阶段上线，目前无法进入。', { exact: true }),
+    card(page).getByText('你的角色是生产厂对接人，请在钉钉手机端从「工作台」打开「工厂工作台」。', {
+      exact: true,
+    }),
   ).toBeVisible();
-  await expect(card(page).getByRole('button')).toHaveCount(0);
+  await expect(card(page).getByText('陈工 · FQD / 品质部 · 生产厂对接人')).toHaveCount(0);
+  await card(page).getByRole('button', { name: '返回登录页' }).click();
+  await expect(page).toHaveURL((url) => url.pathname === '/login');
 });
 
 test('账号已停用（G12）：钉钉离职或管理员停用，「返回登录页」', async ({ page }) => {

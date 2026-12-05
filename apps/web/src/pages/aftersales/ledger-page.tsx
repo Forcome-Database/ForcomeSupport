@@ -8,7 +8,7 @@ import {
 } from '@forcome/contracts';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { Download, Eye, ListFilter, Plus, RefreshCw, X } from 'lucide-react';
+import { Download, Eye, ListFilter, RefreshCw, X } from 'lucide-react';
 import { useState } from 'react';
 import { PageHead } from '@/components/page-head';
 import { Button } from '@/components/ui/button';
@@ -52,7 +52,6 @@ import {
   EMPTY,
   EXPORT,
   FILTERS,
-  NEW_REGISTRATION,
   NOTE,
   PAGE_DESCRIPTION,
   PAGE_TITLE,
@@ -62,9 +61,9 @@ import { RegistrationDrawer, type DrawerTarget } from './registration-drawer';
 
 /*
  * P13 登记台账（第一阶段，PRD P13「第一阶段」、S11、S13–S15 与补充小样；参照图 design/spec/shots/phase1/P13_AfterSalesLog.png 与 _agent）。
- * 页头：标题、说明，右上当月登记完整率（点它筛出缺字段的已完成单）· 列设置 · 导出 Excel · 新建登记。
+ * 页头：标题、说明，右上当月登记完整率（点它筛出缺字段的已完成单）· 列设置 · 导出 Excel（「新建登记」随合并期待办 01 删去，D-36）。
  * 筛选行（费用发生日默认本月、店铺、处理方式、责任、状态、负责人，条件在地址栏）与「已隐藏 N 列」，表格（ledger-table.tsx：17 列 +
- * 行尾「更多」，首列与合计行固定），表下说明。坐席只读：没有「新建登记」、七个金额列、合计行与「更多」，完整率与导出照常
+ * 行尾「更多」，首列与合计行固定），表下说明。坐席只读：没有七个金额列、合计行与「更多」，完整率与导出照常
  * （导出同样不含金额列）。行尾「改派负责人」随 23。
  */
 
@@ -219,7 +218,6 @@ function ColumnSettings({
 export function LedgerPage() {
   const member = useCurrentMember();
   const finance = canViewFinance(member.roles);
-  const canRegister = can(member.roles, 'aftersales.register');
   // 行尾「更多」：能设为已完成或取消的角色才有（坐席没有，原型 S13 坐席视角）
   const showMore =
     can(member.roles, 'aftersales.edit_open') ||
@@ -251,8 +249,7 @@ export function LedgerPage() {
   const go = (next: LedgerSearch) =>
     void navigate({ to: pages.aftersalesLedger.path, search: next });
   // 地址栏带了售后单号（从 P27 点进来）时打开它的编辑登记抽屉；页面里点开的优先
-  const drawer: DrawerTarget | null =
-    opened ?? (search.open ? { mode: 'edit', number: search.open } : null);
+  const drawer: DrawerTarget | null = opened ?? (search.open ? { number: search.open } : null);
   const closeDrawer = () => {
     setOpened(null);
     if (search.open) go({ ...search, open: undefined });
@@ -268,7 +265,7 @@ export function LedgerPage() {
   const ctx: CellContext = {
     member,
     backfill,
-    open: (number) => setOpened({ mode: 'edit', number }),
+    open: (number) => setOpened({ number }),
   };
   const empty = {
     description: EMPTY.description(
@@ -313,12 +310,6 @@ export function LedgerPage() {
               {!exporter.exporting && <Download />}
               {exporter.exporting ? EXPORT.busy : EXPORT.button}
             </Button>
-            {canRegister && (
-              <Button onClick={() => setOpened({ mode: 'create' })}>
-                <Plus />
-                {NEW_REGISTRATION}
-              </Button>
-            )}
           </>
         }
       />

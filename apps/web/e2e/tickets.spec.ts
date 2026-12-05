@@ -77,15 +77,17 @@ function resolvedStatus(lastInFixtureIso: string, days: number): string | RegExp
   return Date.now() < deadline + 2 * 60_000 ? /^(已解决|已关闭)$/ : '已关闭';
 }
 
+/** 登录后进 P04（坐席、客服主管的默认首页是收件箱，PRD 4.1） */
 async function loginAs(page: Page, name: string): Promise<void> {
   await page.goto('/dev-login');
   await page.getByRole('button', { name: new RegExp(name) }).click();
   await expect(page.getByRole('banner').getByText(name, { exact: true })).toBeVisible();
+  await page.getByRole('navigation', { name: '导航' }).getByRole('link', { name: '工单' }).click();
+  await expect(page).toHaveURL((url) => url.pathname === '/tickets');
 }
 
 test('坐席在 P04 看到示例来信归并成的工单（状态按回复识别与时限）', async ({ page }) => {
   await loginAs(page, '李婷');
-  await expect(page).toHaveURL((url) => url.pathname === '/tickets');
   await expect(page.getByRole('heading', { name: '工单' })).toBeVisible();
   await expect(page.getByText('全部渠道 · 全部店铺')).toBeVisible();
 

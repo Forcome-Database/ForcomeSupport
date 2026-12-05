@@ -20,9 +20,11 @@ import type { ApiClient } from './api-client';
 import { startTestHarness, TEST_CLIENT_IP, type TestHarness } from './harness';
 
 /*
- * 台账曳光弹：新建登记（待办 19；P13「第一阶段」、S14、R-AS-08、6.5「第一阶段台账状态」、PRD 10.1）。
+ * 新建登记（S14、R-AS-08、PRD 10.1）。台账上已没有新建登记的入口（D-36）；POST /api/aftersales/registrations 只在非生产环境
+ * 挂载，作造数接口（与开发登录同一个开关，把关「手工新建售后单」aftersales.process；ADR 0010 修订：第 1 片落地）。
  * 以角色身份调接口：客服主管、售后负责人新建一张登记，在 P13 列表里看到它；校验、负责人、来源工单、店铺范围、
  * 财务字段与审计。示例数据先灌入（含原型的 12 张台账单），演示时刻 2026-09-11 10:20。
+ * 生产配置下这个接口没有挂载（404），见文末。
  */
 
 const fixture = getDemoFixture();
@@ -536,5 +538,36 @@ describe('新建登记（待办 19）', () => {
         expect.objectContaining({ objectType: 'store', objectId: MX.id, storeId: MX.id }),
       ]);
     });
+  });
+});
+
+describe('造数接口只在非生产环境挂载（ADR 0010 修订：第 1 片落地）', () => {
+  let p: TestHarness;
+
+  beforeAll(async () => {
+    p = await startTestHarness({ appEnv: 'production' });
+  });
+
+  afterAll(async () => {
+    await p.close();
+  });
+
+  it('生产配置下 POST /api/aftersales/registrations 没有挂载：有「手工新建售后单」能力的售后负责人、客服主管也是 404，OpenAPI 文档里也没有', async () => {
+    for (const role of ['售后负责人', '客服主管']) {
+      const client = await p.loginAs(role);
+      const res = await client.post('/api/aftersales/registrations', registration());
+      expect(res.status, role).toBe(404);
+      expect(await res.json(), role).toEqual({ error: 'not_found', message: '接口不存在' });
+    }
+    const doc = (await (await p.api.get('/api/openapi.json')).json()) as {
+      paths: Record<string, Record<string, unknown>>;
+    };
+    expect(doc.paths['/api/aftersales/registrations']).toBeUndefined();
+  });
+
+  it('编辑登记抽屉共用的选项与即时折算在生产配置下照常可用', async () => {
+    const owner = await p.loginAs('售后负责人');
+    expect((await owner.get('/api/aftersales/registration-options')).status).toBe(200);
+    expect((await owner.get('/api/aftersales/exchange-rates?date=2026-09-11')).status).toBe(200);
   });
 });

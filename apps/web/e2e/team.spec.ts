@@ -124,21 +124,27 @@ test('P20 成员表（参照图 P20_SettingsTeam）：页头、页签、示例�
   await expect(saveBar(page).getByRole('button', { name: '放弃' })).toBeDisabled();
 });
 
-test('「角色权限」页签（K17 第一阶段）：由能力矩阵渲染，只列第一期已上线的 13 项能力', async ({
+test('「角色权限」页签（K17）：由能力矩阵渲染，列出 PRD 10.1 的全部 32 项能力（不分阶段）', async ({
   page,
 }) => {
   await loginAs(page, '刘洋');
   await openTeam(page);
   await page.getByRole('tab', { name: '角色权限' }).click();
   const matrix = page.getByTestId('permission-matrix');
-  await expect(page.getByText('只读 · 第一阶段只显示已上线的能力')).toBeVisible();
-  await expect(matrix.getByRole('rowheader')).toHaveCount(13);
-  await expect(matrix.getByRole('rowheader', { name: '新建登记（手工登记）' })).toBeVisible();
   await expect(
-    matrix.getByRole('rowheader', { name: '渠道与店铺（P18）、成员与角色、店铺数据范围（P20）' }),
+    page.getByText('只读 · 按角色固定；系统发起的审批单由关联售后单的负责人撤回'),
   ).toBeVisible();
-  // 第二期的能力不出现
-  await expect(matrix.getByText('提交审批单；提交时同时创建售后单（路径 B）')).toHaveCount(0);
+  await expect(matrix.getByRole('rowheader')).toHaveCount(32);
+  for (const label of [
+    '渠道与店铺（P18）、成员与角色、店铺数据范围（P20）',
+    '提交审批单；提交时同时创建售后单（路径 B）；一步确认的「确认执行并发送」与撤销',
+    '设置动作分级（P19「动作分级」：升档、降回）',
+    '动作映射（P22）、备用审批人与对接人（P20）、工厂账号（P24）、模型（P25）、系统状态（P26）',
+  ]) {
+    await expect(matrix.getByRole('rowheader', { name: label, exact: true })).toBeVisible();
+  }
+  // 第一期的「新建登记（手工登记）」一行已删（D-36）
+  await expect(matrix.getByRole('rowheader', { name: '新建登记（手工登记）' })).toHaveCount(0);
   await expect(matrix.getByRole('columnheader', { name: '生产厂对接人' })).toBeVisible();
 });
 

@@ -22,9 +22,6 @@ export const PAGE_DESCRIPTION = {
   readOnly: '售后单的处理方式与寄件登记 · 只读，不含财务字段',
 } as const;
 
-/** 右上「新建登记」（客服主管、售后负责人） */
-export const NEW_REGISTRATION = '新建登记';
-
 /**
  * 台账的列（PRD P13「第一阶段」的 17 列，叫法在 contracts 的 ledgerColumnLabels，导出 Excel 共用）：七个金额列只给有财务权限的
  * 角色（坐席看不到）；默认隐藏 配件 × 数量、负责人、其他、生产厂，在「列设置」里打开
@@ -135,10 +132,11 @@ export const EMPTY = {
         : '换个条件试试。'),
 } as const;
 
-/** 新建登记抽屉（S14） */
+/**
+ * 登记抽屉（S14）的分节、字段与校验文案，编辑登记抽屉沿用（台账上没有新建登记的入口，D-36；新建抽屉独有的标题、说明、
+ * 费用说明、底部说明与「保存登记」随合并期待办 01 删去）
+ */
 export const DRAWER = {
-  createTitle: '新建登记',
-  description: '按处理方式列出适用字段（R-AS-08），不适用的不显示；保存时校验全部',
   sections: {
     method: '处理方式',
     methodNote: '按 R-AS-08 只列适用字段',
@@ -177,14 +175,11 @@ export const DRAWER = {
     trackingNumber: '快递单号',
   },
   sourceTicketNote: '可不填',
-  /** 负责人旁的灰字（D-24、AC-P1-18） */
+  /** 负责人旁的灰字（D-24、AC-P1-18）：编辑登记不再默认负责人，只在有几位可选或没有可选时说明范围 */
   ownerNotes: {
-    only: '该店铺唯一的售后负责人，已默认',
-    self: '已默认为你本人',
     choose: '只列有该店铺数据范围的售后负责人',
     none: '只列有该店铺数据范围的售后负责人',
-    no_store: '',
-  } satisfies Record<OwnerNote, string>,
+  } satisfies Partial<Record<OwnerNote, string>>,
   /** 没选店铺时负责人下拉不可用，悬停说明 */
   ownerNeedsStore: '先选店铺',
   ownerOption: (name: string) => `${name}（售后负责人）`,
@@ -208,26 +203,18 @@ export const DRAWER = {
   },
   ratioTotal: (fsh: string, factory: string) => `FSH 合计 ${fsh} · 工厂合计 ${factory}`,
   ratioTotalError: '有比例错误，合计暂不计算',
-  feesHint:
-    '没有发生的填 0。每项可选 USD / CAD / MXN，非美元时下方即时显示折算美元与汇率日期（R-FL-06）',
   /** 非美元金额框下的折算（S14 编辑登记小图「≈ $49.39 · 汇率 09-10（1 USD = 18.00 MXN）」） */
   feeConversion: (usd: string, rateDate: string, rate: string, currency: string) =>
     `≈ ${usd} · 汇率 ${rateDate}（1 USD = ${rate} ${currency}）`,
   /** 费用发生日及之前没有汇率（同保存时的报错，contracts 的 registrationMessages.noRate） */
   feeNoRate: registrationMessages.noRate,
-  footerNote: '保存后状态为「进行中」，记入审计日志',
   footerNoteWithErrors: '保存按钮保持可点，点击后定位到第一个错误',
   cancel: '取消',
-  save: '保存登记',
   errorsTitle: (count: number) => `有 ${count} 项需要修改`,
-  errorsDescription: (first: string) => `已滚动到第一个错误「${first}」；改完后再点「保存登记」。`,
 } as const;
 
-/** 保存的结果浮层（G5；成功写单号与客户，失败同 P18） */
+/** 保存失败的浮层（G5，同 P18；成功的浮层见 EDIT、BACKFILL_RESULT） */
 export const SAVE_RESULT = {
-  savedTitle: '登记已保存',
-  savedDescription: (number: string, customer: string) =>
-    `${number} · ${customer}，状态「进行中」，已记入审计日志。`,
   failedAction: '保存',
   failedDescription: '填写的内容已保留在抽屉里。',
 } as const;
@@ -236,9 +223,6 @@ export const SAVE_RESULT = {
  * 抽屉里的查询失败（接口出错，不是查无结果）：来源工单与费用发生日的汇率，G5 失败浮层「查询失败：原因」+「立即重试」
  */
 export const LOOKUP = { failedAction: '查询' } as const;
-
-/** 关闭抽屉时还有未保存的输入（G8，新建的写法同 P18） */
-export const LEAVE = '「新建登记」填写的内容还没保存，放弃后不保留。';
 
 /**
  * 页头的当月登记完整率（原型 build_ledger.completion()，S13；当月没有已完成的单写「—」、不可点，S15 补充小样）
@@ -355,7 +339,7 @@ export const OWNER_CELL = {
 } as const;
 
 /**
- * 编辑登记抽屉（S14「编辑登记 · S-…」与补充小样之三）：同新建登记的抽屉，标题、说明、顶部状态行、底部按钮与「修改汇率」
+ * 编辑登记抽屉（S14「编辑登记 · S-…」与补充小样之三）：分节与字段同 DRAWER，另有标题、说明、顶部状态行、底部按钮与「修改汇率」
  */
 export const EDIT = {
   title: (number: string) => `编辑登记 · ${number}`,

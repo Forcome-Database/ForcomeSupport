@@ -1,11 +1,11 @@
-import { capabilities, isLive, roles, type Grant } from '@forcome/contracts';
+import { capabilities, roles, type Grant } from '@forcome/contracts';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { PERMISSIONS } from './p20-copy';
 import { PermissionMatrix } from './permission-matrix';
 
 /*
- * 「角色权限」页签（K17 第一阶段）与能力矩阵是同一个数据源（待办 06 验收 3）：每一行是一项当前阶段已上线的能力，
+ * 「角色权限」页签（K17）与能力矩阵是同一个数据源（第一期待办 06 验收 3）：每一行是一项能力（10.1 的 32 行，不分阶段），
  * 6 个角色的格子逐格对上 contracts 的权限种类（● 有权限、○ 只能看自己的并写范围、文字为部分能力、「—」无权限）。
  */
 
@@ -39,15 +39,13 @@ function textOf(grant: Grant | undefined): string {
 }
 
 describe('「角色权限」页签由能力矩阵渲染', () => {
-  const live = capabilities.filter((c) => isLive(c.key));
-
-  it('只列当前阶段已上线的能力，按 K17 的顺序', () => {
-    expect(rows.map((row) => row.key)).toEqual(live.map((c) => c.key));
-    expect(rows).toHaveLength(13);
+  it('列出全部能力（10.1 的 32 行），按 K17 的顺序', () => {
+    expect(rows.map((row) => row.key)).toEqual(capabilities.map((c) => c.key));
+    expect(rows).toHaveLength(32);
   });
 
   it('每一行的能力文案与 6 个角色的格子逐格对上', () => {
-    for (const capability of live) {
+    for (const capability of capabilities) {
       const row = rows.find((r) => r.key === capability.key);
       expect(row?.header).toBe(capability.label);
       expect(row?.cells, capability.label).toEqual(

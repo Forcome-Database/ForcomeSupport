@@ -19,7 +19,7 @@ export function ticketReportQuery(query: ReportQuery) {
 }
 
 /**
- * P17「售后成本按责任类型」（待办 25）：本月、随店铺。挂在售后这一组下：新建登记、编辑、设为已完成、取消后整组失效，成本卡随之更新
+ * P17「售后成本按责任类型」（待办 25）：本月、随店铺。挂在售后这一组下：编辑、补登、设为已完成、取消后整组失效，成本卡随之更新
  * （与 P13 合计同一个视图）；只给有财务权限的角色取
  */
 export function costReportQuery(query: Pick<ReportQuery, 'store'>) {
