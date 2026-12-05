@@ -221,6 +221,7 @@ PRD 里有两类「5 秒撤销」：
   - **先补之前没做完的业务日期**：每次运行开始先取回看窗口内状态不是 `done` 的业务日期（`running`、`failed`，或按周期该有却没有记录的），按日期先后续跑完，再做本期。回看窗口按任务定：`ai.pick_samples` 7 天、`ai.knowledge_weekly` 4 周、`aftersales.month_end_batches` 3 个月；按当前状态算、不分业务日期的（`ai.breaker_hourly`、`ai.release_check`、`ai.nightly_regression`、`knowledge.expiry_reminders`、`integration.purge_call_records`）不回看，下一次运行照当前状态算就补上了。过了回看窗口仍没做完的那一期写运维告警。
   - 长任务不放进一个事务，按自己的子项幂等续跑：回归按样例、清理按批、抽检按「意图 + 日期」、知识周任务按簇；批次另有「生产厂 + 月份」唯一约束。
 - SQL 里的时间一律用参数 `tx.now`（上表写作 `$now`），不用数据库的 `now()`，否则测试的手动时钟控制不了（1.5）。
+- 起点数值的校准（合并期待办 03，2026-12-05 本机开发库实测，细节见 ADR 0008「第 3 片落地」修订）：扫描的公共骨架（按判死取候选、逐条条件更新抢占并在同一事务排执行任务）每条约 23.5 ms，200 条约 4.6 秒、500 条约 11.7 秒，单轮在一分钟内，**每轮上限 200 / 500 定为终值**，每条业务处理的余量约 95 ms；接上业务后单轮逼近一分钟的，在各自待办下调。回看窗口（7 天、4 周、3 个月）与长任务的 `expireInSeconds`（2 小时、1 小时）、`heartbeatSeconds = 60` 所属任务本张还不存在，保留起点值，由各任务所在待办实测后回写本条。写法（`defineScan`、`definePeriodicJob`、`handleByBusinessDate`、`claimEach`、`lockForUpdate` 等）见 ADR 0008 同一修订。
 - 抢占后的实际执行（动作、发信）另排单张对象的执行任务（`singleton` 策略，`singletonKey` 为对象 id，1.2），失败按各自的重试规则。审批项的自动重试也是一条延后的 `approval.execute`（`startAfter` = 审批项的 `next_attempt_at`），不另设 `approval.retry_item`（第五轮，S-1、S-7）。
 - 到点后最多晚约 1 分钟开始（每分钟一轮）。系统替人做的还要核对邮箱已同步到参照时刻（3.5）：水位没到时主动触发一次增量同步，通常几秒内完成，同步完成事件或下一轮扫描即执行；邮箱同步不上时最多顺延 15 分钟，到了上限交给人（5.3）。旧稿只写「最多晚约 1 分钟」，没算邮箱同步（第四轮，N-M2）。界面倒计时到 0 后写「执行中」，执行完再刷新（6.3）。
 
@@ -349,7 +350,7 @@ PRD 里有两类「5 秒撤销」：
 **2.5 工单换代**
 
 - 迁移表换成 6.1 完整表（含补充说明 1–6 与 v2.50 新增的「抽检需更正」「已转销售」两条，以及 v2.57 补的「手动关闭」「撤销关闭」两行，第 2 片协调者定）。
-- 工单表加列（ADR 0006 三步迁移，第 2 片落成 0041–0043；0040 是第 19 张的 pgvector）：`owner_id` 负责人、`handoff_reason`、`handoff_note`、`priority`、`urgency` 与 `due_date`、`execution_failed`、`waiting_on` 与 `waiting_since`、`open_approval_id`、`has_open_aftersales`、`aftersales_reply_stage`、`ai_unprocessed`、`injection_suspected`（注入嫌疑，S-12）、`send_unknown_outbound_id`（发送结果不明的那封，M-05）、`status_change_due_at`（7 天自动关闭的到期时刻，部分索引 `status IN ('awaiting_customer', 'resolved')`）、`merged_into_id`（合并到，自引用外键）；`version` 第一期已有（旧稿写「加」不对）。来信 `ticket_message` 加分析结果列（见 3.6）与 `attached_at`（归入本工单的时刻，第一期的消息按 `created_at` 回填，M-2）。数据库约束：等客户或已解决 ⇔ 有 `status_change_due_at`；已合并 ⇔ 有 `merged_into_id`；等外部要有在等谁，`waiting_on` 与 `waiting_since` 同空同非空。
+- 工单表加列（ADR 0006 三步迁移，第 2 片落成 0042–0044；0040、0041 是第 19 张的 pgvector 与第 03 张的 periodic_run）：`owner_id` 负责人、`handoff_reason`、`handoff_note`、`priority`、`urgency` 与 `due_date`、`execution_failed`、`waiting_on` 与 `waiting_since`、`open_approval_id`、`has_open_aftersales`、`aftersales_reply_stage`、`ai_unprocessed`、`injection_suspected`（注入嫌疑，S-12）、`send_unknown_outbound_id`（发送结果不明的那封，M-05）、`status_change_due_at`（7 天自动关闭的到期时刻，部分索引 `status IN ('awaiting_customer', 'resolved')`）、`merged_into_id`（合并到，自引用外键）；`version` 第一期已有（旧稿写「加」不对）。来信 `ticket_message` 加分析结果列（见 3.6）与 `attached_at`（归入本工单的时刻，第一期的消息按 `created_at` 回填，M-2）。数据库约束：等客户或已解决 ⇔ 有 `status_change_due_at`；已合并 ⇔ 有 `merged_into_id`；等外部要有在等谁，`waiting_on` 与 `waiting_since` 同空同非空。
 - 转人工原因 `handoff_reason` 可空：等客户、等内部、等外部、已解决 · 坐席提交审批（I20）→ 转人工不是系统转出，原因为空，P17「拒绝与转人工原因」不计（第 2 片协调者定）。能撤销的操作（全部标记无需回复、标记解决、关闭工单）离开原状态时转人工原因与说明、等外部、AI 未处理留着，撤销回去原样有效（ADR 0008「修订（第 2 片落地）」）。
 - 删「待回复」状态与 14 天「未识别到回复」规则，改为 7 天自动关闭（R-TK-05）。起算点是进入等客户或已解决的时刻，不沿用第一期 `time-limits.ts` 从客户最后来信（`lastInboundAt`）起算的写法（S-04，协调者定；PRD R-TK-05 v2.52 已澄清）：这 7 天是留给客户回应我方回复的，按最后来信算，坐席回得晚就把客户的时间吃掉了；6.1「撤销标记解决 → 7 天自动关闭计时取消」也是按进入状态算。工单加 `status_change_due_at` 一列（第一期只有状态变更记录上的 `due_at`，旧稿写「沿用第一期」不对，第 2 片订正）：迁入这两个状态时写「进入时刻 + 7 天」，离开时清空，撤销标记解决随之清空；撤销回到等客户、已解决时恢复被撤销那次操作之前的到期时刻，不重新起算。进入时刻取业务时刻：识别到我方回复取那封回复的时间，其余取操作时刻（ADR 0008「修订（第 2 片落地）」）。迁移 0036 的检查约束去掉 `idle_14_days`。回复识别的乱序缓冲 `ticket.pending_reply`（回复先于来信入库时等 24 小时）与「待回复」状态无关，保留。
 - 「已合并」是终态（M-08）。第一期把「状态 ≠ 已关闭」当成「开着」，加了已合并之后一律改用 `isOpenStatus`：按订单归并（`merge.ts` 找开着的工单）、按身份归并（`ne(status, 'closed')`）、部分索引 `ticket_open_without_order_idx`、`ticket_open_last_inbound_idx`（迁移 0006、0027 建的，条件 `status <> 'closed'`，迁移里重建）。来信按订单或身份命中已合并的工单时改投它的合并目标（沿 `merged_into_id` 找到第一张没合并的，链超过 10 层记错误日志、当作没找到；目标已关闭时照 R-TK-01 的关闭规则重开或新建）。
@@ -372,7 +373,7 @@ PRD 里有两类「5 秒撤销」：
 | 状态变更事件 `idle_14_days` | `idle_7_days`，关闭原因 `customer_no_reply`，到期时刻 `due_at` 保留原值 |
 | 消息的 `attached_at`（新列） | 按 `created_at` 回填 |
 
-第 2 片落成迁移 0042（重跑无害），由 `ticket-states.int.test.ts`「第一期数据迁移映射」在迁移到 0039 的新库里写入第一期数据再迁移到底核对。
+第 2 片落成迁移 0043（重跑无害），由 `ticket-states.int.test.ts`「第一期数据迁移映射」在迁移到 0039 的新库里写入第一期数据再迁移到底核对。
 
 **2.6 通知与导航**
 
@@ -522,7 +523,7 @@ PRD 里有两类「5 秒撤销」：
 - **任务**：`ticket.time_limits`（1.4）；沿用 `ticket.attribute_reply`；来信归并沿用第一期 `ticket` 直接处理 `channel.inbound_received` 的写法（旧稿写的 `ticket.merge_inbound` 不存在，只出现在 `core/jobs.ts` 的注释里，S-22）。
 - **事件**：
   - 发出 `ticket.inbound_ready`（来信已归并到工单，新建、重开或追加；合并时为主工单发一条，带触发原因 `merged_inbound` 与 `trigger_ref`，3.6 合并第 3 条；`ai` 订阅启动流水线；回放期间不发）、`ticket.merged`（被并工单 id、主工单 id；`ai`、`aftersales` 订阅，见上，N-S13）、`ticket.inbound_appended`（已有工单上客户又来信；`ai` 订阅：草稿失效、排队取消；`approval` 订阅：一步确认待执行取消、绑定回复暂停）、`ticket.reply_sent`（带发信记录、草稿、审批单、自动发送记录的 id；`approval` 订阅执行「发出后 · 不需审批」组，`ai` 订阅写草稿处置）、`ticket.no_reply_marked`（标记无需回复，settle 时才发，1.3；`ai` 订阅：该来信的待审草稿转已失效）、`ticket.status_changed`（留痕迹的迁移在 settle 时发，1.3）、`ticket.sla_two_hours_left`（某封来信 SLA 剩 2 小时仍未回复；只说 SLA，不看草稿与审批——那是上层的数据，`ticket` 不能反查（S-08）；`ai` 订阅后自己判断要不要按 K24 模板兜底起草进展回复，R-SL-05，来源 `progress_fallback`）、`ticket.progress_template_changed`（K24 的进展回复模板保存了修改；`ai` 订阅后按 4.4 暂停第 13 行并跑回归）。
-  - 订阅 `channel.outbound_sent`、`channel.outbound_failed`、`channel.outbound_unknown`、`order.tracking_updated`。
+  - 订阅 `channel.outbound_sent`、`channel.outbound_failed`、`channel.outbound_unknown`、`channel.outbound_held`（未发出 · 客户又来信时通知发送人，见下「未发出 · 客户又来信」；合并期待办 03 补，与 `apps/server/test/jobs.test.ts` 的订阅清单一致）、`order.tracking_updated`；第一期的 `channel.inbound_received`、`channel.outbound_synced` 照搬成单订阅（1.2）。
 
 #### 3.7 `knowledge`
 

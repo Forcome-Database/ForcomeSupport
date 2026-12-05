@@ -10,7 +10,14 @@ import {
   type TicketWaitingOn,
 } from '@forcome/contracts';
 import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
-import { toMilliseconds, updateWithVersion, type Actor, type DbExecutor, type Tx } from '../core';
+import {
+  lockForUpdate,
+  toMilliseconds,
+  updateWithVersion,
+  type Actor,
+  type DbExecutor,
+  type Tx,
+} from '../core';
 import { ticketsChanged } from './changes';
 import {
   findTransition,
@@ -26,7 +33,7 @@ import { customerTriggerEvent, statusChange, ticket, ticketMessage } from './sch
  * 再在同一事务里写工单的状态与一条状态变更记录。别的代码不写 ticket.status：
  * - lint 只允许本文件引用状态变更记录表（eslint-boundaries.js）；
  * - 数据库在提交时检查工单状态等于它最近一条状态变更记录的目标状态（迁移 0007），绕过本文件直接改状态的写入会被拒绝。
- * applyTransition 自己按加锁顺序锁住工单（SELECT … FOR UPDATE）再迁移，从 ticket/index.ts 导出给上层模块，上层传自己的 tx。
+ * applyTransition 自己按加锁顺序锁住工单（core 的 lockForUpdate，工单在加锁链的最前面）再迁移，从 ticket/index.ts 导出给上层模块，上层传自己的 tx。
  * 随状态一起维护的列（待办 02，ADR 0008「修订（第 2 片落地）」）：
  * - 7 天自动关闭的到期时刻 status_change_due_at：迁入等客户、已解决时写「进入时刻 + 7 天」，离开时清空；撤销类迁移回到等客户、已解决时
  *   恢复被撤销那次操作之前的到期时刻（之前那次进入的时刻 + 7 天），不重新起算。进入时刻取业务时刻（ADR 0008「待办 17 落地」修订，
@@ -208,7 +215,7 @@ async function transitionTicket(
   { actor, cause = {}, expectedVersion }: TransitionOptions,
   strict: boolean,
 ): Promise<TicketRow | null> {
-  const [row] = await tx.db.select().from(ticket).where(eq(ticket.id, ticketId)).for('update');
+  const [row] = await lockForUpdate(tx, 'ticket', ticket, ticketId);
   if (!row) throw new Error(`工单 ${ticketId} 不在了`);
   const undoOf = UNDO_OF[event];
   let undone: { previous: TicketStatus | null; enteredAt: Date | null } | null = null;

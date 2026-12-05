@@ -14,7 +14,8 @@ import {
   type FakeGmail,
   type FakeMailInput,
 } from '../src/modules/integration';
-import { inboundReceivedJob } from '../src/modules/channel';
+import { inboundReceivedEvent } from '../src/modules/channel';
+import { onInboundReceived } from '../src/modules/ticket';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
 
@@ -269,17 +270,17 @@ describe('来信到工单', () => {
       letter({ from: customer, subject: 'Cable does not charge', at: '2026-09-03T10:04:00+08:00' }),
     );
     const report = await t.runJobs();
-    const merges = report.completed.filter((job) => job.name === inboundReceivedJob.name);
+    const merges = report.completed.filter((job) => job.name === onInboundReceived.name);
     expect(merges).toHaveLength(1);
     const [before] = await ticketsOf(agent, 'Ethan Brooks');
     const detailBefore = await ticketDetail(agent, before!.number);
 
     for (const job of merges) {
-      await t.enqueue(inboundReceivedJob, inboundReceivedJob.payload.parse(job.data));
+      await t.enqueue(onInboundReceived, inboundReceivedEvent.payload.parse(job.data));
     }
     const rerun = await t.runJobs();
 
-    expect(rerun.completed.map((job) => job.name)).toEqual([inboundReceivedJob.name]);
+    expect(rerun.completed.map((job) => job.name)).toEqual([onInboundReceived.name]);
     expect(await ticketsOf(agent, 'Ethan Brooks')).toEqual([before]);
     expect(await ticketDetail(agent, before!.number)).toEqual(detailBefore);
   });
@@ -313,7 +314,7 @@ describe('并发归并（规格「需要覆盖的场景·并发」）', () => {
       letter({ from: customer, subject: 'Re: Change my address', at: '2026-09-10T10:07:00+08:00' }),
     );
     const report = await t.runJobs({ concurrently: true });
-    expect(report.completed.filter((job) => job.name === inboundReceivedJob.name)).toHaveLength(2);
+    expect(report.completed.filter((job) => job.name === onInboundReceived.name)).toHaveLength(2);
 
     const tickets = await ticketsOf(agent, 'Priya Raman');
     expect(tickets).toHaveLength(1);

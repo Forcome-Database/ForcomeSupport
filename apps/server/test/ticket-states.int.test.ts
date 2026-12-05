@@ -23,7 +23,6 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createJobHandlers } from '../src/jobs';
 import { MIGRATIONS_FOLDER } from '../src/migrations';
-import { inboundReceivedJob } from '../src/modules/channel';
 import { handleJob, transaction, type Actor } from '../src/modules/core';
 import {
   amazonOrdersClient,
@@ -32,7 +31,8 @@ import {
   type FakeGmail,
   type FakeMailInput,
 } from '../src/modules/integration';
-import { applyTransition, ticketInboundReadyJob } from '../src/modules/ticket';
+import { onInboundReady } from '../src/modules/ai';
+import { applyTransition, onInboundReceived } from '../src/modules/ticket';
 import type { ApiClient } from './api-client';
 import { databaseUrl, TEST_ADMIN_URL } from './database-url';
 import { startTestHarness, type TestHarness } from './harness';
@@ -166,10 +166,10 @@ describe('新来信进分诊中（流水线没接上：不跑流水线桩，AC-T
   let agent: ApiClient;
 
   beforeAll(async () => {
-    // 掐掉流水线：ticket.inbound_ready 照常排，但没有处理者，工单停在分诊中
+    // 掐掉流水线：ticket.inbound_ready 照常发布、扇到 ai.on_inbound_ready，但没有处理者，工单停在分诊中
     t = await startTestHarness({
       jobHandlers: (deps) =>
-        createJobHandlers(deps).filter((h) => h.job.name !== ticketInboundReadyJob.name),
+        createJobHandlers(deps).filter((h) => h.job.name !== onInboundReady.name),
     });
     await t.loadFixtures();
     // 本文件测 Gmail 收信，用到示例的 amz-auto@forcome.com（示例里是 163 企业邮箱，待办 35）
@@ -201,7 +201,7 @@ describe('新来信进分诊中（流水线没接上：不跑流水线桩，AC-T
     ]);
     // 流水线的触发照常发出（第 13 张接手订阅）
     const { rows } = await t.runtime.db.execute<{ n: number }>(sql`
-      SELECT count(*)::int AS n FROM pgboss.job WHERE name = ${ticketInboundReadyJob.name}
+      SELECT count(*)::int AS n FROM pgboss.job WHERE name = ${onInboundReady.name}
         AND data->>'ticketId' = ${created.ticket.id}`);
     expect(rows[0]!.n).toBe(1);
 
@@ -518,8 +518,8 @@ describe('1.8「工单 · 等客户、已解决」：正常推进都不发生时
     t = await startTestHarness({
       jobHandlers: (deps) =>
         createJobHandlers(deps).map((handler) =>
-          handler.job.name === inboundReceivedJob.name
-            ? handleJob(inboundReceivedJob, async (payload, context) => {
+          handler.job.name === onInboundReceived.name
+            ? handleJob(onInboundReceived, async (payload, context) => {
                 if (mergeBroken) throw new Error('归并故障（测试注入）');
                 await handler.handle(payload, context);
               })
@@ -608,7 +608,7 @@ describe('1.8「工单 · 等客户、已解决」：正常推进都不发生时
       if (report.completed.length + report.failed.length === 0) break;
     }
     const { rows } = await t.runtime.db.execute<{ state: string; retry_count: number }>(sql`
-      SELECT state, retry_count FROM pgboss.job WHERE name = ${inboundReceivedJob.name}
+      SELECT state, retry_count FROM pgboss.job WHERE name = ${onInboundReceived.name}
        ORDER BY created_on DESC LIMIT 1`);
     expect(rows[0]).toEqual({ state: 'failed', retry_count: 5 });
 
@@ -705,7 +705,7 @@ describe('回放的落点（PRD 14、6.1 回放行；回放期间不跑流水线
 
   it('回放期间不发 ticket.inbound_ready（不跑流水线），回放落点里没有分诊中', async () => {
     const { rows } = await t.runtime.db.execute<{ n: number }>(sql`
-      SELECT count(*)::int AS n FROM pgboss.job WHERE name = ${ticketInboundReadyJob.name}`);
+      SELECT count(*)::int AS n FROM pgboss.job WHERE name = ${onInboundReady.name}`);
     expect(rows[0]!.n).toBe(0);
     const { rows: triage } = await t.runtime.db.execute<{ n: number }>(sql`
       SELECT count(*)::int AS n FROM ticket.status_change WHERE to_status = 'triage'`);
@@ -713,7 +713,7 @@ describe('回放的落点（PRD 14、6.1 回放行；回放期间不跑流水线
   });
 });
 
-describe('第一期数据迁移映射（迁移 0041–0043，验收附映射表）', () => {
+describe('第一期数据迁移映射（迁移 0042–0044，验收附映射表）', () => {
   const name = `ticket_states_migration_${Date.now().toString(36)}`;
   let pool: pg.Pool;
 

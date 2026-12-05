@@ -15,7 +15,7 @@ UPDATE "ticket"."ticket" SET "status_change_due_at" = now() + interval '7 days'
   WHERE "status" IN ('awaiting_customer', 'resolved') AND "status_change_due_at" IS NULL;--> statement-breakpoint
 -- 4. 消息的归入时刻：第一期已有的消息按入库时刻（created_at）回填
 UPDATE "ticket"."ticket_message" SET "attached_at" = "created_at" WHERE "attached_at" IS NULL;--> statement-breakpoint
--- 5. 当场核对守卫（0007 的延迟触发器）：drizzle 把待执行的迁移放在同一个事务里，改过工单的行留着待触发的检查时，0043 不能在工单表上
+-- 5. 当场核对守卫（0007 的延迟触发器）：drizzle 把待执行的迁移放在同一个事务里，改过工单的行留着待触发的检查时，0044 不能在工单表上
 --    建索引（cannot CREATE INDEX ... pending trigger events）。先当场核对清掉，再恢复延迟，后面的迁移照常在提交时核对。
 SET CONSTRAINTS "ticket"."ticket_status_matches_log" IMMEDIATE;--> statement-breakpoint
 SET CONSTRAINTS "ticket"."ticket_status_matches_log" DEFERRED;

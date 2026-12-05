@@ -306,8 +306,8 @@ describe('钉钉离职自动停用：售后单进入改派队列（AC-ST-05）�
 
     // 跨模块只经事件联动：org 停用后发「成员已停用」，aftersales 的处理器标待分配
     const names = report.completed.map((job) => job.name);
-    expect(names).toContain('org.member_disabled');
-    expect(names.indexOf('org.member_disabled')).toBeGreaterThan(
+    expect(names).toContain('aftersales.on_member_disabled');
+    expect(names.indexOf('aftersales.on_member_disabled')).toBeGreaterThan(
       names.indexOf('org.dingtalk_event'),
     );
 
@@ -347,7 +347,7 @@ describe('钉钉离职自动停用：售后单进入改派队列（AC-ST-05）�
     ]);
 
     // 任务重试或重复的事件：已标过的不再标、不重复通知
-    await t.enqueue((await import('../src/modules/org')).memberDisabledJob, {
+    await t.enqueue((await import('../src/modules/aftersales')).onMemberDisabled, {
       memberId: WANG,
       reason: 'dingtalk_left',
     });

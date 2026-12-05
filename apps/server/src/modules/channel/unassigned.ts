@@ -23,7 +23,7 @@ import {
   type Tx,
 } from '../core';
 import { notifyMembers } from '../org';
-import { inboundReceivedJob } from './events';
+import { inboundReceivedEvent } from './events';
 import {
   addressesInHeader,
   recipientsOf,
@@ -246,7 +246,7 @@ async function place(
     return;
   }
   // 自动归位的归并成工单后通知客服主管（ticket 的 mergeInbound）
-  await tx.enqueue(inboundReceivedJob, {
+  await tx.publish(inboundReceivedEvent, {
     messageId: row.id,
     ...(how.placedBy ? { autoPlaced: { address: how.placedBy } } : {}),
   });

@@ -33,7 +33,7 @@ import {
   type OrderStore,
 } from '../order';
 import { ticketsChanged } from './changes';
-import { ticketInboundReadyJob } from './events';
+import { ticketInboundReadyEvent } from './events';
 import { lockReplyLinks, retryWaitingReplies } from './replies';
 import { customer, customerIdentity, ticket, ticketMessage } from './schema';
 import { firstReplyAfter, inboundSlaColumns } from './sla';
@@ -424,7 +424,7 @@ export async function mergeInbound(
     await retryWaitingReplies(tx, mail);
     // 来信已归并到工单（新建、重开或追加）：ai 订阅启动流水线；回放期间不发，已被回复的晚到来信不用处理
     if (!tx.replay && !firstReplyAt) {
-      await tx.enqueue(ticketInboundReadyJob, { ticketId: merged.id, messageId });
+      await tx.publish(ticketInboundReadyEvent, { ticketId: merged.id, messageId });
     }
     if (autoPlaced) {
       const copy = unassignedNotificationCopy.placed;

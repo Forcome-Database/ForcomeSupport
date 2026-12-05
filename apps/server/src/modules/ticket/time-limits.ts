@@ -1,9 +1,8 @@
 import { autoClosesAfterIdle, ticketAutoCloseStatuses } from '@forcome/contracts';
 import { and, eq, gt, gte, inArray, isNotNull, lte, min } from 'drizzle-orm';
-import { z } from 'zod';
 import { listMergeableInboundIds, mailSyncedThrough } from '../channel';
 import {
-  defineJob,
+  defineScan,
   storeScopeCondition,
   SYSTEM_STORE_SCOPE,
   systemActor,
@@ -34,13 +33,8 @@ import { applyTransition } from './ticket-status';
  * 第一期不产生 SLA 提醒。一张工单一个事务，锁住后按当时的状态与最近来信再判断一次（并发的归并可能刚追加了来信）。
  */
 
-export const ticketTimeLimitsJob = defineJob(
-  'ticket.time_limits',
-  z.object({}),
-  // 同时最多一个排队、一个在跑；失败了下一分钟照常再扫
-  { policy: 'stately', retryLimit: 0 },
-  { cron: '* * * * *', tz: 'Asia/Shanghai', runAtStartup: true },
-);
+// 每分钟的扫描（规格 1.4）：同时最多一个排队、一个在跑；失败了下一分钟照常再扫
+export const ticketTimeLimitsJob = defineScan('ticket.time_limits', '* * * * *');
 
 type TicketRow = typeof ticket.$inferSelect;
 

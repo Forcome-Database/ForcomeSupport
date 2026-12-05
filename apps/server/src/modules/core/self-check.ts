@@ -14,7 +14,7 @@ import {
 } from './alerts';
 import type { AlertSettings, AppEnv } from './config';
 import type { DbExecutor } from './db';
-import { defineJob, type JobContext } from './jobs';
+import { DEAD_LETTER_QUEUE, defineJob, type JobContext } from './jobs';
 import { transaction, type Runtime } from './runtime';
 import {
   alertState,
@@ -163,7 +163,8 @@ interface QueueWaitRow extends Record<string, unknown> {
 
 /**
  * 任务队列积压（Q2 a）：已到点（start_after 不晚于此刻）、还没开始的任务最久等了 ALERT_QUEUE_WAIT_MINUTES 以上。
- * 任务表的时刻由 pg-boss 按数据库时间写，所以这里按数据库的 now() 算（不是运行时的时钟）
+ * 任务表的时刻由 pg-boss 按数据库时间写，所以这里按数据库的 now() 算（不是运行时的时钟）。
+ * 死信队列没有处理者、条目一直排着，不算积压，另由「死信」一项报
  */
 const queueBacklogProbe: SelfCheckProbe = {
   name: '任务队列积压',
@@ -173,6 +174,7 @@ const queueBacklogProbe: SelfCheckProbe = {
              floor(extract(epoch FROM now() - min(start_after)))::int AS oldest_seconds
         FROM pgboss.job
        WHERE state IN ('created', 'retry') AND start_after <= now() AND NOT blocked
+         AND name <> ${DEAD_LETTER_QUEUE}
        GROUP BY name
       HAVING min(start_after) <= now() - make_interval(secs => ${settings.queueWaitMs / 1000})
        ORDER BY name`);
@@ -211,6 +213,40 @@ const failedJobsProbe: SelfCheckProbe = {
       subject: `任务 ${row.name}`,
       problem: `近 ${window} 分钟有 ${row.failed} 个重试用完仍失败${row.last_error ? `：${clip(row.last_error)}` : ''}`,
     }));
+  },
+};
+
+interface DeadLetterRow extends Record<string, unknown> {
+  source_name: string | null;
+  letters: number;
+}
+
+/**
+ * 死信（规格 1.2 事件扇出，协调者 2026-12-05 答复第 4 条）：订阅队列重试用尽后进死信队列（DEAD_LETTER_QUEUE，保留 30 天），
+ * 有死信就报「死信 N 条」并列出来源队列；人查清后 redrive 回原队列或删掉，清空即恢复。
+ * 重试用尽当时另由「失败任务」一项报（那一项过了窗口就算恢复，这一项不清空一直在）
+ */
+const deadLetterProbe: SelfCheckProbe = {
+  name: '死信',
+  async check({ db }) {
+    const result = await db.execute<DeadLetterRow>(sql`
+      SELECT source_name, count(*)::int AS letters
+        FROM pgboss.job
+       WHERE name = ${DEAD_LETTER_QUEUE} AND state IN ('created', 'retry')
+       GROUP BY source_name
+       ORDER BY source_name`);
+    if (result.rows.length === 0) return [];
+    const total = result.rows.reduce((sum, row) => sum + row.letters, 0);
+    const sources = result.rows
+      .map((row) => `${row.source_name ?? '来源不明'} ${row.letters} 条`)
+      .join('、');
+    return [
+      {
+        key: 'dead_letters',
+        subject: '死信队列',
+        problem: `死信 ${total} 条（${clip(sources)}）`,
+      },
+    ];
   },
 };
 
@@ -402,6 +438,7 @@ const backupProbe: SelfCheckProbe = {
 export const coreSelfCheckProbes: readonly SelfCheckProbe[] = [
   queueBacklogProbe,
   failedJobsProbe,
+  deadLetterProbe,
   dingtalkQuotaProbe,
   exchangeRateProbe,
   backupProbe,

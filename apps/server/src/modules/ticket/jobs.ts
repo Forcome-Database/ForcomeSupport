@@ -1,10 +1,16 @@
-import { inboundReceivedJob, outboundSyncedJob } from '../channel';
-import { handleJob, type AnyJobHandler, type AppEnv } from '../core';
+import { inboundReceivedEvent, outboundSyncedEvent } from '../channel';
+import { handleJob, subscribe, type AnyJobHandler, type AppEnv } from '../core';
 import type { IntegrationClients, ReplayNoReplyMark } from '../integration';
 import { applyFixtureMark } from './fixture-marks';
 import { mergeInbound } from './merge';
 import { attributeReply, attributeReplyJob } from './replies';
 import { scanTimeLimits, ticketTimeLimitsJob } from './time-limits';
+
+/** 订阅 channel「来信已接收」：归并成工单（队列 ticket.on_inbound_received） */
+export const onInboundReceived = subscribe(inboundReceivedEvent, 'ticket');
+
+/** 订阅 channel「我方发信已同步」：回复识别（队列 ticket.on_outbound_synced） */
+export const onOutboundSynced = subscribe(outboundSyncedEvent, 'ticket');
 
 /**
  * ticket 的后台任务处理器（由 apps/server/src/jobs.ts 汇总）：
@@ -19,11 +25,11 @@ export function createTicketJobHandlers(deps: {
   fixtureMarks: readonly ReplayNoReplyMark[];
 }): AnyJobHandler[] {
   return [
-    handleJob(inboundReceivedJob, async (payload, context) => {
+    handleJob(onInboundReceived, async (payload, context) => {
       await mergeInbound(deps.clients, payload, context);
       await applyFixtureMark(deps.fixtureMarks, payload.messageId, context);
     }),
-    handleJob(outboundSyncedJob, (payload, context) => attributeReply(payload, context)),
+    handleJob(onOutboundSynced, (payload, context) => attributeReply(payload, context)),
     handleJob(attributeReplyJob, (payload, context) => attributeReply(payload, context, true)),
     handleJob(ticketTimeLimitsJob, async (_payload, { runtime, logger }) => {
       await scanTimeLimits(runtime, deps.appEnv, runtime.clock.now(), logger);

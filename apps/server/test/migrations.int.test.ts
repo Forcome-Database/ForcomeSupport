@@ -38,6 +38,8 @@ const TABLES_WITHOUT_UUID_ID = new Set([
   'core.exchange_rate_sync',
   // 自检正在告警的异常项按异常项的键唯一（待办 28），不是业务实体
   'core.alert',
+  // 周期任务的运行记录按（任务名，业务日期）唯一（合并期待办 03，规格 1.4），是幂等的登记，不是业务实体
+  'core.periodic_run',
 ]);
 const NUMERIC_COLUMNS_NOT_MONEY = new Set<string>([
   // 汇率 numeric(12,6)：1 USD = 汇率 原币（R-FL-06），不是金额

@@ -2,7 +2,7 @@ import { SYSTEM_ACTOR_NAME } from '@forcome/contracts';
 import { and, eq, isNotNull, isNull, lte, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { advisoryLock, recordAudit, systemActor, type DbExecutor, type Tx } from '../core';
 import type { DingtalkDepartment, DingtalkDirectory, DingtalkUser } from '../integration';
-import { memberDisabledJob } from './events';
+import { memberDisabledEvent } from './events';
 import { department, member } from './schema';
 import { closeMemberSessions, type MemberRow } from './session';
 import { memberAuditSnapshot } from './members';
@@ -280,7 +280,7 @@ async function leaveFromDirectory(tx: Tx, row: MemberRow): Promise<void> {
     before: memberAuditSnapshot(row),
     after: memberAuditSnapshot({ ...row, status: 'disabled' }),
   });
-  await tx.enqueue(memberDisabledJob, { memberId: row.id, reason: 'dingtalk_left' });
+  await tx.publish(memberDisabledEvent, { memberId: row.id, reason: 'dingtalk_left' });
 }
 
 /** 没被事件在快照之后更新过的行（对账用旧快照只改这些） */

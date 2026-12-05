@@ -1,6 +1,6 @@
-import { clearInboundMail, gmailSyncJob, imapSyncJob, inboundReceivedJob } from './modules/channel';
+import { clearInboundMail, gmailSyncJob, imapSyncJob } from './modules/channel';
 import { resetBusinessNumbers, transaction, type AppEnv, type Runtime } from './modules/core';
-import { clearTickets } from './modules/ticket';
+import { clearTickets, onInboundReceived } from './modules/ticket';
 
 /** 生产环境执行「重放来信」时的报错（入口、组合函数与测试共用） */
 export const RESET_INBOUND_REFUSED = '生产环境不能清空收信与工单';
@@ -27,7 +27,7 @@ export async function resetInboundData(
     throw new Error(RESET_INBOUND_REFUSED);
   }
   // 还没跑的同步与归并任务指向马上要清掉的邮件，先丢掉
-  for (const job of [gmailSyncJob, imapSyncJob, inboundReceivedJob]) {
+  for (const job of [gmailSyncJob, imapSyncJob, onInboundReceived]) {
     await runtime.boss.deleteAllJobs(job.name);
   }
   return transaction(runtime, async (tx) => {

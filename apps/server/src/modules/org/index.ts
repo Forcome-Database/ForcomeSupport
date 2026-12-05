@@ -39,7 +39,7 @@ export {
 } from './members';
 export { createNotificationRoutes, notifyMembers } from './notifications';
 export { createOrgRoutes } from './routes';
-export { memberDisabledJob } from './events';
+export { memberDisabledEvent } from './events';
 export { orgSelfCheckProbe } from './self-check';
 export { type MemberHandover, type TeamStoreChoices } from './team';
 export { createTeamRoutes } from './team-routes';

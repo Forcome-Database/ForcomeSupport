@@ -1,8 +1,10 @@
 import { getDemoFixture } from '@forcome/fixtures';
 import { fixtureSteps } from './fixture-steps';
+import { eventRegistry } from './jobs';
 import { listOrderStores } from './modules/channel';
 import {
   loadFixtures,
+  lockOrderViolationFor,
   startRuntime,
   type AppEnv,
   type FixtureLoadReport,
@@ -26,7 +28,13 @@ export async function seedDemoData(
   /** 主密钥（AppConfig.credentialMasterKey）：加密示例 163 企业邮箱的模拟授权码；没有时不存 */
   credentialMasterKey: Buffer | null,
 ): Promise<FixtureLoadReport> {
-  const { runtime, stop } = await startRuntime(databaseUrl, { role: 'api', logger, poolMax: 1 });
+  const { runtime, stop } = await startRuntime(databaseUrl, {
+    role: 'api',
+    logger,
+    events: eventRegistry,
+    lockOrderViolation: lockOrderViolationFor(appEnv),
+    poolMax: 1,
+  });
   try {
     const fixture = getDemoFixture();
     const report = await loadFixtures(runtime, { appEnv, fixture, steps: fixtureSteps });

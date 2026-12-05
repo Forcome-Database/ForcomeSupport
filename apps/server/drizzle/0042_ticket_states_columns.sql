@@ -1,6 +1,6 @@
 -- 待办 02 工单状态机换代（合并期规格 2.5、3.6；ADR 0006「加列分三步」的第一步）：工单加负责人、转人工原因与说明、优先级、紧急度与截止日期、
 -- 执行失败、等外部、挂着的审批单、售后两个标记、AI 未处理、注入嫌疑、发送结果不明的那封、7 天自动关闭的到期时刻、合并到；来信加分析结果、
--- 归档与归入时刻（可空，0042 回填第一期数据，0043 改必填、重建部分索引、加约束）。
+-- 归档与归入时刻（可空，0043 回填第一期数据，0044 改必填、重建部分索引、加约束）。
 ALTER TABLE "ticket"."ticket" ADD COLUMN "owner_id" uuid;--> statement-breakpoint
 ALTER TABLE "ticket"."ticket" ADD COLUMN "handoff_reason" text;--> statement-breakpoint
 ALTER TABLE "ticket"."ticket" ADD COLUMN "handoff_note" text;--> statement-breakpoint

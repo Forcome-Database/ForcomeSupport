@@ -3,10 +3,12 @@
 // 把处理器加到 createJobHandlers（worker 据此订阅，测试据此「跑完任务」）。两边必须一一对应，
 // test/jobs.test.ts 核对。处理器要用外部客户端时从 deps 取，测试里拿到的就是 Fake。
 // 常驻拉取（Gmail 推送等）加到 createFeeds：worker 为每个起一个循环，测试的「跑完任务」每轮先拉一次。
+// 领域事件的订阅登记在 eventRegistry（规格 1.2 事件扇出）：各入口把它交给 startRuntime，tx.publish 按它对每个订阅队列各插一条；
+// 订阅队列本身也是任务定义，并入 jobDefinitions。test/jobs.test.ts 把它与规格的「事件 → 订阅方」清单逐项比对。
 import { getDemoFixture } from '@forcome/fixtures';
 import type { ServerDeps } from './deps';
-import { createAftersalesJobHandlers } from './modules/aftersales';
-import { createPipelineStubHandlers } from './modules/ai';
+import { createAftersalesJobHandlers, onMemberDisabled } from './modules/aftersales';
+import { createPipelineStubHandlers, onInboundReady } from './modules/ai';
 import {
   channelSelfCheckProbe,
   createChannelFeeds,
@@ -16,9 +18,7 @@ import {
   gmailSyncJob,
   imapPollJob,
   imapSyncJob,
-  inboundReceivedJob,
   listOrderStores,
-  outboundSyncedJob,
   placeUnassignedJob,
   reportAcceptanceJob,
   storeChangedJob,
@@ -26,7 +26,9 @@ import {
 } from './modules/channel';
 import {
   createCoreJobHandlers,
+  createEventRegistry,
   DEFAULT_ALERT_SETTINGS,
+  periodicRunProbe,
   selfCheckJob,
   sendWorkNotificationsJob,
   syncExchangeRatesJob,
@@ -46,7 +48,6 @@ import {
   createOrgJobHandlers,
   dingtalkEventJob,
   dingtalkReconcileJob,
-  memberDisabledJob,
   orgSelfCheckProbe,
 } from './modules/org';
 import {
@@ -66,17 +67,32 @@ import {
   applyFixtureMark,
   attributeReplyJob,
   createTicketJobHandlers,
-  ticketInboundReadyJob,
+  onInboundReceived,
+  onOutboundSynced,
   ticketTimeLimitsJob,
 } from './modules/ticket';
 
+/**
+ * 「事件 → 订阅队列」注册表（组装根）：每个订阅方各一个队列（订阅模块.on_事件），各自重试、各自进死信。
+ * 后续待办接上新的订阅时加在这里，并把 test/jobs.test.ts 的「还没接上」名单划掉对应一行
+ */
+export const eventRegistry = createEventRegistry([
+  // channel「来信已接收」→ 归并成工单；「我方发信已同步」→ 回复识别
+  onInboundReceived,
+  onOutboundSynced,
+  // org「成员已停用」→ 售后单进入改派队列（待办 23）
+  onMemberDisabled,
+  // ticket「来信已归并到工单」→ 流水线（待办 02 是流水线桩；第 13 张换成真正的流水线）
+  onInboundReady,
+]);
+
 export const jobDefinitions: readonly AnyJobDefinition[] = [
+  ...eventRegistry.subscriptions,
   syncExchangeRatesJob,
   sendWorkNotificationsJob,
   selfCheckJob,
   dingtalkReconcileJob,
   dingtalkEventJob,
-  memberDisabledJob,
   storeChangedJob,
   placeUnassignedJob,
   reportAcceptanceJob,
@@ -85,11 +101,8 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   gmailRenewWatchJob,
   imapSyncJob,
   imapPollJob,
-  inboundReceivedJob,
-  outboundSyncedJob,
   attributeReplyJob,
   ticketTimeLimitsJob,
-  ticketInboundReadyJob,
   shopifyPollJob,
   shopifySyncJob,
   amazonPollJob,
@@ -116,6 +129,8 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
           ...createOrderSelfCheckProbes({ storeNames: storeNamesById }),
           orgSelfCheckProbe,
           integrationSelfCheckProbe,
+          // 按业务日期幂等的周期任务：窗口内失败的期、过了回看窗口仍没做完的期（规格 1.4、1.8）
+          periodicRunProbe(jobDefinitions),
         ],
         appEnv: deps.config.appEnv,
         settings: deps.config.alerts ?? DEFAULT_ALERT_SETTINGS,
@@ -150,7 +165,7 @@ export function createFeeds(deps: ServerDeps): readonly Feed[] {
  * 识别。其余队列（订单同步、钉钉、汇率等）留给 worker，回放不碰
  */
 export const mailReplayPipelineJobs: readonly string[] = [
-  inboundReceivedJob.name,
-  outboundSyncedJob.name,
+  onInboundReceived.name,
+  onOutboundSynced.name,
   attributeReplyJob.name,
 ];
