@@ -208,6 +208,7 @@
   --text-12: 12px;
   --text-13: 13px;
   --text-14: 14px;
+  --text-15: 15px; /* 只用于手机端 44px 的可点控件（DesignSystem 手机端：按钮高 44、字号 15；公网入口，待办 36） */
   --text-16: 16px;
   --text-20: 20px;
   --text-24: 24px;

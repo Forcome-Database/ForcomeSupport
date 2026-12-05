@@ -6,7 +6,7 @@
   "description": "前端：Vite + React 单页应用（ADR 0007）",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build -c vite.portal.config.ts",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test:e2e": "playwright test"

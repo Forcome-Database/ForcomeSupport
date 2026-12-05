@@ -9,7 +9,8 @@ import { cn } from '@/lib/utils';
  * variant 对应原型 btn() 的 primary → default、secondary → outline、ghost、link、danger → destructive、
  * danger_outline → destructive-outline（G7「覆盖保存」、G8「放弃修改」）；原型的文字链接 link()（12 / 500 主色、悬停下划线，
  * 如店铺表行尾「编辑」、浮层里的「立即重试」）用 variant="text-link" 配 size="text"；
- * size：sm 28 / default 32 / lg 36，字号 12 / 13 / 14；icon 为 32 见方的图标按钮；圆角 8；焦点环 ring-2 + offset-2；
+ * size：sm 28 / default 32 / lg 36，字号 12 / 13 / 14；icon 为 32 见方的图标按钮；touch 为手机端（公网入口）的 44 / 15
+ * （DesignSystem「手机端可点控件不小于 44px：按钮高 44px、字号 15px」，原型 mbtn）；圆角 8；焦点环 ring-2 + offset-2；
  * 禁用时浅灰底、占位色字（必须另给悬停说明原因，原型 btn(reason=)）；
  * 处理中（loading）时前面的图标换成转圈、透明度 0.85，并且不再响应点击，防止重复提交（设计规范第 4 节）。
  * 警示、浅色强调等变体第一次用到的待办按原型补上，不留未核对过的默认样式。
@@ -44,6 +45,8 @@ const buttonVariants = cva(
         text: 'h-auto px-0 text-12',
         /** 图标按钮（原型 icon_btn）：32 见方、图标 16，配 ghost 用于顶栏 */
         icon: "size-8 p-0 [&_svg:not([class*='size-'])]:size-4",
+        /** 手机端（原型 mbtn）：高 44、字号 15、左右 16、图标 16 */
+        touch: "h-11 px-4 text-15 [&_svg:not([class*='size-'])]:size-4",
       },
     },
     defaultVariants: {
