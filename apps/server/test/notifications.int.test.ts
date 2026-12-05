@@ -14,7 +14,7 @@ import { z } from 'zod';
 import type { ServerDeps } from '../src/deps';
 import { createJobHandlers } from '../src/jobs';
 import { defineJob, handleJob, sendNotification, transaction } from '../src/modules/core';
-import { notifyMembers, type AccessVariables } from '../src/modules/org';
+import { notifyByRule, type AccessVariables } from '../src/modules/org';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
 
@@ -22,7 +22,7 @@ import { startTestHarness, type TestHarness } from './harness';
  * 站内通知（待办 31；PRD 11.1 Notification、11.4、G10）：core 的写入（接收人、类型、关联对象、内容、时间）与
  * org 按 11.4 取接收人，经接口按接收人查询、标记已读与全部已读。
  * 第一期的业务调用方（渠道连接 09/11/12、钉钉同步 05、未归属来信 15、改派队列 23）都还没有：按 11.4 发通知经开发登录环境的
- * 示例通知接口（POST /api/dev/notifications，与业务调用方同一个 org 的 notifyMembers）；显式给接收人的写入接口本身与流水线任务
+ * 示例通知接口（POST /api/dev/notifications，与业务调用方同一个 org 的 notifyByRule）；显式给接收人的写入接口本身与流水线任务
  * 用测试里的示范接口与示范任务当第一个使用者（ADR 0005「待办 04 落地」的示范接口写法）；回放模式按待办 26 的跑法——流水线的任务
  * 在回放的运行时里跑。
  */
@@ -39,17 +39,27 @@ const GMAIL_DOWN: NotificationContent = {
   object: { type: 'channel', id: 'gmail', label: 'P18 · Gmail' },
 };
 
-/** 写入接口本身：显式给出接收人（第二期按对象定接收人的通知直接调 core 的 sendNotification） */
+/** 投递接口本身：显式给出接收人（core 的 sendNotification；选人在 org 的 notifyByRule，notify-by-rule.int.test.ts） */
 function demoRoutes({ runtime }: ServerDeps) {
   const routes = new OpenAPIHono<{ Variables: AccessVariables }>();
   routes.post('/api/test/notify-members', async (c) => {
-    const { recipientIds, ...content } = notificationContentSchema
+    const { recipientIds, type, ...payload } = notificationContentSchema
       .extend({ recipientIds: z.array(z.string()) })
       .parse(await c.req.json());
-    const recipients = await transaction(runtime, (tx) =>
-      sendNotification(tx, { ...content, recipientIds }),
+    const delivered = await transaction(runtime, (tx) =>
+      sendNotification(tx, {
+        type,
+        recipients: recipientIds.map((memberId) => ({
+          memberId,
+          reason: 'role' as const,
+          dingtalkUserId: null,
+          opensObject: true,
+        })),
+        channels: { inApp: true, dingtalk: false },
+        payload,
+      }),
     );
-    return c.json({ recipients });
+    return c.json({ recipients: delivered.map((d) => d.memberId) });
   });
   return routes;
 }
@@ -58,12 +68,16 @@ function demoRoutes({ runtime }: ServerDeps) {
 const demoInboundJob = defineJob('channel.demo_unassigned_mail', z.object({ sender: z.string() }));
 const demoInboundHandler = handleJob(demoInboundJob, async ({ sender }, { runtime }) => {
   await transaction(runtime, (tx) =>
-    notifyMembers(tx, {
-      type: 'unassigned_mail',
-      title: '未归属店铺来信',
-      body: `${sender} · amz-ca2@forcome.com 未登记`,
-      object: { type: 'message', id: sender, label: 'P04 · 未归属店铺' },
-    }),
+    notifyByRule(
+      tx,
+      'unassigned_mail',
+      {},
+      {
+        title: '未归属店铺来信',
+        body: `${sender} · amz-ca2@forcome.com 未登记`,
+        object: { type: 'message', id: sender, label: 'P04 · 未归属店铺' },
+      },
+    ),
   );
 });
 
@@ -80,7 +94,7 @@ afterAll(async () => {
   await t.close();
 });
 
-/** 按 11.4 发一条（示例通知接口，与业务调用方同一个 notifyMembers），返回发给了谁（成员 ID）；at 为示例通知的时刻 */
+/** 按 11.4 发一条（示例通知接口，与业务调用方同一个 notifyByRule），返回发给了谁（成员 ID）；at 为示例通知的时刻 */
 async function notify(content: NotificationContent & { at?: string }): Promise<string[]> {
   const res = await t.api.post('/api/dev/notifications', content);
   expect(res.status).toBe(200);

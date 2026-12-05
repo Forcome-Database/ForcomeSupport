@@ -18,6 +18,7 @@ import { storeOptionsQuery } from '@/lib/channel';
 import { useCurrentMember } from '@/lib/current-member';
 import { pages } from '@/lib/pages';
 import { ticketListQuery, useServerNow } from '@/lib/tickets';
+import { effectiveStore, storeFilterOptions, useTopbarScope } from '@/lib/topbar-store';
 import { EMPTY, FILTERS, LIVE_NOTE, PAGE_DESCRIPTION, PAGE_TITLE, PAGER } from './p04-copy';
 import { drillCountWords, drillNoteWords, filterSummary } from './p04-words';
 import { TicketFilterBar } from './tickets-filters';
@@ -109,8 +110,19 @@ function Pager({ data, onPage }: { data: TicketList; onPage: (page: number) => v
   );
 }
 
-function TicketList({ search, entry }: { search: TicketsSearch; entry: ReactNode }) {
+/** 「搜索：〈词〉」芯片上写的：搜索词、订单号，或按客户过滤时该客户的邮箱（接口返回）；没有搜索条件为 null */
+function searchWordsOf(search: TicketsSearch, data: TicketList | null): string | null {
+  if (search.q) return search.q;
+  if (search.order) return search.order;
+  if (search.customer) return data?.customer?.address || data?.customer?.name || '';
+  return null;
+}
+
+function TicketList({ search: urlSearch, entry }: { search: TicketsSearch; entry: ReactNode }) {
   const navigate = useNavigate();
+  // 店铺筛选跟随顶栏店铺范围（R-ST-06）：顶栏选了店铺时只能是它，选项也只剩它
+  const { store: topbarStore } = useTopbarScope();
+  const search = { ...urlSearch, store: effectiveStore(urlSearch.store, topbarStore) };
   const query = ticketQueryOf(search);
   const list = useQuery({ ...ticketListQuery(query), placeholderData: keepPreviousData });
   const stores = useQuery(storeOptionsQuery);
@@ -118,17 +130,27 @@ function TicketList({ search, entry }: { search: TicketsSearch; entry: ReactNode
   const now = useServerNow(data?.now ?? null);
   const today = businessDate(now);
   const drill = ticketDrillOf(query);
-  const clearable = !isDefaultSearch(search);
+  // 顶栏选了店铺时店铺筛选跟着它，不算偏离默认
+  const clearable = !isDefaultSearch({ ...search, store: topbarStore ? undefined : search.store });
   const empty = data !== null && data.tickets.length === 0;
   // 列表为空时「清除筛选后查看全部 N 张」：N 是清除后（默认的近 30 天、其余不选）会列出的张数
   const fallback = useQuery({
-    ...ticketListQuery(ticketQueryOf(clearedSearch(search))),
+    ...ticketListQuery(ticketQueryOf({ ...clearedSearch(search), store: topbarStore })),
     enabled: clearable && empty,
   });
-  const storeOptions = (stores.data ?? []).map((store) => ({ value: store.id, label: store.name }));
+  const allStoreOptions = (stores.data ?? []).map((store) => ({
+    value: store.id,
+    label: store.name,
+  }));
+  const storeOptions = storeFilterOptions(allStoreOptions, topbarStore);
   const sort = currentSort(search);
 
-  const go = (next: TicketsSearch) => void navigate({ to: pages.tickets.path, search: next });
+  // 顶栏选了店铺时店铺筛选就是它，不写进地址栏
+  const go = (next: TicketsSearch) =>
+    void navigate({
+      to: pages.tickets.path,
+      search: topbarStore ? { ...next, store: undefined } : next,
+    });
   const clear = () => go(clearedSearch(search));
 
   // 地址栏的页码超出了（筛选后少了、数据变了）：回到最后一页
@@ -137,16 +159,17 @@ function TicketList({ search, entry }: { search: TicketsSearch; entry: ReactNode
     if (pageCount !== null && (search.page ?? 1) > pageCount) {
       void navigate({
         to: pages.tickets.path,
-        search: { ...search, page: pageCount > 1 ? pageCount : undefined },
+        search: { ...urlSearch, page: pageCount > 1 ? pageCount : undefined },
         replace: true,
       });
     }
-  }, [navigate, pageCount, search]);
+  }, [navigate, pageCount, search.page, urlSearch]);
 
   return (
     <>
       <TicketFilterBar
         search={search}
+        searchWords={searchWordsOf(search, data)}
         inbound={data?.inbound ?? null}
         drill={drill}
         today={today}

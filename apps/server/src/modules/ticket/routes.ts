@@ -1,5 +1,6 @@
 import {
   apiErrorSchema,
+  outOfScopeErrorSchema,
   ticketDetailSchema,
   ticketListQuerySchema,
   ticketListSchema,
@@ -7,8 +8,8 @@ import {
 } from '@forcome/contracts';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
-import { storeAccessTarget } from '../channel';
-import type { AppEnv, Runtime } from '../core';
+import { storeAccessTarget, storeNamesById } from '../channel';
+import { AccessDeniedError, type AppEnv, type Runtime } from '../core';
 import { requireCapability, requireSession, type Access, type AccessVariables } from '../org';
 import { ticketDetail } from './detail';
 import { markNoReply, NoReplyRefusedError, undoNoReply } from './no-reply';
@@ -20,10 +21,6 @@ const json = <T extends z.ZodType>(schema: T, description: string) => ({
 });
 
 const unauthenticated = json(apiErrorSchema, '未登录或会话已失效');
-const forbidden = json(
-  apiErrorSchema,
-  '没有「查看工单」能力（PRD 10.1：坐席、客服主管、售后负责人、知识库负责人只读），或工单不在店铺范围内（E-24，记审计）',
-);
 const notFound = json(apiErrorSchema, '没有这张工单，或工单里没有这封来信');
 
 const listRoute = createRoute({
@@ -51,7 +48,10 @@ const detailRoute = createRoute({
   responses: {
     200: json(ticketDetailSchema, '工单详情'),
     401: unauthenticated,
-    403: forbidden,
+    403: json(
+      outOfScopeErrorSchema.partial({ store: true }),
+      '没有「查看工单」能力（PRD 10.1：坐席、客服主管、售后负责人、知识库负责人只读）；或工单不在店铺范围内（E-24，记审计），这时另带工单所属店铺的名字（G7 数据范围横幅），不带工单内容',
+    ),
     404: json(apiErrorSchema, '没有这张工单'),
   },
 });
@@ -114,22 +114,46 @@ export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
     routes.use(path, requireCapability('ticket.mark_no_reply'));
   }
 
-  /** 按工单号取工单；范围外的记越权审计并 403（findOwned），没有为 null */
-  function findOwnedTicket(access: Access, number: string) {
+  /**
+   * 按工单号取工单；范围外的记越权审计并 403（findOwned），没有为 null。onStore 拿到工单的店铺（取出就给，不论在不在范围内）
+   */
+  function findOwnedTicket(
+    access: Access,
+    number: string,
+    onStore: (storeId: string) => void = () => {},
+  ) {
     return access.findOwned(
       (scope) => findTicketByNumber(runtime.db, scope, number),
-      (row) => ({
-        storeIds: [row.storeId],
-        objectType: 'ticket',
-        objectId: row.id,
-        objectLabel: row.number,
-      }),
+      (row) => {
+        onStore(row.storeId);
+        return {
+          storeIds: [row.storeId],
+          objectType: 'ticket',
+          objectId: row.id,
+          objectLabel: row.number,
+        };
+      },
     );
   }
 
+  /**
+   * 工单详情。范围外的工单（合并期待办 05，协调者定）照常记越权审计并 403，另带工单所属店铺的名字，界面出 G7 数据范围横幅
+   * 「工单属于店铺 ……」；不带工单的任何内容
+   */
   async function detailResponse(c: Context<{ Variables: AccessVariables }>, number: string) {
     const access = c.get('access');
-    const found = await findOwnedTicket(access, number);
+    let storeId: string | null = null;
+    let found: Awaited<ReturnType<typeof findOwnedTicket>>;
+    try {
+      found = await findOwnedTicket(access, number, (id) => (storeId = id));
+    } catch (error) {
+      if (!(error instanceof AccessDeniedError) || storeId === null) throw error;
+      const names = await storeNamesById(runtime.db, [storeId]);
+      return c.json(
+        { error: 'forbidden', message: error.message, store: { name: names.get(storeId) ?? '' } },
+        403,
+      );
+    }
     if (!found) return c.json({ error: 'not_found', message: '没有这张工单' }, 404);
     return c.json(await ticketDetail(runtime.db, access.stores, found, runtime.clock.now()), 200);
   }

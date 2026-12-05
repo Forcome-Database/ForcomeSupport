@@ -115,13 +115,14 @@ export function resetCacheForMember(queryClient: QueryClient, member: CurrentMem
 
 /**
  * 没登录时去哪里：开启了开发登录（非生产环境）去开发登录页；否则去钉钉扫码登录页（G11），会话是 7 天未操作过期的
- * 先显示 G12「已退出登录」（expired）
+ * 先显示 G12「已退出登录」（expired）。在钉钉里打开的（inDingtalk）去登录页免登，开了开发登录也一样（待办 05）
  */
 export function signedOutTarget(
   devLogin: boolean,
   expired: boolean,
+  inDingtalk = false,
 ): { to: '/dev-login' } | { to: '/login'; search: { expired?: true } } {
-  if (devLogin) return { to: '/dev-login' };
+  if (devLogin && !inDingtalk) return { to: '/dev-login' };
   return { to: '/login', search: expired ? { expired: true } : {} };
 }
 

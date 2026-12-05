@@ -15,6 +15,44 @@ const MEMBER_STORE_SCOPE_ONLY_IN_ORG = {
 };
 const moduleNamed = (name) => ({ type: 'module', captured: { name } });
 
+/**
+ * 模块依赖方向（合并期规格 1.1，ADR 0005 修订）：自上而下分层，上层可以经下层的 index.ts 调用它；
+ * 反方向与同层互调一律报错——下层要让上层知道的发领域事件，或在本模块 index.ts 定义端口、由组装根注入上层实现。
+ * core 与 integration 在最底层，沿用下方各自的规则（core 不依赖任何模块，integration 只依赖 core）。
+ * report 不在分层里：它只读各模块的表、可以调用任何模块，别的模块都不能依赖它（否则成环）。
+ * 新加模块要先在这里定层次（apps/server/test/module-boundaries.test.ts 会检查）。
+ */
+export const MODULE_LAYERS = [
+  ['ai'],
+  ['approval'],
+  ['aftersales'],
+  ['ticket'],
+  ['channel'],
+  ['order', 'factory', 'knowledge'],
+  ['org'],
+  ['core', 'integration'],
+];
+
+/** 每个业务模块（不含最底层）不能调用的模块：同层其他模块与所有上层模块 */
+const directionPolicies = MODULE_LAYERS.slice(0, -1).flatMap((layer, i) =>
+  layer.flatMap((name) => {
+    const notBelow = MODULE_LAYERS.slice(0, i + 1)
+      .flat()
+      .filter((n) => n !== name);
+    if (notBelow.length === 0) return [];
+    // micromatch 只展开两项以上的花括号
+    const pattern = notBelow.length === 1 ? notBelow[0] : `{${notBelow.join(',')}}`;
+    return [
+      {
+        from: { element: moduleNamed(name) },
+        disallow: { to: { element: { type: 'module', captured: { name: pattern } } } },
+        message:
+          '模块依赖方向（ADR 0005）：{{ from.element.captured.name }} 在 {{ to.element.captured.name }} 的下层或同层，不能调用它；要让上层知道的发领域事件，或在本模块 index.ts 定义端口由组装根注入',
+      },
+    ];
+  }),
+);
+
 /** @type {import('eslint').Linter.Config[]} */
 export const boundariesConfig = [
   {
@@ -61,6 +99,12 @@ export const boundariesConfig = [
               // report 用只读角色直读各模块的表（ADR 0005、0006）
               from: { element: moduleNamed('report') },
               allow: { to: { element: { type: 'module', fileInternalPath: 'schema.ts' } } },
+            },
+            ...directionPolicies,
+            {
+              from: { element: MODULE },
+              disallow: { to: { element: moduleNamed('report') } },
+              message: '模块依赖方向（ADR 0005）：report 只读各模块的表，别的模块不能依赖它',
             },
             {
               from: { element: moduleNamed('core') },

@@ -27,7 +27,7 @@ import {
   listAftersalesOwners,
   lockMembersForShare,
   memberNamesById,
-  notifyMembers,
+  notifyByRule,
   type Access,
   type MemberHandover,
 } from '../org';
@@ -170,7 +170,7 @@ export const aftersalesHandover: MemberHandover = {
 /**
  * 「成员已停用」→ 改派队列（AC-ST-05）：钉钉离职停用的，他负责、还没改派的进行中售后单标为「待分配」（记进入队列的时刻，不改状态，
  * 负责人仍是他），每张记审计「进入改派队列」（操作人「系统」）；按店铺各发一条站内通知给店铺范围包含该店铺的在职客服主管
- * （11.4，notifyMembers）。已标过的不再标（任务重试不重复通知）。他之后又回到通讯录也照标：恢复在职时角色已清空，不再能负责售后单。
+ * （11.4，notifyByRule）。已标过的不再标（任务重试不重复通知）。他之后又回到通讯录也照标：恢复在职时角色已清空，不再能负责售后单。
  * 管理员停用的不进队列：停用时已锁住成员行、在同一事务里改派了全部进行中单，登记与改派给他也被串行挡住（协调者 2026-10-14 决定 R2）
  */
 export async function queueOwnedCases(
@@ -223,13 +223,16 @@ export async function queueOwnedCases(
     }
     const copy = reassignQueueNotificationCopy;
     for (const [storeId, count] of perStore) {
-      await notifyMembers(tx, {
-        type: 'reassign_queue',
-        title: copy.title,
-        body: copy.body(name, stores.get(storeId) ?? '', count),
-        object: { type: 'member', id: memberId, label: copy.label },
-        storeId,
-      });
+      await notifyByRule(
+        tx,
+        'reassign_queue',
+        { storeId },
+        {
+          title: copy.title,
+          body: copy.body(name, stores.get(storeId) ?? '', count),
+          object: { type: 'member', id: memberId, label: copy.label },
+        },
+      );
     }
     return rows.length;
   });

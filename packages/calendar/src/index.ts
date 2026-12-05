@@ -7,3 +7,10 @@ export {
   startOfBusinessDate,
 } from './business-date';
 export { addDays, isWeekday } from './calendar-date';
+export {
+  addWorkingDays,
+  addWorkingHours,
+  DEFAULT_WORK_CALENDAR,
+  workingHoursBetween,
+  type WorkCalendar,
+} from './work-calendar';

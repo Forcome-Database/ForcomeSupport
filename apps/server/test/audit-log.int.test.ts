@@ -520,6 +520,7 @@ describe('P27 只看自己的角色的两个边界（10.2）', () => {
           name: '钱涛',
           roles: ['aftersales_owner'],
           ip: '10.20.2.40',
+          source: 'intranet',
         },
         {
           action: 'aftersales.complete',

@@ -1,6 +1,11 @@
+import { NOTIFICATION_PANEL_OPEN_PATH } from '@forcome/contracts';
 import type { DemoFixture } from '@forcome/fixtures';
 import { z } from 'zod';
-import type { DingtalkCredentials } from '../core';
+import {
+  WORK_NOTIFICATION_COPY,
+  type DingtalkCredentials,
+  type WorkNotificationCard,
+} from '../core';
 import { defineClient, type FakeClient } from './definition';
 import { fixtureDirectory } from './dingtalk-replay';
 import { createDingtalkStream, type DingtalkStream } from './dingtalk-stream';
@@ -11,11 +16,12 @@ import { createHttpClient, type HttpClient } from './http';
 /*
  * 钉钉企业内部应用（规格 org「钉钉 Stream 通讯录事件 + 每小时全量对账」「钉钉扫码登录」、core「钉钉工作通知」，
  * PRD D-16、11.4，待办 05）。全局客户端，按 CLIENT_MODE_DINGTALK 选择：开发与测试默认 Fake，生产默认真实接口。
- * 一个接口覆盖四件事：
+ * 一个接口覆盖五件事：
  * - 通讯录：全量读取（每小时对账）、按 ID 取一个成员或部门（处理变更事件时）；
  * - 通讯录变更事件：Stream 长连接推来，worker 的常驻拉取取走、转成后台任务后确认（同 Gmail 推送）；
  * - 扫码登录：用浏览器带回的授权码换出扫码人（unionid 与本组织的用户 ID，已离职的没有用户 ID）；
- * - 工作通知：发一条文本给几个人。
+ * - 钉钉内免登（G11，合并期待办 05）：在钉钉里打开主应用时，前端 dd.requestAuthCode 取的免登码换出是谁；
+ * - 工作通知：发一张卡片给几个人（合并期待办 05 从文本升级，PRD 11.4、D-29 ③），「打开」包成钉钉的打开链接。
  * 真实现经出站 HTTP 客户端工厂（境内域名按 NO_PROXY 直连，ADR 0003）；接口细节见各函数的注释，真实环境验收见待办 29。
  */
 
@@ -93,10 +99,23 @@ export interface DingtalkClient {
    * 授权码无效、过期或已用过抛 DingtalkAuthCodeError
    */
   identifyByAuthCode(authCode: string): Promise<DingtalkLoginIdentity>;
-  /** 发一条文本工作通知给几个人（每次最多 100 人），返回钉钉的任务 ID */
+  /**
+   * 钉钉内免登（G11）要的参数：前端 dd.requestAuthCode({ corpId, clientId }) 用。真实接口没配 CorpId 时为 null
+   * （主应用在钉钉里打开仍出扫码登录）；Fake 给固定的示意值
+   */
+  readonly inAppLogin: DingtalkInAppLogin | null;
+  /**
+   * 钉钉内免登：免登码换出是谁（5 分钟内有效、只能用一次）。免登码无效抛 DingtalkAuthCodeError；
+   * 能在钉钉里打开本应用的都是本组织在职的人，用户 ID 总有
+   */
+  identifyByInAppCode(code: string): Promise<DingtalkLoginIdentity>;
+  /**
+   * 发一张工作通知卡片给几个人（每次最多 100 人），返回钉钉的任务 ID。有「打开」时是整体跳转的 action_card，
+   * 没有时是 markdown 消息；「打开」的落点包成钉钉的打开链接（dingtalkOpenLink）
+   */
   sendWorkNotification(input: {
     readonly userIds: readonly string[];
-    readonly text: string;
+    readonly card: WorkNotificationCard;
   }): Promise<{ taskId: string }>;
   /** 取 Stream 推来的通讯录事件；waitSeconds 为 0 时立即返回，否则最多等这么久。连不上时抛 ConnectionLostError 等 */
   pullEvents(options: { readonly waitSeconds: number }): Promise<DingtalkEvent[]>;
@@ -104,6 +123,12 @@ export interface DingtalkClient {
   acknowledgeEvents(messageIds: readonly string[]): Promise<void>;
   /** 断开 Stream（worker 停止、或不再是持有长连接的那一个时）；下次 pullEvents 重新连 */
   closeEvents(): Promise<void>;
+}
+
+/** 钉钉内免登的参数（前端 dd.requestAuthCode） */
+export interface DingtalkInAppLogin {
+  readonly corpId: string;
+  readonly clientId: string;
 }
 
 /** 扫码人：unionid 与本组织的用户 ID（不在本组织的通讯录里为 null） */
@@ -119,6 +144,94 @@ export class DingtalkAuthCodeError extends ExternalServiceError {
   constructor(message = '授权码无效或已使用', cause?: unknown) {
     super('dingtalk', 'login', message, false, cause);
   }
+}
+
+// ---------------------------------------------------------------- 卡片消息与打开链接
+
+/** 拼打开链接要用的应用信息 */
+export interface DingtalkLinkSettings {
+  /** 组织的 CorpId；没配为 null，「打开」用普通的 https 地址（钉钉内置浏览器打开，不免登） */
+  readonly corpId: string | null;
+  /** 应用的 AgentId：打开链接的 app_id 写 0_<AgentId> */
+  readonly agentId: string;
+  /** 主应用的地址（https://内网域名[:端口]）：站内地址拼在它后面 */
+  readonly appBaseUrl: string;
+}
+
+/** Fake 钉钉拼链接用的示意值（不是哪个真实组织的） */
+export const FAKE_DINGTALK_LINK_SETTINGS: DingtalkLinkSettings = {
+  corpId: 'dingfakecorp',
+  agentId: '1000000001',
+  appBaseUrl: 'https://support.forcome.internal',
+};
+
+/** Fake 钉钉的免登参数（示意值；e2e 在浏览器里替身 dd.requestAuthCode） */
+export const FAKE_DINGTALK_IN_APP_LOGIN: DingtalkInAppLogin = {
+  corpId: FAKE_DINGTALK_LINK_SETTINGS.corpId ?? '',
+  clientId: 'dingfakeclient',
+};
+
+/** 卡片按钮链接的长度上限（官方「消息通知类型」：single_url 最长 500 字符） */
+const MAX_OPEN_LINK_CHARS = 500;
+
+/**
+ * 卡片「打开」的链接（官方「消息链接说明」，https://open.dingtalk.com/document/orgapp/message-link-description）：
+ * 站内地址（以 / 开头）先拼成主应用的完整地址，公网入口给的是完整 https 地址；配了 CorpId 时包成
+ * dingtalk://dingtalkclient/action/openapp?corpid=…&container_type=work_platform&app_id=0_<AgentId>&redirect_type=jump&redirect_url=<URL 编码>，
+ * 在钉钉的工作台容器里打开本应用的页面（页面里 dd.requestAuthCode 免登，G11）；没配时直接给 https 地址。
+ */
+export function dingtalkOpenLink(open: string, settings: DingtalkLinkSettings): string {
+  const target = open.startsWith('/') ? `${settings.appBaseUrl}${open}` : open;
+  if (!settings.corpId) return target;
+  const query = new URLSearchParams({
+    corpid: settings.corpId,
+    container_type: 'work_platform',
+    app_id: `0_${settings.agentId}`,
+    redirect_type: 'jump',
+    redirect_url: target,
+  });
+  return `dingtalk://dingtalkclient/action/openapp?${query.toString()}`;
+}
+
+/** 发出去的工作通知消息体（asyncsend_v2 的 msg） */
+export type DingtalkWorkMessage =
+  | {
+      readonly msgtype: 'action_card';
+      readonly action_card: {
+        readonly title: string;
+        readonly markdown: string;
+        readonly single_title: string;
+        readonly single_url: string;
+      };
+    }
+  | {
+      readonly msgtype: 'markdown';
+      readonly markdown: { readonly title: string; readonly text: string };
+    };
+
+/**
+ * 卡片写成钉钉的消息体（官方「消息通知类型」）：有「打开」时是整体跳转的 action_card（标题、markdown 正文、一个按钮），
+ * 没有时是 markdown 消息。链接超过 500 字符时退回「进主应用并展开铃铛面板」（不会发生在本系统生成的地址上，兜底）。
+ */
+export function workNotificationMessage(
+  card: WorkNotificationCard,
+  settings: DingtalkLinkSettings,
+): DingtalkWorkMessage {
+  if (card.open === null) {
+    return { msgtype: 'markdown', markdown: { title: card.title, text: card.markdown } };
+  }
+  let url = dingtalkOpenLink(card.open, settings);
+  if (url.length > MAX_OPEN_LINK_CHARS)
+    url = dingtalkOpenLink(NOTIFICATION_PANEL_OPEN_PATH, settings);
+  return {
+    msgtype: 'action_card',
+    action_card: {
+      title: card.title,
+      markdown: card.markdown,
+      single_title: WORK_NOTIFICATION_COPY.open,
+      single_url: url,
+    },
+  };
 }
 
 // ---------------------------------------------------------------- 真实现
@@ -139,6 +252,8 @@ const TOKEN_INVALID = new Set([40001, 40014, 42001]);
 const THROTTLED = new Set([88, 90002, 90018, 92004]);
 const USER_NOT_FOUND = 60121;
 const DEPARTMENT_NOT_FOUND = 60003;
+/** 免登码不存在（无效、过期或已用过；钉钉全局错误码 40078，接口文档没有列错误码，真实环境验收时核对） */
+const IN_APP_CODE_INVALID = 40078;
 
 const oapiEnvelope = z.looseObject({ errcode: z.number(), errmsg: z.string().optional() });
 
@@ -293,8 +408,17 @@ export function createRealDingtalkClient(
     return toDepartment(parse(departmentSchema, envelope.result, 'v2/department/get'));
   }
 
+  const linkSettings: DingtalkLinkSettings = {
+    corpId: credentials.corpId,
+    agentId: credentials.agentId,
+    appBaseUrl: credentials.appBaseUrl,
+  };
+
   return {
     loginClientId: credentials.clientId,
+    inAppLogin: credentials.corpId
+      ? { corpId: credentials.corpId, clientId: credentials.clientId }
+      : null,
 
     async readDirectory() {
       // 部门只返回下一级，从根部门逐层往下取全；每个部门的成员只含本部门（不含子部门），逐个部门取
@@ -374,14 +498,28 @@ export function createRealDingtalkClient(
       return { unionId: me.unionId, userId: userid };
     },
 
-    async sendWorkNotification({ userIds, text }) {
+    async identifyByInAppCode(code) {
+      // 企业内部应用的免登码换用户信息（官方「通过免登码获取用户信息」，默认开通、无需申请权限）
+      const envelope = await oapi('/topapi/v2/user/getuserinfo', { code }, [IN_APP_CODE_INVALID]);
+      if (envelope.errcode === IN_APP_CODE_INVALID) {
+        throw new DingtalkAuthCodeError('免登码无效、过期或已使用');
+      }
+      const result = parse(
+        z.looseObject({ userid: z.string().min(1), unionid: z.string().min(1) }),
+        envelope.result,
+        'v2/user/getuserinfo',
+      );
+      return { unionId: result.unionid, userId: result.userid };
+    },
+
+    async sendWorkNotification({ userIds, card }) {
       if (userIds.length === 0 || userIds.length > WORK_NOTIFICATION_MAX_USERS) {
         throw new RangeError(`工作通知每次发给 1–${WORK_NOTIFICATION_MAX_USERS} 人`);
       }
       const envelope = await oapi('/topapi/message/corpconversation/asyncsend_v2', {
         agent_id: Number(credentials.agentId),
         userid_list: userIds.join(','),
-        msg: { msgtype: 'text', text: { content: text } },
+        msg: workNotificationMessage(card, linkSettings),
       });
       const taskId = parse(z.union([z.number(), z.string()]), envelope.task_id, 'asyncsend_v2');
       return { taskId: String(taskId) };
@@ -407,9 +545,12 @@ function realDingtalk(
 
 // ---------------------------------------------------------------- Fake
 
-/** 发出的一条工作通知（测试断言用） */
+/** 发出的一条工作通知（测试断言用）：卡片、照真实接口写成的消息体（链接按 FAKE_DINGTALK_LINK_SETTINGS 拼）与正文的纯文本 */
 export interface SentWorkNotification {
   readonly userIds: readonly string[];
+  readonly card: WorkNotificationCard;
+  readonly msg: DingtalkWorkMessage;
+  /** 卡片正文按行拼成的纯文本（钉钉 markdown 的换行换成 \n），断言「写了什么」用 */
   readonly text: string;
   readonly taskId: string;
 }
@@ -422,7 +563,7 @@ interface QueuedEvent extends DingtalkEvent {
  * Fake 钉钉：内存里的通讯录、Stream 事件队列、扫码授权码与发出的工作通知。
  * - 测试与开发支撑改通讯录：addUser、updateUser、removeUser（离职）、activateUser、addDepartment、updateDepartment、removeDepartment，
  *   默认同时推一条对应的 Stream 事件；{ silent: true } 只改通讯录不推事件（模拟断线期间漏掉的事件，由全量对账补上）；
- * - issueAuthCode(用户 ID) 模拟「手机扫码并确认」，给出一个一次性的授权码；
+ * - issueAuthCode(用户 ID) 模拟「手机扫码并确认」或「在钉钉里取免登码」，给出一个一次性的授权码（扫码登录与免登共用）；
  * - sent 是发出的工作通知；faults 的操作名：directory、getUser、getDepartment、login、send、events。
  * 进程启动时从示例数据夹具回放通讯录（示例成员与两家生产厂的负责人），dingtalk-replay.ts。
  */
@@ -537,6 +678,7 @@ export class FakeDingtalk implements FakeClient<DingtalkClient> {
   client(): DingtalkClient {
     return {
       loginClientId: null,
+      inAppLogin: FAKE_DINGTALK_IN_APP_LOGIN,
       readDirectory: async () => {
         await this.faults.check('directory');
         return { departments: [...this.#departments.values()], users: [...this.#users.values()] };
@@ -560,10 +702,25 @@ export class FakeDingtalk implements FakeClient<DingtalkClient> {
           userId: this.#users.has(userId) ? userId : null,
         };
       },
-      sendWorkNotification: async ({ userIds, text }) => {
+      identifyByInAppCode: async (code) => {
+        await this.faults.check('login');
+        const userId = this.#authCodes.get(code);
+        this.#authCodes.delete(code);
+        // 在钉钉里打开本应用的一定是本组织在职的人；不在通讯录里的当成免登码无效
+        if (!userId || !this.#users.has(userId))
+          throw new DingtalkAuthCodeError('免登码无效、过期或已使用');
+        return { unionId: this.#unionIds.get(userId) ?? `union-${userId}`, userId };
+      },
+      sendWorkNotification: async ({ userIds, card }) => {
         await this.faults.check('send');
         const taskId = `task-${this.#nextId++}`;
-        this.#sent.push({ userIds: [...userIds], text, taskId });
+        this.#sent.push({
+          userIds: [...userIds],
+          card,
+          msg: workNotificationMessage(card, FAKE_DINGTALK_LINK_SETTINGS),
+          text: card.markdown.split('  \n  ').join('\n'),
+          taskId,
+        });
         return { taskId };
       },
       pullEvents: async () => {

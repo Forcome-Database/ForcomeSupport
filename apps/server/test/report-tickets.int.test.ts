@@ -49,6 +49,7 @@ const LI_TING: Actor = {
   name: liTing.name,
   roles: ['agent'],
   ip: null,
+  source: 'intranet',
 };
 
 const RELAY_US = amazonDomains.US.relay;
@@ -502,6 +503,8 @@ describe('AC-P1-14 的验收夹具经开发任务投递（开发测试环境长�
     await t.close();
   });
 
+  // 60 秒是全量集成测试并发时的时限，不是性能要求：投两遍 73 封、各跑完一轮任务，单独跑约 18–19 秒，全量并发时在本机超过默认的 30 秒
+  // （主线 claude02 上同样，合并期待办 05 查明）
   it('worker 重启过（Fake 的历史号从头数、库里记着更大的游标）：任务照样把 73 封投进来、同步并归并，验收日的柱为 73', async () => {
     // 先让四个邮箱的游标往前走，再把 Fake 重置成刚启动的样子（历史号从头数、没有 watch）
     const gmail = t.clients.fake(gmailClient);
@@ -533,5 +536,5 @@ describe('AC-P1-14 的验收夹具经开发任务投递（开发测试环境长�
       to: '2026-09-10',
     });
     expect(again.daily.at(-1)).toEqual({ date: '2026-09-10', amazon: 52, shopify_email: 21 });
-  });
+  }, 60_000);
 });

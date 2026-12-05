@@ -13,20 +13,27 @@ import {
   type TicketDrill,
   type TicketInboundPeriod,
 } from '@forcome/contracts';
-import { ChartColumn, Check, X } from 'lucide-react';
+import { ChartColumn, Check, Search, X, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { ChipFace, ChoiceChip, RangeCalendar, type FilterOption } from '@/components/filter-chip';
 import { Button } from '@/components/ui/button';
 import { Command, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { A11Y, DRILL, FILTERS } from './p04-copy';
+import { A11Y, DRILL, FILTERS, SEARCH_CHIP } from './p04-copy';
 import { drillChipWords, inboundWords } from './p04-words';
-import { withFilter, withoutDrill, type ChoiceFilter, type TicketsSearch } from './tickets-search';
+import {
+  withFilter,
+  withoutDrill,
+  withoutSearchTerm,
+  type ChoiceFilter,
+  type TicketsSearch,
+} from './tickets-search';
 
 /*
  * P04 的筛选行（原型 build_tickets.p1_filters()、I16、I10）：状态 · 渠道 · 店铺 · 站点 · 来源 · 最近来信（近 30 天，主色浅底），
  * 条件偏离默认时芯片后「清除筛选」（I10；下钻时「清除筛选」在计数行右侧，这里不重复）；右侧是客服主管的「未归属店铺 N」入口。
- * 从报表下钻进入时最前面多一枚可移除的「来自报表：条件 ×」芯片（原型 drill_chip()），与其余芯片之间一条竖线。
+ * 从报表下钻进入时最前面多一枚可移除的「来自报表：条件 ×」芯片（原型 drill_chip()），与其余芯片之间一条竖线；
+ * 从全局搜索进入时同样一枚「搜索：〈词〉 ×」（G10 ⑦，搜索图标）。
  * 最近来信的下拉：今天 · 近 7 天 · 近 30 天 · 近 90 天 · 自定义（Q1，没有「全部」）；自定义点开区间日历（同 P13、P27），
  * 点第二天即生效。
  */
@@ -112,19 +119,36 @@ function InboundChip({
   );
 }
 
-/** 「来自报表：条件 ×」（原型 drill_chip()：浅主色底与描边，图表图标与值为主色深一档，× 移除这条筛选） */
-function DrillChip({ words, onRemove }: { words: string; onRemove: () => void }) {
+/**
+ * 可移除的筛选芯片（原型 drill_chip()：浅主色底与描边，图标与值为主色深一档，× 移除这条筛选）：「来自报表：条件 ×」
+ * 与「搜索：〈词〉 ×」
+ */
+function RemovableChip({
+  testId,
+  icon: Icon,
+  prefix,
+  words,
+  remove,
+  onRemove,
+}: {
+  testId: string;
+  icon: LucideIcon;
+  prefix: string;
+  words: string;
+  remove: string;
+  onRemove: () => void;
+}) {
   return (
     <span
-      data-testid="drill-chip"
+      data-testid={testId}
       className="inline-flex h-7 items-center gap-1.5 rounded-md border border-primary-line bg-primary-soft pr-1.5 pl-2 text-12 font-medium whitespace-nowrap text-muted-foreground"
     >
-      <ChartColumn className="size-3.25 text-primary-text" />
-      {DRILL.chip}：<span className="font-semibold text-primary-text">{words}</span>
+      <Icon className="size-3.25 text-primary-text" />
+      {prefix}：<span className="font-semibold text-primary-text">{words}</span>
       <button
         type="button"
-        title={DRILL.remove}
-        aria-label={DRILL.remove}
+        title={remove}
+        aria-label={remove}
         onClick={onRemove}
         className="flex rounded-xs p-0.5 text-primary-text outline-none hover:bg-primary-line focus-visible:ring-2 focus-visible:ring-ring"
       >
@@ -136,6 +160,7 @@ function DrillChip({ words, onRemove }: { words: string; onRemove: () => void })
 
 export function TicketFilterBar({
   search,
+  searchWords,
   inbound,
   drill,
   today,
@@ -146,6 +171,8 @@ export function TicketFilterBar({
   onClear,
 }: {
   search: TicketsSearch;
+  /** 「搜索：〈词〉」芯片上写的（搜索词、订单号或客户邮箱）；没有搜索条件为 null */
+  searchWords: string | null;
   /** 这次按的最近来信（接口返回；加载前为 null） */
   inbound: TicketDateRange | null;
   drill: TicketDrill | null;
@@ -165,13 +192,27 @@ export function TicketFilterBar({
     <div className="flex min-h-7 items-center justify-between gap-3" data-testid="ticket-filters">
       <div className="flex flex-wrap items-center gap-1.5">
         {drill && (
-          <>
-            <DrillChip
-              words={drillChipWords(drill, today)}
-              onRemove={() => onChange(withoutDrill(search))}
-            />
-            <div aria-hidden className="mx-0.5 h-5 w-px bg-border" />
-          </>
+          <RemovableChip
+            testId="drill-chip"
+            icon={ChartColumn}
+            prefix={DRILL.chip}
+            words={drillChipWords(drill, today)}
+            remove={DRILL.remove}
+            onRemove={() => onChange(withoutDrill(search))}
+          />
+        )}
+        {searchWords !== null && (
+          <RemovableChip
+            testId="search-chip"
+            icon={Search}
+            prefix={SEARCH_CHIP.chip}
+            words={searchWords}
+            remove={SEARCH_CHIP.remove}
+            onRemove={() => onChange(withoutSearchTerm(search))}
+          />
+        )}
+        {(drill || searchWords !== null) && (
+          <div aria-hidden className="mx-0.5 h-5 w-px bg-border" />
         )}
         <ChoiceChip
           label={FILTERS.status}

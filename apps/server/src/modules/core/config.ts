@@ -16,8 +16,12 @@ import { z } from 'zod';
  * - `CLOCK_START`：起始时刻（带时区，如 2026-09-11T10:20:00+08:00），只在非生产环境可设：api 与 worker 的「当前时间」
  *   从它起走（core 的 startingAt），截图与演示时对上原型的演示时刻（待办 21，ADR 0008 修订）。
  * - `DINGTALK_CLIENT_ID` / `DINGTALK_CLIENT_SECRET` / `DINGTALK_AGENT_ID`：钉钉企业内部应用的凭据（用户上线时自己填进环境文件，
- *   docs/部署说明.md 第 11 节；待办 05）。钉钉用真实接口时（生产环境默认，或 `CLIENT_MODE_DINGTALK=real`）三项必填，缺了拒绝启动；
- *   用 Fake 时不读。CorpId 第一期用不到（第二期钉钉内免登时再加）。
+ *   docs/部署说明.md 第 11 节；待办 05）。钉钉用真实接口时（生产环境默认，或 `CLIENT_MODE_DINGTALK=real`）三项与下面的 `APP_BASE_URL` 必填，缺了拒绝启动；
+ *   用 Fake 时不读。
+ * - `APP_BASE_URL`：员工打开主应用的地址（https://内网域名[:端口]，部署时由 SITE_HOST 与 HTTPS_PORT 拼出）。钉钉工作通知卡片的「打开」
+ *   拼在它后面，钉钉用真实接口时必填（待办 05，合并期）。
+ * - `DINGTALK_CORP_ID`：组织的 CorpId（先决条件 8），钉钉内免登（`dd.requestAuthCode`）与卡片「打开」的钉钉打开链接要用。可以不填
+ *   （先决条件到位前照常启动）：不填时主应用在钉钉里打开仍出扫码登录，卡片的「打开」是普通的 https 地址（钉钉内置浏览器打开、不免登）。
  * - `GOOGLE_SERVICE_ACCOUNT_KEY_FILE` / `GMAIL_PUBSUB_TOPIC` / `GMAIL_PUBSUB_SUBSCRIPTION`：Gmail 真实现用的 Google 服务账号密钥
  *   文件（JSON，全域委派到 4 个店铺邮箱）、watch 推送的 Pub/Sub 主题与本环境的订阅（docs/部署说明.md 第 12 节；待办 09）。
  *   三项要么都不填、要么都填（只填一部分拒绝启动）。都不填时照常启动（生产环境也一样，用户 2026-10-04 口径：缺某个外部系统的配置时
@@ -63,6 +67,13 @@ const envSchema = z.object({
   DINGTALK_CLIENT_ID: z.string().optional(),
   DINGTALK_CLIENT_SECRET: z.string().optional(),
   DINGTALK_AGENT_ID: z.string().regex(/^\d+$/, '只能是数字').optional(),
+  DINGTALK_CORP_ID: z.string().optional(),
+  APP_BASE_URL: z
+    .url({
+      protocol: /^https$/,
+      error: '必须是 https:// 开头的地址，如 https://support.forcome.internal:4512',
+    })
+    .optional(),
   GOOGLE_SERVICE_ACCOUNT_KEY_FILE: z.string().optional(),
   GMAIL_PUBSUB_TOPIC: z
     .string()
@@ -218,23 +229,28 @@ export function defaultClientMode(appEnv: AppEnv): AdapterMode {
 }
 
 /**
- * 钉钉企业内部应用的凭据（ADR 0010 修订，待办 05）：在钉钉开放平台的应用详情里取，用户上线时填进环境文件。
- * 只在钉钉客户端用真实接口时用到。
+ * 钉钉企业内部应用的凭据与打开链接要用的地址（ADR 0010 修订，待办 05；合并期待办 05 加 CorpId 与主应用地址）：
+ * 在钉钉开放平台的应用详情里取，用户上线时填进环境文件。只在钉钉客户端用真实接口时用到。
  */
 export interface DingtalkCredentials {
-  /** Client ID（原 AppKey）：换访问凭证、扫码登录的 client_id、Stream 注册 */
+  /** Client ID（原 AppKey）：换访问凭证、扫码登录与钉钉内免登的 client_id、Stream 注册 */
   readonly clientId: string;
   /** Client Secret（原 AppSecret） */
   readonly clientSecret: string;
-  /** 应用的 AgentId：发工作通知 */
+  /** 应用的 AgentId：发工作通知、打开链接的 app_id（0_<AgentId>） */
   readonly agentId: string;
+  /** 组织的 CorpId：钉钉内免登与打开链接；没填为 null（不免登，「打开」用普通 https 地址） */
+  readonly corpId: string | null;
+  /** 主应用的地址（https://内网域名[:端口]，不带结尾的 /）：卡片「打开」的站内地址拼在它后面 */
+  readonly appBaseUrl: string;
 }
 
-/** 用真实接口时必填的三项 */
+/** 用真实接口时必填的四项（主应用地址随合并期待办 05 加入） */
 const REQUIRED_DINGTALK_VARIABLES = [
   'DINGTALK_CLIENT_ID',
   'DINGTALK_CLIENT_SECRET',
   'DINGTALK_AGENT_ID',
+  'APP_BASE_URL',
 ] as const;
 
 /**
@@ -425,6 +441,8 @@ export function loadConfig(
         clientId: result.data.DINGTALK_CLIENT_ID ?? '',
         clientSecret: result.data.DINGTALK_CLIENT_SECRET ?? '',
         agentId: result.data.DINGTALK_AGENT_ID ?? '',
+        corpId: result.data.DINGTALK_CORP_ID || null,
+        appBaseUrl: (result.data.APP_BASE_URL ?? '').replace(/\/+$/, ''),
       };
     }
   }

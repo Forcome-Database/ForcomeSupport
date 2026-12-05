@@ -9,6 +9,7 @@ import {
   type CurrentMember,
   type Density,
   type Role,
+  type SessionOrigin,
 } from '@forcome/contracts';
 import type { Context, MiddlewareHandler } from 'hono';
 import {
@@ -107,14 +108,31 @@ export function memberAccessOf(row: MemberRow): MemberAccess {
   };
 }
 
-/** 成员作为审计的操作人（ADR 0010：角色在写入时快照） */
-export function memberActor(member: SessionMember, ip: string | null): Actor {
-  return { kind: 'member', memberId: member.id, name: member.name, roles: member.roles, ip };
+/** 成员作为审计的操作人（ADR 0010：角色在写入时快照；来源取会话的来源，合并期规格 3.1） */
+export function memberActor(
+  member: SessionMember,
+  ip: string | null,
+  source: SessionOrigin,
+): Actor {
+  return {
+    kind: 'member',
+    memberId: member.id,
+    name: member.name,
+    roles: member.roles,
+    ip,
+    source,
+  };
 }
 
-function buildAccess(runtime: Runtime, c: Context, sessionId: string, row: MemberRow): Access {
+function buildAccess(
+  runtime: Runtime,
+  c: Context,
+  sessionId: string,
+  origin: SessionOrigin,
+  row: MemberRow,
+): Access {
   const { member, stores } = memberAccessOf(row);
-  const actor = memberActor(member, clientIp(c));
+  const actor = memberActor(member, clientIp(c), origin);
   return {
     sessionId,
     member,
@@ -188,7 +206,7 @@ export function requireSession(
       return unauthenticated(c);
     }
     if (found.renewed) setSessionCookie(c, token, appEnv);
-    c.set('access', buildAccess(runtime, c, found.sessionId, found.member));
+    c.set('access', buildAccess(runtime, c, found.sessionId, found.origin, found.member));
     await next();
   };
 }

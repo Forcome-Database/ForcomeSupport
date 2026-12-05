@@ -1,4 +1,8 @@
-import type { CurrentMember } from '@forcome/contracts';
+import {
+  NOTIFICATION_OPEN_PATH,
+  notificationOpenSearchSchema,
+  type CurrentMember,
+} from '@forcome/contracts';
 import { useSuspenseQuery, type QueryClient } from '@tanstack/react-query';
 import {
   createRootRouteWithContext,
@@ -16,6 +20,13 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { LoadError } from '@/components/load-error';
 import { CurrentMemberContext, useCurrentMember } from '@/lib/current-member';
 import { deferredSubmits } from '@/lib/deferred-submit';
+import { isInDingtalk } from '@/lib/dingtalk-inapp';
+import {
+  rememberPendingOpen,
+  requestNotificationPanel,
+  takePendingOpen,
+} from '@/lib/notification-open';
+import { notificationOpenTarget } from '@/lib/notifications';
 import {
   canOpenPage,
   pages,
@@ -42,7 +53,9 @@ import { LoginCallbackPage } from '@/pages/login/login-callback';
 import { LoginPage, loginSearchSchema } from '@/pages/login/login-page';
 import { ReportsPage } from '@/pages/reports/reports-page';
 import { reportsSearchSchema } from '@/pages/reports/reports-search';
+import { firstSettingsPage } from '@/lib/settings-menu';
 import { ChannelsPage, channelsSearchSchema } from '@/pages/settings/channels-page';
+import { RulesPage } from '@/pages/settings/rules-page';
 import { TeamPage, teamSearchSchema } from '@/pages/settings/team-page';
 import { TicketDetailPage } from '@/pages/tickets/ticket-detail-page';
 import { TicketsPage } from '@/pages/tickets/tickets-page';
@@ -51,8 +64,10 @@ import { ticketsSearchSchema } from '@/pages/tickets/tickets-search';
 /*
  * 路由（ADR 0007：TanStack Router，代码定义）。登录后的页面都挂在 app 布局下：
  * 没登录（含会话 7 天无操作过期）时，开启了开发登录（非生产环境）就去开发登录页，否则去钉钉扫码登录页（G11，/login；
- * 过期的先显示 G12「已退出登录」）；扫码确认后钉钉把浏览器带到 /login/dingtalk 换会话（待办 05）。
+ * 过期的先显示 G12「已退出登录」）；扫码确认后钉钉把浏览器带到 /login/dingtalk 换会话（待办 05）。在钉钉里打开的去 /login
+ * 免登（开了开发登录也一样，合并期待办 05）。
  * 「/」按角色进入默认首页（PRD 4.1）；各页面按能力把关，没有权限时在原地址显示 G2。
+ * 钉钉工作通知卡片的「打开」落到 /open（G10 ⑩，待办 05）：解析出对象后跳过去；没登录时先记下，登录后进「/」时回到它。
  * 已有 P04、P05、P13、P17、P18、P20、P27（第一期做的）；收件箱、审批、知识库三个入口先落到开发占位页（合并期待办 01），
  * 分别由待办 06、23、20 换成 P01、P15、P16。
  */
@@ -122,7 +137,7 @@ const appRoute = createRoute({
     const member = await context.queryClient.ensureQueryData(currentMemberQuery);
     if (!member) {
       const devLogin = Boolean(await context.queryClient.ensureQueryData(devMembersQuery));
-      throw redirect(signedOutTarget(devLogin, takeSessionExpired()));
+      throw redirect(signedOutTarget(devLogin, takeSessionExpired(), isInDingtalk()));
     }
     // 先落密度再渲染外壳，刷新时不会先闪一下舒适档
     applyDensity(member?.density ?? null);
@@ -145,7 +160,9 @@ function AppLayout() {
 /** 会话在使用中结束（过期、被停用、退出）：回到登录入口（开发登录页，或钉钉扫码登录页；7 天未操作过期的先显示「已退出登录」） */
 function SignedOut() {
   const { data: devMembers } = useSuspenseQuery(devMembersQuery);
-  const [target] = useState(() => signedOutTarget(Boolean(devMembers), takeSessionExpired()));
+  const [target] = useState(() =>
+    signedOutTarget(Boolean(devMembers), takeSessionExpired(), isInDingtalk()),
+  );
   useEffect(() => applyDensity(null), []);
   return <Navigate {...target} />;
 }
@@ -161,12 +178,55 @@ function SignedIn({ member }: { member: CurrentMember }) {
   );
 }
 
-/** 「/」：按角色进入默认首页（PRD 4.1：坐席 / 客服主管收件箱，售后负责人 P13，知识库负责人知识库，管理员 P17） */
+/**
+ * 「/」：按角色进入默认首页（PRD 4.1：坐席 / 客服主管收件箱，售后负责人 P13，知识库负责人知识库，管理员 P17）。
+ * 登录前点了钉钉卡片的「打开」（记在 lib/notification-open.ts）：各种登录成功后都进「/」，在这里回到 /open
+ */
 const homeRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/',
   beforeLoad: ({ context }) => {
+    const pending = takePendingOpen();
+    if (pending) throw redirect({ to: NOTIFICATION_OPEN_PATH, search: pending });
     if (context.member) throw redirect({ to: sectionPaths[context.member.home] });
+  },
+});
+
+/**
+ * 钉钉工作通知卡片的「打开」（G10 ⑩，合并期规格 2.6）：只有一条的进该对象；几条合成一条、打不开或还没有目标页的进默认首页并
+ * 展开铃铛面板。没登录（钉钉内免登、扫码或开发登录）时先记下，登录后进「/」时回到这里。地址参数里的对象 ID 可能全是数字，
+ * 路由的查询串解析会把它当数字，先换回字符串
+ */
+const openRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: NOTIFICATION_OPEN_PATH,
+  validateSearch: (raw: Record<string, unknown>) =>
+    notificationOpenSearchSchema.parse(
+      Object.fromEntries(
+        Object.entries(raw).map(([key, value]) => [
+          key,
+          typeof value === 'number' ? String(value) : value,
+        ]),
+      ),
+    ),
+  beforeLoad: async ({ context, search }) => {
+    const member = await context.queryClient.ensureQueryData(currentMemberQuery);
+    if (!member) {
+      rememberPendingOpen(search);
+      const devLogin = Boolean(await context.queryClient.ensureQueryData(devMembersQuery));
+      throw redirect(signedOutTarget(devLogin, takeSessionExpired(), isInDingtalk()));
+    }
+    const target = notificationOpenTarget(search, member);
+    if (target) {
+      throw redirect({
+        to: target.to,
+        params: target.params,
+        search: target.search,
+        replace: true,
+      });
+    }
+    requestNotificationPanel();
+    throw redirect({ to: '/', replace: true });
   },
 });
 
@@ -256,6 +316,17 @@ const channelsRoute = createRoute({
   ),
 });
 
+/** P19 处理规则（待办 05 搭页头框架，页签由后续待办接上）：客服主管 */
+const rulesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: pages.settingsRules.path,
+  component: () => (
+    <PageGate page={pages.settingsRules}>
+      <RulesPage />
+    </PageGate>
+  ),
+});
+
 /** P20 团队与权限：地址栏可带要选中的成员（从 P27 点成员进来） */
 const teamRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -292,7 +363,9 @@ const auditRoute = createRoute({
   ),
 });
 
-/** 「/aftersales」「/settings」：售后先落到 P13，设置先落到 P18（各自再按能力把关；客服主管的设置落点随待办 05） */
+/**
+ * 「/aftersales」「/settings」：售后先落到 P13；设置落到菜单里有权限的第一项（管理员 P18，客服主管 P19，不显示 G2，待办 05）
+ */
 const aftersalesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/aftersales',
@@ -303,8 +376,9 @@ const aftersalesRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/settings',
-  beforeLoad: () => {
-    throw redirect({ to: pages.settingsChannels.path });
+  beforeLoad: ({ context }) => {
+    const target = context.member ? firstSettingsPage(context.member) : null;
+    throw redirect({ to: (target ?? pages.settingsChannels).path });
   },
 });
 
@@ -313,6 +387,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   loginCallbackRoute,
   logoutRoute,
+  openRoute,
   appRoute.addChildren([
     homeRoute,
     inboxRoute,
@@ -325,6 +400,7 @@ const routeTree = rootRoute.addChildren([
     reportsRoute,
     settingsRoute,
     channelsRoute,
+    rulesRoute,
     teamRoute,
     auditRoute,
   ]),

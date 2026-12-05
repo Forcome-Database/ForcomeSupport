@@ -43,6 +43,7 @@ export {
   type ClientRequestKey,
 } from './client-request';
 export { xlsxDownloadHeaders } from './download';
+export { containsPattern } from './like';
 export {
   createEventRegistry,
   DEAD_LETTER_QUEUE,
@@ -63,6 +64,7 @@ export {
   queryAuditLog,
   recordAudit,
   systemActor,
+  commandActor,
   type Actor,
   type AuditEntry,
   type AuditLogConditions,
@@ -146,7 +148,10 @@ export {
   markAllNotificationsRead,
   markNotificationRead,
   sendNotification,
-  type NotificationDraft,
+  SCOPE_EXEMPT_REASONS,
+  type NotificationDelivered,
+  type NotificationDelivery,
+  type NotificationRecipientRef,
   type NotificationViewer,
 } from './notifications';
 export { OptimisticLockError, updateWithVersion } from './optimistic-lock';
@@ -203,6 +208,9 @@ export {
 } from './queues';
 export { createLogger, silentLogger, type Logger } from './logger';
 export { selfCheckJob, type SelfCheckContext, type SelfCheckProbe } from './self-check';
+// 钉钉工作通知只经 sendNotification 排入（合并期规格 2.6）：排入函数不导出
+export { saveWorkCalendar, workCalendarAt } from './work-calendar';
+export { WORK_NOTIFICATION_COPY } from './work-notification-copy';
 export {
   isSettleDue,
   SETTLE_AFTER,
@@ -212,10 +220,8 @@ export {
   withinUndoWindow,
 } from './settle';
 export {
-  queueWorkNotifications,
   sendWorkNotificationsJob,
-  type WorkNotificationDraft,
-  type WorkNotificationRecipient,
+  type WorkNotificationCard,
   type WorkNotificationSender,
 } from './work-notifications';
 export {
@@ -228,6 +234,7 @@ export {
 export {
   isStoreInScope,
   memberStoreScope,
+  narrowStoreScope,
   storeScopeCondition,
   storeScopeValue,
   storesOutsideScope,

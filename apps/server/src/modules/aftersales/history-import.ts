@@ -4,11 +4,11 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { listStoreOptions } from '../channel';
 import {
   advisoryLock,
+  commandActor,
   nextBusinessNumber,
   recordAudit,
   storeScopeCondition,
   SYSTEM_STORE_SCOPE,
-  systemActor,
   transaction,
   type DbExecutor,
   type Runtime,
@@ -310,7 +310,8 @@ async function importRow(
         source: sourceValuesOf(bound, row.cells),
         importedAt: tx.now,
       });
-      await recordAudit(rowTx, systemActor, {
+      // 只经部署子命令 import-aftersales 执行：审计来源记部署命令（合并期规格 3.1）
+      await recordAudit(rowTx, commandActor, {
         action: 'aftersales.import',
         objectType: 'aftersales',
         objectId: inserted.id,

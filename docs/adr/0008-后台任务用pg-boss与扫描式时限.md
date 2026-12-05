@@ -321,3 +321,10 @@ status: accepted
     - 别的成员拿同一个 `request_id` 来，403 `member_mismatch`。
   - 提交类接口在查能力与店铺范围之前，先用 `core.assertSameMember` 核对请求体里点下时的成员与会话（中间件）。换上来的成员可能没有这项能力、店铺也可能不在他的范围内；拒绝的原因是「登录的成员已更换，这项操作没有提交」（403 `member_mismatch`），不拿他的能力与范围去判，也不以他的名义记越权访问。
   - 第一个用上的是 `channel.assign_store`。`channel.assignStore(tx, …)` 改为接收外层事务，不再自己开事务；结果按 `assignStoreOutcomeSchema` 存。操作名一律写「模块.操作」。
+
+## 修订（第 4 片落地，2026-12-05，合并期待办 05）
+
+依据：合并期规格 1.5（R-CL-01、R-CL-02，D-33 ⑨）。
+
+- **工作日历的三个纯函数**在 `packages/calendar`：`addWorkingDays`、`addWorkingHours`、`workingHoursBetween`，工作时间配置（`WorkCalendar`：工作日 1–7、开始与结束的「时:分」，北京时间）作参数传入；上线初始值 `DEFAULT_WORK_CALENDAR` 为周一至周五 09:00–18:00。不扣节假日（D-15）。
+- **配置按版本存**：迁移 0047 建 `core.work_calendar`（生效时刻唯一、工作日与时段由约束把关），写入 1970-01-01 起生效的初始值，任何时刻都取得到一版。`core.workCalendarAt(db, at)` 取「起算时刻」那一刻生效的一版——从保存后到达的来信起按新工作时间算，已到达的不重算；`core.saveWorkCalendar(tx, calendar)` 从 `tx.now` 起生效。审计与 K22 页面随待办 60；算时限的各片（SLA、审批截止、售后环节）取起算时刻的那一版再调纯函数。

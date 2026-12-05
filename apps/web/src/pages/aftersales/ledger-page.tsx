@@ -24,6 +24,7 @@ import { LoadError } from '@/components/load-error';
 import { AFTERSALES_QUERY_KEY, ledgerOptionsQuery, ledgerQuery } from '@/lib/aftersales';
 import { api, ApiRequestError } from '@/lib/api';
 import { storeOptionsQuery } from '@/lib/channel';
+import { effectiveStore, storeFilterOptions, useTopbarScope } from '@/lib/topbar-store';
 import { useCurrentMember } from '@/lib/current-member';
 import { useFileExport } from '@/lib/export';
 import { dismissToast, showError, showSuccess } from '@/lib/notify';
@@ -223,7 +224,10 @@ export function LedgerPage() {
     can(member.roles, 'aftersales.edit_open') ||
     can(member.roles, 'aftersales.cancel') ||
     can(member.roles, 'aftersales.reassign_owner');
-  const search = ledgerSearchSchema.parse(useSearch({ strict: false }));
+  const urlSearch = ledgerSearchSchema.parse(useSearch({ strict: false }));
+  // 店铺筛选跟随顶栏店铺范围（R-ST-06）：顶栏选了店铺时只能是它、选项只剩它
+  const { store: topbarStore } = useTopbarScope();
+  const search = { ...urlSearch, store: effectiveStore(urlSearch.store, topbarStore) };
   const navigate = useNavigate();
   const query = ledgerQueryOf(search);
   const ledger = useQuery({ ...ledgerQuery(query), placeholderData: keepPreviousData });
@@ -238,23 +242,34 @@ export function LedgerPage() {
   const backfill = useInlineBackfill();
   const complete = useCompleteAction();
   const exporter = useLedgerExport(query);
-  const clearable = !isDefaultSearch(search, ledger.data?.defaultRange);
+  // 顶栏选了店铺时店铺筛选跟着它，不算偏离默认
+  const clearable = !isDefaultSearch(
+    { ...search, store: topbarStore ? undefined : search.store },
+    ledger.data?.defaultRange,
+  );
   const items = ledger.data?.items ?? null;
-  // 列表为空时「清除筛选查看全部 N 张」：N 是清除后（默认的本月、其余不选）会列出的单数
+  // 列表为空时「清除筛选查看全部 N 张」：N 是清除后（默认的本月、其余不选，店铺仍跟随顶栏）会列出的单数
   const fallback = useQuery({
-    ...ledgerQuery({}),
+    ...ledgerQuery({ store: topbarStore }),
     enabled: clearable && items !== null && items.length === 0,
   });
 
+  // 顶栏选了店铺时店铺筛选就是它，不写进地址栏
   const go = (next: LedgerSearch) =>
-    void navigate({ to: pages.aftersalesLedger.path, search: next });
+    void navigate({
+      to: pages.aftersalesLedger.path,
+      search: topbarStore ? { ...next, store: undefined } : next,
+    });
   // 地址栏带了售后单号（从 P27 点进来）时打开它的编辑登记抽屉；页面里点开的优先
   const drawer: DrawerTarget | null = opened ?? (search.open ? { number: search.open } : null);
   const closeDrawer = () => {
     setOpened(null);
     if (search.open) go({ ...search, open: undefined });
   };
-  const storeOptions = (stores.data ?? []).map((store) => ({ value: store.id, label: store.name }));
+  const storeOptions = storeFilterOptions(
+    (stores.data ?? []).map((store) => ({ value: store.id, label: store.name })),
+    topbarStore,
+  );
   // 负责人：「全部」之后第一项「待分配」（钉钉离职进入改派队列的单，待办 23），其后是店铺范围内在职的售后负责人
   const ownerOptions = [
     { value: PENDING_OWNER, label: FILTERS.pendingOwner },

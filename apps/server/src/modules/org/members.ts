@@ -135,9 +135,11 @@ export async function listMembers(db: DbExecutor): Promise<MemberRow[]> {
 }
 
 /** 在职的管理员（G2、G12 写「请联系管理员刘洋」） */
-export async function listAdmins(db: DbExecutor): Promise<{ id: string; name: string }[]> {
+export async function listAdmins(
+  db: DbExecutor,
+): Promise<{ id: string; name: string; dept: string }[]> {
   const rows = await db
-    .select({ id: member.id, name: member.name })
+    .select({ id: member.id, name: member.name, dept: member.dept })
     .from(member)
     .where(and(eq(member.status, 'active'), arrayContains(member.roles, ['admin'])));
   return rows.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));

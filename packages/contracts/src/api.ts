@@ -20,6 +20,15 @@ export const apiErrorSchema = z.object({
 export type ApiError = z.infer<typeof apiErrorSchema>;
 
 /**
+ * 打开一个对象而它不在店铺范围内（403 forbidden，E-24 照常记越权审计）：另带对象所属店铺的名字，界面据此出 G7 数据范围横幅
+ * （「工单属于店铺 forcome.mx。你的数据范围不含该店铺……」）。只带店铺名，不带对象的任何内容（合并期待办 05；目前 P05 工单详情用）
+ */
+export const outOfScopeErrorSchema = apiErrorSchema.extend({
+  store: z.object({ name: z.string() }),
+});
+export type OutOfScopeError = z.infer<typeof outOfScopeErrorSchema>;
+
+/**
  * 客户端提交类请求带的两项（规格 1.2、1.3 不留痕迹的撤销窗口，合并期待办 04）：前端生成的 request_id 与点下时的成员 id，放在请求体里
  * （离开页面时用 keepalive 发出，退用 sendBeacon 时带不了自定义头）。服务端对 (操作, request_id) 幂等——同一个 request_id 再来返回第一次的
  * 结果；成员与会话不一致时拒绝（403 member_mismatch），不拿别人的会话提交

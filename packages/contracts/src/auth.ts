@@ -24,6 +24,14 @@ export const memberDisabledReasons = ['dingtalk_left', 'manual'] as const;
 export const memberDisabledReasonSchema = z.enum(memberDisabledReasons);
 export type MemberDisabledReason = z.infer<typeof memberDisabledReasonSchema>;
 
+/**
+ * 会话的来源（合并期规格 3.3）：主应用内网（扫码或钉钉内免登）、工厂工作台与手机审批的公网入口（待办 36 起）。
+ * 写审计时取它作来源（core.audit_log.source）
+ */
+export const sessionOrigins = ['intranet', 'factory_portal', 'mobile_approval'] as const;
+export const sessionOriginSchema = z.enum(sessionOrigins);
+export type SessionOrigin = z.infer<typeof sessionOriginSchema>;
+
 /** 界面密度（G9、设计规范第 12 节）：舒适（默认）与紧凑两档，按成员保存在服务端 */
 export const densities = ['comfortable', 'compact'] as const;
 export const densitySchema = z.enum(densities);
@@ -163,6 +171,21 @@ export const loginFailedSchema = apiErrorSchema.extend({
 });
 export type LoginFailed = z.infer<typeof loginFailedSchema>;
 
+// ---------------------------------------------------------------- 钉钉内免登（G11，合并期待办 05）
+
+/**
+ * 在钉钉里打开主应用时免登要的参数（GET /api/auth/dingtalk-inapp）：前端 dd.requestAuthCode({ corpId, clientId }) 取免登码。
+ * 没配 CorpId（先决条件 8 到位前）为 null：钉钉里打开照常出扫码登录
+ */
+export const dingtalkInAppParamsSchema = z.object({
+  inApp: z.object({ corpId: z.string(), clientId: z.string() }).nullable(),
+});
+export type DingtalkInAppParams = z.infer<typeof dingtalkInAppParamsSchema>;
+
+/** 免登码换会话（POST /api/auth/dingtalk-inapp）：成功与被拒同扫码登录；免登码失效是 code_invalid，连不上钉钉是 dingtalk_unavailable */
+export const dingtalkInAppLoginRequestSchema = z.object({ code: z.string().min(1) });
+export type DingtalkInAppLoginRequest = z.infer<typeof dingtalkInAppLoginRequestSchema>;
+
 /** 开发工具：模拟某人在手机上扫码并确认（只在非生产环境开启开发登录、钉钉用 Fake 时存在），返回钉钉会带回的授权码 */
 export const devDingtalkScanRequestSchema = z.object({ userId: z.string().min(1) });
 export const devDingtalkScanResponseSchema = z.object({ authCode: z.string() });
@@ -173,9 +196,12 @@ export const devDingtalkScanResponseSchema = z.object({ authCode: z.string() });
  */
 export const devDingtalkRejoinResponseSchema = z.object({ memberId: z.uuid() });
 
-/** 管理员的联系人（无权限 G2、登录被拒 G12 写「请联系管理员刘洋」） */
+/**
+ * 管理员的联系人（无权限 G2、登录被拒 G12 写「请联系管理员刘洋」；G7 数据范围横幅的「联系管理员」浮层另写钉钉部门：
+ * 「请在钉钉里联系管理员刘洋（FSH / 信息部）」，合并期待办 05）
+ */
 export const adminContactsSchema = z.object({
-  admins: z.array(z.object({ id: z.uuid(), name: z.string() })),
+  admins: z.array(z.object({ id: z.uuid(), name: z.string(), dept: z.string() })),
 });
 export type AdminContacts = z.infer<typeof adminContactsSchema>;
 

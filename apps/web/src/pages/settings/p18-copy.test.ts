@@ -63,6 +63,8 @@ const read = (path: string) =>
 const P18 = read('design/spec/phase1/P18_Settings.dc.html');
 const STATES_ADMIN = read('design/StatesAdmin.dc.html');
 const GLOBAL_STATES = read('design/GlobalStates.dc.html');
+const SETTINGS = read('design/Settings.dc.html');
+const SETTINGS_RULES = read('design/SettingsRules.dc.html');
 
 /** 原型里有这段文字；先确认要核对的文字不是空的（空串处处都「包含」，会让核对空过） */
 function expectIn(html: string, text: string | null | undefined) {
@@ -90,7 +92,9 @@ describe('P18 第一期参照页', () => {
     expectText(P18, MENU_TITLE);
     expectText(P18, pages.settingsChannels.label);
     expectText(P18, pages.settingsTeam.label);
-    expectIn(P18, MENU_NOTE);
+    // 菜单底注第二期起按角色写「带锁的项由…维护」（待办 05 换掉第一阶段的「只开放这两项设置」，核对 Settings、SettingsRules）
+    expectIn(SETTINGS, MENU_NOTE('客服主管'));
+    expectIn(SETTINGS_RULES, MENU_NOTE('管理员'));
     expectText(P18, CHANNEL_SECTION.label);
     expectText(P18, CHANNEL_SECTION.ruleLabel);
     expectText(P18, STORE_SECTION.label);

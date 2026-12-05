@@ -6,6 +6,7 @@ import {
   type AuditObjectType,
   type AuditSnapshot,
   type Role,
+  type SessionOrigin,
 } from '@forcome/contracts';
 import {
   and,
@@ -22,13 +23,15 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import { containsPattern } from './like';
 import type { DbExecutor } from './db';
 import type { Tx } from './runtime';
 import { auditLog } from './schema';
 import { storeScopeCondition, type StoreScope } from './store-scope';
 
 /**
- * 操作人（ADR 0010）：成员操作带角色与来源 IP；系统操作（定时任务、同步、自动推进）记为「系统」。
+ * 操作人（ADR 0010）：成员操作带角色、来源 IP 与会话的来源（内网、手机审批、工厂工作台）；系统操作（定时任务、同步、
+ * 自动推进）记为「系统」，来源为后台任务（system）或部署子命令（command，合并期规格 3.1）。
  * 角色存 contracts 的角色标识（如 supervisor）作快照，P27 显示时换成中文名。
  */
 export type Actor =
@@ -38,10 +41,16 @@ export type Actor =
       readonly name: string;
       readonly roles: readonly Role[];
       readonly ip: string | null;
+      /** 会话的来源（org.session.origin），审计记作来源 */
+      readonly source: SessionOrigin;
     }
-  | { readonly kind: 'system' };
+  | { readonly kind: 'system'; readonly source: 'system' | 'command' };
 
-export const systemActor: Actor = { kind: 'system' };
+/** 后台任务、同步与自动推进 */
+export const systemActor: Actor = { kind: 'system', source: 'system' };
+
+/** 部署子命令（import-aftersales 等在服务器上手工执行的命令，合并期规格 3.1）：P27 操作人同样写「系统」，来源为部署命令 */
+export const commandActor: Actor = { kind: 'system', source: 'command' };
 
 interface AuditEntryOf<A extends AuditAction> {
   /** `对象.动词`，如 store.create、aftersales.complete、auth.login；只能用 contracts 的 auditActions 登记过的 */
@@ -80,6 +89,7 @@ export async function recordAudit(tx: Tx, actor: Actor, entry: AuditEntry): Prom
     occurredAt: tx.now,
     actorType: actor.kind,
     ...operator,
+    source: actor.source,
     action: entry.action,
     objectType: entry.objectType,
     objectId: entry.objectId,
@@ -155,11 +165,6 @@ function visibleCondition(visibility: AuditVisibility): SQL | undefined {
   );
 }
 
-/** LIKE 的通配符按字面匹配 */
-function likePattern(text: string): string {
-  return `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
-}
-
 function filterCondition(conditions: AuditLogConditions): SQL | undefined {
   const { actor, objectType, actions, objectLabel } = conditions;
   return and(
@@ -176,7 +181,7 @@ function filterCondition(conditions: AuditLogConditions): SQL | undefined {
       : actions.length === 0
         ? sql`false`
         : inArray(auditLog.action, [...actions]),
-    objectLabel ? ilike(auditLog.objectLabel, likePattern(objectLabel)) : undefined,
+    objectLabel ? ilike(auditLog.objectLabel, containsPattern(objectLabel)) : undefined,
   );
 }
 

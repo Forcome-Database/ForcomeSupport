@@ -23,7 +23,7 @@ import {
   type Runtime,
   type Tx,
 } from '../core';
-import { notifyMembers } from '../org';
+import { notifyByRule } from '../org';
 import { inboundReceivedEvent } from './events';
 import {
   addressesInHeader,
@@ -97,7 +97,7 @@ function basisOf(row: Pick<QueueRow, 'headers' | 'mailbox'>): Recipient {
   return recipientsOfRow(row)[0] ?? { header: 'to', address: row.mailbox };
 }
 
-/** 入队时通知客服主管（11.4：站内 + 钉钉工作通知，按角色发给全部在职客服主管，来信没有店铺）；回放模式下 notifyMembers 不发 */
+/** 入队时通知客服主管（11.4：站内 + 钉钉工作通知，按角色发给全部在职客服主管，来信没有店铺）；回放模式下 notifyByRule 不发 */
 export async function notifyUnassignedMail(
   tx: Tx,
   mail: { readonly id: string; readonly customer: MailAddress; readonly basis: Recipient },
@@ -105,12 +105,16 @@ export async function notifyUnassignedMail(
   // 队列变了（P04 入口计数与队列经 SSE 自动刷新，待办 18）
   await announceChange(tx, { topic: 'unassigned_mail' });
   const copy = unassignedNotificationCopy.arrived;
-  await notifyMembers(tx, {
-    type: 'unassigned_mail',
-    title: copy.title,
-    body: copy.body(mail.customer.name, mail.basis.address),
-    object: { type: 'message', id: mail.id, label: copy.label },
-  });
+  await notifyByRule(
+    tx,
+    'unassigned_mail',
+    {},
+    {
+      title: copy.title,
+      body: copy.body(mail.customer.name, mail.basis.address),
+      object: { type: 'message', id: mail.id, label: copy.label },
+    },
+  );
 }
 
 /**

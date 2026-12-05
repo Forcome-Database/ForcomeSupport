@@ -99,12 +99,12 @@ describe('只有生产厂对接人角色的成员登录被拒（G12 第四种）
     });
   });
 
-  it('管理员联系人：在职的管理员（无权限页面 G2 写「请联系管理员刘洋」）', async () => {
+  it('管理员联系人：在职的管理员与钉钉部门（G2 写「请联系管理员刘洋」，G7「联系管理员」浮层写「刘洋（FSH / 信息部）」）', async () => {
     const agent = await t.loginAs('坐席');
     const res = await agent.get('/api/org/admin-contacts');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      admins: [{ id: expect.any(String) as string, name: '刘洋' }],
+      admins: [{ id: expect.any(String) as string, name: '刘洋', dept: 'FSH / 信息部' }],
     });
     expect((await t.api.get('/api/org/admin-contacts')).status).toBe(401);
   });

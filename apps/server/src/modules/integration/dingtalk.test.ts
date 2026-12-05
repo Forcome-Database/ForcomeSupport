@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createRealDingtalkClient,
   DingtalkAuthCodeError,
+  dingtalkOpenLink,
+  FAKE_DINGTALK_LINK_SETTINGS,
   FakeDingtalk,
+  workNotificationMessage,
   type DingtalkClient,
 } from './dingtalk';
 import { factoryHeadUserId, fixtureDirectory } from './dingtalk-replay';
@@ -13,7 +16,7 @@ import { ExternalCallFailedError } from './faults';
 import { createHttpClient } from './http';
 
 /*
- * 钉钉客户端（待办 05）：真实现的接口调用（通讯录逐层与分页、错误码翻译、访问凭证缓存、扫码登录换身份、工作通知），
+ * 钉钉客户端（待办 05）：真实现的接口调用（通讯录逐层与分页、错误码翻译、访问凭证缓存、扫码登录换身份、钉钉内免登、工作通知卡片），
  * Stream 一帧的解析与回执，以及 Fake 的通讯录、事件重推与示例数据回放。
  * 不连外网：undici 的 MockAgent 按 URL 回放录好的返回（写法照钉钉开放平台文档），没登记的请求直接失败。
  */
@@ -24,6 +27,8 @@ const CREDENTIALS = {
   clientId: 'dingclientid',
   clientSecret: 'client-secret',
   agentId: '3100000001',
+  corpId: 'dingcorp01',
+  appBaseUrl: 'https://support.forcome.internal:4512',
 };
 
 /** 测试里不连 Stream */
@@ -329,23 +334,109 @@ describe('扫码登录：授权码换出扫码人（unionid 与本组织的用�
   });
 });
 
-describe('工作通知', () => {
-  it('发文本工作通知：AgentId、逗号分隔的用户 ID 与内容', async () => {
+describe('钉钉内免登（G11，合并期待办 05）', () => {
+  it('免登参数：配了 CorpId 时给 corpId 与 clientId；没配为 null（主应用在钉钉里打开仍出扫码登录）', () => {
+    expect(client().inAppLogin).toEqual({ corpId: 'dingcorp01', clientId: 'dingclientid' });
+    const withoutCorp = createRealDingtalkClient(
+      createHttpClient('dingtalk', { dispatcher: agent }),
+      { ...CREDENTIALS, corpId: null },
+      noStream,
+    );
+    expect(withoutCorp.inAppLogin).toBeNull();
+  });
+
+  it('免登码换用户 ID 与 unionid（v2/user/getuserinfo）；免登码不存在（40078）是 DingtalkAuthCodeError', async () => {
+    token();
+    post(
+      '/topapi/v2/user/getuserinfo',
+      { code: 'inapp-code' },
+      {
+        errcode: 0,
+        errmsg: 'ok',
+        result: { userid: 'liting', unionid: 'union-liting', name: '李婷', sys_level: 0 },
+      },
+    );
+    const dingtalk = client();
+    await expect(dingtalk.identifyByInAppCode('inapp-code')).resolves.toEqual({
+      unionId: 'union-liting',
+      userId: 'liting',
+    });
+    post(
+      '/topapi/v2/user/getuserinfo',
+      { code: 'used-code' },
+      { errcode: 40078, errmsg: '不存在的临时授权码' },
+    );
+    await expect(dingtalk.identifyByInAppCode('used-code')).rejects.toBeInstanceOf(
+      DingtalkAuthCodeError,
+    );
+  });
+});
+
+describe('工作通知卡片（PRD 11.4，D-29 ③）', () => {
+  const card = {
+    title: '【Forcome Support】Gmail 连接异常',
+    markdown: '【Forcome Support】Gmail 连接异常  \n  P18 · Gmail · 09-11 10:05',
+    open: '/open?type=channel_disconnected&objectType=channel&objectId=gmail',
+  };
+
+  it('「打开」包成官方的打开链接：在工作台容器里打开本应用，redirect_url 是主应用的完整地址（URL 编码）', () => {
+    const link = dingtalkOpenLink(card.open, CREDENTIALS);
+    const url = new URL(link);
+    expect(`${url.protocol}//${url.host}${url.pathname}`).toBe(
+      'dingtalk://dingtalkclient/action/openapp',
+    );
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      corpid: 'dingcorp01',
+      container_type: 'work_platform',
+      app_id: '0_3100000001',
+      redirect_type: 'jump',
+      redirect_url:
+        'https://support.forcome.internal:4512/open?type=channel_disconnected&objectType=channel&objectId=gmail',
+    });
+    // redirect_url 整个编码在一个参数里，不会把落点的参数拆成打开链接的参数
+    expect(link).toContain(
+      'redirect_url=https%3A%2F%2Fsupport.forcome.internal%3A4512%2Fopen%3Ftype%3D',
+    );
+  });
+
+  it('公网入口给的完整地址原样包进去；没配 CorpId 时「打开」就是 https 地址', () => {
+    const portal = 'https://portal.forcome.example/factory/tasks/42';
+    expect(new URL(dingtalkOpenLink(portal, CREDENTIALS)).searchParams.get('redirect_url')).toBe(
+      portal,
+    );
+    expect(dingtalkOpenLink(card.open, { ...CREDENTIALS, corpId: null })).toBe(
+      `https://support.forcome.internal:4512${card.open}`,
+    );
+  });
+
+  it('没有「打开」的发 markdown 消息', () => {
+    expect(workNotificationMessage({ ...card, open: null }, CREDENTIALS)).toEqual({
+      msgtype: 'markdown',
+      markdown: { title: card.title, text: card.markdown },
+    });
+  });
+
+  it('发卡片：AgentId、逗号分隔的用户 ID，整体跳转的 action_card（标题、正文、「打开」与链接）', async () => {
     token();
     post(
       '/topapi/message/corpconversation/asyncsend_v2',
       {
         agent_id: 3100000001,
         userid_list: 'liuyang,zhoumin',
-        msg: { msgtype: 'text', text: { content: '【Forcome Support】Gmail 连接异常' } },
+        msg: {
+          msgtype: 'action_card',
+          action_card: {
+            title: card.title,
+            markdown: card.markdown,
+            single_title: '打开',
+            single_url: dingtalkOpenLink(card.open, CREDENTIALS),
+          },
+        },
       },
       { errcode: 0, task_id: 256271667526 },
     );
     await expect(
-      client().sendWorkNotification({
-        userIds: ['liuyang', 'zhoumin'],
-        text: '【Forcome Support】Gmail 连接异常',
-      }),
+      client().sendWorkNotification({ userIds: ['liuyang', 'zhoumin'], card }),
     ).resolves.toEqual({ taskId: '256271667526' });
   });
 });
@@ -451,7 +542,7 @@ describe('Fake 钉钉', () => {
     await expect(dingtalk.getUser('u1')).resolves.toBeNull();
   });
 
-  it('授权码一次有效；离职的人扫码只认得出 unionid；发出的工作通知记下来供断言', async () => {
+  it('授权码一次有效；离职的人扫码只认得出 unionid；免登码同样一次有效、只认通讯录里的人；发出的工作通知卡片记下来供断言', async () => {
     const fake = new FakeDingtalk();
     const dingtalk = fake.client();
     fake.addUser({ userId: 'liting', name: '李婷', departmentIds: [], email: null });
@@ -466,10 +557,37 @@ describe('Fake 钉钉', () => {
       unionId: 'union-liting',
       userId: null,
     });
-    await dingtalk.sendWorkNotification({ userIds: ['liuyang'], text: '你好' });
+    fake.addUser({ userId: 'zhoumin', name: '周敏', departmentIds: [], email: null });
+    const inApp = fake.issueAuthCode('zhoumin');
+    await expect(dingtalk.identifyByInAppCode(inApp)).resolves.toEqual({
+      unionId: 'union-zhoumin',
+      userId: 'zhoumin',
+    });
+    await expect(dingtalk.identifyByInAppCode(inApp)).rejects.toBeInstanceOf(DingtalkAuthCodeError);
+    await expect(dingtalk.identifyByInAppCode(fake.issueAuthCode('liting'))).rejects.toBeInstanceOf(
+      DingtalkAuthCodeError,
+    );
+    expect(dingtalk.inAppLogin).toEqual({ corpId: 'dingfakecorp', clientId: 'dingfakeclient' });
+
+    const card = {
+      title: '【Forcome Support】你好',
+      markdown: '【Forcome Support】你好  \n  第二行',
+      open: '/open?panel=notifications',
+    };
+    await dingtalk.sendWorkNotification({ userIds: ['liuyang'], card });
     expect(fake.sent).toEqual([
-      { userIds: ['liuyang'], text: '你好', taskId: expect.any(String) as string },
+      {
+        userIds: ['liuyang'],
+        card,
+        msg: workNotificationMessage(card, FAKE_DINGTALK_LINK_SETTINGS),
+        text: '【Forcome Support】你好\n第二行',
+        taskId: expect.any(String) as string,
+      },
     ]);
+    expect(fake.sent[0]?.msg).toMatchObject({
+      msgtype: 'action_card',
+      action_card: { single_title: '打开' },
+    });
   });
 
   it('从示例数据回放通讯录：8 位示例成员（用户 ID 是夹具的 key）、新入职待添加的人与两家生产厂的负责人，部门逐级建好', async () => {

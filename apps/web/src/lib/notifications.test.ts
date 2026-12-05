@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { Bell, CircleCheck } from 'lucide-react';
 import {
   notificationLook,
+  notificationOpenTarget,
   notificationTarget,
   notificationTicket,
   unreadBadge,
 } from './notifications';
-import { pages } from './pages';
+import { pages, ticketDetailPath } from './pages';
 
 /* 铃铛角标的写法与点一条的去向（G10；打不开目标页的只标为已读，同 P27 v2.20 的可点规则） */
 
@@ -33,6 +34,7 @@ function notification(type: Notification['type']): Notification {
     object: { type: 'channel', id: 'gmail', label: 'P18 · Gmail' },
     createdAt: '2026-09-11T02:14:00.000Z',
     read: false,
+    inScope: true,
   };
 }
 
@@ -67,6 +69,11 @@ describe('点一条跳到哪里', () => {
     ).toBe(pages.settingsChannels);
   });
 
+  it('对象的店铺不在查看者当前的范围内（备用审批人、P20 指定的人收到的）：照常显示，但不是链接（PRD 11.4 v2.58）', () => {
+    const outside = { ...notification('channel_disconnected'), inScope: false };
+    expect(notificationTarget(outside, member('admin'))).toBeNull();
+  });
+
   it('自动归位的通知点进归并成的工单的 P05（待办 17）；其余通知没有工单号', () => {
     const placed = {
       ...notification('unassigned_mail_placed'),
@@ -94,5 +101,51 @@ describe('11.4 里目标页还没做的通知类型（待办 01 补齐了类型�
     expect(notificationTarget(notification('sla_breached'), member('supervisor'))).toBeNull();
     expect(notificationLook('sla_breached')).toEqual({ icon: Bell, tone: 'muted' });
     expect(notificationLook('channel_recovered')).toEqual({ icon: CircleCheck, tone: 'success' });
+  });
+});
+
+describe('钉钉卡片「打开」的落点（/open，G10 ⑩）', () => {
+  it('只有一条：进该对象（同面板里点这一条）；带的地址参数同面板', () => {
+    expect(
+      notificationOpenTarget(
+        { type: 'channel_disconnected', objectType: 'channel', objectId: 'gmail' },
+        member('admin'),
+      ),
+    ).toEqual({ to: pages.settingsChannels.path, search: {} });
+    expect(
+      notificationOpenTarget(
+        { type: 'unassigned_mail', objectType: 'message', objectId: 'm1' },
+        member('supervisor'),
+      ),
+    ).toEqual({ to: pages.tickets.path, search: { view: 'unassigned' } });
+    expect(
+      notificationOpenTarget(
+        { type: 'unassigned_mail_placed', objectType: 'ticket', objectId: 'T-20260911-0001' },
+        member('supervisor'),
+      ),
+    ).toEqual({ to: ticketDetailPath, params: { number: 'T-20260911-0001' }, search: {} });
+  });
+
+  it('几条合成一条、打不开目标页、目标页还没做或参数不全：进首页并展开铃铛面板（null）', () => {
+    expect(notificationOpenTarget({ panel: 'notifications' }, member('admin'))).toBeNull();
+    expect(notificationOpenTarget({}, member('admin'))).toBeNull();
+    expect(
+      notificationOpenTarget(
+        { type: 'channel_disconnected', objectType: 'channel', objectId: 'gmail' },
+        member('supervisor'),
+      ),
+    ).toBeNull();
+    expect(
+      notificationOpenTarget(
+        { type: 'approval_new', objectType: 'approval', objectId: 'A-1' },
+        member('supervisor'),
+      ),
+    ).toBeNull();
+    expect(
+      notificationOpenTarget(
+        { type: 'unassigned_mail_placed', objectType: 'ticket' },
+        member('supervisor'),
+      ),
+    ).toBeNull();
   });
 });

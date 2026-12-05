@@ -27,6 +27,7 @@ import {
   unreadCountQuery,
   type ReadTarget,
 } from '@/lib/notifications';
+import { onNotificationPanelRequest, takeNotificationPanelRequest } from '@/lib/notification-open';
 import { dismissToast, showError } from '@/lib/notify';
 import { ticketDetailPath } from '@/lib/pages';
 import { endSessionIfUnauthenticated } from '@/lib/session';
@@ -97,6 +98,18 @@ export function NotificationBell({ member }: { member: CurrentMember }) {
   const [view, setView] = useState<NotificationView>('all');
   const { data: unread = 0 } = useQuery(unreadCountQuery);
   const badge = unreadBadge(unread);
+
+  // 钉钉卡片「打开」几条合成的一条（/open，G10 ⑩）：进主应用后自动展开面板，落在「全部」
+  useEffect(() => {
+    const openOnRequest = () => {
+      if (!takeNotificationPanelRequest()) return;
+      setView('all');
+      fetchByUser('all');
+      setOpen(true);
+    };
+    openOnRequest();
+    return onNotificationPanelRequest(openOnRequest);
+  }, []);
 
   return (
     <Popover

@@ -1,13 +1,16 @@
 import {
   currentMemberSchema,
+  dingtalkInAppParamsSchema,
   dingtalkLoginStartSchema,
   ledgerSchema,
   loginDeniedSchema,
   loginFailedSchema,
 } from '@forcome/contracts';
 import { getDemoFixture } from '@forcome/fixtures';
+import { desc } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dingtalkClient, factoryHeadUserId } from '../src/modules/integration';
+import { session as sessionTable } from '../src/modules/org/schema';
 import { dingtalkReconcileJob } from '../src/modules/org';
 import { createApiClient } from './api-client';
 import { startTestHarness, TEST_CLIENT_IP, type TestHarness } from './harness';
@@ -304,5 +307,71 @@ describe('扫码登录失败', () => {
       reason: 'dingtalk_unavailable',
       message: '暂时连不上钉钉',
     });
+  });
+});
+
+describe('钉钉内免登（G11，合并期规格 3.3，待办 05）', () => {
+  /** 在钉钉里打开主应用：取免登参数 → 钉钉客户端发免登码（Fake 钉钉替身）→ 免登码换会话 */
+  async function inAppLogin(dingtalkUserId: string) {
+    const browser = createApiClient(
+      { request: (input, init) => t.api.request(input, init) },
+      { ip: TEST_CLIENT_IP },
+    );
+    const params = dingtalkInAppParamsSchema.parse(
+      await (await browser.get('/api/auth/dingtalk-inapp')).json(),
+    );
+    const code = dingtalk().issueAuthCode(dingtalkUserId);
+    const response = await browser.post('/api/auth/dingtalk-inapp', { code });
+    return { browser, params, code, response };
+  }
+
+  it('Fake 钉钉给出免登参数；免登码换出内网会话（origin = intranet），进入默认首页；审计「登录（钉钉内免登）」，来源内网', async () => {
+    const { browser, params, response } = await inAppLogin('liting');
+    expect(params).toEqual({ inApp: { corpId: 'dingfakecorp', clientId: 'dingfakeclient' } });
+    expect(response.status).toBe(200);
+    expect(currentMemberSchema.parse(await response.json())).toMatchObject({
+      name: '李婷',
+      home: 'inbox',
+    });
+    expect(browser.cookie('forcome_session')).toBeDefined();
+    // 不经扫码，不发 state 的 Cookie
+    expect(browser.cookie('forcome_login_state')).toBeUndefined();
+    expect((await browser.get('/api/me')).status).toBe(200);
+
+    const [session] = await t.runtime.db
+      .select({ origin: sessionTable.origin })
+      .from(sessionTable)
+      .orderBy(desc(sessionTable.createdAt))
+      .limit(1);
+    expect(session?.origin).toBe('intranet');
+    expect(await t.auditRecords({ action: 'auth.login' })).toContainEqual(
+      expect.objectContaining({
+        actorName: '李婷',
+        objectLabel: '钉钉内免登',
+        after: { method: 'dingtalk_inapp' },
+        source: 'intranet',
+      }),
+    );
+  });
+
+  it('被拒同扫码登录（G12）：未分配角色、只有生产厂对接人角色', async () => {
+    const { response } = await inAppLogin(factoryHeadUserId('FQD'));
+    expect(response.status).toBe(403);
+    expect(loginDeniedSchema.parse(await response.json()).reason).toBe('no_role');
+  });
+
+  it('免登失败回到扫码登录（G11 ④）：免登码只能用一次「扫码结果已失效」；连不上钉钉 502', async () => {
+    const { code } = await inAppLogin('chenchen');
+    const again = await t.api.post('/api/auth/dingtalk-inapp', { code });
+    expect(again.status).toBe(400);
+    expect(loginFailedSchema.parse(await again.json())).toMatchObject({
+      reason: 'code_invalid',
+      message: '扫码结果已失效',
+    });
+
+    dingtalk().faults.failNext({ kind: 'timeout' }, { operation: 'login' });
+    const { response } = await inAppLogin('chenchen');
+    expect(response.status).toBe(502);
+    expect(loginFailedSchema.parse(await response.json()).reason).toBe('dingtalk_unavailable');
   });
 });

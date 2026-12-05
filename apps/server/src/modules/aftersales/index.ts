@@ -15,3 +15,4 @@ export {
 export { formatHistoryImportReport } from './history-report';
 export { readHistorySheet, type HistoryCell, type HistorySheet } from './history-sheet';
 export { createAftersalesRoutes } from './routes';
+export { searchAftersales } from './search';

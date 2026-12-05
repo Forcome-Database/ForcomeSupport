@@ -24,6 +24,7 @@ import {
   PAGE_DESCRIPTION,
   PAGE_TITLE,
   PAGER,
+  SEARCH_CHIP,
   SLA_REPLIED,
   SORT_ARROWS,
   UNASSIGNED,
@@ -45,6 +46,7 @@ const DRILL_PAGE = read('design/spec/phase1/P04_Tickets_drill.dc.html');
 const PRD_C = read('design/spec/prd_c.md');
 const TICKETS = read('design/Tickets.dc.html');
 const DESIGN_SYSTEM = read('design/DesignSystem.dc.html');
+const GLOBAL_STATES = read('design/GlobalStates.dc.html');
 
 /** 原型里有这段界面文字，且是一个元素的完整文本 */
 function expectText(html: string, text: string) {
@@ -163,6 +165,13 @@ describe('从报表下钻（P04_Tickets_drill、I16 ②，PRD P04「第一阶段
       `</svg>${DRILL.chip}：<span style="font-weight: 600; color: #4338ca;">${drillChipWords(drill, '2026-09-11')}</span>`,
     );
     expect(DRILL_PAGE).toContain(`title="${DRILL.remove}"`);
+  });
+
+  it('全局搜索「查看全部」带来的「搜索：〈词〉 ×」芯片（G10 ⑦）', () => {
+    expect(GLOBAL_STATES).toContain(
+      `</svg>${SEARCH_CHIP.chip}：<span style="font-weight: 600; color: #4338ca;">20260911</span>`,
+    );
+    expect(GLOBAL_STATES).toContain(`title="${SEARCH_CHIP.remove}"`);
   });
 
   it('计数行：「共 73 条」、出处与条件、右侧「清除筛选」', () => {

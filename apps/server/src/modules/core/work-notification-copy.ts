@@ -9,4 +9,6 @@ export const WORK_NOTIFICATION_COPY = {
   merged: (count: number | string) => `${count} 条新通知`,
   /** 超出钉钉的长度上限时的末行 */
   more: (count: number | string) => `· 另有 ${count} 条，请在系统里查看`,
+  /** 卡片底部的按钮（待办 05 升级成卡片，D-29 ③、D-33 ⑪） */
+  open: '打开',
 } as const;

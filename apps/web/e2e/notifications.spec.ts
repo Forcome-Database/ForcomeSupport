@@ -277,3 +277,21 @@ test('标为已读失败：失败浮层（G5），重试成功后浮层消失、
   await openPanel(page);
   await expect(item(page, body)).toHaveAttribute('data-read', 'true');
 });
+
+test.describe('钉钉卡片的「打开」（/open，G10 ⑩，合并期待办 05）', () => {
+  test('没登录时点了「打开」：登录后回到该对象（这里经开发登录）', async ({ page }) => {
+    await page.goto('/open?type=channel_disconnected&objectType=channel&objectId=gmail');
+    await expect(page).toHaveURL((url) => url.pathname === '/dev-login');
+    await page.getByRole('button', { name: /刘洋/ }).click();
+    await expect(page).toHaveURL((url) => url.pathname === '/settings/channels');
+  });
+
+  test('已登录、打不开目标页（客服主管收到渠道连接异常）：进默认首页并展开铃铛面板', async ({
+    page,
+  }) => {
+    await loginAs(page, '周敏');
+    await page.goto('/open?type=channel_disconnected&objectType=channel&objectId=gmail');
+    await expect(page).toHaveURL((url) => url.pathname === '/inbox');
+    await expect(panel(page)).toBeVisible();
+  });
+});

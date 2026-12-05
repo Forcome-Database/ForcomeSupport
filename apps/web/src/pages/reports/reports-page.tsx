@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { api } from '@/lib/api';
 import { storeOptionsQuery } from '@/lib/channel';
+import { effectiveStore, storeFilterOptions, useTopbarScope } from '@/lib/topbar-store';
 import { useCurrentMember } from '@/lib/current-member';
 import { useFileExport } from '@/lib/export';
 import { showSuccess } from '@/lib/notify';
@@ -126,7 +127,10 @@ function Description({ report, now }: { report: TicketReport | null; now: Date }
 export function ReportsPage() {
   const member = useCurrentMember();
   const navigate = useNavigate();
-  const search = reportsSearchSchema.parse(useSearch({ strict: false }));
+  const urlSearch = reportsSearchSchema.parse(useSearch({ strict: false }));
+  // 报表跟随顶栏店铺范围（AC-RP-02、R-ST-06）：顶栏选了店铺时店铺筛选只能是它、选项只剩它
+  const { store: topbarStore } = useTopbarScope();
+  const search = { ...urlSearch, store: effectiveStore(urlSearch.store, topbarStore) };
   const query = reportQueryOf(search);
   const report = useQuery({ ...ticketReportQuery(query), placeholderData: keepPreviousData });
   const stores = useQuery(storeOptionsQuery);
@@ -155,10 +159,19 @@ export function ReportsPage() {
   // 下钻到 P13 要有台账页权限（有财务权限的角色都有）
   const costDrillable = can(member.roles, 'aftersales.view');
   const exporter = useReportExport(query);
-  const storeOptions = (stores.data ?? []).map((store) => ({ value: store.id, label: store.name }));
-  const clearable = !isDefaultSearch(search);
+  const storeOptions = storeFilterOptions(
+    (stores.data ?? []).map((store) => ({ value: store.id, label: store.name })),
+    topbarStore,
+  );
+  // 顶栏选了店铺时店铺筛选跟着它，不算偏离默认
+  const clearable = !isDefaultSearch({ ...search, store: topbarStore ? undefined : search.store });
 
-  const go = (next: ReportsSearch) => void navigate({ to: pages.reports.path, search: next });
+  // 顶栏选了店铺时店铺筛选就是它，不写进地址栏
+  const go = (next: ReportsSearch) =>
+    void navigate({
+      to: pages.reports.path,
+      search: topbarStore ? { ...next, store: undefined } : next,
+    });
   const clear = () => go(clearedSearch);
   const queryClient = useQueryClient();
   // 重试：先中止还没返回的那次（这一组条件还没有数据时，TanStack 的 refetch 会沿用它），再重新取

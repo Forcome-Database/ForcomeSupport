@@ -1,6 +1,7 @@
 import { addDays } from '@forcome/calendar';
 import { z } from 'zod';
 import { siteSchema } from './channel';
+import { SEARCH_TERM_MAX_LENGTH, ticketSearchFields } from './search';
 import {
   ticketChannelSchema,
   ticketListItemSchema,
@@ -105,8 +106,14 @@ export const TICKET_PAGE_SIZE = 20;
  * GET /api/tickets 的查询条件（地址栏同名）。没写最近来信为近 30 天；custom 的起止是北京时间的日期（含两端）。
  * 下钻：drill 给出按什么计，drillFrom / drillTo 是归期（含两端，只给起时为单天），letter 只用于按封计，
  * drillChannel 是被计数来信的渠道，origin 是出处。排序没写为 SLA 剩余 ↑。
+ * 全局搜索带来的（PRD 4.1，待办 05）：q + in 是某组「查看全部」（只比该组的字段，包含、不分大小写）；order、customer 是点订单号、
+ * 客户的某条命中（精确过滤，由待办 57 改为进 P06）。四个都在筛选行显示为一个「搜索：〈词〉」芯片
  */
 export const ticketListQuerySchema = z.object({
+  q: z.string().trim().min(1).max(SEARCH_TERM_MAX_LENGTH).optional(),
+  in: z.enum(ticketSearchFields).optional(),
+  order: z.string().trim().min(1).max(SEARCH_TERM_MAX_LENGTH).optional(),
+  customer: z.uuid().optional(),
   status: ticketStatusSchema.optional(),
   channel: ticketChannelSchema.optional(),
   store: z.uuid().optional(),
@@ -194,6 +201,8 @@ export const ticketListSchema = z.object({
   pageSize: z.int(),
   inbound: ticketDateRangeSchema.extend({ period: ticketInboundPeriodSchema }),
   drill: ticketDrillCountsSchema.nullable(),
+  /** 按客户过滤（customer 参数）时该客户的名字与渠道身份地址（芯片写地址）；没按客户过滤或客户不存在为 null */
+  customer: z.object({ name: z.string(), address: z.string() }).nullable(),
   /** 服务端当前时刻（SLA 剩余、「最近来信」当天只写时分都按它，开发测试环境 CLOCK_START 时与浏览器时钟不同） */
   now: z.iso.datetime({ offset: true }),
 });

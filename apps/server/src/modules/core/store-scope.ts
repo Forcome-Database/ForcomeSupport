@@ -30,6 +30,14 @@ export function memberStoreScope(member: {
 /** 系统操作（后台任务、同步、扫描）的范围：全部店铺；接口里只经 org 的 access.findOwned 间接使用 */
 export const SYSTEM_STORE_SCOPE = { all: true } as StoreScope;
 
+/**
+ * 收窄到其中一个店铺（顶栏店铺范围，R-ST-06）：只由 org 在校验过该店铺在范围内之后调用（越权的先经 access.requireStores 记审计并 403）
+ */
+export function narrowStoreScope(scope: StoreScope, storeId: string): StoreScope {
+  if (!isStoreInScope(scope, storeId)) throw new Error(`店铺 ${storeId} 不在范围内，不能收窄到它`);
+  return memberStoreScope({ allStores: false, storeIds: [storeId] });
+}
+
 /** 这个店铺是否在范围内 */
 export function isStoreInScope(scope: StoreScope, storeId: string): boolean {
   return scope.all || scope.storeIds.includes(storeId);

@@ -24,7 +24,7 @@ import {
   type Tx,
 } from '../core';
 import { ExternalServiceError, type IntegrationClients } from '../integration';
-import { notifyMembers } from '../org';
+import { notifyByRule } from '../org';
 import {
   findOrder,
   findOrdersByEmail,
@@ -428,13 +428,16 @@ export async function mergeInbound(
     }
     if (autoPlaced) {
       const copy = unassignedNotificationCopy.placed;
-      await notifyMembers(tx, {
-        type: 'unassigned_mail_placed',
-        title: copy.title,
-        body: copy.body(sender.name || sender.address, autoPlaced.address, store.name),
-        object: { type: 'ticket', id: merged.number, label: merged.number },
-        storeId,
-      });
+      await notifyByRule(
+        tx,
+        'unassigned_mail_placed',
+        { storeId },
+        {
+          title: copy.title,
+          body: copy.body(sender.name || sender.address, autoPlaced.address, store.name),
+          object: { type: 'ticket', id: merged.number, label: merged.number },
+        },
+      );
     }
     logger.info(
       {

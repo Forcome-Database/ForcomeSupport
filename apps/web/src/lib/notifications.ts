@@ -2,6 +2,7 @@ import type {
   CurrentMember,
   Notification,
   NotificationList,
+  NotificationOpenSearch,
   NotificationType,
   NotificationView,
 } from '@forcome/contracts';
@@ -11,7 +12,7 @@ import { Bell, CircleCheck, Store, TriangleAlert, Users, type LucideIcon } from 
 import type { IconTileTone } from '@/components/icon-tile';
 import { api } from './api';
 import { isBackgroundFetch } from './background-fetch';
-import { canOpenPage, pages, type PageDefinition } from './pages';
+import { canOpenPage, pages, ticketDetailPath, type PageDefinition } from './pages';
 
 /*
  * 站内通知（G10，待办 31）：铃铛的未读数、面板的两个页签、标为已读（提交与缓存），以及每种通知的图标与跳转目标
@@ -129,14 +130,43 @@ export const notificationSearch: Readonly<
 
 /**
  * 这一条能不能点进去（同 P27 v2.20「对象按查看者能否打开目标页决定可不可点」）：例如客服主管收到渠道连接异常，
- * 但 P18 只对管理员开放——点了只标为已读、不跳转，对象编号不用主色
+ * 但 P18 只对管理员开放——点了只标为已读、不跳转，对象编号不用主色。对象的店铺不在查看者当前的店铺范围内的
+ * （备用审批人、P20 指定的人收到的，服务端按读取时的范围给出 inScope）同样不是链接（PRD 11.4 v2.58）
  */
 export function notificationTarget(
   notification: Notification,
   member: CurrentMember,
 ): PageDefinition | null {
   const page = notificationTargets[notification.type];
-  return page && canOpenPage(member, page) ? page : null;
+  return page && notification.inScope && canOpenPage(member, page) ? page : null;
+}
+
+/** 钉钉卡片「打开」的落点（地址、路径参数与地址参数） */
+export interface NotificationOpenTarget {
+  readonly to: string;
+  readonly params?: Readonly<Record<string, string>>;
+  readonly search: Readonly<Record<string, string>>;
+}
+
+/**
+ * 钉钉工作通知卡片「打开」（/open，G10 ⑩）进哪里：只有一条的进该对象，同面板里点这一条（目标页、工单号与地址参数同上）；
+ * 几条合成一条（panel=notifications）、这位成员打不开目标页、目标页还没做或参数不全的为 null——进默认首页并展开铃铛面板。
+ * 对象的店铺在不在范围由服务端发卡片时定（接收人打不开对象时卡片不带「打开」，PRD 11.4 v2.58），页面本身照常按范围把关
+ */
+export function notificationOpenTarget(
+  open: NotificationOpenSearch,
+  member: CurrentMember,
+): NotificationOpenTarget | null {
+  const { type, objectType, objectId } = open;
+  if (!type || !objectType || !objectId) return null;
+  const page = notificationTargets[type];
+  if (!page || !canOpenPage(member, page)) return null;
+  if (type === 'unassigned_mail_placed') {
+    return objectType === 'ticket'
+      ? { to: ticketDetailPath, params: { number: objectId }, search: {} }
+      : null;
+  }
+  return { to: page.path, search: { ...notificationSearch[type] } };
 }
 
 /** 标为已读的对象：点了的一条，或「全部已读」 */

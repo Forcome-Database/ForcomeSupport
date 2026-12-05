@@ -42,6 +42,7 @@ const LI_TING: Actor = {
   name: liTing.name,
   roles: ['agent'],
   ip: null,
+  source: 'intranet',
 };
 
 async function list(

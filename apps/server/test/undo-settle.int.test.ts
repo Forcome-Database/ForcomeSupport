@@ -65,6 +65,7 @@ const LI_TING: Actor = {
   name: liTing.name,
   roles: ['agent'],
   ip: null,
+  source: 'intranet',
 };
 const RELAY_US = amazonDomains.US.relay;
 const slug = (buyer: string) => buyer.toLowerCase().replace(/\W+/g, '.');
