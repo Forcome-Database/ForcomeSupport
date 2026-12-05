@@ -1,5 +1,9 @@
 import {
   apiErrorSchema,
+  DEFAULT_INBOX_SEGMENT,
+  inboxQueueQuerySchema,
+  inboxQueueSchema,
+  inboxTicketSchema,
   outOfScopeErrorSchema,
   ticketDetailSchema,
   ticketListQuerySchema,
@@ -9,11 +13,12 @@ import {
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { storeAccessTarget, storeNamesById } from '../channel';
-import { AccessDeniedError, type AppEnv, type Runtime } from '../core';
+import { AccessDeniedError, narrowStoreScope, type AppEnv, type Runtime } from '../core';
 import { requireCapability, requireSession, type Access, type AccessVariables } from '../org';
 import { ticketDetail } from './detail';
+import { inboxOrderAdminUrl, inboxOwnerOf, inboxQueue, inboxTicketDetail } from './inbox';
 import { markNoReply, NoReplyRefusedError, undoNoReply } from './no-reply';
-import { findTicketByNumber, listTickets } from './queries';
+import { findTicketByNumber, listTickets, type TicketRow } from './queries';
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
   description,
@@ -101,7 +106,44 @@ const undoRoute = createRoute({
   },
 });
 
-/** ticket 的接口：P04 工单列表、P05 工单详情（有「查看工单」能力的成员）与标记无需回复（坐席、客服主管） */
+const inboxQueueRoute = createRoute({
+  method: 'get',
+  path: '/api/inbox/queue',
+  summary:
+    'P01–P03 收件箱左栏队列（PRD P01、R-SL-04，待办 06）：分段（默认需处理）与「只看我的」的全部行，按 SLA 剩余升序、没有 SLA 计时的按状态分组；各分段计数（与导航角标同一口径）；按顶栏店铺范围收窄',
+  request: { query: inboxQueueQuerySchema },
+  responses: {
+    200: json(inboxQueueSchema, '当前分段的行、各分段计数与服务端当前时刻'),
+    400: json(apiErrorSchema, '查询条件不对'),
+    401: unauthenticated,
+    403: json(
+      apiErrorSchema,
+      '没有处理工单的能力（PRD 10.1「回复…」：坐席、客服主管、售后负责人），或顶栏选了范围外的店铺（E-24，记审计）',
+    ),
+  },
+});
+
+const inboxTicketRoute = createRoute({
+  method: 'get',
+  path: '/api/inbox/tickets/{number}',
+  summary:
+    'P01–P03 中栏与右栏的工单（待办 06）：P05 的工单详情（消息、订单卡等）+ 工单头的负责人与优先级；自动选中第一行时取它也没有副作用（不加编辑锁、不记查看审计）',
+  request: numberParam,
+  responses: {
+    200: json(inboxTicketSchema, '工单详情与工单头'),
+    401: unauthenticated,
+    403: json(
+      outOfScopeErrorSchema.partial({ store: true }),
+      '没有处理工单的能力；或工单不在店铺范围内（E-24，记审计），这时另带工单所属店铺的名字（G7 数据范围横幅），不带工单内容',
+    ),
+    404: json(apiErrorSchema, '没有这张工单'),
+  },
+});
+
+/**
+ * ticket 的接口：P04 工单列表、P05 工单详情（有「查看工单」能力的成员）与标记无需回复（坐席、客服主管）；P01–P03 收件箱的队列与
+ * 中栏工单（有「处理工单」能力的成员：坐席、客服主管、售后负责人）
+ */
 export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
   const { runtime, appEnv } = deps;
   const routes = new OpenAPIHono<{ Variables: AccessVariables }>();
@@ -112,6 +154,10 @@ export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
     '/api/tickets/:number/messages/:messageId/undo-no-reply',
   ]) {
     routes.use(path, requireCapability('ticket.mark_no_reply'));
+  }
+  // 只挂收件箱这两条路径（/api/inbox/archived 是 channel 的，规格 3.5）
+  for (const path of ['/api/inbox/queue', '/api/inbox/tickets/*']) {
+    routes.use(path, requireSession(runtime, appEnv), requireCapability('ticket.handle'));
   }
 
   /**
@@ -141,6 +187,17 @@ export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
    * 「工单属于店铺 ……」；不带工单的任何内容
    */
   async function detailResponse(c: Context<{ Variables: AccessVariables }>, number: string) {
+    return ownedTicketResponse(c, number, (found) =>
+      ticketDetail(runtime.db, c.get('access').stores, found, runtime.clock.now()),
+    );
+  }
+
+  /** 按工单号取出范围内的工单再组织返回体；范围外的 403 带店铺名（G7），没有的 404 */
+  async function ownedTicketResponse<T extends object>(
+    c: Context<{ Variables: AccessVariables }>,
+    number: string,
+    body: (found: TicketRow) => Promise<T>,
+  ) {
     const access = c.get('access');
     let storeId: string | null = null;
     let found: Awaited<ReturnType<typeof findOwnedTicket>>;
@@ -155,7 +212,7 @@ export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
       );
     }
     if (!found) return c.json({ error: 'not_found', message: '没有这张工单' }, 404);
-    return c.json(await ticketDetail(runtime.db, access.stores, found, runtime.clock.now()), 200);
+    return c.json(await body(found), 200);
   }
 
   routes.openapi(listRoute, async (c) => {
@@ -167,6 +224,33 @@ export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
   });
 
   routes.openapi(detailRoute, (c) => detailResponse(c, c.req.valid('param').number));
+
+  routes.openapi(inboxQueueRoute, async (c) => {
+    const access = c.get('access');
+    const query = c.req.valid('query');
+    // 顶栏店铺范围：范围外的店铺记越权审计并 403（E-24），在范围内的收窄到它（与导航角标同一写法）
+    if (query.store) await access.requireStores(storeAccessTarget(runtime.db, query.store));
+    const stores = query.store ? narrowStoreScope(access.stores, query.store) : access.stores;
+    const queue = await inboxQueue(
+      runtime.db,
+      { stores, mineOf: query.mine ? access.member.id : null },
+      query.segment ?? DEFAULT_INBOX_SEGMENT,
+      runtime.clock.now(),
+    );
+    return c.json(queue, 200);
+  });
+
+  /*
+   * 中栏工单：只读取，没有副作用——不加编辑锁、不记「查看」类的审计、不改已读状态（协调者 2026-12-05：收件箱进来时自动选中第一行，
+   * 自动选中不能有副作用；编辑锁（第 9 片，待办 10）与工单操作（待办 14）只在用户自己点开或开始操作时发生，接手时照这条做）
+   */
+  routes.openapi(inboxTicketRoute, (c) =>
+    ownedTicketResponse(c, c.req.valid('param').number, async (found) => ({
+      ...(await inboxTicketDetail(runtime.db, c.get('access').stores, found, runtime.clock.now())),
+      head: { owner: await inboxOwnerOf(runtime.db, found), priority: found.priority },
+      orderAdminUrl: await inboxOrderAdminUrl(runtime.db, c.get('access').stores, found),
+    })),
+  );
 
   const ERROR_CODES = { 400: 'invalid_request', 404: 'not_found', 409: 'conflict' } as const;
 

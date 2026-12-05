@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
  * - 店铺范围：列出「全部店铺」与本人数据范围内的店铺；选了店铺后报表、工单列表都只看该店铺（页面里的店铺筛选跟随、选项只剩它），
  *   刷新后保持；
  * - 全局搜索：Ctrl K 聚焦，按组列出命中，点一条进对象、「查看全部」进 P04 带搜索条件；
- * - 导航角标：各入口的计数函数还没挂上，都不显示；
+ * - 导航角标：收件箱挂上了需处理计数（待办 06，同口径的核对在 inbox.spec.ts），其余入口的计数函数还没挂上，不显示；
  * - 「设置」落到有权限的第一个设置页（客服主管 P19，管理员 P18），没有 G2；菜单带锁的项与脚注。
  * 店铺范围记在本机浏览器，每条用例是新的浏览器上下文，互不影响；只读示例数据，可在开发测试环境重复执行。
  */
@@ -147,11 +147,17 @@ test('全局搜索（G10 ⑦）：文字不压键帽、超出省略号截断；C
   await expect(panel).toHaveCount(0);
 });
 
-test('导航角标：各入口的计数还没挂上，都不显示', async ({ page }) => {
+test('导航角标：收件箱显示需处理计数（待办 06），其余入口的计数还没挂上，不显示', async ({
+  page,
+}) => {
   await loginAs(page, '周敏');
   const res = await page.request.get('/api/nav/badges');
   expect(res.ok()).toBe(true);
-  await expect(page.locator('[data-testid^="nav-badge-"]')).toHaveCount(0);
+  const { badges } = (await res.json()) as { badges: { section: string; count: number }[] };
+  const inbox = badges.find((b) => b.section === 'inbox')!.count;
+  expect(inbox).toBeGreaterThan(0);
+  await expect(page.locator('[data-testid^="nav-badge-"]')).toHaveCount(1);
+  await expect(page.getByTestId('nav-badge-inbox')).toHaveText(String(inbox));
 });
 
 test('「设置」：客服主管落到处理规则（P19），没有 G2；管理员落到渠道与店铺；菜单带锁的项与脚注', async ({

@@ -123,7 +123,7 @@ figure.flow figcaption { font-size: 12px; font-weight: 700; letter-spacing: 0.04
 <tbody>
 <tr>
 <td>版本</td>
-<td>v2.58 定稿评审稿 · 2026-12-05</td>
+<td>v2.59 定稿评审稿 · 2026-12-05</td>
 </tr>
 <tr>
 <td>状态</td>
@@ -261,6 +261,11 @@ figure.flow figcaption { font-size: 12px; font-weight: 700; letter-spacing: 0.04
 <td><strong>v2.15</strong></td>
 <td>10-05</td>
 <td>第一期实现回写（待办 10，协调者决定的字面澄清，不改业务含义）：R-ST-02、5.1、AC-TK-14 里「亚马逊按发件域 amazon.com / .ca / .com.mx 识别站点」改准为按买家消息中转域 marketplace.amazon.com / .ca / .com.mx 识别站点（买家来信实际从中转域发出）；从平台域 amazon.com / .ca / .com.mx 直发的是平台通知，按发件人规则归档、不建工单（1.4「来源」）</td>
+</tr>
+<tr>
+<td><strong>v2.59</strong></td>
+<td>12-05</td>
+<td>第 5 片落地（合并期待办 06「收件箱骨架与队列」，协调者定的字面澄清，不改业务含义）：R-SL-04 无 SLA 计时的分组补上原来没列的两个状态（来信都已回复、或只有不计 SLA 的生产厂与其他供应商来信时会出现）——按「需要人马上动手」的紧迫程度排，原有五项的先后不动：待审草稿要坐席审，紧跟转人工；分诊中是 AI 正在处理、人还不用动手，排在待审批之后、几种等待之前。即转人工 → 待审草稿 → 待审批 → 分诊中 → 等内部 → 等外部 → 等客户，组内仍按最近来信倒序</td>
 </tr>
 <tr>
 <td><strong>v2.58</strong></td>
@@ -3003,7 +3008,7 @@ figure.flow figcaption { font-size: 12px; font-weight: 700; letter-spacing: 0.04
 </tr>
 <tr>
 <td>R-SL-04</td>
-<td>收件箱默认按 SLA 剩余时间升序；无 SLA 计时的工单（来信都已回复）排在其后，按状态分组：转人工 → 待审批 → 等内部 → 等外部 → 等客户，组内按最近来信倒序。</td>
+<td>收件箱默认按 SLA 剩余时间升序；无 SLA 计时的工单（来信都已回复）排在其后，按状态分组：转人工 → 待审草稿 → 待审批 → 分诊中 → 等内部 → 等外部 → 等客户，组内按最近来信倒序。</td>
 </tr>
 <tr>
 <td>R-SL-05</td>

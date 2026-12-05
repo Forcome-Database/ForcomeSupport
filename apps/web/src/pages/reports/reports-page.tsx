@@ -14,7 +14,7 @@ import {
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { ChartColumn, Download, Funnel, Info, TriangleAlert, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { EmptyState } from '@/components/empty-state';
 import { LoadError } from '@/components/load-error';
 import { PageHead } from '@/components/page-head';
@@ -29,6 +29,7 @@ import { showSuccess } from '@/lib/notify';
 import { pages } from '@/lib/pages';
 import { costReportQuery, ticketReportQuery } from '@/lib/reports';
 import { useServerNow } from '@/lib/tickets';
+import { useWaiting } from '@/lib/use-waiting';
 import { drillChipWords } from '@/pages/tickets/p04-words';
 import { CostChart, type CostDrill } from './cost-chart';
 import { ChartSkeleton, DailyChart, type DailyDrill } from './daily-chart';
@@ -65,27 +66,10 @@ import {
  * 每日工单量的位置换成空状态（「调整筛选」点开自定义日历）。报表挂在工单这一组查询下，工单变化时在后台重新拉取（T+0）。
  */
 
-/** 超过这么久没返回显示骨架、转加载失败（K3） */
-const SKELETON_AFTER_MS = 300;
-const FAIL_AFTER_MS = 10_000;
 /** 导出失败浮层的 id（同一件事不叠浮层） */
 const EXPORT_TOAST = 'report-export';
 /** 每日工单量与右侧售后成本卡（原型 p17_p1()：1.25fr / 1fr，间距 14，顶端对齐） */
 const WITH_COST_GRID = 'grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-3.5';
-
-/** 正在为当前条件取数时，过了多久（换了条件或重试从 0 算起）：超过 300ms 显示骨架，超过 10 秒转加载失败 */
-function useWaiting(waiting: boolean, key: string): { slow: boolean; failed: boolean } {
-  const [elapsed, setElapsed] = useState({ key, ms: 0 });
-  useEffect(() => {
-    if (!waiting) return;
-    const timers = [SKELETON_AFTER_MS, FAIL_AFTER_MS].map((ms) =>
-      setTimeout(() => setElapsed({ key, ms }), ms),
-    );
-    return () => timers.forEach(clearTimeout);
-  }, [waiting, key]);
-  const ms = waiting && elapsed.key === key ? elapsed.ms : 0;
-  return { slow: ms >= SKELETON_AFTER_MS, failed: ms >= FAIL_AFTER_MS };
-}
 
 /** 导出（K5）：按当前条件取文件，完成浮层「已导出 文件名 · 已记入审计日志」，失败按 G5「导出失败：原因」+「立即重试」 */
 function useReportExport(query: ReportQuery) {

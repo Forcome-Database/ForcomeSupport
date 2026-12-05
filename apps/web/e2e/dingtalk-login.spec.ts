@@ -74,13 +74,13 @@ test('登录页（G11）：二维码与说明，2 分钟后过期加蒙层，「
   expect(second?.value).not.toBe(first);
 });
 
-test('扫码确认后进入该角色的默认首页（坐席 → 收件箱，先是开发占位页），会话与开发登录相同', async ({
+test('扫码确认后进入该角色的默认首页（坐席 → 收件箱 P01），会话与开发登录相同', async ({
   page,
   baseURL,
 }) => {
   await scan(page, 'liting');
   await expect(page).toHaveURL((url) => url.pathname === '/inbox');
-  await expect(page.getByText('本页由待办 06 实现', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '待处理', exact: true })).toBeVisible();
   const topbar = page.getByRole('banner');
   await expect(topbar.getByText('李婷', { exact: true })).toBeVisible();
   await expect(topbar.getByText('坐席', { exact: true })).toBeVisible();

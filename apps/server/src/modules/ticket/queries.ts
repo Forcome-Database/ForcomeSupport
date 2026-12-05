@@ -85,7 +85,7 @@ export function toListItem(
  * 每张工单最早一封未回复的应回复来信（P04「第一阶段」SLA 列）：来源为客户、没有首次回复、没被标记无需回复的来信里到达最早的
  * （截止都是到达 + 24 小时，最早到达即最早截止）。按工单汇总成子查询（ticketId、dueAt、channel），只在工单还计时时用它（slaShownFor）
  */
-function earliestPendingLetters(db: DbExecutor) {
+export function earliestPendingLetters(db: DbExecutor) {
   return db
     .selectDistinctOn([ticketMessage.ticketId], {
       ticketId: ticketMessage.ticketId,

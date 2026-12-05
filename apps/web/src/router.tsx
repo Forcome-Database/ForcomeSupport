@@ -48,6 +48,8 @@ import { AuditPage } from '@/pages/audit/audit-page';
 import { auditSearchSchema } from '@/pages/audit/audit-search';
 import { DevLoginPage } from '@/pages/dev-login';
 import { DevPlaceholderPage } from '@/pages/dev-placeholder';
+import { InboxPage } from '@/pages/inbox/inbox-page';
+import { inboxSearchSchema } from '@/pages/inbox/inbox-search';
 import { LogoutPage } from '@/pages/logout';
 import { LoginCallbackPage } from '@/pages/login/login-callback';
 import { LoginPage, loginSearchSchema } from '@/pages/login/login-page';
@@ -263,16 +265,22 @@ const ticketDetailRoute = createRoute({
   },
 });
 
-/** 收件箱、审批、知识库的开发占位页（待办 01）：照样按能力把关，没有时显示 G2 */
+/**
+ * 收件箱 P01–P03（待办 06）：分段、只看我的与选中的工单写在地址栏；有「处理工单」的才进得来（坐席、客服主管、售后负责人），
+ * 没有时显示 G2。坐席与客服主管的默认首页落到这里（/api/me 的 home，待办 05）
+ */
 const inboxRoute = createRoute({
   getParentRoute: () => appRoute,
   path: pages.inbox.path,
+  validateSearch: inboxSearchSchema,
   component: () => (
     <PageGate page={pages.inbox}>
-      <DevPlaceholderPage page="inbox" />
+      <InboxPage />
     </PageGate>
   ),
 });
+
+/** 审批、知识库的开发占位页（待办 01）：照样按能力把关，没有时显示 G2 */
 const approvalsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: pages.approvals.path,
