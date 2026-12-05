@@ -1,8 +1,10 @@
 # 本机开发与集成测试用：只起一个 PostgreSQL 18（ADR 0013）。外部服务一律用 Fake，不需要任何外部账号。
 # 端口默认 4520（本期本机环境可用 4510–4520，开发测试与生产两套 Compose 用前面的端口），可用 DEV_PG_PORT 覆盖。
+# 镜像带 pgvector（规格 3.7，S-19），与生产镜像的基础镜像、CI 服务容器同一个标签（deploy/postgres/image.test.mjs 核对）。
+# 从 postgres:18 换过来时数据卷照用（同一个大版本、同一个 Debian），见 README「开发」。
 services:
   postgres:
-    image: postgres:18
+    image: pgvector/pgvector:0.8.7-pg18-trixie
     environment:
       POSTGRES_USER: forcome
       POSTGRES_PASSWORD: forcome

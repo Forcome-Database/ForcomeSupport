@@ -65,7 +65,7 @@ export const customerIdentity = ticketSchema.table(
  * 状态只能经迁移表改变（lifecycle.ts → ticket-status.ts 的 createTicket / applyTransition，同一事务写 status_change），
  * 数据库约束保证状态等于最近一条状态变更记录的目标状态（迁移 0007）。
  * 订单号在归并时关联（14）；SLA 按来信记在 ticket_message（16）。
- * 合并期规格 2.5 加的列（待办 02，迁移 0040–0042，ADR 0006 三步）：负责人、转人工原因与说明、优先级、紧急度与截止日期、执行失败、
+ * 合并期规格 2.5 加的列（待办 02，迁移 0041–0043，ADR 0006 三步）：负责人、转人工原因与说明、优先级、紧急度与截止日期、执行失败、
  * 等外部的在等谁与进入时间、挂着的审批单、售后两个标记、AI 未处理、注入嫌疑、发送结果不明的那封、7 天自动关闭的到期时刻、合并到。
  * 迁移校验依赖的反规范化标记（open_approval_id、has_open_aftersales、aftersales_reply_stage）由上层经 ticket 的入口维护（规格 3.6）。
  */
@@ -154,7 +154,7 @@ export const ticket = ticketSchema.table(
       .on(t.storeId, t.customerId)
       .where(sql`${t.orderNumber} IS NULL AND ${t.status} NOT IN ('closed', 'merged')`),
     index('ticket_store_last_inbound_idx').on(t.storeId, desc(t.lastInboundAt)),
-    // 开着的工单按状态与最近来信（迁移 0027 建，0042 随终态集合重建）
+    // 开着的工单按状态与最近来信（迁移 0027 建，0043 随终态集合重建）
     index('ticket_open_last_inbound_idx')
       .on(t.status, t.lastInboundAt)
       .where(sql`${t.status} NOT IN ('closed', 'merged')`),
@@ -233,7 +233,7 @@ export const ticketMessage = ticketSchema.table(
     archivedUntil: timestamptz('archived_until'),
     /**
      * 归入本工单的时刻（规格 3.6、4.0）：新建、追加、重开时为归并时刻，合并并入的为合并时刻；第一期已有的消息按 created_at 回填
-     * （迁移 0041）。工单的「最后一封」「新来信」一律按它排，同一时刻归入的按到达时刻排
+     * （迁移 0042）。工单的「最后一封」「新来信」一律按它排，同一时刻归入的按到达时刻排
      */
     attachedAt: timestamptz('attached_at').notNull(),
     createdAt: timestamptz('created_at').notNull(),
@@ -314,12 +314,12 @@ export const statusChange = ticketSchema.table(
     /**
      * 按时关闭所用的到期时刻（待办 33；待办 02 起为进入等客户或已解决的时刻 + 7 天，即工单的 status_change_due_at）：P05 状态流转里
      * 这一步的业务时刻，不在读取时重算。按时关闭必有、不晚于发生时刻，其余迁移为空。
-     * 迁移 0034 加列，0035 把之前的关闭按当时已归并的最近来信回填（回填不出的取发生时刻），0036 加约束，0042 随 14 天规则去掉 idle_14_days
+     * 迁移 0034 加列，0035 把之前的关闭按当时已归并的最近来信回填（回填不出的取发生时刻），0036 加约束，0043 随 14 天规则去掉 idle_14_days
      */
     dueAt: timestamptz('due_at'),
   },
   (t) => [
-    // 只有按时关闭有到期时刻（待办 02 随 14 天规则去掉 idle_14_days，迁移 0042）
+    // 只有按时关闭有到期时刻（待办 02 随 14 天规则去掉 idle_14_days，迁移 0043）
     check(
       'status_change_due_at',
       sql`(${t.event} = 'idle_7_days') = (${t.dueAt} IS NOT NULL) AND ${t.dueAt} <= ${t.occurredAt}`,

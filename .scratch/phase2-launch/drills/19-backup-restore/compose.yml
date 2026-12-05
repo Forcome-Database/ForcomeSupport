@@ -1,0 +1,120 @@
+# 待办 19 的备份恢复演练（S-19「带向量列与附件卷的整库备份与恢复」）：在临时实例上做，不碰开发测试环境与共用开发库。
+# 由同目录的 drill.sh 调用：docker compose -p fs19-verify -f compose.yml …；密钥由 drill.sh 每次随机生成后经环境变量传入。
+# 服务照 deploy/compose.yml 的 postgres、backup、restore 写（同一个镜像、同一组 WAL-G 与 restic 配置），另加演练用的几个：
+#   postgres        源库（开着连续归档），127.0.0.1:4517
+#   backup          一次性：forcome-backup run manual（WAL-G 基础备份 → pg_dump 经 restic → /backup-src/* 各卷经 restic）
+#   files           一次性：往附件卷写文件、算校验和；也用来读恢复出来的附件卷
+#   restore         一次性：forcome-restore prepare，把基础备份取回 pgdata_physical
+#   physical        第二个临时实例：从取回的数据目录起库，重放归档的 WAL 到最新后 promote（不归档）
+#   logical         第三个临时实例：空库，pg_restore 逻辑备份（不归档）
+# 镜像标签 fs19-verify-postgres:18 由 drill.sh 用 deploy/postgres/Dockerfile 构建；不用 forcome-postgres:18（那是开发测试环境在用的标签）。
+name: fs19-verify
+
+x-backup-env: &backup-env
+  WALG_FILE_PREFIX: /backup/wal-g
+  WALG_LIBSODIUM_KEY: ${WALG_LIBSODIUM_KEY:?由 drill.sh 生成}
+  WALG_LIBSODIUM_KEY_TRANSFORM: hex
+  WALG_COMPRESSION_METHOD: zstd
+  RESTIC_REPOSITORY: /backup/restic
+  RESTIC_PASSWORD: ${RESTIC_PASSWORD:?由 drill.sh 生成}
+  POSTGRES_USER: forcome
+  POSTGRES_DB: forcome
+
+x-healthcheck: &healthcheck
+  # 走 TCP：镜像初始化时的临时服务只听 unix 套接字，那时不算就绪
+  test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U forcome -d forcome']
+  interval: 2s
+  timeout: 3s
+  retries: 60
+
+services:
+  postgres:
+    image: fs19-verify-postgres:18
+    pull_policy: never
+    environment:
+      <<: *backup-env
+      POSTGRES_PASSWORD: forcome
+      TZ: UTC
+    ports:
+      - '127.0.0.1:4517:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - backup:/backup
+    healthcheck: *healthcheck
+
+  backup:
+    image: fs19-verify-postgres:18
+    pull_policy: never
+    profiles: [tools]
+    environment:
+      <<: *backup-env
+      PGHOST: postgres
+      PGUSER: forcome
+      PGPASSWORD: forcome
+      PGDATABASE: forcome
+      TZ: Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql:ro
+      - backup:/backup
+      # 附件卷照 deploy/compose.yml 的写法挂在 /backup-src 下，备份脚本自动一起备份；
+      # 另挂一个 caddy_data 替身（同生产：不止一个卷，各卷一份快照，取回时要按 --path 选）
+      - attachments:/backup-src/attachments:ro
+      - caddy_data:/backup-src/caddy_data:ro
+
+  files:
+    image: fs19-verify-postgres:18
+    pull_policy: never
+    profiles: [tools]
+    environment:
+      <<: *backup-env
+    volumes:
+      - attachments:/attachments
+      - attachments_restored:/restored
+      - backup:/backup
+
+  restore:
+    image: fs19-verify-postgres:18
+    pull_policy: never
+    profiles: [tools]
+    environment:
+      <<: *backup-env
+    volumes:
+      - pgdata_physical:/var/lib/postgresql
+      - backup:/backup:ro
+
+  physical:
+    image: fs19-verify-postgres:18
+    pull_policy: never
+    profiles: [targets]
+    command: ['postgres', '-c', 'archive_mode=off']
+    environment:
+      <<: *backup-env
+      POSTGRES_PASSWORD: forcome
+      TZ: UTC
+    volumes:
+      - pgdata_physical:/var/lib/postgresql
+      - backup:/backup:ro
+    healthcheck: *healthcheck
+
+  logical:
+    image: fs19-verify-postgres:18
+    pull_policy: never
+    profiles: [targets]
+    command: ['postgres', '-c', 'archive_mode=off']
+    environment:
+      POSTGRES_USER: forcome
+      POSTGRES_PASSWORD: forcome
+      POSTGRES_DB: forcome
+      TZ: UTC
+    volumes:
+      - pgdata_logical:/var/lib/postgresql
+    healthcheck: *healthcheck
+
+volumes:
+  pgdata:
+  backup:
+  attachments:
+  caddy_data:
+  attachments_restored:
+  pgdata_physical:
+  pgdata_logical:

@@ -713,7 +713,7 @@ describe('回放的落点（PRD 14、6.1 回放行；回放期间不跑流水线
   });
 });
 
-describe('第一期数据迁移映射（迁移 0040–0042，验收附映射表）', () => {
+describe('第一期数据迁移映射（迁移 0041–0043，验收附映射表）', () => {
   const name = `ticket_states_migration_${Date.now().toString(36)}`;
   let pool: pg.Pool;
 
