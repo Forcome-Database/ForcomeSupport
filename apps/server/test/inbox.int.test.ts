@@ -217,7 +217,8 @@ describe('收件箱队列：分段、计数、排序与角标（R-SL-04）', () 
       await setColumns(buyer, sql`owner_id = ${liTing.id}`);
     }
     await setColumns('Mid Max', sql`owner_id = ${chenChen.id}`);
-  });
+    // 建库、夹具与二十多张工单逐一走状态，全量并发跑、共用库忙时会超过默认的 60 秒
+  }, 300_000);
 
   afterAll(async () => {
     await t.close();
@@ -417,7 +418,8 @@ describe('收件箱工单：右栏订单卡的卖家后台外链（示例夹具�
     await t.enqueue(syncExchangeRatesJob, {});
     await t.runJobs();
     agent = await t.loginAs('坐席');
-  });
+    // 回放全部示例来信与订单，全量并发跑、共用库忙时会超过默认的 60 秒
+  }, 300_000);
 
   afterAll(async () => {
     await t.close();
