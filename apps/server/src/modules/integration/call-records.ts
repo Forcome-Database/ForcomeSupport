@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { CallOutcome } from '@forcome/contracts';
+import { inArray, lt } from 'drizzle-orm';
 import type { Logger, Runtime } from '../core';
 import { callRecord } from './schema';
 
@@ -26,9 +28,6 @@ export interface CallRecordEntry {
   readonly ticketId?: string | null;
   readonly approvalItemId?: string | null;
 }
-
-export const callOutcomes = ['ok', 'failed', 'timeout', 'network', 'blocked'] as const;
-export type CallOutcome = (typeof callOutcomes)[number];
 
 /**
  * 调用上下文（第 7 片）：统一动作执行适配器时放进 AsyncLocalStorage，适配器里经出站 HTTP 工厂发的每次调用都带上，
@@ -83,4 +82,37 @@ export function databaseCallRecorder(runtime: Runtime, logger: Logger): CallReco
       }
     },
   };
+}
+
+/** 调用记录保留 90 天（规格 1.6、3.2） */
+export const CALL_RECORD_RETENTION_DAYS = 90;
+/** 清理每批删这么多行（一批一个语句，不长时间占锁） */
+export const CALL_RECORD_PURGE_BATCH = 5_000;
+
+/**
+ * 删掉 90 天前的调用记录（integration.purge_call_records，每天 03:30）：每批 5,000 行，删到没有为止；signal 触发（任务过期、
+ * worker 停止）时停在两批之间，剩下的下一次接着删。返回删了几行
+ */
+export async function purgeCallRecords(
+  runtime: Runtime,
+  now: Date,
+  options: { readonly batchSize?: number; readonly signal?: AbortSignal } = {},
+): Promise<number> {
+  const cutoff = new Date(now.getTime() - CALL_RECORD_RETENTION_DAYS * 86_400_000);
+  const batchSize = options.batchSize ?? CALL_RECORD_PURGE_BATCH;
+  let purged = 0;
+  for (;;) {
+    if (options.signal?.aborted) return purged;
+    const batch = runtime.db
+      .select({ id: callRecord.id })
+      .from(callRecord)
+      .where(lt(callRecord.startedAt, cutoff))
+      .limit(batchSize);
+    const deleted = await runtime.db
+      .delete(callRecord)
+      .where(inArray(callRecord.id, batch))
+      .returning({ id: callRecord.id });
+    purged += deleted.length;
+    if (deleted.length < batchSize) return purged;
+  }
 }

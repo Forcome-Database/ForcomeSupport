@@ -56,6 +56,7 @@ export {
   type OrderBackfill,
 } from './sweep';
 export {
+  orderConnectionStatus,
   orderStoreStatuses,
   orderSyncHealths,
   orderSyncStatus,

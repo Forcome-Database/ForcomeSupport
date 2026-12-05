@@ -25,11 +25,27 @@ export {
   type RunActionOptions,
 } from './actions';
 export {
+  CALL_RECORD_RETENTION_DAYS,
   databaseCallRecorder,
   noCallRecords,
+  purgeCallRecords,
   type CallRecordEntry,
   type CallRecorder,
 } from './call-records';
+export { createIntegrationJobHandlers, purgeCallRecordsJob } from './jobs';
+export { createSystemRoutes, listCallRecords } from './system-routes';
+export {
+  connectionChangedEvent,
+  connectionHealthOf,
+  connectionLevelOf,
+  connectionLevels,
+  connectionStatus,
+  recordConnectionPoll,
+  type ConnectionChanged,
+  type ConnectionKey,
+  type ConnectionLevel,
+  type ConnectionPoll,
+} from './connection-health';
 export {
   createIntegrationClients,
   FakeNotAllowedError,

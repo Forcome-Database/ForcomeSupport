@@ -1,3 +1,4 @@
+import { callOutcomes, connectionPlatforms } from '@forcome/contracts';
 import { sql } from 'drizzle-orm';
 import {
   check,
@@ -33,7 +34,7 @@ export const callRecord = integrationSchema.table(
     startedAt: timestamptz('started_at').notNull(),
     durationMs: integer('duration_ms').notNull(),
     /** 结果：成功 / 接口返回错误 / 超时 / 网络错误 / 写操作守卫拦下、没有发出（第 7 片，规格 1.7） */
-    outcome: text('outcome', { enum: ['ok', 'failed', 'timeout', 'network', 'blocked'] }).notNull(),
+    outcome: text('outcome', { enum: callOutcomes }).notNull(),
     /** HTTP 状态码；没有响应（超时、网络错误）为空 */
     status: integer('status'),
     /** 请求摘要：方法与地址（查询参数里像凭证的值换成 ***） */
@@ -183,10 +184,6 @@ export const actionAttempt = integrationSchema.table(
       .where(sql`${t.status} IN ('submitting', 'accepted', 'pending', 'unknown')`),
   ],
 );
-
-/** 记连接状态的平台（规格 3.2：只有积加与 17TRACK；亚马逊、Shopify 沿用第一期订单同步的健康，邮箱用同步记录） */
-export const connectionPlatforms = ['jijia', 'track17'] as const;
-export type ConnectionPlatform = (typeof connectionPlatforms)[number];
 
 /**
  * 积加与 17TRACK 的连接状态（规格 3.2、6.2「连接状态」第五轮，PRD 6.9、E-01；ADR 0009 修订第 7 片落地）：按「平台 × 店铺」一行，
