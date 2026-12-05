@@ -44,6 +44,11 @@ const TABLES_WITHOUT_UUID_ID = new Set([
   'core.periodic_run',
   // 客户端提交类请求的幂等记录按（操作，request_id）唯一（合并期待办 04，规格 1.2、1.3），是幂等的登记，不是业务实体
   'core.client_request',
+  // 模型接入层（合并期待办 07，规格 3.2）：「AI 起草」能不能用的状态只有一行（id 固定为 ai_drafting）；调用记录正文按调用记录
+  // 一对一（call_id，30 天清理）；实际型号的登记按（用途，配置名）唯一。都不是业务实体
+  'integration.model_availability',
+  'integration.model_call_body',
+  'integration.model_observed',
 ]);
 const NUMERIC_COLUMNS_NOT_MONEY = new Set<string>([
   // 汇率 numeric(12,6)：1 USD = 汇率 原币（R-FL-06），不是金额
@@ -52,6 +57,9 @@ const NUMERIC_COLUMNS_NOT_MONEY = new Set<string>([
   'aftersales.aftersales.freight_rate',
   'aftersales.aftersales.compensation_rate',
   'aftersales.aftersales.other_cost_rate',
+  // 模型调用的估算成本（美元）numeric(14,8)：单次调用常不到一分钱，按 12,2 存全是 0；只给 P25「成本」与报表汇总用，固定美元、
+  // 不进任何业务金额（合并期待办 07，ADR 0012 修订第 6 片落地）
+  'integration.model_call.cost_usd',
 ]);
 
 let database: TestDatabase;
