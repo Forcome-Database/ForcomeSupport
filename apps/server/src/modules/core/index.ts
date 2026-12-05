@@ -202,6 +202,7 @@ export {
 export { createLogger, silentLogger, type Logger } from './logger';
 export { selfCheckJob, type SelfCheckContext, type SelfCheckProbe } from './self-check';
 // 钉钉工作通知只经 sendNotification 排入（合并期规格 2.6）：排入函数不导出
+export { saveWorkCalendar, workCalendarAt } from './work-calendar';
 export { WORK_NOTIFICATION_COPY } from './work-notification-copy';
 export {
   sendWorkNotificationsJob,

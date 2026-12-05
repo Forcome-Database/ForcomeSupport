@@ -171,6 +171,21 @@ export const loginFailedSchema = apiErrorSchema.extend({
 });
 export type LoginFailed = z.infer<typeof loginFailedSchema>;
 
+// ---------------------------------------------------------------- 钉钉内免登（G11，合并期待办 05）
+
+/**
+ * 在钉钉里打开主应用时免登要的参数（GET /api/auth/dingtalk-inapp）：前端 dd.requestAuthCode({ corpId, clientId }) 取免登码。
+ * 没配 CorpId（先决条件 8 到位前）为 null：钉钉里打开照常出扫码登录
+ */
+export const dingtalkInAppParamsSchema = z.object({
+  inApp: z.object({ corpId: z.string(), clientId: z.string() }).nullable(),
+});
+export type DingtalkInAppParams = z.infer<typeof dingtalkInAppParamsSchema>;
+
+/** 免登码换会话（POST /api/auth/dingtalk-inapp）：成功与被拒同扫码登录；免登码失效是 code_invalid，连不上钉钉是 dingtalk_unavailable */
+export const dingtalkInAppLoginRequestSchema = z.object({ code: z.string().min(1) });
+export type DingtalkInAppLoginRequest = z.infer<typeof dingtalkInAppLoginRequestSchema>;
+
 /** 开发工具：模拟某人在手机上扫码并确认（只在非生产环境开启开发登录、钉钉用 Fake 时存在），返回钉钉会带回的授权码 */
 export const devDingtalkScanRequestSchema = z.object({ userId: z.string().min(1) });
 export const devDingtalkScanResponseSchema = z.object({ authCode: z.string() });
