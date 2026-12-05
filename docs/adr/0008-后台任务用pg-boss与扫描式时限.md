@@ -211,7 +211,12 @@ status: accepted
 依据：合并期规格 `.scratch/phase2-launch/spec.md`（任务 task_e60fbf59a18c）；「口径 #n」指该规格「本规格新定的技术口径」表的编号。
 
 - **撤销窗口的两种做法**（口径 #3）：
-  - 不留痕迹：客户端在 5 秒窗口结束后才发请求，关页面或断网等于撤销——提交审批（PRD 6.3「不留任何痕迹」）、驳回、撤回、指定店铺（第一期 `ASSIGN_UNDO_SECONDS`）、恢复成工单、确认推荐、缺口无需处理、手机驳回。
+  - 不留痕迹：客户端在 5 秒窗口结束后才发请求——提交审批（PRD 6.3「不留任何痕迹」）、驳回、撤回、指定店铺（第一期 `ASSIGN_UNDO_SECONDS`）、恢复成工单、确认推荐、缺口无需处理、手机驳回。只有窗口内点「撤销」才算撤销，其余情形按提交处理（2026-12-04 第一轮审阅改）：
+    - 待提交项挂在前端应用级的队列上（模块级 store，带 `request_id`、操作、参数与点下时的成员 id），不挂在页面组件上，应用内切页不打断计时；
+    - 窗口内离开页面（关标签、刷新、跳到站外）在 `pagehide` 时用 `fetch` 的 `keepalive`（不可用时退用 `sendBeacon`）立即发出；服务端核对请求里的成员 id 与会话一致；
+    - 发出前写进 `localStorage`、有响应后删掉，下次打开时同一成员的残留项用同一个 `request_id` 重发（服务端幂等，已处理的返回第一次的结果）；
+    - 请求失败（断网、超时、5xx）明确提示并可重试，重试带同一个 `request_id`，不能静默丢；
+    - 第一期「指定店铺」在合并期第 1 片改成这个行为。
   - 留痕迹：服务端立即生效，撤销是追加一条补偿迁移，按「生效时刻 + 5 秒 + 5 秒宽限」判时限——标记无需回复、标记解决、设为已完成（第一期写法）、关闭工单。
   - 一步确认的 5 分钟待执行不属于两类：服务端立即建单，撤销是状态迁移。
 - **扫描任务的名字与上限**（回答第三批修订末条，口径 #4）：`approval.due_executions`、`ai.auto_send_due` 每分钟、每轮最多 200 条，条件更新抢占（`UPDATE … WHERE status = … AND execute_at <= now() RETURNING`），抢到后在同一事务里排单张对象的执行任务（`singletonKey` = 对象 id）；`approval.time_limits`、`aftersales.time_limits`、`factory.time_limits` 每分钟、每轮 500 条；`ai.breaker_hourly` 每小时（自动发送熔断与动作分级熔断共用）；`ai.pick_samples`、`approval.pick_one_step_samples` 每天 09:30；`aftersales.month_end_batches` 为 `30 0 1 * *`，单例键「生产厂 + 月份」。全部 stately、不重试、时区 `Asia/Shanghai`。完整表见合并期规格 1.4。

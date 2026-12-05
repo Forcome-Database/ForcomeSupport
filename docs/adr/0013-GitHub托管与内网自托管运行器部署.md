@@ -134,3 +134,4 @@ status: accepted
 
 - **评测实例是部署脚本的第三个环境**（口径 #26）：`node deploy/deploy.mjs eval <子命令>`；独立数据库与卷、关开发登录、只许指定 2–3 人经钉钉登录（ADR 0004 第三批修订）；写操作守卫与发信白名单照非生产环境。上线演练、AI 门槛校准、海帆回信核对与知识种子都在它上面跑。
 - **新增部署子命令**（口径 #27）：`mail-replay --until <T0>`（回放落点改为「转人工 · 上线前来信」）、`launch-rerun --window 7d` 或 `48h`（上线补跑，经工单迁移表写状态变更，可断点续跑）、`import-knowledge`（含 `--dry-run` 与 `--candidates`）、`seed-knowledge`、`export-regression-cases`、`import-regression-cases`、`eval`。`docs/部署说明.md` 随合并期第 18 片改写。
+- **生产发版前的暂停预览**（口径 #12（2026-12-04 第一轮审阅改））：`production deploy` 拉到新镜像后、切换之前，在服务器上用新镜像跑只读子命令 `release-pause-preview`，拿新镜像里的意图哈希（`intent-hashes.json`，结构化部分 + 关键词清单）与生产库里的记录比对，列出这次发版会暂停哪些意图的自动发送（当前为试运行或全量的）、哪些已升档的格；操作人输入 `yes` 才切换，否则中止。没有会暂停的项时直接继续；非交互运行要带 `--accept-pauses`。确认写审计（来源 `command`）。随合并期第 12 片实现，`docs/部署说明.md` 同时补这一步。

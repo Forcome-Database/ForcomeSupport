@@ -33,8 +33,18 @@ def changed_count(fields):
     """「等 N 项」的 N：变化的字段数（后值不同于前值；「同左」视为未变更）。"""
     return sum(1 for f in fields if f[2] not in (f[1], '同左'))
 
-COLS = [('时间', 'left'), ('操作人', 'left'), ('对象', 'left'), ('动作', 'left'), ('变更摘要', 'left'), ('来源 IP', 'left'), ('', 'right')]
-TPL = '64px 150px 250px 130px minmax(0, 1fr) 100px 16px'
+# 「来源」列写入口加 IP（v2.52，D-42 ⑨）：内网 · IP、手机审批 · IP、工厂工作台 · IP；系统与部署命令没有 IP，只写入口。第一阶段版（phase1）仍是「来源 IP」
+COLS = [('时间', 'left'), ('操作人', 'left'), ('对象', 'left'), ('动作', 'left'), ('变更摘要', 'left'), ('来源', 'left'), ('', 'right')]
+TPL = '64px 150px 240px 130px minmax(0, 1fr) 150px 16px'
+P1_COLS = [('来源 IP', 'left') if c == '来源' else (c, a) for c, a in COLS]
+P1_TPL = '64px 150px 250px 130px minmax(0, 1fr) 100px 16px'
+
+
+def source_text(name, role, ip):
+    """来源：入口 + IP。示例数据里系统操作没有 IP；生产厂对接人经工厂工作台（公网入口），其余经内网。"""
+    if name == '系统':
+        return '系统'
+    return '%s · %s' % ('工厂工作台' if role == '生产厂对接人' else '内网', ip)
 
 
 def actor_cell(name, role):
@@ -69,10 +79,9 @@ def summary_text(summary, n_fields=1):
 def audit_row_cells(r, expanded=None, n_fields=1, cols=COLS, viewer='客服主管'):
     tm, name, role, kind, obj, act, summ, ip, denied = r[:9]
     chev = icon('chev_d' if expanded else 'chev_r', 14, T['ink4'], 2)
-    cells = [nowrap(tm, 12, T['ink3']), actor_cell(name, role), obj_cell(kind, obj, viewer), action_cell(act, denied),
-             summary_text(summ, n_fields), nowrap(ip, 12, T['ink3']), chev]
-    keep = [c for c, _ in COLS]
-    return [cells[keep.index(c)] for c, _ in cols]
+    by = {'时间': nowrap(tm, 12, T['ink3']), '操作人': actor_cell(name, role), '对象': obj_cell(kind, obj, viewer), '动作': action_cell(act, denied),
+          '变更摘要': summary_text(summ, n_fields), '来源': ellipsis(source_text(name, role, ip), 12, T['ink3']), '来源 IP': nowrap(ip, 12, T['ink3']), '': chev}
+    return [by[c] for c, _ in cols]
 
 
 def audit_table(rows, expand_at=None, expand_html='', n_fields=1, cols=COLS, tpl=TPL, py=7, viewer='客服主管', empty_html=''):
@@ -164,7 +173,8 @@ def p27(phase1=False):
     pages_n = (len(log) + per - 1) // per
     foot = between(muted('共 %d 条 · 每页 %d 条' % (len(log), per)), row(btn('上一页', 'secondary', 'sm', disabled=True, reason='已是第一页') + nowrap('1 / %d' % pages_n, 12, T['ink2']) +
                                                           btn('下一页', 'secondary', 'sm', disabled=pages_n == 1, reason='已是最后一页'), 8))
-    body = head + content(audit_filters() + col(tbl_head + audit_table(log[:per], 0, exp, changed_count(AUDIT_P27_EXPAND)), 10) + foot, '14px 24px', 12)
+    cols, tpl = (P1_COLS, P1_TPL) if phase1 else (COLS, TPL)
+    body = head + content(audit_filters() + col(tbl_head + audit_table(log[:per], 0, exp, changed_count(AUDIT_P27_EXPAND), cols=cols, tpl=tpl), 10) + foot, '14px 24px', 12)
     return app('zhoumin', '', ['审计日志'], body, phase1=phase1)
 
 
