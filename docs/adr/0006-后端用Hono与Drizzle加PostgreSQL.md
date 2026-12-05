@@ -147,3 +147,11 @@ status: accepted
 ## 修订（2026-10-15，待办 35 落地）
 
 - **迁移 0037–0039**（进线邮箱的服务商，ADR 0015「待办 35 落地」）：「加列分三步」也用于**改列名**——0037 生成迁移加新列（`store_mailbox.provider` / `imap_host` / `imap_port`、`mailbox_sync.imap_cursor` / `imap_backfill_cursor`、`message.provider_message_id` / `thread_id`、`mail_replay_item.provider_message_id`、`ticket.pending_reply.thread_id`，都可空）与表 `integration.mailbox_credential`；0038 用 `--custom` 回填（已有的进线邮箱为 `gmail`，消息标识与线程从 `gmail_*` 列抄过来，只补空值）；0039 生成迁移改为必填、把唯一键、主键与索引换到新列、删掉 `gmail_*` 列，加「163 企业邮箱要有服务器与端口」的约束。代码只读写新列；迁移的一次性回填跨 schema（`ticket.pending_reply`）同 0021 的做法。
+
+## 修订（2026-12-05，第 13 片落地：合并期待办 19「pgvector 镜像与备份恢复」）
+
+依据：合并期规格 3.7「pgvector」与第 13 片（S-19）；镜像、备份与恢复的部分见 ADR 0013 同日修订。
+
+- **pgvector 扩展**：迁移 0040（`drizzle-kit generate --custom`）执行 `CREATE EXTENSION IF NOT EXISTS vector`，装在 `public`：类型 `vector` 与 `<=>` 等运算符按默认 search_path 解析，各模块 schema 里的向量列写成不带 schema 的 `vector(n)`（drizzle 的 `vector()` 列生成的就是这样）；类型与函数的使用权限 PostgreSQL 默认授予 PUBLIC，`report_reader` 读得到向量列。知识检索的写法（`vector(1536)` 列 + HNSW `vector_cosine_ops` 索引 + `ORDER BY embedding <=> 查询向量 LIMIT k`）由 `apps/server/test/pgvector.int.test.ts` 用临时表核对；`knowledge.entry` 等表与索引随第 14 片（待办 20）。
+- **执行迁移的用户须是超级用户**：pgvector 不是受信任扩展（`vector.control` 没有 `trusted`），`CREATE EXTENSION vector` 要超级用户。修订（2026-10-04，待办 01 落地）的「执行迁移的数据库用户需要 CREATEROLE（或为超级用户）」改为：执行迁移的用户是超级用户——Compose 里是数据库镜像的 `POSTGRES_USER`，本来就是；生产库若改用非超级用户执行迁移，运维先以超级用户在库里建好扩展，0040 的 `IF NOT EXISTS` 即跳过。
+- **迁移在空库与第一期库上都能跑**：`apps/server/test/migrations.int.test.ts` 各建一个空库（`test/database.ts` 的 `createEmptyDatabase`），一个直接执行全部迁移，一个先灌「第一期库」夹具 `apps/server/test/fixtures/phase1-db/phase1.sql.gz`（第一期最后一版迁移 0039 上灌示例数据、worker 把示例来信归并成工单之后的整库 `pg_dump`，只有原型示例数据）再执行；核对迁移全部执行完、vector 扩展装好、第一期的成员、店铺、进线邮箱、来信、工单、客户、售后单与审计的行数不变、再执行一次是空操作。以后各期加的迁移都会在第一期库上跑一遍——开发测试环境的库就是第一期库，部署时 migrate 先于 seed 与重放来信——加非空列却不回填之类的问题在这里失败。夹具冻结、不重新生成；某期的迁移有意删改第一期数据时，改这组断言并写明原因。
