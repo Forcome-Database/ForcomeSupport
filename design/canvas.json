@@ -301,13 +301,22 @@
       "x": 0,
       "y": 0,
       "w": 1920,
-      "h": 25062,
+      "h": 18458,
       "title": "状态板 · 收件箱与工单",
       "page": "page-6"
     },
     {
-      "file": "StatesApproval.dc.html",
+      "file": "StatesInboxAI.dc.html",
       "x": 2040,
+      "y": 0,
+      "w": 1920,
+      "h": 7115,
+      "title": "状态板 · 收件箱与工单 · AI 部分",
+      "page": "page-6"
+    },
+    {
+      "file": "StatesApproval.dc.html",
+      "x": 4080,
       "y": 0,
       "w": 1920,
       "h": 5705,
@@ -316,7 +325,7 @@
     },
     {
       "file": "StatesAfterSales.dc.html",
-      "x": 4080,
+      "x": 6120,
       "y": 0,
       "w": 1920,
       "h": 17977,
@@ -325,7 +334,7 @@
     },
     {
       "file": "StatesFactory.dc.html",
-      "x": 6120,
+      "x": 8160,
       "y": 0,
       "w": 1920,
       "h": 5866,
@@ -334,11 +343,20 @@
     },
     {
       "file": "StatesAdmin.dc.html",
-      "x": 8160,
+      "x": 10200,
       "y": 0,
       "w": 1920,
-      "h": 38618,
+      "h": 35306,
       "title": "状态板 · 知识库、报表、设置",
+      "page": "page-6"
+    },
+    {
+      "file": "StatesAdminAI.dc.html",
+      "x": 12240,
+      "y": 0,
+      "w": 1920,
+      "h": 3938,
+      "title": "状态板 · 知识库、报表、设置 · AI 部分",
       "page": "page-6"
     },
     {

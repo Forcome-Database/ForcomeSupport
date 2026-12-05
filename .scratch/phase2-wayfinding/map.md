@@ -15,7 +15,7 @@ Type: map
 - **输入材料**：`assets/` 下三份四方对照报告（2026-10-24，按第二阶段形态做的，合并后其中「第二阶段参照页」部分作废，漂移与缺口仍有效）；第二期规格 Comments 与三期概要；两份研究报告（「AI 部分的四方对照」「AI 介入方式与同类最佳实践」）已并入主线，在 `research/` 下（`.scratch/phase2-wayfinding/research/`，2026-12-04 订正：原写报告在研究分支）。
 - **原型与 PRD 的改法**：改源（`design/spec/prd_*.md`、`data.py`、`ui.py`、`pages/*.py`），再在 `design/spec` 下重新生成画板、`python check.py --shots …`、`python build_prd.py`；本机 Python 为 uv 管理的 3.12（已装 markdown、playwright、pillow）。PRD 文件索引里是 CRLF，暂存用 `git -c core.autocrlf=false add`；新建文档用 CRLF（README「约定」）。
 - **提交**：`git -c user.name=leo.xia -c user.email=leo.xia@forcome.com`，中文提交信息，结尾 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`；未经用户同意不 push（research 分支除外，见 wayfinder）。负责人 2026-12-04 同意把主线推到 GitHub，由 Leader 验收后推送；子代理仍然不 push。
-- **票 20 进度（2026-12-04）**：[AI 部分的原型与 PRD 补齐](issues/20-AI部分的原型与PRD补齐.md) 可做的部分已完成，PRD v2.46 记 D-37（漂移 44：改 36、他票已改 5、不改 3；缺画 31：画 29、不画 2）；写动作分级（17-10）、主管手机审批（11-9 提案二）、备用与评测模型是否用 Gemini（票 21）、真实邮箱回放（11-8）四处等负责人答复，只留口未画（PRD 15 节 Q-28–Q-30、Q-08），票保持 open
+- **票 20 进度（2026-12-04）**：[AI 部分的原型与 PRD 补齐](issues/20-AI部分的原型与PRD补齐.md) 可做的部分已完成，PRD v2.46 记 D-37（漂移 44：改 36、他票已改 5、不改 3；缺画 31：画 29、不画 2）；写动作分级（17-10）、主管手机审批（11-9 提案二）、备用与评测模型是否用 Gemini（票 21）、真实邮箱回放（11-8）四处等负责人答复，只留口未画（PRD 15 节 Q-28–Q-30、Q-08），票保持 open；补充修改（协调者 2026-12-04 的七处决定）记 PRD v2.47、D-38：提交审批时一并发出进展回复（R-SL-05），Ana Souza 的示例按 18-8 改为已转销售，AI 部分的状态拆成 StatesInboxAI、StatesAdminAI 两张画板
 
 ## Decisions so far
 

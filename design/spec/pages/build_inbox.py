@@ -28,8 +28,9 @@ def p01_middle():
     toolbar = between(draft_toolbar('English', False, media=False), draft_rtype('结论性回复'))
     ev = evidence(SARAH_KB, facts=SARAH_FACTS, hover=P01_HOVER)
     # 草稿带出的审批项点「提交审批」直接提交，浮层带 5 秒撤销（窗口结束后才建审批单、售后单并通知审批人）；I8 只留给 I20 人工提交（票 20 D-37）
-    foot = act_foot(btn('提交审批', 'primary', 'md', icon_right='arrow_r'), note=SUBMIT_NOTE)
-    # R-SL-05 改为 SLA 剩 2 小时时 ✦ 自动起草进展回复（v2.46，D-37，取代原先的提示条）；Sarah 剩 5h 40m，不出现
+    # R-SL-05（D-38）：Sarah 剩 5h 40m，短于 4 小时审批加积加补发 4 个工作小时——审批卡标「赶不上 SLA · 16:00 截止」，
+    # 主按钮旁默认勾选「同时发出进展回复」（✦ 已按 K24 模板起草），随审批一起提交、同受 5 秒撤销；SLA 剩 2 小时的兜底起草（I30 ⑤）这里不出现
+    foot = act_foot(btn('提交审批', 'primary', 'md', icon_right='arrow_r') + progress_opt(), note=SUBMIT_NOTE)
     # 正文「会做」的查件对应「发出后要做的事」一行（不需审批，票 20 D-37）；正文右上角「并排 / 原文 / 译文」只读对照
     dc = draft_card(SARAH_AI['meta'], tabs_html + reason, toolbar, sarah_body(legend=True, compact=True, hover=P01_HOVER, view=text_view('原文')), ev, check_row(),
                     sarah_approval(compact=True) + sarah_todo(), foot, gap=3)
@@ -200,9 +201,9 @@ def p03_middle():
                   link('查看参考草稿', 12, 'chev_r'))
     hist = '<div style="display: flex; align-items: center; gap: 8px; padding: 0px 2px;">%s<div style="font-size: 12px; color: %s; flex: 1; min-width: 0px;">本工单 09-02 首次来信，已建售后单 <span style="color: %s; font-weight: 600;">S-20260903-0012</span>（电池，生产厂直寄运输中）</div>%s</div>' % (
         icon('history', 15, T['ink3']), T['ink2'], T['accent'], link('展开历史', 12, 'chev_d'))
-    # R-SL-05（v2.46，D-37）：含审批项且 SLA 剩 2 小时时 ✦ 自动起草进展回复，转人工工单预填在回复框，由坐席审后发出
+    # R-SL-05（v2.46 D-37，v2.47 D-38）：提交审批时没有同时发出进展回复的，SLA 剩 2 小时兜底 ✦ 起草进展回复，转人工工单预填在回复框，由坐席审后发出
     warn = ('<div title="承诺退款的回复要在审批后才发出（R-SL-05）" style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 8px; padding: 3px 4px 3px 10px;">%s'
-            '<div style="flex: 1; min-width: 0px; font-size: 12px; color: %s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><b style="color: %s;">SLA 剩 55 分钟，审批还剩 3h 10m</b>：SLA 剩 2 小时时 ✦ 已起草进展回复（下方），审后发出</div>%s</div>') % (
+            '<div style="flex: 1; min-width: 0px; font-size: 12px; color: %s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><b style="color: %s;">SLA 剩 55 分钟，审批还剩 3h 10m</b>：提交审批时未同时发出进展回复，✦ 已起草（下方），审后发出</div>%s</div>') % (
         T['warn_bg'], T['warn_line'], icon('clock', 14, T['warn'], 2), T['ink2'], T['warn'], '')
     return middle(head, risk + hist + mateo_msg() + mateo_submitted() + warn + progress_reply(), pad='8px 18px', gap=5)
 
