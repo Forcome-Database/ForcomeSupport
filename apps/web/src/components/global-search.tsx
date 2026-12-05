@@ -260,6 +260,7 @@ export function GlobalSearch() {
           text ? 'bg-card' : 'bg-muted',
         )}
       >
+        {/* 照原型 search_box：文字与键帽之间留 8px（gap-2），占位文字与输入的文字不换行、超出省略号截断，不压到键帽 */}
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Search className="size-3.75 shrink-0 text-subtle-foreground" />
           <CommandPrimitive.Input
@@ -271,10 +272,14 @@ export function GlobalSearch() {
             }}
             onFocus={() => setOpen(true)}
             placeholder={SEARCH_COPY.placeholder}
-            className="h-full min-w-0 flex-1 bg-transparent text-13 text-foreground outline-none placeholder:text-placeholder"
+            className="h-full min-w-0 flex-1 truncate bg-transparent text-13 text-foreground outline-none placeholder:truncate placeholder:text-placeholder"
           />
         </div>
-        <span className="flex shrink-0 items-center gap-0.75" aria-hidden>
+        <span
+          className="flex shrink-0 items-center gap-0.75"
+          aria-hidden
+          data-testid="global-search-keycap"
+        >
           <Kbd>{isMac ? '⌘' : 'Ctrl'}</Kbd>
           <Kbd>K</Kbd>
         </span>

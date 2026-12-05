@@ -92,7 +92,7 @@ test('店铺范围（G10 ⑥）：全部店铺与本人范围内的店铺；选 
   await allRequest;
 });
 
-test('全局搜索（G10 ⑦）：Ctrl K 聚焦，按组列出命中（组头「组名 · 数」），点一条进 P05；「查看全部」进 P04 带搜索条件', async ({
+test('全局搜索（G10 ⑦）：文字不压键帽、超出省略号截断；Ctrl K 聚焦，按组列出命中（组头「组名 · 数」），点一条进 P05；「查看全部」进 P04 带搜索条件', async ({
   page,
 }) => {
   await loginAs(page, '周敏');
@@ -103,8 +103,22 @@ test('全局搜索（G10 ⑦）：Ctrl K 聚焦，按组列出命中（组头「
   );
   const tickets = result.groups.find((group) => group.kind === 'tickets')!;
 
-  await page.keyboard.press('Control+k');
+  // 照原型 search_box：文字与键帽之间留 8px，占位文字和输入的文字不换行、超出用省略号截断，不压到键帽
   const box = page.getByPlaceholder('搜索工单、订单号、客户邮箱');
+  const keycap = page.getByTestId('global-search-keycap');
+  const [boxRect, keycapRect] = [(await box.boundingBox())!, (await keycap.boundingBox())!];
+  expect(boxRect.x + boxRect.width).toBeLessThanOrEqual(keycapRect.x - 8);
+  for (const target of [null, '::placeholder'] as const) {
+    const [whiteSpace, overflow, textOverflow] = await box.evaluate((input, pseudo) => {
+      const style = getComputedStyle(input, pseudo);
+      return [style.whiteSpace, style.overflow, style.textOverflow];
+    }, target);
+    expect([whiteSpace, textOverflow]).toEqual(['nowrap', 'ellipsis']);
+    // 输入框本身的 overflow: hidden 在 Chrome 里算成 clip，都是截掉超出的部分
+    expect(['hidden', 'clip']).toContain(overflow);
+  }
+
+  await page.keyboard.press('Control+k');
   await expect(box).toBeFocused();
   await box.fill(number);
   const panel = page.getByTestId('global-search-panel');
