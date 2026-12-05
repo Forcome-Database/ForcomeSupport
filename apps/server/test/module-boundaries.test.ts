@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -91,7 +92,7 @@ describe('模块边界 lint', () => {
   it('经别的模块的 index.ts 调用是允许的', async () => {
     const errors = await boundaryErrors(
       'ticket',
-      `import { transaction } from '../core';\nimport { runReportQuery } from '../report/index';\nexport const f = [transaction, runReportQuery];\n`,
+      `import { transaction } from '../core';\nimport { inboundReceivedEvent } from '../channel/index';\nexport const f = [transaction, inboundReceivedEvent];\n`,
     );
     expect(errors).toEqual([]);
   });
@@ -172,5 +173,77 @@ export const s = statusChange;
 
   it('ticket-status.ts 是状态的唯一写入口，可以引用', async () => {
     expect(await boundaryErrors('ticket', useStatusLog, 'ticket-status.ts')).toEqual([]);
+  });
+});
+
+/*
+ * 模块依赖方向（合并期规格 1.1，ADR 0005 修订）：自上而下分层，上层可以经下层的 index.ts 调用它，反方向与同层互调报错；
+ * report 只读各模块的表，可以调用任何模块，别的模块都不能依赖它（否则成环）。这里照规格再写一遍分层，逐个模块检查。
+ */
+const LAYERS = [
+  ['ai'],
+  ['approval'],
+  ['aftersales'],
+  ['ticket'],
+  ['channel'],
+  ['order', 'factory', 'knowledge'],
+  ['org'],
+  ['core', 'integration'],
+] as const;
+const layerOf = new Map<string, number>(LAYERS.flatMap((names, i) => names.map((n) => [n, i])));
+
+/** 规格 1.1：from 能不能调用 to 的 index.ts */
+function mayDepend(from: string, to: string): boolean {
+  if (from === 'report') return true;
+  if (to === 'report') return false;
+  if (from === 'integration' && to === 'core') return true;
+  return layerOf.get(to)! > layerOf.get(from)!;
+}
+
+describe('模块依赖方向（规格 1.1，ADR 0005 修订）', () => {
+  const modules = readdirSync(`${repoRoot}/apps/server/src/modules`, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
+
+  it('每个模块都在分层里（新模块要先定层次）', () => {
+    expect(modules.filter((m) => m !== 'report' && !layerOf.has(m))).toEqual([]);
+  });
+
+  it.each(modules)('%s 只能调用它下层的模块，反方向与同层互调报错', async (from) => {
+    const targets = modules.filter((m) => m !== from);
+    const code =
+      targets.map((to, i) => `import * as m${i} from '../${to}';`).join('\n') +
+      `\nexport const all = [${targets.map((_, i) => `m${i}`).join(', ')}];\n`;
+    const [result] = await eslint.lintText(code, {
+      filePath: `${repoRoot}/apps/server/src/modules/${from}/index.ts`,
+    });
+    const rejected = (result?.messages ?? [])
+      .filter((m) => m.ruleId === 'boundaries/dependencies')
+      .map((m) => targets[m.line - 1]);
+    expect(rejected.sort()).toEqual(targets.filter((to) => !mayDepend(from, to)).sort());
+  });
+
+  it('反方向引用的报错写明方向与改法', async () => {
+    const reversed = (from: string, to: string) =>
+      `模块依赖方向（ADR 0005）：${from} 在 ${to} 的下层或同层，不能调用它；要让上层知道的发领域事件，或在本模块 index.ts 定义端口由组装根注入`;
+    expect(
+      await boundaryErrors(
+        'ticket',
+        `import { aftersalesHandover } from '../aftersales';\nexport const a = aftersalesHandover;\n`,
+      ),
+    ).toEqual([reversed('ticket', 'aftersales')]);
+    expect(
+      await boundaryErrors(
+        'order',
+        `import { listFactories } from '../factory';\nexport const f = listFactories;\n`,
+      ),
+    ).toEqual([reversed('order', 'factory')]);
+    expect(
+      await boundaryErrors(
+        'ai',
+        `import { createReportRoutes } from '../report';\nexport const r = createReportRoutes;\n`,
+      ),
+    ).toEqual(['模块依赖方向（ADR 0005）：report 只读各模块的表，别的模块不能依赖它']);
   });
 });
