@@ -433,7 +433,7 @@ def p22_explain():
     lv = row(nowrap('只读', 12, T['ink3']) + chip('低风险', 'muted', 11) + chip('高风险', 'warning', 11) + nowrap('按发送方式', 12, T['ink3']), 8)
     cells = (item('link', '%d 个统一动作 × 两类店铺' % len(ACTION_MAP), muted('亚马逊店铺 / Shopify 店铺。AI 与坐席只调用统一动作，按工单所属店铺的平台落到对应接口。', 12)) +
              item('box', '易仓经积加对接', muted('库存与售后出库单都经积加读写，本系统不直连易仓接口。', 12)) +
-             item('shield', '分级标签', col(lv + muted('高风险动作一律提交审批，批准后执行。', 12), 4)) +
+             item('shield', '分级标签', col(lv + muted('高风险动作默认提交主管审批，批准后执行；可按 P19「动作分级」降为一步确认。', 12), 4)) +
              item('x_c', '平台不支持', col(row(unsupported('平台不支持', ACTION_UNSUPPORTED['改地址']) + nowrap('灰色删除线，悬停看原因', 12, T['ink3']), 8) +
                                        muted('亚马逊订单不允许卖家改地址：草稿引导买家取消后重新下单（R-IN 修改订单）。', 12), 4)))
     return card(grid(cells, 4, 20), pad='14px 16px')
@@ -452,7 +452,7 @@ def p22_table():
 
 def p22():
     # 页头说明与 PRD 统一（票 13 D24）；说明卡四项见 p22_explain
-    return spage('liuyang', '动作映射', '动作映射', '%d 个统一动作按店铺平台映射到适配器；高风险动作都需审批（R-AP-01）。分级只能全局配置；改映射后在底部统一保存，并记入审计日志。' % len(ACTION_MAP),
+    return spage('liuyang', '动作映射', '动作映射', '%d 个统一动作按店铺平台映射到适配器；高风险动作默认主管审批，可按 P19「动作分级」降为一步确认（R-AP-01）。分级只能全局配置；改映射后在底部统一保存，并记入审计日志。' % len(ACTION_MAP),
                  btn('查看审计日志', 'secondary', 'md', 'history'),
                  p22_explain() + p22_table(), save_bar(0, '修改接口映射后在这里统一保存，并记入审计日志'))
 
