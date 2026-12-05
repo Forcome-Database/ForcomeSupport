@@ -3,7 +3,7 @@
 Status: needs-triage
 Type: spec
 
-> **已作废（2026-12-04，探路票 15）**：一、二期合成一个版本首次上线（PRD D-36），PRD 正文不再分阶段。本规格与 `.scratch/phase3-ai-reply/spec.md` 由 `/to-spec` 合成合并期规格，合成后不再维护，只作追溯。哪些照搬、哪些删改、哪些带进合并期规格，见 `.scratch/phase2-wayfinding/assets/三方核对-发现清单.md`「旧规格的去留」。口径以 PRD v2.50 正文、ADR 与合并期规格为准。
+> **已作废（2026-12-04，探路票 15）**：一、二期合成一个版本首次上线（PRD D-36），PRD 正文不再分阶段。本规格与 `.scratch/phase3-ai-reply/spec.md` 由 `/to-spec` 合成合并期规格（`.scratch/phase2-launch/spec.md`，2026-12-04 已合成），合成后不再维护，只作追溯。哪些照搬、哪些删改、哪些带进合并期规格，见 `.scratch/phase2-wayfinding/assets/三方核对-发现清单.md`「旧规格的去留」。口径以 PRD v2.50 正文、ADR 与合并期规格为准。
 
 依据：PRD v2.38（D-21–D-29；各页「第二阶段」小节；状态 I1–I21、A1–A11、S1–S16、F1–F9、K3–K10、K17、K22–K24、G4、G10；验收 13.7）；`docs/技术方案.md` v1.2 第 3、4、6–10 节与 11.2；ADR 0001–0015（含各自的修订小节）；第一期规格 `.scratch/phase1-reporting/spec.md` 与第一期待办的 Comments；真实环境验收矩阵（第一期待办 29）。业务术语以 PRD 1.4 与 `CONTEXT.md` 为准，规则、页面、状态、验收编号沿用 PRD。
 
