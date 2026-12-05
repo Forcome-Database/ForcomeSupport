@@ -460,6 +460,59 @@ describe('P27 一条审计记录的写法（PRD P27、10.2、K18）', () => {
     expect(field(entry, '请求地址')?.after).toBe('/api/aftersales/ledger');
   });
 
+  it('越权访问被拒 · 会话来源不符（公网白名单，待办 36）：摘要写哪种会话调了哪一组的接口', () => {
+    const denied = (origin: string, path: string) =>
+      describeAuditRecord(
+        record({
+          action: 'access.denied',
+          objectType: 'login',
+          objectId: '0190a000-0000-7000-8000-000000000001',
+          objectLabel: '内网会话',
+          storeId: null,
+          before: null,
+          after: { reason: 'session_origin', origin, method: 'GET', path },
+        }),
+        { financeVisible: false, names },
+      );
+    expect(denied('intranet', '/api/factory/tasks')).toMatchObject({
+      denied: true,
+      actionLabel: '越权访问被拒',
+      summary: '内网会话调用了工厂工作台的接口',
+    });
+    expect(denied('factory_portal', '/api/mobile/approvals').summary).toBe(
+      '工厂工作台会话调用了手机审批的接口',
+    );
+    const intranetCall = denied('mobile_approval', '/api/tickets');
+    expect(intranetCall.summary).toBe('手机审批会话调用了内网的接口');
+    expect(field(intranetCall, '原因')?.after).toBe('会话来源与接口不符');
+    expect(field(intranetCall, '会话来源')?.after).toBe('手机审批');
+    expect(field(intranetCall, '请求地址')?.after).toBe('/api/tickets');
+  });
+
+  it('公网登录（待办 36）：会话有效期写 24 小时；内网与旧记录照旧写 7 天', () => {
+    const login = (after: unknown) =>
+      describeAuditRecord(
+        record({
+          action: 'auth.login',
+          objectType: 'login',
+          objectLabel: '钉钉内免登',
+          before: null,
+          after,
+        }),
+        { financeVisible: false, names },
+      ).summary;
+    expect(login({ method: 'dingtalk_inapp', origin: 'mobile_approval' })).toBe(
+      '会话有效期 24 小时（无操作）',
+    );
+    expect(login({ method: 'dingtalk_inapp', origin: 'factory_portal' })).toBe(
+      '会话有效期 24 小时（无操作）',
+    );
+    expect(login({ method: 'dingtalk_inapp', origin: 'intranet' })).toBe(
+      '会话有效期 7 天（无操作）',
+    );
+    expect(login({ method: 'dingtalk' })).toBe('会话有效期 7 天（无操作）');
+  });
+
   it('没登记的动作与对不上结构的前后值：不放行任何值（叫法写原样，摘要「—」，没有字段）', () => {
     const entry = describeAuditRecord(
       record({ action: 'member.update_store_scope', after: { cost: '9.99' } }),

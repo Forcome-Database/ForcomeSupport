@@ -4,10 +4,16 @@ import {
   canViewFinance,
   homeFor,
   navFor,
+  PORTAL_GROUPS,
+  portalCan,
+  portalEligible,
+  portalGroupOfOrigin,
+  sessionOriginLabels,
   type AuditObjectType,
   type Capability,
   type CurrentMember,
   type Density,
+  type PortalGroup,
   type Role,
   type SessionOrigin,
 } from '@forcome/contracts';
@@ -27,13 +33,15 @@ import {
 } from '../core';
 import { loginDenial } from './login';
 import {
-  clearSessionCookie,
+  clearSessionCookieOf,
   clientIp,
   closeSession,
   lookupSession,
-  sessionToken,
-  setSessionCookie,
+  presentedSession,
+  renewSession,
+  setSessionCookieOf,
   type MemberRow,
+  type SessionCookieKind,
 } from './session';
 
 /** 当前成员（会话所属；角色、店铺范围与偏好都是这次请求时从成员表读出的） */
@@ -71,6 +79,8 @@ export interface MemberAccess {
  */
 export interface Access extends MemberAccess {
   readonly sessionId: string;
+  /** 会话的来源（内网、工厂工作台、手机审批）：公网会话的能力只有这一组的（合并期规格 3.3） */
+  readonly origin: SessionOrigin;
   /** 能否看到成本、承担比例与结算金额（contracts 的 canViewFinance）；输出时交给 stripFinanceFields / maskFinanceFields */
   readonly financeVisible: boolean;
   /** 审计的操作人（成员、角色快照、来源 IP） */
@@ -124,6 +134,19 @@ export function memberActor(
   };
 }
 
+/**
+ * 会话里能用的能力：内网会话是角色的全部能力（finance.view 只认完整权限，同 canViewFinance）；公网会话只有这一组放进会话的能力
+ * （contracts 的 portalCan：工厂工作台只有 factory.portal，手机审批只有审批与财务字段），同一成员在内网的其他能力不带进来
+ */
+function sessionCan(
+  origin: SessionOrigin,
+  roles: readonly Role[],
+  capability: Capability,
+): boolean {
+  if (origin !== 'intranet') return portalCan(origin, roles, capability);
+  return capability === 'finance.view' ? canViewFinance(roles) : can(roles, capability);
+}
+
 function buildAccess(
   runtime: Runtime,
   c: Context,
@@ -133,14 +156,15 @@ function buildAccess(
 ): Access {
   const { member, stores } = memberAccessOf(row);
   const actor = memberActor(member, clientIp(c), origin);
+  const allowed = (capability: Capability) => sessionCan(origin, member.roles, capability);
   return {
     sessionId,
+    origin,
     member,
     stores,
-    financeVisible: canViewFinance(member.roles),
+    financeVisible: allowed('finance.view'),
     actor,
-    can: (capability) =>
-      capability === 'finance.view' ? canViewFinance(member.roles) : can(member.roles, capability),
+    can: allowed,
     requireStores,
     async findOwned(load, target) {
       const found = await load(SYSTEM_STORE_SCOPE);
@@ -176,9 +200,91 @@ function buildAccess(
   }
 }
 
+/** 会话过期的说明（G12「7 天未操作，已退出登录」；公网会话 24 小时，前端静默重新免登，不显示） */
+function sessionExpiredMessage(origin: SessionOrigin): string {
+  return origin === 'intranet' ? '7 天未操作，已退出登录' : '24 小时未操作，已退出登录';
+}
+
 /**
- * 受保护的接口：没有有效会话返回 401。7 天无操作的会话过期（401 session_expired，G12「会话过期」）；
- * 成员已停用或不再能进入（loginDenial）时会话作废（401 unauthenticated）。
+ * 会话的来源与接口不符（合并期规格 3.3，E-24）：记一条审计「越权访问被拒」（原因「会话来源与接口不符」，对象是这个会话），
+ * 再抛 AccessDeniedError（接口返回 403）。审计单独提交；会话不作废、Cookie 不清——拿错会话来调不等于会话失效
+ */
+async function denySessionOrigin(
+  runtime: Runtime,
+  c: Context,
+  found: { readonly sessionId: string; readonly origin: SessionOrigin; readonly member: MemberRow },
+): Promise<never> {
+  const { member } = memberAccessOf(found.member);
+  await transaction(runtime, (tx) =>
+    recordAudit(tx, memberActor(member, clientIp(c), found.origin), {
+      action: 'access.denied',
+      objectType: 'login',
+      objectId: found.sessionId,
+      objectLabel: `${sessionOriginLabels[found.origin]}会话`,
+      after: {
+        reason: 'session_origin',
+        origin: found.origin,
+        method: c.req.method,
+        path: c.req.path,
+      },
+    }),
+  );
+  throw new AccessDeniedError('当前的会话不能调这个接口');
+}
+
+/**
+ * 认出这次请求的会话（requireSession 与 requirePortalSession 共用）：
+ * 1. 按 cookies 的顺序取会话 Cookie（先认本组的，另一种也读——只为认出拿错了会话来调的请求）；没有为 401；
+ * 2. 过期（内网 7 天、公网 24 小时）为 401 session_expired，清掉这个 Cookie；找不到为 401；
+ * 3. 来源不是 expected 的：记越权审计并 403（denySessionOrigin），在判断成员能不能进入之前——不能因为拿错会话来调就把会话作废；
+ * 4. 成员不能再用这种会话（停用、角色改了，admits 为 false）：会话作废，清 Cookie，401；
+ * 5. 续期（后台请求不算人的操作，不续期），续期了重发 Cookie。
+ * 返回访问上下文，或已经写好的 401 响应
+ */
+async function authenticate(
+  runtime: Runtime,
+  appEnv: AppEnv,
+  c: Context,
+  options: {
+    readonly cookies: readonly SessionCookieKind[];
+    readonly expected: (origin: SessionOrigin) => boolean;
+    readonly admits: (member: MemberRow, origin: SessionOrigin) => boolean;
+    readonly background?: boolean;
+  },
+): Promise<Access | Response> {
+  const presented = presentedSession(c, options.cookies);
+  if (!presented) return unauthenticated(c);
+  const now = runtime.clock.now();
+  const found = await lookupSession(runtime.db, presented.token, now, {
+    renew: false,
+    keepExpired: options.background,
+  });
+  if (found.status === 'expired') {
+    // 过期的会话留着时 Cookie 也留着：随后的请求才能拿到 session_expired
+    if (!options.background) clearSessionCookieOf(c, presented.kind, appEnv);
+    return c.json({ error: 'session_expired', message: sessionExpiredMessage(found.origin) }, 401);
+  }
+  if (found.status === 'missing') {
+    clearSessionCookieOf(c, presented.kind, appEnv);
+    return unauthenticated(c);
+  }
+  if (!options.expected(found.origin)) await denySessionOrigin(runtime, c, found);
+  if (!options.admits(found.member, found.origin)) {
+    await closeSession(runtime.db, found.sessionId);
+    clearSessionCookieOf(c, presented.kind, appEnv);
+    return unauthenticated(c);
+  }
+  const renew = !options.background && c.req.header(BACKGROUND_REQUEST_HEADER) !== '1';
+  if (renew && (await renewSession(runtime.db, found, now))) {
+    setSessionCookieOf(c, presented.kind, presented.token, appEnv);
+  }
+  return buildAccess(runtime, c, found.sessionId, found.origin, found.member);
+}
+
+/**
+ * 受保护的接口（主应用，内网会话）：没有有效会话返回 401。7 天无操作的会话过期（401 session_expired，G12「会话过期」）；
+ * 成员已停用或不再能进入（loginDenial）时会话作废（401 unauthenticated）。公网会话（工厂工作台、手机审批）调内网的接口一律 403
+ * 并记越权审计（合并期规格 3.3，E-24）。
  * 每次请求都算一次操作，会话随之续期；带 BACKGROUND_REQUEST_HEADER 的请求（轮询、实时推送触发的重新拉取）
  * 不是人的操作，照常校验但不续期，否则开着页面就永远不会过期。background 的接口（实时推送的连接：EventSource 带不了请求头）
  * 一律不续期，过期的会话也不删（返回 401，留给浏览器随后的请求拿到 session_expired）。
@@ -189,26 +295,71 @@ export function requireSession(
   options: { readonly background?: boolean } = {},
 ): MiddlewareHandler<{ Variables: AccessVariables }> {
   return async (c, next) => {
-    const token = sessionToken(c);
-    if (!token) return unauthenticated(c);
-    const found = await lookupSession(runtime.db, token, runtime.clock.now(), {
-      renew: !options.background && c.req.header(BACKGROUND_REQUEST_HEADER) !== '1',
-      keepExpired: options.background,
+    const access = await authenticate(runtime, appEnv, c, {
+      cookies: ['intranet', 'portal'],
+      expected: (origin) => origin === 'intranet',
+      admits: (member) => loginDenial(member) === null,
+      background: options.background,
     });
-    if (found.status === 'expired') {
-      // 过期的会话留着时 Cookie 也留着：随后的请求才能拿到 session_expired
-      if (!options.background) clearSessionCookie(c, appEnv);
-      return c.json({ error: 'session_expired', message: '7 天未操作，已退出登录' }, 401);
-    }
-    if (found.status === 'missing' || loginDenial(found.member) !== null) {
-      if (found.status === 'active') await closeSession(runtime.db, found.sessionId);
-      clearSessionCookie(c, appEnv);
-      return unauthenticated(c);
-    }
-    if (found.renewed) setSessionCookie(c, token, appEnv);
-    c.set('access', buildAccess(runtime, c, found.sessionId, found.origin, found.member));
+    if (access instanceof Response) return access;
+    c.set('access', access);
     await next();
   };
+}
+
+/**
+ * 公网会话的成员还能不能用这一组：在职、仍有这一组的能力（停用、角色改了，下一次请求即作废，同内网会话；
+ * 重新免登时按新角色回 G12 或 G2）
+ */
+function portalAdmits(member: MemberRow, group: PortalGroup): boolean {
+  return member.status === 'active' && portalEligible(member.roles, group);
+}
+
+/**
+ * 公网的一组接口（/api/factory/*、/api/mobile/*，合并期规格 3.3、5.5，待办 36）：app.ts 挂在整组前缀上。
+ * 只认这一组来源的会话（工厂工作台 factory_portal、手机审批 mobile_approval）；内网会话或另一组的会话来调一律 403 并记越权审计
+ * （E-24），前缀下还没有的接口也先按来源把关。会话 24 小时无操作过期；成员停用或不再有这一组的能力时会话作废（401）。
+ * 会话里的能力只有这一组的（contracts 的 portalCan）
+ */
+export function requirePortalSession(
+  runtime: Runtime,
+  appEnv: AppEnv,
+  group: PortalGroup,
+): MiddlewareHandler<{ Variables: AccessVariables }> {
+  const origin = PORTAL_GROUPS[group].origin;
+  return async (c, next) => {
+    const access = await authenticate(runtime, appEnv, c, {
+      cookies: ['portal', 'intranet'],
+      expected: (found) => found === origin,
+      admits: (member) => portalAdmits(member, group),
+    });
+    if (access instanceof Response) return access;
+    c.set('access', access);
+    await next();
+  };
+}
+
+/**
+ * 当前的公网会话（GET /api/portal/auth/session，前端打开页面时先问一次）：只认公网 Cookie 里公网来源的会话，
+ * 校验与续期同 requirePortalSession；没有或不能用时为 401 的响应
+ */
+export async function currentPortalSession(
+  runtime: Runtime,
+  appEnv: AppEnv,
+  c: Context,
+): Promise<{ access: Access; group: PortalGroup } | Response> {
+  const access = await authenticate(runtime, appEnv, c, {
+    cookies: ['portal'],
+    expected: () => true,
+    admits: (member, origin) => {
+      const group = portalGroupOfOrigin(origin);
+      return group !== null && portalAdmits(member, group);
+    },
+  });
+  if (access instanceof Response) return access;
+  const group = portalGroupOfOrigin(access.origin);
+  if (!group) return unauthenticated(c);
+  return { access, group };
 }
 
 function unauthenticated(c: Context) {
