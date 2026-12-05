@@ -138,7 +138,7 @@ def i4():
     left = '<div style="width: 308px; flex-shrink: 0; background: #ffffff; border-right: 1px solid %s; padding: 6px 8px; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px;">%s%s</div>' % (
         T['line'], row_html, tri)
     bn = banner('warning', 'AI 暂不可用 · 新来信先排队重试，仍不成功的转人工；恢复后自动补出草稿',
-                '这封 09-10 16:00 来信起草 4 次都没有成功（16:02 超时；16:03、16:07、16:17 重试；未配置备用模型），16:17 起记为转人工。风险关键词已在收信时拦截，未命中。你没开始手写时，恢复后系统自动补出草稿。')
+                '这封 09-10 16:00 来信起草 4 次都没有成功（16:02 超时；16:03 重试主模型、改用备用 gemini-3.5-flash 也失败；16:07、16:17 主备都不可用），16:17 起记为转人工。风险关键词已在收信时拦截，未命中。你没开始手写时，恢复后系统自动补出草稿。')
     why = '亚马逊站内信不支持图片和链接'
     reply = card(row(nowrap('回复语言', 12, T['ink3']) + select_box('English', width='104px', h=28) + cn_off() + divider(True, 16) +
                      btn('插入图片', 'secondary', 'sm', 'image', disabled=True, reason=why) + btn('插入链接', 'secondary', 'sm', 'link', disabled=True, reason=why), 8) +

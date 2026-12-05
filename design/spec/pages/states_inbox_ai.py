@@ -2,7 +2,7 @@
 """收件箱与工单状态 · AI 部分的画面函数 I26–I33（票 20，PRD v2.46，D-37）。由 build_states_inbox_ai.build() 调用，画板 StatesInboxAI（v2.47 拆出，D-38）。
 I26 草稿审阅的补充（并排对照、点开依据、纠正意图、换一版带指令）· I27 提交审批与 5 秒撤销（赶不上 SLA 时一并发出进展回复，D-38）· I28 自动发送的排队、截下与抽检 ·
 I29 转人工的原因与风险工单参考草稿 · I30 草稿的特殊情形（单版、依据缺失、AI 没把握、发出后的几种写法）· I31 回复检查 ·
-I32 用中文修改的草稿 · I33 单号回传、已归档来信与店铺自动归属。"""
+I32 用中文修改的草稿 · I33 单号回传、已归档来信与店铺自动归属 · I34 一步确认（动作分级，v2.48，D-39）。"""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -471,3 +471,82 @@ def i33():
                    '①售后单号回传后工单记事件并 ✦ 起草回复（来源「单号回传」，待审草稿）；②规则直接归档的来信保留 30 天，可在 P04「已归档来信」查到并恢复成工单；'
                    '③订单号或已确认身份只对上一个店铺时直接归属，标「已自动归属 · 依据 …」可改；只有弱依据的进未归属队列（I14），依据不足的不预选。',
                    frame, VW, trigger='① 生产厂 10:12 回传单号；② 客服主管在 P04 查已归档来信；③ 新来信识别店铺时。')
+
+
+# ================================================================ I34 一步确认（动作分级，票 17 的 17-10，v2.48，D-39）
+# 演示时刻之后（09-12）：P19「动作分级」里「修改订单 × 改地址 × 不涉及金额」09-11 已升为一步确认（上线时每一格都是主管审批）。
+# 示例为 Shopify 订单发货前改地址（data.ONE_STEP），不改 P01 主画面 Sarah 的示例。
+OS = ONE_STEP
+OS_CELL = '修改订单 × 改地址 × 不涉及金额'
+
+
+def addr_cmp(diff):
+    """原、新地址逐项对比：改动项高亮、原值删除线（写法同 P15 AP-004 的地址对比）。"""
+    cells = ''
+    for k, old, new in diff:
+        ch = old != new
+        nv = ('<span style="background: %s; color: %s; font-weight: 600; border-radius: 4px; padding: 0px 4px;">%s</span>' % (T['accent_bg'], T['accent_ink'], new)) if ch else \
+            '<span style="color: %s;">%s</span>' % (T['ink3'], new)
+        ov = '<span style="color: %s;%s">%s</span>' % (T['ink4'], ' text-decoration: line-through;' if ch and old != '—' else '', old)
+        cells += ('<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0px;"><div style="font-size: 11px; color: %s;">%s</div>'
+                  '<div style="font-size: 12px; line-height: 18px; white-space: nowrap;">%s</div><div style="font-size: 12px; line-height: 18px; white-space: nowrap;">%s</div></div>') % (T['ink4'], k, ov, nv)
+    return ('<div style="display: grid; grid-template-columns: 20px 96px 64px 72px 28px 52px; gap: 10px; align-items: end;"><div style="display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: %s;">'
+            '<div>&nbsp;</div><div style="line-height: 18px;">原</div><div style="line-height: 18px;">新</div></div>%s</div>') % (T['ink4'], cells)
+
+
+def one_step_box():
+    """一步确认档的审批项（主色浅底，区别于主管审批档的警示浅底）：标「一步确认 · 你确认即执行」，写出执行所需的全部事实。"""
+    ico = '<div style="width: 22px; height: 22px; border-radius: 999px; background: %s; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">%s</div>' % (
+        T['accent_bg'], icon('check', 12, T['accent_ink'], 2))
+    where = '<span title="P19「动作分级」里这一格为一步确认（%s %s 升档）">%s</span>' % (TIER_ON['by'], TIER_ON['at'], row(icon('info', 12, T['ink4']) + nowrap(OS_CELL, 11, T['ink4']), 4))
+    head = between(row(ico + text('确认后执行', 13, T['ink'], 600) + chip('一步确认 · 你确认即执行', 'accent', 11), 8), where)
+    facts = row(chip('积加发货状态：未发货', 'success', 11, 'check_c') + chip('同一国家 · 地址校验通过', 'success', 11, 'check_c') +
+                nowrap('金额：不涉及金额（订单 %s）' % OS['order_amount'], 12, T['ink2']), 8, wrap=True, extra='row-gap: 4px;')
+    body = col(kvline('动作', 'Shopify 订单 %s 改收货地址 · Shopify Admin API' % OS['order']) + '<div style="padding-left: 44px;">%s</div>' % addr_cmp(OS['diff']) +
+               '<div style="padding-left: 44px;">%s</div>' % facts, 5)
+    note = '确认后进入 5 分钟待执行，期间可撤销；到时经 Shopify Admin API 改地址，成功后发出这封回复。不经主管审批，确认人记为审批人。'
+    return '<div style="background: #f6f5fe; border: 1px solid %s; border-radius: 12px; padding: 8px 13px; display: flex; flex-direction: column; gap: 6px;">%s%s%s</div>' % (
+        T['accent_line'], head, body, muted(note, 12))
+
+
+def i34_card(st=None):
+    tabs_ = ver_tabs([('A', 'A 版', '')], 'A', huan())
+    body = body_box(paras(OS['en']), gap=2, pad='6px 14px')
+    foot = act_foot(btn('确认执行并发送', 'primary', 'md', icon_right='arrow_r', st=st), note='确认后 5 分钟内可撤销')
+    return draft_card('09-12 10:18 生成 · 依据 订单与履约状态', tabs_, '', body, '', check_row(), one_step_box(), foot, gap=6)
+
+
+def i34_pending(state_='pending'):
+    """工单上的审批单卡：待执行（可撤销）时带「撤销执行」；执行后标「已执行 · 一步确认 · 李婷」。"""
+    if state_ == 'pending':
+        st_ = state('待执行', suffix=' · 可撤销') + sla('%s 后执行' % OS['remain'], 'normal')
+        right = row(nowrap('%s %s 一步确认 · %s 执行' % (OS['by'], OS['confirm_at'], OS['exec_at']), 12, T['ink3']) + btn('撤销执行', 'secondary', 'sm', 'history'), 10)
+        tone = 'accent'
+    else:
+        st_ = state('已执行') + chip('一步确认 · %s' % OS['by'], 'accent', 11)
+        right = nowrap('%s 经 Shopify Admin API 改地址成功 · 回复已发出' % OS['exec_at'], 12, T['ink3'])
+        tone = None
+    head = between(row(icon('approve', 15, T['accent'], 2) + nowrap(OS['no'], 13, T['ink'], 700) + st_, 8), right)
+    body = row(kvline('动作', 'Shopify #1062 改收货地址 → 410 Pine St, Unit 5B, Portland, OR 97204') + kvline('回复', '改地址成功后发出（英语）'), 28)
+    return card(head + body, pad='10px 14px', gap=6, tone=tone)
+
+
+def i34():
+    a = mini(i34_card('hover'), VW, 470, pad='16px 20px')
+    ts = toast('info', '已确认 · %s 执行' % OS['exec_at'], '5 分钟内可撤销：撤销则不改地址、不发回复，草稿回到确认前', undo=300, remain=292).replace('>292s<', '>%s<' % OS['remain'])
+    b = '<div style="width: %dpx; height: 250px; position: relative; background: %s; overflow: hidden;"><div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;">%s%s</div><div style="position: absolute; right: 20px; bottom: 16px;">%s</div></div>' % (
+        VW, T['canvas'], i34_pending(), muted('草稿卡换成审批单卡，写明谁在何时确认、何时执行；撤销则草稿卡回到确认前。确认后自动打开下一张。', 12), ts)
+    sent = message(OS['by'], '经 support@forcome.com · %s · 结论性回复' % OS['exec_at'], paras(OS['en']), 'out', avatar('婷', 'grad', 28))
+    c = mini(col(i34_pending('done') + sent + muted('5 分钟到（%s）后执行；执行失败照 R-AP-05 自动重试，仍失败通知确认人，可转人工操作清单，回复不发出。'
+                                                   '已执行的改地址可在发货前再改一次；退款与取消执行后不可撤回，只能另起审批单补救。' % OS['exec_at'], 12), 10), VW, 330, pad='16px 20px')
+    frame = stack(('① 一步确认档的草稿卡：审批项标「一步确认 · 你确认即执行」，写出原、新地址逐项对比、积加发货状态「未发货」与金额；主按钮「确认执行并发送」', a),
+                  ('② 点「确认执行并发送」：不弹预览框，直接进入 5 分钟待执行；浮层与工单上的审批单卡都能撤销', b),
+                  ('③ 5 分钟后执行成功，发出绑定回复；审批单标「一步确认 · 李婷」', c))
+    return variant('I34 一步确认（v2.48，D-39）',
+                   'P19「动作分级」里某一格为一步确认时（上线时每一格都是主管审批，本例为 %s，%s %s 升档），草稿卡的审批项改用主色浅底，标「一步确认 · 你确认即执行」，'
+                   '写出执行所需的全部事实：原、新地址逐项对比（改动项高亮）、积加发货状态「未发货」、同一国家与地址校验、金额（不涉及金额，写订单金额）；主按钮「确认执行并发送」。'
+                   '点后不弹预览框（草稿卡已写清全部事实，有撤销窗口就不再加确认框），直接进入 5 分钟待执行：浮层倒计时可撤销，工单上的审批单卡也有「撤销执行」；'
+                   '待执行期间动作尚未执行，不属 D-20 ① 的不可逆二次确认。撤销：不执行、不发回复，草稿回到确认前，审批单记「已撤销」并记审计，计入这一格的熔断统计。'
+                   '5 分钟后执行，成功后发出绑定回复；失败照 R-AP-05。确认人记为审批人（R-AP-02 的例外）；这类单在 P15「已处理」标「一步确认 · 李婷」，客服主管次日抽检（A12）。'
+                   '同一张审批单里有一项是主管审批档（含一切报备），整单走主管审批，草稿卡照 I27。' % (OS_CELL, TIER_ON['by'], TIER_ON['at']),
+                   frame, VW, trigger='演示时刻之后（09-12 10:21）：坐席李婷审完 Daniel Kim 的改地址草稿（Shopify #1062，未发货），点「确认执行并发送」。')
