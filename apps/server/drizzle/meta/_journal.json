@@ -281,6 +281,13 @@
       "when": 1792050764685,
       "tag": "0039_mailbox_provider_required",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796474172356,
+      "tag": "0040_pgvector",
+      "breakpoints": true
     }
   ]
 }

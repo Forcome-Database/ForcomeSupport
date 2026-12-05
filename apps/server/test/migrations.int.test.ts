@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { sql } from 'drizzle-orm';
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { jobDefinitions } from '../src/jobs';
 import { MIGRATIONS_FOLDER, runMigrations } from '../src/migrations';
@@ -8,6 +10,7 @@ import { auditLog } from '../src/modules/core/schema';
 import { silentLogger, transaction } from '../src/modules/core';
 import { REPORT_READER_ROLE, runReportQuery } from '../src/modules/report';
 import {
+  createEmptyDatabase,
   createTestDatabase,
   createTestRuntime,
   type TestDatabase,
@@ -98,6 +101,130 @@ describe('migrate：只向前执行 drizzle-kit 生成的迁移', () => {
 
   it('pg-boss 的表也由 migrate 安装', async () => {
     expect(await t.runtime.boss.isInstalled()).toBe(true);
+  });
+});
+
+/*
+ * 迁移在两种库上都能跑（待办 19 起，S-19）：
+ * - 空库：新装的环境（CI、本机新开的开发库、评测实例、生产首次部署）；
+ * - 第一期库：已经跑着第一期的库（开发测试环境）。夹具 fixtures/phase1-db/phase1.sql.gz 是第一期的最后一版
+ *   （迁移到 0039_mailbox_provider_required，在提交 c1bbcbb 上）灌示例数据、worker 把示例来信归并成工单之后的整库导出：
+ *   pg_dump --no-owner --inserts --rows-per-insert=100，不含 pg-boss 的任务与统计数据（job、job_common、queue_stats*、
+ *   instance），去掉 pg_dump 18 的 \restrict、\unrestrict 两行（psql 元命令）。只有原型示例数据。第一期已冻结，夹具不再重新生成；
+ *   以后各期加的迁移都会在它上面跑一遍，在第一期数据上跑不通（如加非空列却没有回填）的迁移在这里就会失败。
+ *   导出里的默认授权写的是 FOR ROLE forcome：测试库的用户须是 forcome（本机开发库与 CI 服务容器都是）。
+ * 两种库都要装上 vector 扩展（迁移 0040，规格 3.7「pgvector」）。
+ */
+const PHASE1_DUMP = new URL('./fixtures/phase1-db/phase1.sql.gz', import.meta.url);
+const PHASE1_LAST_MIGRATION = '0039_mailbox_provider_required';
+
+/** 第一期的业务数据：迁移前后行数应当一样（迁移不丢数据）。某期的迁移有意删行时，在这里写明并改断言 */
+const PHASE1_TABLES = [
+  'org.member',
+  'channel.store',
+  'channel.store_mailbox',
+  'channel.message',
+  'ticket.ticket',
+  'ticket.ticket_message',
+  'ticket.customer',
+  'aftersales.aftersales',
+  'core.audit_log',
+] as const;
+
+describe('migrate：在空库与第一期库上都能跑', () => {
+  const journal = JSON.parse(
+    readFileSync(path.join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
+  ) as { entries: { tag: string; when: number }[] };
+  const databases: TestDatabase[] = [];
+
+  afterAll(async () => {
+    for (const database of databases) await database.drop();
+  });
+
+  async function query<T>(url: string, text: string): Promise<T[]> {
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      return (await client.query(text)).rows as T[];
+    } finally {
+      await client.end();
+    }
+  }
+
+  /** 已执行的迁移：条数与最后一条的时刻（drizzle 按 created_at 判断哪些还没执行） */
+  async function applied(url: string) {
+    const [row] = await query<{ count: number; last: string }>(
+      url,
+      `SELECT count(*)::int AS count, max(created_at)::text AS last FROM drizzle.__drizzle_migrations`,
+    );
+    return row;
+  }
+
+  async function vectorSchema(url: string): Promise<string | undefined> {
+    const [row] = await query<{ schema: string }>(
+      url,
+      `SELECT n.nspname AS schema FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+        WHERE e.extname = 'vector'`,
+    );
+    return row?.schema;
+  }
+
+  async function rowCounts(url: string): Promise<Record<string, number>> {
+    const counts: Record<string, number> = {};
+    for (const table of PHASE1_TABLES) {
+      const [schema, name] = table.split('.');
+      const [row] = await query<{ n: number }>(
+        url,
+        `SELECT count(*)::int AS n FROM "${schema}"."${name}"`,
+      );
+      counts[table] = row?.n ?? -1;
+    }
+    return counts;
+  }
+
+  it('空库：全部迁移执行完，装上 vector 扩展（public）', async () => {
+    const database = await createEmptyDatabase();
+    databases.push(database);
+    expect(await vectorSchema(database.url)).toBeUndefined();
+
+    await runMigrations(database.url, jobDefinitions, silentLogger);
+
+    expect((await applied(database.url))?.count).toBe(journal.entries.length);
+    expect(await vectorSchema(database.url)).toBe('public');
+  });
+
+  it('第一期库：补跑之后的迁移，装上 vector 扩展；成员、店铺、来信、工单与售后单一行不少；再跑一次是空操作', async () => {
+    const database = await createEmptyDatabase();
+    databases.push(database);
+    const client = new pg.Client({ connectionString: database.url });
+    await client.connect();
+    try {
+      await client.query(gunzipSync(readFileSync(PHASE1_DUMP)).toString('utf8'));
+    } finally {
+      await client.end();
+    }
+
+    // 夹具确实是第一期的最后一版：执行到 0039，没有 vector 扩展，有示例工单、来信与售后单
+    const phase1 = journal.entries.findIndex((e) => e.tag === PHASE1_LAST_MIGRATION);
+    expect(phase1).toBeGreaterThan(0);
+    expect(await applied(database.url)).toEqual({
+      count: phase1 + 1,
+      last: String(journal.entries[phase1]?.when),
+    });
+    expect(await vectorSchema(database.url)).toBeUndefined();
+    const before = await rowCounts(database.url);
+    expect(before['ticket.ticket']).toBeGreaterThan(0);
+    expect(before['channel.message']).toBeGreaterThan(0);
+    expect(before['aftersales.aftersales']).toBeGreaterThan(0);
+
+    await runMigrations(database.url, jobDefinitions, silentLogger);
+
+    expect((await applied(database.url))?.count).toBe(journal.entries.length);
+    expect(await vectorSchema(database.url)).toBe('public');
+    expect(await rowCounts(database.url)).toEqual(before);
+
+    await runMigrations(database.url, jobDefinitions, silentLogger);
+    expect((await applied(database.url))?.count).toBe(journal.entries.length);
   });
 });
 

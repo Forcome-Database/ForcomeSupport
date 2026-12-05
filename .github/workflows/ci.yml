@@ -53,11 +53,12 @@ jobs:
       - run: pnpm test:unit
 
   integration:
-    name: 集成测试（PostgreSQL 18）
+    name: 集成测试（PostgreSQL 18 + pgvector）
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18
+        # 与本机开发库、生产镜像的基础镜像同一个标签（deploy/postgres/image.test.mjs 核对）
+        image: pgvector/pgvector:0.8.7-pg18-trixie
         env:
           POSTGRES_USER: forcome
           POSTGRES_PASSWORD: forcome
