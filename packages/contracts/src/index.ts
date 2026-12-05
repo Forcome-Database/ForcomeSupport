@@ -155,7 +155,15 @@ export {
   reassignQueueNotificationCopy,
   type ReassignInput,
 } from './aftersales';
-export { apiErrorSchema, outOfScopeErrorSchema, type ApiError, type OutOfScopeError } from './api';
+export {
+  apiErrorSchema,
+  clientRequestFields,
+  clientRequestMessages,
+  outOfScopeErrorSchema,
+  undoErrorCodes,
+  type ApiError,
+  type OutOfScopeError,
+} from './api';
 export {
   ACCESS_DENIED_ACTION,
   auditSources,
@@ -624,6 +632,7 @@ export {
   ticketStatusLabels,
   ticketStatuses,
   ticketStatusSchema,
+  ticketUndoMessages,
   ticketAutoCloseStatuses,
   TICKET_AUTO_CLOSE_DAYS,
   ticketTerminalStatuses,

@@ -1,5 +1,5 @@
 {
-  "id": "bcda31c9-c310-48f0-a5ea-666360641c3a",
+  "id": "624de2da-901b-43d4-bba2-f8fe8db31662",
   "prevId": "379f34df-8c72-48ad-8c50-0c5c44434e73",
   "version": "7",
   "dialect": "postgresql",
@@ -107,6 +107,12 @@
         },
         "completed_at": {
           "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "settled_at": {
+          "name": "settled_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -458,6 +464,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "aftersales_unsettled_completion_idx": {
+          "name": "aftersales_unsettled_completion_idx",
+          "columns": [
+            {
+              "expression": "completed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"aftersales\".\"aftersales\".\"status\" = 'completed' AND \"aftersales\".\"aftersales\".\"settled_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -492,6 +514,10 @@
         "aftersales_completed_at_check": {
           "name": "aftersales_completed_at_check",
           "value": "\"aftersales\".\"aftersales\".\"status\" = 'completed' OR \"aftersales\".\"aftersales\".\"completed_at\" IS NULL"
+        },
+        "aftersales_settled_at_check": {
+          "name": "aftersales_settled_at_check",
+          "value": "\"aftersales\".\"aftersales\".\"settled_at\" IS NULL OR (\"aftersales\".\"aftersales\".\"status\" = 'completed' AND \"aftersales\".\"aftersales\".\"settled_at\" >= \"aftersales\".\"aftersales\".\"completed_at\")"
         },
         "aftersales_cancellation_check": {
           "name": "aftersales_cancellation_check",
@@ -1622,12 +1648,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "object_type": {
           "name": "object_type",
           "type": "text",
@@ -1755,16 +1775,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "audit_log_source_check": {
-          "name": "audit_log_source_check",
-          "value": "\"core\".\"audit_log\".\"source\" IN ('intranet', 'mobile_approval', 'factory_portal', 'system', 'command')"
-        },
-        "audit_log_source_actor_check": {
-          "name": "audit_log_source_actor_check",
-          "value": "(\"core\".\"audit_log\".\"actor_type\" = 'system') = (\"core\".\"audit_log\".\"source\" IN ('system', 'command'))"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "core.backup_run": {
@@ -1869,6 +1880,57 @@
           "columns": [
             "kind",
             "period"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "core.client_request": {
+      "name": "client_request",
+      "schema": "core",
+      "columns": {
+        "operation": {
+          "name": "operation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "member_id": {
+          "name": "member_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "result": {
+          "name": "result",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "client_request_operation_request_id_pk": {
+          "name": "client_request_operation_request_id_pk",
+          "columns": [
+            "operation",
+            "request_id"
           ]
         }
       },
@@ -2057,12 +2119,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2125,12 +2181,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "notification_reason_check": {
-          "name": "notification_reason_check",
-          "value": "\"core\".\"notification\".\"reason\" IN ('role', 'assignee', 'backup_approver', 'designated')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "core.periodic_run": {
@@ -2199,73 +2250,6 @@
       },
       "isRLSEnabled": false
     },
-    "core.work_calendar": {
-      "name": "work_calendar",
-      "schema": "core",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "effective_at": {
-          "name": "effective_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workdays": {
-          "name": "workdays",
-          "type": "smallint[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "start_time": {
-          "name": "start_time",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "end_time": {
-          "name": "end_time",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "work_calendar_effective_at_unique": {
-          "name": "work_calendar_effective_at_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "effective_at"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "work_calendar_workdays_check": {
-          "name": "work_calendar_workdays_check",
-          "value": "cardinality(\"core\".\"work_calendar\".\"workdays\") > 0 AND \"core\".\"work_calendar\".\"workdays\" <@ '{1,2,3,4,5,6,7}'::smallint[]"
-        },
-        "work_calendar_times_check": {
-          "name": "work_calendar_times_check",
-          "value": "\"core\".\"work_calendar\".\"start_time\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND \"core\".\"work_calendar\".\"end_time\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND \"core\".\"work_calendar\".\"end_time\" > \"core\".\"work_calendar\".\"start_time\""
-        }
-      },
-      "isRLSEnabled": false
-    },
     "core.work_notification": {
       "name": "work_notification",
       "schema": "core",
@@ -2324,12 +2308,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "open_url": {
-          "name": "open_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -3601,13 +3579,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
-        },
-        "origin": {
-          "name": "origin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'intranet'"
         }
       },
       "indexes": {
@@ -3654,104 +3625,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "session_origin_check": {
-          "name": "session_origin_check",
-          "value": "\"org\".\"session\".\"origin\" IN ('intranet', 'factory_portal', 'mobile_approval')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "org.team_setting": {
-      "name": "team_setting",
-      "schema": "org",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "backup_approver_id": {
-          "name": "backup_approver_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sales_contact_id": {
-          "name": "sales_contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "safety_roles": {
-          "name": "safety_roles",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{supervisor,aftersales_owner}'::text[]"
-        },
-        "safety_member_ids": {
-          "name": "safety_member_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::uuid[]"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "team_setting_backup_approver_id_member_id_fk": {
-          "name": "team_setting_backup_approver_id_member_id_fk",
-          "tableFrom": "team_setting",
-          "tableTo": "member",
-          "schemaTo": "org",
-          "columnsFrom": [
-            "backup_approver_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "team_setting_sales_contact_id_member_id_fk": {
-          "name": "team_setting_sales_contact_id_member_id_fk",
-          "tableFrom": "team_setting",
-          "tableTo": "member",
-          "schemaTo": "org",
-          "columnsFrom": [
-            "sales_contact_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "team_setting_singleton_check": {
-          "name": "team_setting_singleton_check",
-          "value": "\"org\".\"team_setting\".\"id\" = 'team'"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "ticket.customer": {
@@ -4126,9 +4000,37 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "settled_at": {
+          "name": "settled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "undone_at": {
+          "name": "undone_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "status_change_unsettled_idx": {
+          "name": "status_change_unsettled_idx",
+          "columns": [
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"ticket\".\"status_change\".\"settled_at\" IS NULL AND \"ticket\".\"status_change\".\"undone_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "status_change_ticket_idx": {
           "name": "status_change_ticket_idx",
           "columns": [
@@ -4187,6 +4089,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "status_change_settled_or_undone": {
+          "name": "status_change_settled_or_undone",
+          "value": "\"ticket\".\"status_change\".\"settled_at\" IS NULL OR \"ticket\".\"status_change\".\"undone_at\" IS NULL"
+        },
         "status_change_due_at": {
           "name": "status_change_due_at",
           "value": "(\"ticket\".\"status_change\".\"event\" = 'idle_7_days') = (\"ticket\".\"status_change\".\"due_at\" IS NOT NULL) AND \"ticket\".\"status_change\".\"due_at\" <= \"ticket\".\"status_change\".\"occurred_at\""
@@ -4657,6 +4563,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "no_reply_settled_at": {
+          "name": "no_reply_settled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "intent": {
           "name": "intent",
           "type": "text",
@@ -4804,6 +4716,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "ticket_message_no_reply_unsettled_idx": {
+          "name": "ticket_message_no_reply_unsettled_idx",
+          "columns": [
+            {
+              "expression": "no_reply_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"ticket\".\"ticket_message\".\"no_reply_at\" IS NOT NULL AND \"ticket\".\"ticket_message\".\"no_reply_settled_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -4833,6 +4761,10 @@
         "ticket_message_no_reply": {
           "name": "ticket_message_no_reply",
           "value": "(\"ticket\".\"ticket_message\".\"no_reply_by_id\" IS NULL AND \"ticket\".\"ticket_message\".\"no_reply_by_name\" IS NULL AND \"ticket\".\"ticket_message\".\"no_reply_at\" IS NULL)\n        OR (\"ticket\".\"ticket_message\".\"no_reply_by_id\" IS NOT NULL AND \"ticket\".\"ticket_message\".\"no_reply_by_name\" IS NOT NULL AND \"ticket\".\"ticket_message\".\"no_reply_at\" IS NOT NULL\n          AND \"ticket\".\"ticket_message\".\"direction\" = 'inbound')"
+        },
+        "ticket_message_no_reply_settled": {
+          "name": "ticket_message_no_reply_settled",
+          "value": "\"ticket\".\"ticket_message\".\"no_reply_settled_at\" IS NULL OR (\"ticket\".\"ticket_message\".\"no_reply_at\" IS NOT NULL AND \"ticket\".\"ticket_message\".\"no_reply_settled_at\" >= \"ticket\".\"ticket_message\".\"no_reply_at\")"
         }
       },
       "isRLSEnabled": false

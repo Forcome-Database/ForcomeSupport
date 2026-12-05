@@ -285,9 +285,46 @@ status: accepted
 - **流水线桩**（合并期规格 2.5，第 13 张接手、接上流水线的那一片删掉）：新建、新来信、重开进分诊中时在同一事务里 `tx.publish` 领域事件 `ticket.inbound_ready`（工单、引起这次进分诊中的来信；照「第 3 片落地」的事件扇出写法），`ai` 的订阅队列 `ai.on_inbound_ready` 由桩处理、经 `applyTransition` 以 `triage_handoff` 转人工（原因 `pipeline_stub`，界面写「流水线未接入」）。只处理引起工单这次进分诊中的那封来信（`triageTrigger`：工单最近一条状态变更是进分诊中、且由这封来信引起）——批量补拉、示例回放时排着的旧任务（前面的来信已被后来的接替，或工单已因识别到回复离开分诊中）不做事、不失败。处理完调组装根给的 `afterTriage`（非生产环境按示例数据补做「标记无需回复」；分诊中不标记，等桩之后）；接手的流水线照样在分诊结束后调用。
 - **状态的唯一写入口从 `index.ts` 导出**：`applyTransition(tx, ticketId, event, { actor, cause })` 自己经 `lockForUpdate(tx, 'ticket', …)` 锁工单行（「第 3 片落地」：对象行一律经它加锁，工单在链的最前面）；上层模块经它迁移（ADR 0005 的模块边界）。时限扫描、归并的「已离开该状态就不做」用 `transitionIfAllowed`（迁移表不允许时返回空、不抛错）。
 
+## 修订（2026-12-05，第 3 片落地：合并期待办 04）
+
+依据：合并期规格 1.2、1.3「撤销窗口的两种做法」、5.3 竞争表「撤销留痕迹操作 vs settle」「撤销留痕迹操作 vs 之后的迁移」两行、1.8「留痕迹操作 · 已生效未 settle」，与协调者在待办 04 的决定（标记无需回复的撤销按 C-1）。落实第四批修订「撤销窗口的两种做法」，以后各模块的留痕迹操作、客户端提交类请求都照这里写。
+
+- **留痕迹一类的 settle 公共写法**（`core/settle.ts`）：
+  - 撤销在生效后 `SETTLE_AFTER`（5 秒窗口 + 5 秒宽限，共 10 秒）内都接受，恰好 10 秒仍接受（`withinUndoWindow`）；settle 只取「超过 10 秒」的（`settleDueCondition(生效时刻, $now)`，`$now` 是扫描时刻、不用数据库的 `now()`）。同一个时钟下两边碰不上；多进程时钟有偏差时，靠两边各自的条件更新只让一方生效。
+  - 对象记生效时刻、`settled_at` 留空。settle 时条件更新置 `settled_at`（带 `settled_at IS NULL`），抢到才在同一事务里 `tx.publish` 对外的事件。撤销的条件更新同样带 `settled_at IS NULL`，影响 0 行时抛 `UndoConflictError`，接口统一返回 409 `{ error: 'undo_conflict', message }`，message 是直接显示的中文（「已超过撤销时限，工单保持已解决」「已超过撤销时限，这张单保持已完成」）。撤销了的整组不发。
+  - 列（迁移 0045，回填 0046 把已有数据按生效时刻记为已 settle、不补发事件）：
+    - `ticket.status_change.settled_at` / `undone_at`：二者不同时有值；
+    - `ticket.ticket_message.no_reply_settled_at`；
+    - `aftersales.aftersales.settled_at`：只在已完成时有值。
+    - 各配一条部分索引给 settle 扫描。
+  - 回放（`tx.replay`）与历史导入、示例夹具写入时直接记为已 settle，不进撤销窗口。
+- **谁来 settle**：
+  - `ticket.time_limits` 加第 4 步：取有未 settle 的可撤销状态变更（`UNDOABLE_EVENTS`：全部标记无需回复、标记解决、关闭工单）或未 settle 的无需回复标记的工单，每轮最多 `SETTLE_LIMIT` = 500 张；一张一个事务，先 `lockForUpdate` 锁工单再 settle，分别发 `ticket.status_changed`、`ticket.no_reply_marked`。
+  - 新扫描 `aftersales.time_limits`（每分钟，每轮 500 条）：settle「设为已完成」并发 `aftersales.completed`。
+  - 1.8 兜底由扫描本身保证：扫描掉一轮（处理者抛错），下一轮照样 settle。
+- **补偿迁移从目标状态出发（C-1）**：工单的撤销（`undo_mark_no_reply`、`undo_mark_resolved`、`undo_close`）取工单最近一条状态变更：
+  - 最近一条不是要撤销的那次操作（之后又有迁移）时，抛 `UndoConflictError('工单已有新的变化')`，409；
+  - 那一条已 settle 或已撤销时，同样 409，写「已超过撤销时限，工单保持……」；
+  - 撤销成功时给原记录置 `undone_at`（条件更新带 `settled_at IS NULL AND undone_at IS NULL`），补偿迁移本身不发事件。
+  - `applyTransition` 返回值带 `statusChangeId`，并加两个选项：
+    - `compensates: statusChangeId`：严格补偿指定的那一条，规则同上；
+    - `deferPublish`：这次迁移的 `ticket.status_changed` 先不发。给撤回审批单用：approval 的撤回在自己 settle 时调 `ticket.publishStatusChanged(tx, statusChangeId)` 补发；撤销了的不发。`publishStatusChanged` 条件更新置 `settled_at` 后才发，已发出或已撤销的返回 false。
+- **标记无需回复的撤销按 C-1**（协调者定，取代第一期待办 17「撤销照样清掉标记、状态不变（200）」）：
+  - 标记引起了迁移（全部标记、工单转已解决）而工单之后又迁移了：409「工单已有新的变化」，标记保留；
+  - 标记没引起迁移：200，只清标记、状态不变；
+  - 超过 10 秒或已 settle：409「已超过撤销时限，这封来信保持无需回复」。
+- **客户端提交类请求的幂等**（不留痕迹一类，规格 1.2）：
+  - 表 `core.client_request`：主键 (`operation`, `request_id`)，另有 `member_id`、`result jsonb`、`created_at`。
+  - `core.runClientRequest(runtime, { operation, requestId, memberId, sessionMemberId }, schema, fn)`：在操作的同一个事务里先插键占位，做完存结果。
+    - 同一个 `request_id` 再来返回第一次的结果，包括并发的两次；
+    - 操作抛错时整行回滚，再来照常做；
+    - 别的成员拿同一个 `request_id` 来，403 `member_mismatch`。
+  - 提交类接口在查能力与店铺范围之前，先用 `core.assertSameMember` 核对请求体里点下时的成员与会话（中间件）。换上来的成员可能没有这项能力、店铺也可能不在他的范围内；拒绝的原因是「登录的成员已更换，这项操作没有提交」（403 `member_mismatch`），不拿他的能力与范围去判，也不以他的名义记越权访问。
+  - 第一个用上的是 `channel.assign_store`。`channel.assignStore(tx, …)` 改为接收外层事务，不再自己开事务；结果按 `assignStoreOutcomeSchema` 存。操作名一律写「模块.操作」。
+
 ## 修订（第 4 片落地，2026-12-05，合并期待办 05）
 
 依据：合并期规格 1.5（R-CL-01、R-CL-02，D-33 ⑨）。
 
 - **工作日历的三个纯函数**在 `packages/calendar`：`addWorkingDays`、`addWorkingHours`、`workingHoursBetween`，工作时间配置（`WorkCalendar`：工作日 1–7、开始与结束的「时:分」，北京时间）作参数传入；上线初始值 `DEFAULT_WORK_CALENDAR` 为周一至周五 09:00–18:00。不扣节假日（D-15）。
-- **配置按版本存**：迁移 0045 建 `core.work_calendar`（生效时刻唯一、工作日与时段由约束把关），写入 1970-01-01 起生效的初始值，任何时刻都取得到一版。`core.workCalendarAt(db, at)` 取「起算时刻」那一刻生效的一版——从保存后到达的来信起按新工作时间算，已到达的不重算；`core.saveWorkCalendar(tx, calendar)` 从 `tx.now` 起生效。审计与 K22 页面随待办 60；算时限的各片（SLA、审批截止、售后环节）取起算时刻的那一版再调纯函数。
+- **配置按版本存**：迁移 0047 建 `core.work_calendar`（生效时刻唯一、工作日与时段由约束把关），写入 1970-01-01 起生效的初始值，任何时刻都取得到一版。`core.workCalendarAt(db, at)` 取「起算时刻」那一刻生效的一版——从保存后到达的来信起按新工作时间算，已到达的不重算；`core.saveWorkCalendar(tx, calendar)` 从 `tx.now` 起生效。审计与 K22 页面随待办 60；算时限的各片（SLA、审批截止、售后环节）取起算时刻的那一版再调纯函数。

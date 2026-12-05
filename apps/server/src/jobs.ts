@@ -7,7 +7,11 @@
 // 订阅队列本身也是任务定义，并入 jobDefinitions。test/jobs.test.ts 把它与规格的「事件 → 订阅方」清单逐项比对。
 import { getDemoFixture } from '@forcome/fixtures';
 import type { ServerDeps } from './deps';
-import { createAftersalesJobHandlers, onMemberDisabled } from './modules/aftersales';
+import {
+  aftersalesTimeLimitsJob,
+  createAftersalesJobHandlers,
+  onMemberDisabled,
+} from './modules/aftersales';
 import { createPipelineStubHandlers, onInboundReady } from './modules/ai';
 import {
   channelSelfCheckProbe,
@@ -103,6 +107,7 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   imapPollJob,
   attributeReplyJob,
   ticketTimeLimitsJob,
+  aftersalesTimeLimitsJob,
   shopifyPollJob,
   shopifySyncJob,
   amazonPollJob,

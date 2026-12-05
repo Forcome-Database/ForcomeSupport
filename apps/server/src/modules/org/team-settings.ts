@@ -5,7 +5,7 @@ import { teamSetting } from './schema';
 
 /*
  * 团队的单项配置（PRD P20 页头右侧三项，合并期规格 3.3 org，待办 05 建数据与读接口）：备用审批人、销售对接人、安全事故通知对象。
- * 只有一行（id = team），迁移 0045 写入：备用审批人与销售对接人为空（P20 保存时要求填上），安全事故默认客服主管、售后负责人两个角色。
+ * 只有一行（id = team），迁移 0047 写入：备用审批人与销售对接人为空（P20 保存时要求填上），安全事故默认客服主管、售后负责人两个角色。
  * 读：审批人计算（待办 23–28）、批发摘要（第 18 片）、安全事故通知（第 10 片）与 notifyByRule 选人。
  * 写：P20 的编辑在待办 58（带校验、乐观锁与审计）；这里的 writeTeamSettings 只给测试与示例数据用，不经界面、不记审计。
  */
@@ -28,7 +28,7 @@ const TEAM = 'team';
 /** 读团队的单项配置（迁移保证这一行在） */
 export async function teamSettings(db: DbExecutor): Promise<TeamSettings> {
   const [row] = await db.select().from(teamSetting).where(eq(teamSetting.id, TEAM)).limit(1);
-  if (!row) throw new Error('org.team_setting 没有 team 这一行（迁移 0045 写入）');
+  if (!row) throw new Error('org.team_setting 没有 team 这一行（迁移 0047 写入）');
   return {
     backupApproverId: row.backupApproverId,
     salesContactId: row.salesContactId,

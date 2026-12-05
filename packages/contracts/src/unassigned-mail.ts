@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { clientRequestFields } from './api';
 import { amazonDomains, sites } from './channel';
 import { slaTargetSchema, type SlaTarget } from './sla';
 
@@ -90,8 +91,11 @@ export const unassignedMailListSchema = z.object({
 });
 export type UnassignedMailList = z.infer<typeof unassignedMailListSchema>;
 
-/** POST /api/channel/unassigned-mail/{id}/store：指定店铺 */
-export const assignStoreInputSchema = z.object({ storeId: z.uuid() });
+/**
+ * POST /api/channel/unassigned-mail/{id}/store：指定店铺。5 秒撤销窗口结束后才发（不留痕迹的一类，规格 1.3），带 request_id 与点下时的
+ * 成员 id（clientRequestFields，合并期待办 04）：同一个 request_id 重发返回第一次的结果
+ */
+export const assignStoreInputSchema = z.object({ storeId: z.uuid(), ...clientRequestFields });
 export type AssignStoreInput = z.infer<typeof assignStoreInputSchema>;
 
 /** 指定店铺的结果：来信归入的店铺（之后由 ticket 按 R-ST-02 关联订单并归并成工单） */

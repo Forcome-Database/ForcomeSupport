@@ -1,3 +1,4 @@
+import { ticketEventSchema, ticketStatusSchema } from '@forcome/contracts';
 import { z } from 'zod';
 import { defineEvent } from '../core';
 
@@ -14,5 +15,31 @@ import { defineEvent } from '../core';
  */
 export const ticketInboundReadyEvent = defineEvent(
   'ticket.inbound_ready',
+  z.object({ ticketId: z.uuid(), messageId: z.uuid() }),
+);
+
+/**
+ * 领域事件「工单状态变了」（规格 1.2、1.3、3.6「事件」，合并期待办 04）：一次状态变更一条，带变更记录的 id 与这次的前后状态、事件
+ * （事后读得回来，但订阅方读不了 ticket 的表，放进载荷）。普通迁移在迁移的同一事务里发；留痕迹的迁移（全部标记无需回复、标记解决、
+ * 关闭）等撤销窗口过了、由 ticket.time_limits settle 时才发，撤销了不发；撤回审批单引起的迁移由 approval settle 撤回时经
+ * publishStatusChanged 补发。回放期间不发。订阅方 ai（草稿转已失效，规格 3.8）随对应的待办接上
+ */
+export const ticketStatusChangedEvent = defineEvent(
+  'ticket.status_changed',
+  z.object({
+    ticketId: z.uuid(),
+    statusChangeId: z.uuid(),
+    from: ticketStatusSchema.nullable(),
+    to: ticketStatusSchema,
+    event: ticketEventSchema,
+  }),
+);
+
+/**
+ * 领域事件「来信被标记无需回复」（规格 1.3、3.6「事件」，合并期待办 04）：留痕迹的操作，标记满 10 秒、没被撤销时由 ticket.time_limits
+ * settle 时发；撤销了不发。订阅方 ai（这封来信的待审草稿转已失效）随对应的待办接上。messageId 是 channel.message 的 id
+ */
+export const ticketNoReplyMarkedEvent = defineEvent(
+  'ticket.no_reply_marked',
   z.object({ ticketId: z.uuid(), messageId: z.uuid() }),
 );

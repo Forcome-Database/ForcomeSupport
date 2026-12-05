@@ -257,12 +257,10 @@ export function useCompleteAction() {
       dismissToast(UNDO_FAILED_TOAST(done.number));
     } catch (error) {
       if (endSessionIfUnauthenticated(queryClient, error)) return;
-      showError({
-        id: UNDO_FAILED_TOAST(done.number),
-        action: COMPLETE_RESULT.undoFailedAction,
-        error,
-        retry: () => undoOnce(done),
-      });
+      // 409：这张单已被改过，或完成已 settle（撤销与 settle 交错时 settle 先提交，合并期待办 04），重试不会成功，不给重试
+      showActionError(UNDO_FAILED_TOAST(done.number), COMPLETE_RESULT.undoFailedAction, error, () =>
+        undoOnce(done),
+      );
     }
   }
 

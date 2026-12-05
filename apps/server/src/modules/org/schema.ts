@@ -136,7 +136,7 @@ export const session = orgSchema.table(
     lastActiveAt: timestamptz('last_active_at').notNull(),
     /**
      * 会话的来源（合并期规格 3.3）：主应用内网（扫码或钉钉内免登）、工厂工作台与手机审批的公网入口（待办 36 起）；
-     * 写审计时取它作来源。迁移 0045 前的会话都是内网扫码登录的，默认 intranet
+     * 写审计时取它作来源。迁移 0047 前的会话都是内网扫码登录的，默认 intranet
      */
     origin: text('origin', { enum: sessionOrigins }).notNull().default('intranet'),
   },
@@ -152,7 +152,7 @@ export const session = orgSchema.table(
 /**
  * 团队设置（PRD P20 右侧三项单项配置，合并期规格 3.3）：备用审批人、销售对接人、安全事故通知对象。只有一行；
  * 数据与读接口（teamSettings）随待办 05 建，审批人计算、批发摘要与安全事故通知读它，P20 的编辑在待办 58。
- * 迁移 0045 写入这一行：备用审批人与销售对接人为空（P20 保存时要求填上），安全事故默认客服主管、售后负责人两个角色。
+ * 迁移 0047 写入这一行：备用审批人与销售对接人为空（P20 保存时要求填上），安全事故默认客服主管、售后负责人两个角色。
  */
 export const teamSetting = orgSchema.table(
   'team_setting',

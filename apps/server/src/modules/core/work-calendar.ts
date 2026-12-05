@@ -11,7 +11,7 @@ import { workCalendar } from './schema';
  * K22 页面（客服主管编辑、记审计）随待办 60；这里只有读与存。
  */
 
-/** 某一刻生效的一版工作时间（迁移 0045 写入了 1970-01-01 起生效的初始值，任何时刻都有一版） */
+/** 某一刻生效的一版工作时间（迁移 0047 写入了 1970-01-01 起生效的初始值，任何时刻都有一版） */
 export async function workCalendarAt(db: DbExecutor, at: Date): Promise<WorkCalendar> {
   const [row] = await db
     .select({
@@ -23,7 +23,7 @@ export async function workCalendarAt(db: DbExecutor, at: Date): Promise<WorkCale
     .where(lte(workCalendar.effectiveAt, at))
     .orderBy(desc(workCalendar.effectiveAt))
     .limit(1);
-  if (!row) throw new Error(`${at.toISOString()} 没有生效的工作时间（迁移 0045 写入初始值）`);
+  if (!row) throw new Error(`${at.toISOString()} 没有生效的工作时间（迁移 0047 写入初始值）`);
   return row;
 }
 

@@ -52,7 +52,7 @@ export const auditLog = coreSchema.table(
     ip: inet('ip'),
     /**
      * 来源（合并期规格 3.1）：成员操作取会话的来源（内网、手机审批、工厂工作台），后台任务记 system，部署子命令记 command。
-     * 迁移 0045 前的记录按操作人类型回填（成员为 intranet，系统为 system）
+     * 迁移 0047 前的记录按操作人类型回填（成员为 intranet，系统为 system）
      */
     source: text('source', { enum: auditSources }).notNull(),
     objectType: text('object_type').$type<AuditObjectType>().notNull(),
@@ -148,7 +148,7 @@ export const notification = coreSchema.table(
      * （合并期规格 2.6）
      */
     storeId: uuid('store_id'),
-    /** 接收原因（PRD 11.1，合并期规格 2.6）；迁移 0045 前的记录都是按角色发的，回填 role */
+    /** 接收原因（PRD 11.1，合并期规格 2.6）；迁移 0047 前的记录都是按角色发的，回填 role */
     reason: text('reason', { enum: notificationReasons }).notNull(),
     createdAt: timestamptz('created_at').notNull(),
     /** 已读时间；未读为空 */
@@ -190,7 +190,7 @@ export const workNotification = coreSchema.table(
     objectLabel: text('object_label').notNull(),
     /**
      * 「打开」链接（PRD 11.4、D-29 ③；合并期规格 3.1）：只有这一条时卡片的「打开」用它，在钉钉内免登进入该对象。
-     * 主应用的链接由 org 的 notifyByRule 生成，公网入口（工厂工作台、手机审批）的由各自的待办给出；迁移 0045 前的为空
+     * 主应用的链接由 org 的 notifyByRule 生成，公网入口（工厂工作台、手机审批）的由各自的待办给出；迁移 0047 前的为空
      */
     openUrl: text('open_url'),
     createdAt: timestamptz('created_at').notNull(),
@@ -331,7 +331,7 @@ export const periodicRun = coreSchema.table(
 /**
  * 工作时间配置的版本（R-CL-01、R-CL-02，合并期规格 1.5）：每次保存一个版本、带生效时刻；算时限时取「起算时刻」那一刻生效的
  * 一版（workCalendarAt），已算出的截止时刻落在各对象上，改了工作时间不重算。上线时的初始值（周一至周五 09:00–18:00 北京时间）
- * 由迁移 0045 写入，生效时刻为 1970-01-01，保证任何时刻都有一版。K22 页面随待办 60。
+ * 由迁移 0047 写入，生效时刻为 1970-01-01，保证任何时刻都有一版。K22 页面随待办 60。
  */
 export const workCalendar = coreSchema.table(
   'work_calendar',
@@ -356,4 +356,24 @@ export const workCalendar = coreSchema.table(
       sql`${t.startTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND ${t.endTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND ${t.endTime} > ${t.startTime}`,
     ),
   ],
+);
+
+/**
+ * 客户端提交类请求的幂等记录（规格 1.2「客户端提交类带 request_id，服务端对 (操作, request_id) 唯一」、1.3 不留痕迹的撤销窗口，
+ * 合并期待办 04）：与操作本身在同一个事务里写入——先插这一行占住键，做完把结果存进来；同一个 request_id 再来（离开页面时 keepalive
+ * 发出后没收到响应、下次打开时补交，或失败浮层的「重试」）直接返回第一次的结果，不再做一遍。操作抛错时整个事务回滚，这一行也不留，
+ * 重试照常再做。member_id 是点下时的成员（请求体里带的、且与会话一致的那位）
+ */
+export const clientRequest = coreSchema.table(
+  'client_request',
+  {
+    /** 操作名，如 channel.assign_store */
+    operation: text('operation').notNull(),
+    requestId: uuid('request_id').notNull(),
+    memberId: uuid('member_id').notNull(),
+    /** 第一次的结果（操作自己定的 JSON，接口据此回出同样的响应）；做完前为空 */
+    result: jsonb('result'),
+    createdAt: timestamptz('created_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.operation, t.requestId] })],
 );

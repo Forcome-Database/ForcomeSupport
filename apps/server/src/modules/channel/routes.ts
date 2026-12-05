@@ -18,7 +18,13 @@ import {
   unassignedMailListSchema,
 } from '@forcome/contracts';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import type { AppEnv, Logger, Runtime } from '../core';
+import {
+  assertSameMember,
+  runClientRequest,
+  type AppEnv,
+  type Logger,
+  type Runtime,
+} from '../core';
 import { dingtalkClient, savedMailboxAuthCodes, type IntegrationClients } from '../integration';
 import { testAmazonConnection, testShopifyConnection } from '../order';
 import {
@@ -40,7 +46,12 @@ import {
   updateStore,
   type StoreRecord,
 } from './stores';
-import { assignStore, findPlacementStore, listUnassignedMail } from './unassigned';
+import {
+  assignStore,
+  assignStoreOutcomeSchema,
+  findPlacementStore,
+  listUnassignedMail,
+} from './unassigned';
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
   description,
@@ -180,7 +191,7 @@ const assignStoreRoute = createRoute({
   method: 'post',
   path: '/api/channel/unassigned-mail/{id}/store',
   summary:
-    '指定店铺（I17，5 秒撤销窗口结束后才调用）：按所归店铺重新识别并交 ticket 关联订单、归并成工单（R-ST-02），SLA 按原到达时间；记审计',
+    '指定店铺（I17，5 秒撤销窗口结束后才调用；离开页面时 keepalive 立即发出、下次打开补交）：按所归店铺重新识别并交 ticket 关联订单、归并成工单（R-ST-02），SLA 按原到达时间；记审计。按 (操作, request_id) 幂等：同一个 request_id 再来返回第一次的结果；请求里点下时的成员与会话不一致时 403 member_mismatch',
   request: {
     params: z.object({ id: z.uuid() }),
     body: { content: { 'application/json': { schema: assignStoreInputSchema } }, required: true },
@@ -189,7 +200,10 @@ const assignStoreRoute = createRoute({
     200: json(assignStoreResultSchema, '已归入店铺'),
     400: json(apiErrorSchema, '没有这个店铺'),
     401: unauthenticated,
-    403: notSupervisor,
+    403: json(
+      apiErrorSchema,
+      '不是客服主管、店铺不在范围内，或请求里点下时的成员与会话的成员不一致（member_mismatch：另一个标签页换了人登录）',
+    ),
     409: json(
       apiErrorSchema,
       '来信已不在队列里（别人先指定了、已自动归位，或没有这封来信）：message 写已归入的店铺「已归入 forcome.mx」',
@@ -209,6 +223,14 @@ export function createChannelRoutes(deps: {
   const session = requireSession(runtime, appEnv);
   const admin = requireCapability('settings.channels_team');
   routes.use('/api/channel/*', session);
+  // 撤销窗口结束后的提交（规格 1.3 不留痕迹一类，合并期待办 04）：先核对点下时的成员与会话（403 member_mismatch），再查能力与店铺范围
+  routes.use('/api/channel/unassigned-mail/*', async (c, next) => {
+    const { actor } = c.get('access');
+    if (c.req.method === 'POST' && c.req.path.endsWith('/store') && actor.kind === 'member') {
+      assertSameMember(await c.req.json().catch(() => null), actor.memberId);
+    }
+    await next();
+  });
   routes.use('/api/channel/unassigned-mail', requireCapability('ticket.assign_store'));
   routes.use('/api/channel/unassigned-mail/*', requireCapability('ticket.assign_store'));
   for (const path of [
@@ -303,18 +325,26 @@ export function createChannelRoutes(deps: {
 
   routes.openapi(assignStoreRoute, async (c) => {
     const { id } = c.req.valid('param');
-    const { storeId } = c.req.valid('json');
+    const { storeId, requestId, memberId } = c.req.valid('json');
     const access = c.get('access');
+    if (access.actor.kind !== 'member') throw new Error('指定店铺要由成员操作');
     const target = await findPlacementStore(runtime.db, storeId);
     if (!target) {
       return c.json({ error: 'invalid_request', message: assignStoreMessages.unknownStore }, 400);
     }
     // 下拉只列授权店铺；越过界面指定范围外的店铺：记「越权访问被拒」并 403（E-24）
     await access.requireStores({ storeIds: [storeId], objectType: 'message', objectId: id });
-    const outcome = await assignStore(
+    // 不留痕迹的撤销窗口（规格 1.3）：同一个 request_id 再来（keepalive 发出后下次打开补交、失败浮层的重试）返回第一次的结果
+    const { result: outcome } = await runClientRequest(
       runtime,
-      { actor: access.actor, messageId: id, target },
-      logger,
+      {
+        operation: 'channel.assign_store',
+        requestId,
+        memberId,
+        sessionMemberId: access.actor.memberId,
+      },
+      assignStoreOutcomeSchema,
+      (tx) => assignStore(tx, { actor: access.actor, messageId: id, target }, logger),
     );
     if (outcome.kind === 'not_in_queue') {
       const message = outcome.storeName

@@ -1,4 +1,4 @@
-import { healthResponseSchema, type HealthResponse } from '@forcome/contracts';
+import { healthResponseSchema, undoErrorCodes, type HealthResponse } from '@forcome/contracts';
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import { sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
@@ -13,7 +13,9 @@ import {
 import {
   AccessDeniedError,
   FieldValidationError,
+  MemberMismatchError,
   OptimisticLockError,
+  UndoConflictError,
   type ChangeFeed,
   type Logger,
   type Runtime,
@@ -208,6 +210,12 @@ export function createApp(deps: AppDeps) {
         { error: 'invalid_request', message: error.message, fields: error.fields },
         400,
       );
+    }
+    if (error instanceof MemberMismatchError) {
+      return c.json({ error: undoErrorCodes.memberMismatch, message: error.message }, 403);
+    }
+    if (error instanceof UndoConflictError) {
+      return c.json({ error: undoErrorCodes.undoConflict, message: error.message }, 409);
     }
     if (error instanceof OptimisticLockError) {
       logger.info({ table: error.table, rowId: error.rowId }, '乐观锁冲突');

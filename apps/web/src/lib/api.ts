@@ -42,6 +42,7 @@ import {
   unassignedMailListSchema,
   type AdminContacts,
   type AftersalesDetail,
+  type AssignStoreInput,
   type AssignStoreResult,
   type AuditLog,
   type AuditLogFilter,
@@ -256,6 +257,27 @@ function jsonBody(method: string, body: unknown): RequestInit {
   return { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
 }
 
+/** 浏览器支持 fetch 的 keepalive（规格 1.3：离开页面时用它发出；不支持的才退用 sendBeacon） */
+function keepaliveSupported(): boolean {
+  return typeof Request !== 'undefined' && 'keepalive' in Request.prototype;
+}
+
+/**
+ * 离开页面时也要送达的 POST（不留痕迹的撤销窗口，规格 1.3；lib/deferred-submit.ts 在 pagehide 时用）：fetch 带 keepalive，页面卸载后
+ * 请求照常发出；不支持 keepalive 的浏览器退用 sendBeacon——带不了自定义头、也拿不到响应，返回一个不结束的 Promise（这一项留在
+ * localStorage 里，下次打开用同一个 request_id 补交）
+ */
+async function callKeepalive<T>(path: string, schema: z.ZodType<T>, body: unknown): Promise<T> {
+  if (!keepaliveSupported() && typeof navigator !== 'undefined' && navigator.sendBeacon) {
+    const queued = navigator.sendBeacon(
+      path,
+      new Blob([JSON.stringify(body)], { type: 'application/json' }),
+    );
+    if (queued) return new Promise<T>(() => undefined);
+  }
+  return call(path, schema, { ...jsonBody('POST', body), keepalive: true });
+}
+
 /** 查询条件写成地址的查询串（没给的条件不写；一个都没有为空串） */
 function queryString(query: Readonly<Record<string, string | undefined>>): string {
   const params = new URLSearchParams();
@@ -465,15 +487,20 @@ export const api = {
     call('/api/channel/unassigned-mail', unassignedMailListSchema, modeInit(mode)),
 
   /**
-   * 指定店铺（I17，5 秒撤销窗口结束后才调用）：来信已不在队列里（别人先指定或已自动归位）抛 409 not_in_queue，
-   * message 写已归入的店铺；店铺不在范围内抛 403
+   * 指定店铺（I17，5 秒撤销窗口结束后才调用；不留痕迹的撤销窗口，规格 1.3）：请求体带 request_id 与点下时的成员 id，同一个
+   * request_id 再来返回第一次的结果；来信已不在队列里（别人先指定或已自动归位）抛 409 not_in_queue，message 写已归入的店铺；
+   * 店铺不在范围内抛 403，点下时的成员与会话不一致抛 403 member_mismatch。keepalive 为离开页面时发出
    */
-  assignStore: (mailId: string, storeId: string): Promise<AssignStoreResult> =>
-    call(
-      `/api/channel/unassigned-mail/${encodeURIComponent(mailId)}/store`,
-      assignStoreResultSchema,
-      jsonBody('POST', { storeId }),
-    ),
+  assignStore: (
+    mailId: string,
+    input: AssignStoreInput,
+    options: { readonly keepalive?: boolean } = {},
+  ): Promise<AssignStoreResult> => {
+    const path = `/api/channel/unassigned-mail/${encodeURIComponent(mailId)}/store`;
+    return options.keepalive
+      ? callKeepalive(path, assignStoreResultSchema, input)
+      : call(path, assignStoreResultSchema, jsonBody('POST', input));
+  },
 
   /** P13 登记台账（店铺范围内；坐席拿到的没有财务字段） */
   ledger: (query: LedgerQuery = {}): Promise<Ledger> =>

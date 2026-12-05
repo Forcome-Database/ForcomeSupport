@@ -11,9 +11,11 @@ import {
 import {
   AccessDeniedError,
   FieldValidationError,
+  lockForUpdate,
   OptimisticLockError,
   recordAudit,
   transaction,
+  UndoConflictError,
   updateWithVersion,
   type Runtime,
   type Tx,
@@ -29,6 +31,8 @@ import { aftersales } from './schema';
  * 台账的状态（6.5「第一阶段台账状态」、S15、PRD 10.1）：设为已完成（登记人或负责人，不要求字段齐全，记完成时间，5 秒内可撤销）、
  * 撤销、取消（客服主管或售后负责人，原因必填，确认保留的已产生费用，AC-AS-16）。状态只经迁移表（lifecycle.ts）改变，
  * 这里是唯一的写入口。都先比版本号（G7，409）；不是这个状态能做的事报在 status 上（400）；没有权限 403；都记审计（完整前后值）。
+ * 设为已完成是留痕迹的可逆操作（规格 1.3，合并期待办 04）：立即生效、settled_at 留空，满 10 秒没被撤销由 aftersales.time_limits
+ * settle 并发 aftersales.completed；撤销锁住这张单再看，已 settle 的返回 409（UndoConflictError，规格 5.3）。
  */
 
 const m = ledgerActionMessages;
@@ -128,6 +132,9 @@ export async function undoComplete(
   if (!ownsRegistration(access.member, found)) throw new AccessDeniedError(m.editDenied);
   const status = targetOf(runtime, found, 'undo_complete');
   return changeStatus(runtime, access, found, 'aftersales.undo_complete', async (tx) => {
+    // 与 settle 串行：锁住这张单再看 settled_at，settle 先提交了就撤销不了（之后的版本比对仍由 updateWithVersion 做）
+    const [locked] = await lockForUpdate(tx, 'aftersales', aftersales, found.id);
+    if (locked?.settledAt) throw new UndoConflictError(m.undoExpired);
     const ownerId = found.ownerId;
     if (!ownerId || found.reassignQueuedAt) return { status, completedAt: null };
     await lockMembersForShare(tx.db, [ownerId]);

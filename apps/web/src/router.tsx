@@ -19,6 +19,7 @@ import { Toaster, UndoToaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { LoadError } from '@/components/load-error';
 import { CurrentMemberContext, useCurrentMember } from '@/lib/current-member';
+import { deferredSubmits } from '@/lib/deferred-submit';
 import { isInDingtalk } from '@/lib/dingtalk-inapp';
 import {
   rememberPendingOpen,
@@ -168,6 +169,8 @@ function SignedOut() {
 
 function SignedIn({ member }: { member: CurrentMember }) {
   useEffect(() => applyDensity(member.density), [member.density]);
+  // 不留痕迹的撤销窗口（规格 1.3）：上次离开页面时用 keepalive 发出、没收到结果的残留项，同一成员名下的用同一个 request_id 补交
+  useEffect(() => void deferredSubmits.resume(member.id), [member.id]);
   return (
     <AppShell member={member}>
       <Outlet />
