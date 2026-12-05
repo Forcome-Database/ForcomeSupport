@@ -64,7 +64,7 @@ def i26_side():
 
 KB_DOC = [('适用', '亚马逊与 Shopify 的「未收到与异常」；轨迹停滞满 5 天或超过预计送达视为异常。', False),
           ('先补发的条件', '客户写明了截止日期，且按承运商查件的时长（通常 3–5 个工作日）来不及时，先补发，报备快递费用；原包裹同时发起查件。', True),
-          ('先查件的条件', '没有写截止日期，或补发会超过 R-SL-05 的时限时，先查件并在 2 个工作日内答复。', False)]
+          ('先查件的条件', '没有写截止日期，或补发会超过 SLA 时限时，先查件并在 2 个工作日内答复。', False)]
 
 
 def i26_evidence():
@@ -77,7 +77,7 @@ def i26_evidence():
         tag = chip('草稿依据这一段', 'accent', 10, 'spark') if hit else ''
         secs += '<div style="display: flex; flex-direction: column; gap: 3px;%s">%s%s</div>' % (st, row(text(t, 13, T['ink'], 700) + tag, 6), text(b, 12, T['ink2']))
     drw = BL.drawer('政策 · 物流停滞或超预计送达处理流程', col(secs, 12), link('在知识库中打开', 12, 'external') + btn('关闭', 'secondary', 'sm'), 400,
-                    '政策规则 · v3 · 周敏维护 · 有效期至 2027-03-01 · 已定位到命中段落')
+                    '政策规则 · v3 · 周敏维护 · 有效期至 2026-12-31 · 已定位到命中段落')
     left = '<div style="flex: 1; min-width: 0px; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;">%s%s%s</div>' % (
         sarah_body(compact=True, hint=None), ev, muted('知识类芯片（政策、排查树、产品事实、素材、历史工单）点开在右侧抽屉预览，不离开 P01；Esc 或「关闭」收起。', 12))
     a = '<div style="width: %dpx; height: 420px; display: flex; background: %s; overflow: hidden;">%s%s</div>' % (VW, T['canvas'], left, drw)
@@ -109,18 +109,21 @@ def i26_intent():
             '<div style="width: 14px;">%s</div>' % (icon('check', 14, T['accent_ink'], 2) if on else ''), n,
             nowrap('模型判定', 11, T['ink4']) if on else '')
     dd = '<div style="width: 220px; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s; padding: 5px;">%s%s</div>' % (
-        T['line'], SHADOW_MD, '<div style="padding: 4px 10px 6px 10px; font-size: 12px; font-weight: 600; color: %s;">改意图 · 选了立即生效</div>' % T['ink3'], items)
+        T['line'], SHADOW_MD, '<div style="padding: 4px 10px 6px 10px; font-size: 12px; font-weight: 600; color: %s;">改意图 · 标签、筛选与报表立即按新值</div>' % T['ink3'], items)
     card_before = rsec('AI 分析', col(ai_row('意图', row(nowrap(f['model'], 12, T['ink'], 600) + link('改', 12, 'edit'), 6), '「%s」' % f['quote']) +
-                                     ai_row('情绪 · 语言', row(sentiment('中性') + nowrap('· 英语', 12, T['ink'], 600), 4)), 6), ai=True, extra=nowrap('10:20 · 依据来信', 11, T['ink4']))
+                                     ai_row('情绪 · 语言', row(sentiment('中性') + nowrap('· 英语', 12, T['ink'], 600), 4)), 6), ai=True, extra=nowrap('%s · 依据来信' % f['gen'], 11, T['ink4']))
     left = col(card_before + '<div style="padding-left: 72px; margin-top: -4px;">%s</div>' % dd, 0, 'width: 300px; flex-shrink: 0;')
     fixed_v = col(row(nowrap(f['fixed'], 12, T['ink'], 600) + link('改', 12, 'edit'), 6) +
                   '<div style="font-size: 11px; color: %s; font-weight: 400;">%s %s 改 · 原判 %s</div>' % (T['ink3'], f['by'], f['at'], f['model']), 1)
-    card_after = rsec('AI 分析', col(ai_row('意图', fixed_v, '「%s」' % f['quote']), 6), ai=True, extra=nowrap('10:20 · 依据来信', 11, T['ink4']))
+    card_after = rsec('AI 分析', col(ai_row('意图', fixed_v, '「%s」' % f['quote']), 6), ai=True, extra=nowrap('%s · 依据来信' % f['gen'], 11, T['ink4']))
     hint = strip('info', 'info', '意图已改为「<b>%s</b>」，这份草稿是按原意图「%s」写的' % (f['fixed'], f['model']), btn('按新意图重新起草', 'secondary', 'sm', 'spark'))
-    dc = draft_card('10:20 生成 · 依据 订单与 2 条知识', ver_tabs([('A', 'A 推荐车充套装', ''), ('B', 'B 介绍在售型号', '')], 'A', huan(width=130)), '',
+    dc = draft_card('%s 生成 · 依据 来信与 2 条知识' % f['gen'], ver_tabs([('A', 'A 推荐车充套装', ''), ('B', 'B 介绍在售型号', '')], 'A', huan(width=130)), '',
                     body_box(text('Hi Emily, great question! The V2 Car Bundle is on sale this week with free 2-day shipping…', 13, T['ink3'])), '', '', '', '', top=hint)
-    right = col(dc + card_after + muted('纠正记在来信上，模型原值保留；记审计与调用记录，并作为 P19「本周修改建议」的数据来源。重新起草走「让 AI 起草」的口径（来源「坐席发起」，不进放开与熔断统计）；原草稿记「未采纳」，原因由系统记「意图判错」。', 12), 10, 'flex: 1; min-width: 0px;')
-    return mini(row(left + right, 16, 'flex-start'), VW, 570, pad='16px 20px')
+    to_handoff = col(muted('改成意图规则为转人工的意图时（例：亚马逊来信改为「评价与反馈」），提示换成：', 12) +
+                     strip('warn', 'handoff', '「评价与反馈」在本渠道转人工处理', btn('转人工', 'secondary', 'sm', 'handoff')), 6)
+    right = col(dc + card_after + muted('纠正记在来信上，模型原值保留；意图标签、筛选与报表立即按新值，发送方式与路由只在点「按新意图重新起草」时按新意图重跑。记审计与调用记录，并作为 P19「本周修改建议」的数据来源。'
+                                       '重新起草走「让 AI 起草」的口径（来源「坐席发起」，不进放开与熔断统计）；原草稿记「未采纳」，原因由系统记「意图判错」。', 12) + to_handoff, 10, 'flex: 1; min-width: 0px;')
+    return mini(row(left + right, 16, 'flex-start'), VW, 650, pad='16px 20px')
 
 
 def i26_huan():
@@ -135,7 +138,7 @@ def i26():
     frame = stack(('① 草稿正文「并排」：英文草稿与 ✦ 中文对照并排，只读对照，不用先切「用中文修改」；西班牙语等非英语草稿默认并排', i26_side()),
                   ('② 点知识类依据（政策「物流停滞流程」）：右侧抽屉预览，定位到命中段落', a),
                   ('②b 点订单、物流依据：右栏订单卡展开并高亮那一行，固定住，再点一次取消', b),
-                  ('③ 纠正意图（Emily Chen，模型判「购买咨询」）：下拉选「产品咨询」立即生效 → 草稿卡顶部提示按新意图重新起草', i26_intent()),
+                  ('③ 纠正意图（Emily Chen，模型判「购买咨询」，李婷 %s 改为「产品咨询」）：标签、筛选与报表立即按新值 → 草稿卡顶部提示按新意图重新起草' % INTENT_FIX_DEMO['at'], i26_intent()),
                   ('④ 换一版带一句中文指令（可不填）：与「让 AI 起草」同一部件', i26_huan()))
     return variant('I26 草稿审阅的补充（v2.46，D-37）',
                    '审一张草稿不离开 P01：①草稿区有与来信相同的「并排 / 原文 / 译文」切换，英语草稿默认原文，西班牙语等默认并排；②依据芯片一步点开出处；③AI 分析卡「意图」一行可改；'
@@ -151,8 +154,8 @@ SP = SARAH_PROGRESS
 
 def progress_pop():
     """「✦ 查看」展开：进展回复全文（英文，可改）与 ✦ 中文对照，从主按钮旁那一行向上弹出（R-SL-05，D-38）。"""
-    head = between(row(ai_badge('进展回复') + nowrap('按模板「%s」起草 · 不含承诺、金额与具体时刻' % SP['template'], 12, T['ink3']), 8), link('收起', 12, 'chev_d'))
-    en = col(between(nowrap('English · 将发送（可改）', 11, T['ink3'], 600), link('查看回译', 11)) + textarea_box(SP['en'], h=84, counter='%d / 1000' % len(SP['en'])), 4)
+    head = between(row(ai_badge('进展回复') + nowrap('10:20 生成 · 依据 模板「%s」· 不含承诺、金额与具体时刻' % SP['template'], 12, T['ink3']), 8), link('收起', 12, 'chev_d'))
+    en = col(nowrap('English · 将发送（可改）', 11, T['ink3'], 600) + textarea_box(SP['en'], h=84, counter='%d / 1000' % len(SP['en'])), 4)
     zh = col(row('<span style="color: %s; font-weight: 700; font-size: 11px;">✦</span>' % T['accent'] + nowrap('中文对照 · 只读', 11, T['ink3'], 600), 4) +
              '<div style="box-sizing: border-box; height: 84px; border: 1px solid %s; background: %s; border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.5; color: %s;">%s</div>' % (
                  T['line'], T['subtle'], T['ink2'], SP['zh']), 4)
@@ -176,7 +179,7 @@ def i27():
               row(kvline('动作', '易仓创建售后出库单 · 易仓 US · V2 黑色 ×1') + kvline('报备', '快递费用 <b>$12.40</b>'), 28) +
               row(kvline('售后单', 'S-20260911-0024 · 寄配件 · 物流问题', 44) + kvline('发出后', '查件 · 李婷 · 绑定回复发出后 1 个工作日内', 44), 28),
               pad='10px 14px', gap=6, tone='warning')
-    sent = message('李婷', '经 amz-direct@forcome.com · %s · 进展回复' % SP['sent_at'], SP['en'], 'out', avatar('婷', 'grad', 28), ai_badge('进展回复 · 随审批发出', 10))
+    sent = message('李婷', '经 amz-direct@forcome.com · %s · 进展回复' % SP['sent_at'], SP['en'], 'out', avatar('婷', 'grad', 28), ai_badge('进展回复 · 随审批发出 · 未修改', 10))
     b = mini(col(ap + sent + muted('5 秒窗口结束（10:21:05）后：建审批单 AP-20260911-005 与售后单 S-20260911-0024，站内与钉钉通知周敏；进展回复经店铺邮箱发出，'
                                  '结束这封来信的 SLA 计时（队列与标题区写「已回复」），由坐席确认发出，不算自动发送；工单转「待审批」，自动打开下一张。'
                                  '窗口内点「撤销」：什么都不建、不发，周敏收不到通知，草稿卡回到提交前（勾选仍在）。', 12), 10), VW, 330, pad='16px 20px')
@@ -227,21 +230,27 @@ def i28_sample():
     return mini(row(left + col(menu_ + extra, 8, 'width: 360px; flex-shrink: 0;'), 16, 'flex-start'), VW, 480, pad='16px 20px')
 
 
+# ③ 09-11 自动发出、09-12 早上待抽检的 5 封：随机 3 封，其余依次按 judge 低分、检查经改写补满（R-SD-03）；工单号与发出时刻先后一致，不与别的画板重复
+I28_SAMPLES = [('T-20260911-0042', 'James Walker', 'Your order shipped on Sep 9 with UPS…', '订单查询', '09-11 10:42', '随机', 'neutral'),
+               ('T-20260911-0029', 'Grace Kim', 'Here is how to download your invoice…', '发票与收据', '09-11 09:12', 'judge 低分', 'warning'),
+               ('T-20260911-0024', 'Noah Patel', 'Your package is out for delivery today…', '订单查询', '09-11 08:55', '检查经改写', 'warning'),
+               ('T-20260911-0017', 'Mia Rossi', 'Sorry for the wait, your order…', '订单查询', '09-11 08:20', '随机', 'neutral'),
+               ('T-20260911-0009', 'Liam Scott', 'Your invoice for order #1048 is attached…', '发票与收据', '09-11 07:46', '随机', 'neutral')]
+
+
 def i28_list():
     cols = [('', 'left'), ('工单号', 'left'), ('客户与回复', 'left'), ('意图', 'left'), ('发出', 'left'), ('挑中原因', 'left')]
-    rows = [[cbox(False), nowrap('T-20260911-0042', 12, T['accent'], 600), col(text('James Walker', 13, T['ink'], 600) + ellipsis('Your order shipped on Sep 9 with UPS…', 12, T['ink3']), 1), cat('订单查询'), nowrap('09:41', 12, T['ink2']), chip('随机', 'neutral', 11)],
-            [cbox(False), nowrap('T-20260911-0038', 12, T['accent'], 600), col(text('Grace Kim', 13, T['ink'], 600) + ellipsis('Here is how to download your invoice…', 12, T['ink3']), 1), cat('发票与收据'), nowrap('09:12', 12, T['ink2']), chip('judge 低分', 'warning', 11)],
-            [cbox(False), nowrap('T-20260911-0036', 12, T['accent'], 600), col(text('Noah Patel', 13, T['ink'], 600) + ellipsis('Your package is out for delivery today…', 12, T['ink3']), 1), cat('订单查询'), nowrap('08:55', 12, T['ink2']), chip('检查经改写', 'warning', 11)],
-            [cbox(False), nowrap('T-20260911-0033', 12, T['accent'], 600), col(text('Mia Rossi', 13, T['ink'], 600) + ellipsis('Sorry for the wait, your order…', 12, T['ink3']), 1), cat('订单查询'), nowrap('08:20', 12, T['ink2']), chip('负面情绪', 'warning', 11)]]
-    t = mtable(cols, rows, '16px 130px minmax(0, 1fr) 100px 60px 110px', py=8)
-    qv = row(filter_chip('快捷视图', '待抽检 %d' % AUTO_SEND_DEMO['pending'], True) + nowrap('只对客服主管显示 · 抽检量按 R-SD-03 · 一半随机，一半按 judge 低分、检查经改写、接近阈值、负面情绪补满', 12, T['ink3']), 8)
-    return mini(col(qv + t, 10), VW, 320, pad='16px 20px')
+    rows = [[cbox(False), nowrap(no, 12, T['accent'], 600), col(text(cu, 13, T['ink'], 600) + ellipsis(rp, 12, T['ink3']), 1), cat(it), nowrap(at, 12, T['ink2']), chip(why, tone, 11)]
+            for no, cu, rp, it, at, why, tone in I28_SAMPLES]
+    t = mtable(cols, rows, '16px 130px minmax(0, 1fr) 100px 84px 110px', py=8)
+    qv = row(filter_chip('快捷视图', '待抽检 %d' % AUTO_SEND_DEMO['pending'], True) + nowrap('只对客服主管显示 · 一半随机，一半依次按 judge 低分、检查经改写、接近阈值、负面情绪补满', 12, T['ink3']), 8)
+    return mini(col(qv + t, 10), VW, 370, pad='16px 20px')
 
 
 def i28():
     frame = stack(('① P01 收件箱：James Walker 的「订单查询」来信判为自动发送，排队 10 分钟，可截下', i28_queue()),
                   ('② P05 工单详情（客服主管周敏视角）：自动发送的回复卡与抽检，点「需修改」选原因', i28_sample()),
-                  ('③ P04 快捷视图「待抽检 5」：列出每条被挑中的原因', i28_list()))
+                  ('③ 09-12 早上 P04 快捷视图「待抽检 5」：昨天自动发出的回复按抽检量挑出，随机 3 封，其余依次按 judge 低分、检查经改写补满', i28_list()))
     return variant('I28 自动发送的排队、截下与抽检（v2.46，D-37）',
                    '①自动发送先排队（P19 可配 0–30 分钟，默认 10），排队期间工单仍为「分诊中」，队列行与草稿区写「自动发送排队中 · 10:42 发出」，坐席或客服主管可「截下」转为待审草稿；以店铺签名发出。试运行 50% 时只有落在自动发送一侧的来信排队。'
                    '②发出后回复卡标「✦ 自动发送 · 意图」，被抽中的标「待抽检」，客服主管点「合格 / 需修改」，需修改选原因（与拒绝同一清单），可勾「需更正」。③P04「待抽检 N」写挑中原因。',
@@ -257,7 +266,7 @@ HANDOFF_BANNERS = [
     ('warning', '高价值 · 已转人工', '累计消费 $386，超过阈值 $300 · 已预先起草参考草稿'),
     ('info', '意图规则为转人工 · 评价与反馈（亚马逊）', '亚马逊限制此类沟通，按规则转人工；Shopify 与直邮的同类来信为待审草稿'),
     ('info', '无法识别意图 · 已转人工', '12 个意图都不适用，模型给「不确定」· 已记入知识缺口'),
-    ('warning', 'AI 没有把握 · 已转人工', '回复检查「不越政策」改写一次后仍未通过 · 已记入知识缺口；可点「让 AI 起草」写一句要求再试'),
+    ('warning', '检查不通过且置信度极低 · 已转人工', '回复检查「不越政策」改写一次后仍未通过，置信度低于 30% · 已记入知识缺口；可点「让 AI 起草」写一句要求再试'),
     ('info', '无法处理的内容 · 已转人工', '只有附件、没有正文 · 不起草'),
     ('info', '生产厂来信 · FQD 品质部', '已登记生产厂的邮件，请提醒对方改用工厂工作台；不解析其中的报价与单号'),
     ('info', '上线前来信 · 已转人工', '上线前到达、上线后补跑没有覆盖的来信'),
@@ -275,14 +284,14 @@ def i29_banners():
     return mini(card(muted('P03 中栏顶部横幅（标题一行 + 原因一行），每种系统原因一种写法；坐席手动转人工的原因见 I25 ②。同一工单命中多条时取最高优先级的写在标题，其余写在原因行末尾。', 12) + out, pad='12px 16px', gap=6), VW, 630, pad='16px 20px')
 
 
-MATEO_REF = {'es': ('Estimado Sr. Rivas: lamentamos mucho las molestias. Su solicitud de reembolso ya está en trámite y le escribiremos en cuanto '
-                    'tengamos la respuesta. Entendemos su frustración y queremos resolverlo cuanto antes.'),
-             'zh': 'Rivas 先生您好，非常抱歉给您带来不便。您的退款申请已在处理中，有结果我们会第一时间告诉您。我们理解您的不满，会尽快解决。'}
+MATEO_REF = {'es': ('Estimado Sr. Rivas: lamentamos mucho las molestias. Hemos recibido su solicitud de reembolso y le escribiremos en cuanto '
+                    'tengamos una respuesta. Entendemos su frustración y queremos resolverlo cuanto antes.'),
+             'zh': 'Rivas 先生您好，非常抱歉给您带来不便。您的退款申请我们已经收到，有结果我们会第一时间告诉您。我们理解您的不满，会尽快解决。'}  # 不写「已在处理」（修-B13）
 
 
 def i29_ref():
     two = grid('<div>%s</div>' % MATEO_REF['es'] + zh_col(MATEO_REF['zh'], '11:16 生成 · 依据西班牙语'), gap=14, template='minmax(0, 1.2fr) minmax(0, 1fr)')
-    head = between(row(chip('风险工单 · 仅供参考', 'danger', 11, 'alert') + ai_badge('参考草稿') + nowrap('09-10 11:16 生成 · 依据 来信、售后单 S-20260911-0020 与 2 条知识', 12, T['ink3']), 8),
+    head = between(row(chip('风险工单 · 仅供参考', 'danger', 11, 'alert') + ai_badge('参考草稿') + nowrap('09-10 11:16 生成 · 依据 来信、售后单 S-20260903-0012 与 2 条知识', 12, T['ink3']), 8),
                    text_view('并排'))
     body = body_box(two, 'readonly', pad='8px 12px')
     foot = row(btn('采用到回复框', 'primary', 'sm', 'arrow_r') + btn('收起', 'ghost', 'sm', 'chev_d') + spacer() +
@@ -306,7 +315,7 @@ def i29():
 def i30_single():
     tabs_html = ver_tabs([('A', 'A 改收货地址', ai_badge('只有 1 版', 11))], 'A', huan())
     why = ai_reason('只给 1 版：订单还没发货，Shopify 订单可以直接改地址，没有别的合理方案', '修改订单处理说明')
-    body = body_box(text("Hi Priya, no problem — your order hasn't shipped yet, so we're updating the address to 1450 Market St, Apt 1104 once it's approved…", 13), pad='8px 12px')
+    body = body_box(text("Hi Priya, no problem — your order hasn't shipped yet, so we'll change the address to 1450 Market St, Apt 1104 before it ships…", 13), pad='8px 12px')
     return card(tabs_html + why + body, pad='10px 14px', gap=6)
 
 
@@ -466,7 +475,7 @@ def i33_store():
 def i33():
     frame = stack(('① 单号回传：工单上记一条事件，✦ 起草回复进待审草稿（Olivia Turner，演示时刻之后）', i33_tracking()),
                   ('② P04 快捷视图「已归档来信」：被规则归档的来信能查到，一键恢复成工单（5 秒撤销）', i33_archived()),
-                  ('③ 推荐店铺：强依据直接归属并写依据；只有弱依据的留在未归属队列，不预选', i33_store()))
+                  ('③ 推荐店铺：强依据直接归属并写依据；依据不足的进未归属队列，不预选', i33_store()))
     return variant('I33 单号回传、已归档来信与店铺自动归属（v2.46，D-37）',
                    '①售后单号回传后工单记事件并 ✦ 起草回复（来源「单号回传」，待审草稿）；②规则直接归档的来信保留 30 天，可在 P04「已归档来信」查到并恢复成工单；'
                    '③订单号或已确认身份只对上一个店铺时直接归属，标「已自动归属 · 依据 …」可改；只有弱依据的进未归属队列（I14），依据不足的不预选。',
@@ -509,11 +518,48 @@ def one_step_box():
         T['accent_line'], head, body, muted(note, 12))
 
 
+OS_FACTS = [('新地址 · 来信原句', 'message', '「Please ship it to 410 Pine St, Unit 5B, Portland, OR 97204 instead.」· 09-12 10:16 来信', ''),
+            ('订单 %s · 10:18 读取' % OS['order'], 'box', 'Shopify Admin API · 未发货 · 订单金额 %s' % OS['order_amount'], '')]
+
+
 def i34_card(st=None):
-    tabs_ = ver_tabs([('A', 'A 版', '')], 'A', huan())
+    tabs_ = ver_tabs([('A', 'A 改收货地址', ai_badge('只有 1 版', 11))], 'A', huan())
+    why = ai_reason('只给 1 版：订单还没发货，Shopify 订单可以直接改地址，没有别的合理方案', '修改订单处理说明')
     body = body_box(paras(OS['en']), gap=2, pad='6px 14px')
+    ev = evidence([('修改订单处理说明', 'book')], facts=OS_FACTS)
     foot = act_foot(btn('确认执行并发送', 'primary', 'md', icon_right='arrow_r', st=st), note='确认后 5 分钟内可撤销')
-    return draft_card('09-12 10:18 生成 · 依据 订单与履约状态', tabs_, '', body, '', check_row(), one_step_box(), foot, gap=6)
+    return draft_card('09-12 10:18 生成 · 依据 来信与订单', tabs_ + why, '', body, ev, check_row(), one_step_box(), foot, gap=6)
+
+
+OS_EDIT_DIFF = [(k, o, 'Apt 5B' if k == '门牌' else n) for k, o, n in OS['diff']]  # ④ 李婷把门牌改为 Apt 5B
+
+
+def i34_instr():
+    """④ 格子已升档、这一单不满足 R-AP-09 ⑧：带指令「换一版」出的 B 版，审批卡照主管审批档显示并写原因，主按钮「提交审批」。"""
+    tabs_ = ver_tabs([('A', 'A 改收货地址', ''), ('B', 'B 改收货地址 · 按指令', '')], 'B', huan('语气再正式一点'))
+    body = body_box(text('Dear Mr. Kim, thank you for letting us know before your order shipped. We will change the shipping address on order #1062 to 410 Pine St, Unit 5B, Portland, OR 97204…', 13), pad='6px 14px')
+    why = row(icon('info', 13, T['warn'], 2) + nowrap('这一版按你的指令生成，这一单走主管审批', 12, T['warn'], 600), 5)
+    ap = approval_needed([('动作', 'Shopify 订单 %s 改收货地址 · Shopify Admin API' % OS['order']), ('', addr_cmp(OS['diff'])), ('', why)],
+                         '提交后进客服主管的「待我审批」；批准后经 Shopify Admin API 改地址，成功后发出这封回复。', approver='客服主管 周敏', limit='14:21 前（4 小时）', compact=True, edit=True)
+    foot = act_foot(btn('提交审批', 'primary', 'md', icon_right='arrow_r'), note=SUBMIT_NOTE)
+    return draft_card('09-12 10:20 生成 · 换一版 · 依据 来信与订单', tabs_, '', body, '', check_row(), ap, foot, gap=6)
+
+
+def i34_i20():
+    """④b 在 A 版点「修改审批项」：打开已预填的 I20（写法同 I20 的右侧面板），改了门牌；审批人一节写主管审批与原因，提交经 I8（人工提交一律主管审批）。"""
+    import build_states_inbox as SI
+    add = lambda t: link(t, 12, 'plus')
+    act = SI.item_box(row(select_box('修改订单 · 改收货地址', h=28, width='220px') + cat('Shopify Admin API'), 8),
+                      col(addr_cmp(OS_EDIT_DIFF) + row(nowrap('门牌', 12, T['ink3']) + input_box('Apt 5B', st='focus', width='120px', h=28) + chip('已改动', 'warning', 10, 'edit'), 6), 8))
+    s1 = SI.p_sec(1, '动作', act, row(nowrap('从统一动作中选，可加多项', 11, T['ink4']) + add('添加动作'), 10), first=True)
+    s2 = SI.p_sec(2, '报备', muted('这一单没有报备', 12), add('添加报备'))
+    s4 = SI.p_sec(4, '绑定回复（可选）', muted('从草稿带入 · English · 改地址成功后发出', 12), tg(True, '随审批单发出'))
+    why = '<div title="「%s」已升为一步确认；改过审批项、人工提交的审批单一律走主管审批（R-AP-09 ⑧）">%s</div>' % (
+        OS_CELL, strip('warn', 'info', '<b>你改过审批项，这一单走主管审批</b>'))
+    s5 = SI.p_sec(5, '审批人与时限', col(kv('审批人', '客服主管 周敏') + kv('时限', '4 小时 · 14:21 前（剩 1 小时同时提醒备用审批人）') + why, 6), nowrap('自动计算', 11, T['ink4']))
+    foot = row(nowrap('提交前再确认一次（I8）', 11, T['ink4']) + spacer() + btn('取消', 'secondary') + btn('提交审批', 'primary', 'md', icon_right='arrow_r'), 8, extra='flex: 1;')
+    dr = BL.drawer('提交审批 · %s' % OS['ticket'], s1 + s2 + s4 + s5, foot, SI.I20_W, '%s · Shopify %s · %s · 合成一张审批单' % (OS['customer'], OS['site'], OS['store']))
+    return '<div style="height: 100%%; display: flex; justify-content: flex-end;">%s</div>' % dr
 
 
 def i34_pending(state_='pending'):
@@ -540,19 +586,21 @@ def i34_row():
 
 
 def i34():
-    a = mini(i34_card('hover'), VW, 470, pad='16px 20px')
+    a = mini(i34_card('hover'), VW, 530, pad='16px 20px')
     ts = toast('info', '已确认 · %s 执行' % OS['exec_at'], '5 分钟内可撤销：撤销则不改地址、不发回复，草稿回到确认前', undo=300, remain=292).replace('>292s<', '>%s<' % OS['remain'])
     top = row('<div style="width: 308px; flex-shrink: 0;">%s</div>' % i34_row() +
               muted('工单转「待审批」，收件箱该行写「待执行 · %s 执行」，区别于主管审批的「待审批 · 审批人 · 截止」；SLA 照待审批计时，不停。'
                     '待执行期间客户又来信：取消执行，草稿失效，按新来信重新处理。' % OS['exec_at'], 12), 16, 'flex-start')
     b = '<div style="width: %dpx; height: 360px; position: relative; background: %s; overflow: hidden;"><div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;">%s%s%s</div><div style="position: absolute; right: 20px; bottom: 16px;">%s</div></div>' % (
         VW, T['canvas'], top, i34_pending(), muted('草稿卡换成审批单卡，写明谁在何时确认、何时执行；撤销则工单回到待审草稿、草稿卡回到确认前。确认后自动打开下一张。', 12), ts)
-    sent = message(OS['by'], '经 support@forcome.com · %s · 结论性回复' % OS['exec_at'], paras(OS['en']), 'out', avatar('婷', 'grad', 28))
+    sent = message(OS['by'], '经 support@forcome.com · %s · 结论性回复' % OS['exec_at'], paras(OS['en']), 'out', avatar('婷', 'grad', 28), ai_badge('A 版 · 未修改', 10))
     c = mini(col(i34_pending('done') + sent + muted('5 分钟到（%s）后执行；执行失败照 R-AP-05 自动重试，仍失败通知确认人，可转人工操作清单，回复不发出。'
                                                    '已执行的改地址可在发货前再改一次；退款与取消执行后不可撤回，只能另起审批单补救。' % OS['exec_at'], 12), 10), VW, 330, pad='16px 20px')
     frame = stack(('① 一步确认档的草稿卡：审批项标「一步确认 · 你确认即执行」，写出原、新地址逐项对比、积加发货状态「未发货」与金额；主按钮「确认执行并发送」', a),
                   ('② 点「确认执行并发送」：不弹预览框，直接进入 5 分钟待执行，工单转待审批；浮层与工单上的审批单卡都能撤销', b),
-                  ('③ 5 分钟后执行成功，发出绑定回复；审批单标「一步确认 · 李婷」', c))
+                  ('③ 5 分钟后执行成功，发出绑定回复；审批单标「一步确认 · 李婷」', c),
+                  ('④ 格子已升档、这一单不满足一步确认的三条：李婷用「换一版」写了指令「语气再正式一点」，B 版的审批卡照主管审批档显示并写原因，主按钮「提交审批」', mini(i34_instr(), VW, 392, pad='16px 20px')),
+                  ('④b 李婷在 A 版点「修改审批项」，在打开的 I20 里把门牌改为「Apt 5B」：审批人一节写主管审批与原因，提交经 I8', mini(i34_i20(), VW, 624)))
     return variant('I34 一步确认（v2.48，D-39）',
                    'P19「动作分级」里某一格为一步确认时（上线时每一格都是主管审批，本例为 %s，%s %s 升档），草稿卡的审批项改用主色浅底，标「一步确认 · 你确认即执行」，'
                    '写出执行所需的全部事实：原、新地址逐项对比（改动项高亮）、积加发货状态「未发货」、同一国家与地址校验、金额（不涉及金额，写订单金额）；主按钮「确认执行并发送」。'
@@ -561,5 +609,7 @@ def i34():
                    '撤销：不执行、不发回复，工单回到待审草稿、草稿回到确认前，审批单记「已撤销」并记审计，计入这一格的撤销率。'
                    '待执行期间客户又来信：取消执行，草稿失效，按新来信重新处理，审批单记「已撤销 · 客户又来信」，不计入熔断；执行后、回复发出前来信照 R-AP-06 暂停待确认。该格降回或熔断时，待执行的单转主管审批。'
                    '5 分钟后执行，成功后发出绑定回复；失败照 R-AP-05。确认人记为审批人（R-AP-02 的例外）；这类单在 P15「已处理」标「一步确认 · 李婷」，客服主管次日抽检（A12）。'
-                   '同一张审批单里有一项是主管审批档（含一切报备），整单走主管审批，草稿卡照 I27。' % (OS_CELL, TIER_ON['by'], TIER_ON['at']),
+                   '同一张审批单里有一项是主管审批档（含一切报备），整单走主管审批，草稿卡照 I27。'
+                   '④ 格子已升档、这一单不满足 R-AP-09 ⑧ 的三条（审批项由 AI 草稿带出、坐席没改过审批项、工单不是转人工）时照主管审批（v2.50）：带指令「换一版」出的版本，审批卡照主管审批档显示（黄色边框、「审批人 客服主管 周敏 · 14:21 前」），'
+                   '审批项旁写「这一版按你的指令生成，这一单走主管审批」，主按钮「提交审批」；在「修改审批项」打开的 I20 里改了审批项（本例把门牌改为「Apt 5B」），审批人一节写「客服主管 周敏 · 4 小时 · 14:21 前」与「你改过审批项，这一单走主管审批」，提交经 I8。' % (OS_CELL, TIER_ON['by'], TIER_ON['at']),
                    frame, VW, trigger='演示时刻之后（09-12 10:21）：坐席李婷审完 Daniel Kim 的改地址草稿（Shopify #1062，未发货），点「确认执行并发送」。')

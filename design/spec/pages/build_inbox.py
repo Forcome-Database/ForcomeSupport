@@ -202,7 +202,7 @@ def p03_middle():
     hist = '<div style="display: flex; align-items: center; gap: 8px; padding: 0px 2px;">%s<div style="font-size: 12px; color: %s; flex: 1; min-width: 0px;">本工单 09-02 首次来信，已建售后单 <span style="color: %s; font-weight: 600;">S-20260903-0012</span>（电池，生产厂直寄运输中）</div>%s</div>' % (
         icon('history', 15, T['ink3']), T['ink2'], T['accent'], link('展开历史', 12, 'chev_d'))
     # R-SL-05（v2.46 D-37，v2.47 D-38）：提交审批时没有同时发出进展回复的，SLA 剩 2 小时兜底 ✦ 起草进展回复，转人工工单预填在回复框，由坐席审后发出
-    warn = ('<div title="承诺退款的回复要在审批后才发出（R-SL-05）" style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 8px; padding: 3px 4px 3px 10px;">%s'
+    warn = ('<div title="承诺退款的回复要在审批后才发出" style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 8px; padding: 3px 4px 3px 10px;">%s'
             '<div style="flex: 1; min-width: 0px; font-size: 12px; color: %s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><b style="color: %s;">SLA 剩 55 分钟，审批还剩 3h 10m</b>：提交审批时未同时发出进展回复，✦ 已起草（下方），审后发出</div>%s</div>') % (
         T['warn_bg'], T['warn_line'], icon('clock', 14, T['warn'], 2), T['ink2'], T['warn'], '')
     return middle(head, risk + hist + mateo_msg() + mateo_submitted() + warn + progress_reply(), pad='8px 18px', gap=5)

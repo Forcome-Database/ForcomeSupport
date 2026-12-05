@@ -244,6 +244,18 @@ def review_tag(tag):
     return chip(tag.replace('✦ ', ''), 'accent', 10, 'spark') if tag.startswith('✦') else chip(tag, 'neutral', 10)
 
 
+def gap_state(name):
+    """缺口簇的起草状态（v2.50）：系统每周一聚类后自动 ✦ 起草；政策规则由客服主管审核（R-KB-01），其余写「已起草 · 待审核」。"""
+    if name not in KB_GAP_DRAFTED:
+        return ''
+    return chip('政策规则 · 待客服主管审核' if KB_GAP_DRAFTED[name] == '政策规则' else '已起草 · 待审核', 'accent', 10, 'spark')
+
+
+def gap_btn(name):
+    """已有草稿的簇按钮「重新起草」（新草稿替换待审核里的旧草稿）；超出每周上限、还没有草稿的「✦ AI 起草条目」（R-KB-04，v2.50）。"""
+    return btn('重新起草', 'ghost', 'sm', 'refresh') if name in KB_GAP_DRAFTED else btn('✦ AI 起草条目', 'accent_outline', 'sm')
+
+
 def kb_summary_cards():
     rv = ''.join('<div style="display: flex; align-items: center; gap: 8px; min-width: 0px;"><div style="flex: 1; min-width: 0px;">%s</div>%s</div>' % (
         ellipsis(q, 12, T['ink'], 500), review_tag(tag)) for q, tag, ref, who in KB_REVIEW)
@@ -253,9 +265,9 @@ def kb_summary_cards():
     for name, site, lang, qs in GAP_CLUSTERS:
         gl += '<div style="display: flex; align-items: center; gap: 8px; min-width: 0px;"><div style="flex: 1; min-width: 0px; display: flex; align-items: center; gap: 6px;">%s%s%s</div>%s</div>' % (
             ellipsis(name, 12, T['ink'], 600), nowrap('×%d' % len(qs), 12, T['ink2'], 700), nowrap('%s · %s' % (site, lang), 11, T['ink4']),
-            chip('已起草 · 待审核', 'accent', 10, 'spark') if name in KB_GAP_DRAFTED else btn('✦ AI 起草条目', 'accent_outline', 'sm'))
+            row(gap_state(name) + gap_btn(name), 6))
     n = sum(len(c[3]) for c in GAP_CLUSTERS)
-    gaps = card(col(gl, 6) + muted('AI 起草的条目进入待审核，你确认后才生效。', 11),
+    gaps = card(col(gl, 6) + muted('每周一聚类，系统为新出现的簇自动 ✦ 起草（每周最多 10 条）。AI 起草的条目进入待审核，审核后才生效。', 11),
                 title=row(text('知识缺口', 13, T['ink'], 700) + badge_count(n, 'accent') + nowrap('按问题聚成 %d 类' % len(GAP_CLUSTERS), 12, T['ink4']), 6),
                 extra=link('全部缺口', 12, 'chev_r'), pad='12px 14px', gap=8, style='min-width: 0px;')
     return grid(review + gaps, template='minmax(0, 0.9fr) minmax(0, 1.1fr)', gap=12)
@@ -375,8 +387,8 @@ def p17():
     kpis = grid(kpi('工单量', str(R['tickets_week']), R['tickets_delta'], 'muted', '近 7 天 · 客户来信新建或重开') +
                 kpi('首响中位数', R['frt_median'], R['frt_delta'], 'success', '来信到首次回复 · 按来信到达归期') +
                 kpi('SLA 达标率（亚马逊）', R['sla_rate'], R['sla_delta'], 'success', '未达标 %d 封' % R['sla_miss']) +
-                kpi('草稿采纳率', R['adopt_rate'], None, 'muted', R['adopt_split']) +
-                kpi('自动发送占比', R['auto_rate'], None, 'muted', R['auto_note']), 5, 12)
+                kpi('草稿采纳率', R['adopt_rate'], R['adopt_delta'], 'success', R['adopt_split']) +
+                kpi('自动发送占比', R['auto_rate'], R['auto_delta'], 'muted', R['auto_note']), 5, 12)  # 两项也带上期对比（16-12，v2.50）；自动发送占比一律中性色
 
     d10 = [x for x in R['daily'] if x[0] == '09-10'][0]
     # 下钻到 P04 带与指标同口径的条件：新建或重开日期 + 来源客户（P04 以「来自报表」芯片显示，I16）

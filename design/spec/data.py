@@ -92,14 +92,14 @@ TICKETS = [
     {'no': 'T-20260902-0071', 'customer': 'Mateo Rivas', 'store': 'Forcome Direct', 'channel': '亚马逊', 'site': 'MX',
      'subject': 'El aspirador dejó de funcionar en menos de una semana', 'intent': '退货与退款', 'sentiment': '负面', 'priority': '紧急',
      'status': '转人工', 'reason': '平台风险 · 差评威胁；重复联系 1 次', 'owner': '陈晨', 'sla_left': '0h 55m', 'sla_level': 'danger',
-     'last_in': '09-10 11:15', 'order': '302-8811234-9901122', 'tags': ['差评风险'], 'lang': '西班牙语',
+     'last_in': '09-10 11:15', 'order': '302-8811234-9901122', 'tags': [], 'lang': '西班牙语',  # 风险由横幅表达，不另打手工标签（修-B07）
      'aftersales': ['S-20260903-0012', 'S-20260911-0020']},
     {'no': 'T-20260910-0192', 'customer': 'Sarah Mitchell', 'store': 'Forcome Direct', 'channel': '亚马逊', 'site': 'US',
      'subject': "Tracking hasn't updated since Sep 5", 'intent': '未收到与异常', 'sentiment': '负面', 'priority': '高',
      'status': '待审草稿', 'owner': '李婷', 'sla_left': '5h 40m', 'sla_level': 'warning', 'last_in': '09-10 16:00',
      'order': '113-4567890-1234567', 'tags': ['路途急', '物流停滞'], 'lang': '英语'},
     {'no': 'T-20260910-0195', 'customer': 'Marcus Lee', 'store': 'Forcome Auto', 'channel': '亚马逊', 'site': 'US',
-     'subject': 'Received the wrong color, ordered black', 'intent': '到货问题', 'sentiment': '负面', 'priority': '高',
+     'subject': 'Received the wrong color, ordered black', 'intent': '到货问题', 'sentiment': '负面', 'priority': '普通',
      'status': '待审批', 'owner': '李婷', 'sla_left': '11h 10m', 'sla_level': 'normal', 'last_in': '09-10 21:30',
      'order': '113-9988776-5544332', 'tags': [], 'lang': '英语', 'aftersales': ['S-20260911-0021']},
     {'no': 'T-20260910-0176', 'customer': 'Emily Chen', 'store': 'forcome.com', 'channel': 'Shopify', 'site': 'US',
@@ -287,13 +287,13 @@ APPROVAL_LOCK_DEMO = {'remind': '12:30', 'view': '12:32', 'lock': '12:33', 'back
 # ---------------------------------------------------------------- 动作分级（票 17 的 17-10，PRD v2.48，D-39）
 # P19「动作分级」页签：意图 × 动作 × 金额档逐格设档位。本期两档：主管审批（现在的做法）· 一步确认（坐席确认即执行，不再经主管）；
 # 配置表与审批单状态机按三档设计，「AI 自动执行」只留位置，界面上不出现。上线时每一格都是主管审批。
-# 金额档按订单金额折算美元：不涉及金额 · ≤ $100 · $100–$300（> $300 已命中风险信号「高价值」转人工，不进表）。
+# 金额档按订单金额折算美元：不涉及金额 · ≤ $100 · $100–$300（> $300 的审批项一律主管审批，不进表，与风险信号「高价值」开关无关；v2.50，D-41 ⑥）。
 TIER_AMOUNTS = ('不涉及金额', '≤ $100', '$100–$300')
 TIER_LEVELS = ('主管审批', '一步确认')
 # 每行 (意图, 动作, 执行方式与前置条件, [三个金额档的格])；格：None（该动作不分这一档）· ('lock', 原因)（永远主管审批，不能升档）·
 #   (档位, 升档条件)：升档条件写法同「发送方式与阈值」页签的放开条件——('up', 说明) 已满足、可升为一步确认 · ('wait', [(项, 当前, 要求, 进度%)]) 暂不满足
 ACTION_TIERS = [
-    ('修改订单', '改地址', '仅 Shopify · 未发货 · Shopify Admin API', [('主管审批', ('up', '58 单 · 驳回与撤回 2% · 改动作 3% · 回归通过')), None, None]),
+    ('修改订单', '改地址', '仅 Shopify · 未发货 · Shopify Admin API', [('主管审批', ('up', '58 单 · 驳回与撤回 2% · 改动作 3% · 回归 5 / 5')), None, None]),
     ('修改订单', '取消', '仅未发货 · SP-API / Shopify Admin API', [None, ('主管审批', ('wait', [('单量', '31', '50', 62)])), ('主管审批', ('wait', [('单量', '12', '50', 24)]))]),
     ('退货与退款', '退款（客户已退回商品）', '退货签收后 · SP-API / Shopify Admin API', [None, ('主管审批', ('wait', [('改动作', '14%', '10%', 71)])), ('主管审批', ('wait', [('单量', '17', '50', 34)]))]),
     ('退货与退款', '免退货退款', '报备额外赔偿 · SP-API / Shopify Admin API', [None, ('lock', '报备'), ('lock', '报备')]),
@@ -311,9 +311,11 @@ TIER_ALWAYS = [('一切报备', '快递费用、额外赔偿（R-FL）；含报�
                ('通知生产厂寄出', '在售后单上发起，涉及承担比例协商')]
 # K30 ② 升档二次确认（修改订单 × 改地址 × 不涉及金额，09-11 演示时刻）：(项, 当前, 要求)
 TIER_UP = [('单量', '近 30 天 58 单', '≥ 50 单'), ('驳回与撤回', '1 / 58（2%）', '≤ 5%'), ('改动作', '2 / 58（3%）', '≤ 10%'),
-           ('回归', '修改订单 · 处理说明 v4 · 22 / 22 通过（09-10 22:00，样例带期望审批项）', '')]
+           ('回归', '修改订单 · 处理说明 v4 ·「方案与审批项」连过 5 次', '5 / 5')]  # 不看 judge 质量层（R-AP-09 ①，v2.50）
 # K30 ③ 升档后的格（周敏 09-11 16:40 升档）与 ④ 熔断降回（09-16 15:05）
-TIER_ON = {'by': '周敏', 'at': '09-11 16:40', 'day': '近 24 小时 6 单 · 撤销 0'}  # 一步确认档没有驳回（v2.49）
+TIER_ON = {'by': '周敏', 'at': '09-11 16:40', 'day': '近 24 小时 6 单 · 撤销 0 · 抽检需更正 —'}  # 一步确认档没有驳回（v2.49）；抽检次日才有，没有时写「—」（v2.50）
+# K30 ⑤ 暂停（v2.50）：09-12 周敏发布「修改订单」处理说明 v5 后，已升档的格暂按主管审批，「方案与审批项」连过 5 次后自动恢复
+TIER_PAUSE = {'at': '09-12 11:30', 'by': '周敏', 'ver': 'v5', 'reg': '2 / 5'}
 # 熔断两条（v2.49）：撤销率 = 待执行期间确认人撤销 ÷ 一步确认单数；抽检需更正率 = 随机抽检需更正 ÷ 随机抽检数；任一超过 30% 即降回
 TIER_FUSE = {'at': '09-16 15:05', 'why': '24 小时内确认人撤销 3 / 8 = 38%，超过 30%', 'moved': 1}
 # I34 一步确认的演示（演示时刻之后：09-12；该格 09-11 已升为一步确认）。Shopify 订单发货前改地址，不改 P01 主画面 Sarah 的示例
@@ -321,11 +323,11 @@ ONE_STEP = {
     'no': 'AP-20260912-031', 'ticket': 'T-20260912-0044', 'customer': 'Daniel Kim', 'store': 'forcome.com', 'site': 'US', 'order': '#1062',
     'by': '李婷', 'confirm_at': '10:21', 'exec_at': '10:26', 'remain': '4:52', 'order_amount': '$189.00',
     'diff': [('街道', '88 Oak Ave', '410 Pine St'), ('门牌', '—', 'Unit 5B'), ('城市', 'Portland', 'Portland'), ('州', 'OR', 'OR'), ('邮编', '97205', '97204')],
-    'en': ('Hi Daniel,\n\nThanks for letting us know before your order shipped. I have updated the shipping address on order #1062 to '
-           '410 Pine St, Unit 5B, Portland, OR 97204. The order has not shipped yet, so it will go out to the new address.\n\nBest regards,\nForcome Support'),
+    'en': ('Hi Daniel,\n\nThanks for letting us know before your order shipped. We\'ll change the shipping address on order #1062 to '
+           '410 Pine St, Unit 5B, Portland, OR 97204. The order hasn\'t shipped yet, so it will go out to the new address.\n\nBest regards,\nForcome Support'),
 }
 # A12 P15「已处理」按「一步确认」筛选（周敏 09-13 抽检 09-12 的一步确认单）：(审批单, 客户, 内容, 确认人, 确认时刻, 结果, 执行说明, 抽检, 挑中原因)
-# 抽检量同 R-SD-03：min(当日已执行单数, max(10%, 5 单))；挑法同 R-SD-03（v2.49）：一半随机（本例 5 单取 3），另一半依次按客户再次来信、改过审批项、金额从高到低补满；
+# 抽检量同 R-SD-03：min(当日已执行单数, max(10%, 5 单))；挑法同 R-SD-03（v2.49）：一半随机（本例 5 单取 3），另一半依次按客户再次来信、金额从高到低补满（v2.50 去掉「改过审批项」）；
 # 抽检 'todo' 待抽检 | 'ok' 合格 | 'skip' 待执行期间撤销、未执行不抽检 | None 未抽中
 ONE_STEP_DONE = [
     ('AP-20260912-031', 'Daniel Kim', 'Shopify #1062 改收货地址', '李婷', '10:21', '已执行', '10:26 执行 · 回复已发出', 'todo', '随机'),
@@ -333,7 +335,7 @@ ONE_STEP_DONE = [
     ('AP-20260912-035', 'Mia Torres', 'Shopify #1065 改收货地址', '陈晨', '12:30', '已执行', '12:35 执行 · 回复已发出', 'todo', '随机'),
     ('AP-20260912-036', 'Owen Park', 'Shopify #1066 改收货地址', '李婷', '13:40', '已撤销', '13:43 李婷撤销 · 未执行', 'skip', ''),
     ('AP-20260912-038', 'Hannah Scott', 'Shopify #1068 改收货地址', '陈晨', '15:22', '已执行', '15:27 执行 · 回复已发出', 'todo', '客户再次来信'),
-    ('AP-20260912-040', 'Lucas Martin', 'Shopify #1070 改收货地址', '李婷', '16:58', '已执行', '17:03 执行 · 回复已发出', 'todo', '改过审批项'),
+    ('AP-20260912-040', 'Lucas Martin', 'Shopify #1070 改收货地址', '李婷', '16:58', '已执行', '17:03 执行 · 回复已发出', 'todo', '金额高'),
     ('AP-20260912-042', 'Ella Brooks', 'Shopify #1072 改收货地址', '陈晨', '17:30', '已执行', '17:35 执行 · 回复已发出', None, ''),
 ]
 ONE_STEP_DAY = {'day': '09-12', 'count': 9, 'exec': 8, 'sample': 5, 'done': 1}
@@ -484,7 +486,7 @@ AI_MADE = {
     'P12_basis': '09-11 09:02 生成 · 依据本单沟通与 S-20260908-0015',  # S-20260903-0012 升级后商定依据
     'P21_quote_ref': '08:50 生成 · 依据近 3 次报价与运费记录',                  # 询价单 08:50 派发时
     'P13_backfill': '10:16 生成 · 依据积加易仓出库单',                           # 积加最近同步 10:16（CHANNEL_SYNC）
-    'K13_draft': '10:08 生成 · 依据 2 条缺口来信与「FBM 补发标准」',              # K13 第一簇点「✦ AI 起草条目」后
+    'K13_draft': '09-07 09:30 · 依据 2 条缺口来信与「FBM 补发标准」',              # K13 第一簇：每周一聚类后系统自动起草（v2.50）
 }
 HISTORY_APPROVALS = {'S-20260905-0014': 'AP-20260905-002', 'S-20260910-0017': 'AP-20260910-003', 'S-20260902-0011': 'AP-20260902-004'}
 # P07「已等」离时限远近：未列出的为常规；S-20260903-0012 升级后商定时限 09-14 周一 09:00，剩不到 1 个工作日（黄）
@@ -651,9 +653,9 @@ DRAFTS = {
     'mateo_progress_zh': 'Rivas 先生您好，您的退款申请我们已经受理，会尽快给您明确答复。补发的电池仍在运输途中。',
     'mateo_progress_es': ('Estimado Sr. Rivas: hemos recibido su solicitud de reembolso y le daremos una respuesta definitiva lo antes '
                           'posible. La batería de repuesto sigue en camino.'),
-    'mateo_bound_es': ('Estimado Sr. Rivas: lamentamos mucho lo ocurrido. Hoy le hemos reembolsado el importe completo de MX$889.00. '
+    'mateo_bound_es': ('Estimado Sr. Rivas: lamentamos mucho lo ocurrido. Le reembolsaremos el importe completo de MX$889.00. '
                        'Puede quedarse con la batería de repuesto, no es necesario devolverla.'),
-    'mateo_bound_zh': 'Rivas 先生您好，非常抱歉。我们今天已为您全额退款 MX$889.00。补发的电池您可以留用，无需退回。',
+    'mateo_bound_zh': 'Rivas 先生您好，非常抱歉。我们会为您全额退款 MX$889.00。补发的电池您可以留用，无需退回。',
     'marcus_bound': ("Hi Marcus, sorry about the wrong color. We're sending the black V2 today via UPS Ground, arriving in 3-5 business days. "
                      "Please keep the grey unit, no return needed."),
     'priya_address_old': '2210 Mission St, Apt 3, San Francisco, CA 94110',  # 与 PRIYA_ADDRESS_DIFF 一致
@@ -678,14 +680,14 @@ SARAH_D_STREAM = {'ask': '语气再软一点，别写具体到货日期', 'at': 
                            "left the Louisville hub on Sep 5 with no scan since, which usually means a delay rather than a loss."],
                   'typing': 'Since you need it before Tuesday, we'}
 # 坐席纠正意图（I26 ③）：模型判「购买咨询」，坐席改为「产品咨询」；纠正值存在来信上，保留模型原值，记审计
-INTENT_FIX_DEMO = {'ticket': 'T-20260910-0176', 'model': '购买咨询', 'fixed': '产品咨询', 'by': '李婷', 'at': '10:21',
+INTENT_FIX_DEMO = {'ticket': 'T-20260910-0176', 'model': '购买咨询', 'fixed': '产品咨询', 'by': '李婷', 'at': '09:58', 'gen': '09-10 11:49',
                    'quote': 'Does the V2 fit a Tesla Model Y 12V socket?'}
 # 自动发送排队与截下、抽检（I28）：订单查询已放开（试运行 50%），James Walker 的来信落在自动发送一侧
 AUTO_SEND_DEMO = {'no': 'T-20260911-0042', 'customer': 'James Walker', 'store': 'Forcome Direct', 'channel': '亚马逊', 'site': 'US',
                   'intent': '订单查询', 'subject': 'When will my order arrive?', 'in_at': '10:31', 'queued_at': '10:32', 'send_at': '10:42',
                   'reply': ("Hi James,\n\nThanks for checking in. Your order 113-2290871-5531200 shipped on Sep 9 with UPS (1Z4R28830359917705) "
                             "and is on schedule for delivery on Monday, Sep 14.\n\nBest regards,\nForcome Direct Support"),
-                  'sent_at': '09:41', 'sample_why': '随机', 'pending': 5}
+                  'sent_at': '09-11 10:42', 'sample_why': '随机', 'pending': 5}  # ②③ 为次日早上的抽检，发出时刻带日期（修-B14）
 # 单号回传事件（I33 ①）：售后单 S-20260911-0023 的生产厂直寄单号回传后，✦ 起草回复进待审草稿
 TRACKING_BACK_DEMO = {'ticket': 'T-20260911-0031', 'aftersale': 'S-20260911-0023', 'tracking': 'YT2609110488213', 'carrier': '云途',
                       'at': '10:12', 'by': '生产厂 FQD'}
@@ -801,22 +803,27 @@ KB_INTENTS = {'物流停滞或超预计送达处理流程': ['未收到与异常
 # 按 19-1 分派审核人，每人默认只看分给自己的（本例为赵倩视角）：(问题或条目标题, 来源标签, 来源, 提交人 · 日期)
 KB_REVIEW = [('充电线不充电：先换插座、查保险丝，再换线测试', 'FAQ 候选', 'T-20260904-0098', '李婷 · 09-10'),
              ('HEPA 滤芯多久更换一次', 'FAQ 候选 · 系统提议', 'T-20260909-0131', '系统 · 09-09'),
-             ('V2 与 Tesla Model Y 12V 插座的兼容说明', '✦ 缺口起草', '缺口「V2 与 Model Y 12V 插座兼容」', '✦ 09-10'),
+             ('V2 与 Tesla Model Y 12V 插座的兼容说明', '✦ 缺口起草', '缺口「V2 与 Model Y 12V 插座兼容」', '✦ 09-07'),
              ('HEPA 滤芯与充电线怎么单买', '✦ 种子起草', '回放 · 来信 23 封与回信', '✦ 09-08')]
 # 知识缺口按问题聚类（4 个缺口聚成 3 簇，页签计数 KB_COUNTS['知识缺口'] 由此推出；P16 摘要卡与 StatesAdmin K13 共用）：(簇名, 站点, 语言, [(问题, 来源工单, 原因, 最近)])
 KB_GAP_CLUSTERS = [
     ('墨西哥站电池运输限制', 'MX', '西语', [
-        ('¿Por qué la batería de repuesto tarda tanto en llegar?', 'T-20260905-0102', '转人工 · AI 知识不足', '09-10'),
-        ('La batería quedó retenida en aduana, ¿qué hago?', 'T-20260909-0150', '置信度低于 60%', '09-09')]),
+        ('¿Por qué la batería de repuesto tarda tanto en llegar?', 'T-20260905-0102', '转人工 · AI 知识不足', '09-05'),
+        ('La batería quedó retenida en aduana, ¿qué hago?', 'T-20260903-0089', '置信度低于 60%', '09-03')]),
     ('V2 与 Model Y 12V 插座兼容', 'US', '英语', [
-        ('Does the V2 fit the 12V socket in a Tesla Model Y?', 'T-20260910-0176', '置信度低于 60%', '09-10'),
-        ("Can it charge from the Model Y's USB-C port?", 'T-20260909-0144', '修改归为改事实', '09-09')]),
+        ('Does the V2 fit the 12V socket in a Tesla Model Y?', 'T-20260904-0095', '置信度低于 60%', '09-04'),
+        ("Can it charge from the Model Y's USB-C port?", 'T-20260902-0066', '修改归为改事实', '09-02')]),
     ('墨西哥站亚马逊退货退款到账时间', 'MX', '西语', [
-        ('¿Cuándo recibo el reembolso después de la devolución?', 'T-20260909-0128', '拒绝原因：知识错误', '09-09')]),
+        ('¿Cuándo recibo el reembolso después de la devolución?', 'T-20260906-0109', '拒绝原因：知识错误', '09-06')]),
 ]
 KB_COUNTS['知识缺口'] = sum(len(c[3]) for c in KB_GAP_CLUSTERS)
-# 已 ✦ 起草、在待审核里的簇（取 KB_REVIEW 里来源为「缺口「簇名」」的条目）：P16 摘要卡与 K13 不再给「✦ AI 起草条目」，改标「已起草 · 待审核」
-KB_GAP_DRAFTED = {ref[3:-1] for _, tag, ref, _ in KB_REVIEW if tag == '✦ 缺口起草' and ref.startswith('缺口「')}
+# 每周一 09:30 聚类后系统为新出现的簇自动 ✦ 起草（按簇内来信数从多到少，每周最多 10 条，R-KB-04，v2.50）：上面 3 类都在 09-07 09:30 自动起草。
+# 产品事实表的条目分给知识库负责人（赵倩，在 KB_REVIEW 里）；政策规则分给客服主管，不在赵倩的待审核里（R-KB-01）。已有草稿的簇按钮「重新起草」
+KB_GAP_DRAFTED = {'墨西哥站电池运输限制': '政策规则', 'V2 与 Model Y 12V 插座兼容': '产品事实表', '墨西哥站亚马逊退货退款到账时间': '政策规则'}
+KB_GAP_DRAFT_AT = '09-07 09:30'
+# K13 ②（演示时刻之后，09-14 周一 09:30 聚类）：新增 12 类，已自动起草前 10 类，超出上限的 2 类还没有草稿（每周最多 10 条）
+KB_GAP_OVER = {'at': '09-14 09:30', 'view': '10:28', 'new': 12, 'drafted': 10, 'over': [
+    ('V2 车充线长度与延长线', 'US', '英语', 1, '09-12'), ('加拿大站退货运费谁出', 'CA', '英语', 1, '09-11')]}
 # 素材库（StatesAdmin K11、K14）：(名称, 编号, 近 30 天引用次数, 纯文字版步骤)；图文版与纯文字版成对保存
 KB_ASSETS = [('拆下并清洗 HEPA 滤芯', 'IMG-V2-014', 15, ['Twist the dust cup counterclockwise and lift it off.', 'Pull the HEPA filter straight out.',
                                                     'Rinse it under cold water. No soap.', 'Air-dry for 24 hours before refitting.']),
@@ -832,8 +839,8 @@ REPORT = {
     'frt_median': '2h 14m', 'frt_delta': '较前 7 天 -35m',
     'sla_rate': '96.4%', 'sla_delta': '较前 7 天 +1.2 个百分点', 'sla_miss': 11,
     # 草稿采纳率只有一个（16-5，R-SD-04）：未修改直接发送或提交 ÷ 坐席处置过的草稿（16-4）；与 P19 各意图的近 30 天值同一口径（AI-D02）
-    'adopt_rate': '86%', 'adopt_split': '未修改直接发送或提交 · 处置过的 152 封',
-    'auto_rate': '12%', 'auto_note': '订单查询全量 · 发票与收据试运行',
+    'adopt_rate': '86%', 'adopt_delta': '较前 7 天 +3.0 个百分点', 'adopt_split': '未修改直接发送或提交 · 处置过的 152 封',
+    'auto_rate': '12%', 'auto_delta': '较前 7 天 +4.0 个百分点', 'auto_note': '订单查询全量 · 发票与收据试运行',  # 自动发送占比的对比一律中性色（16-12）
     # 拒绝与转人工原因（16-11，近 7 天按原因计数；转人工原因清单见 19-6，系统给的与坐席手动选的分开计）
     'reject_reasons': [('信息不全', 7), ('知识错误', 5), ('政策不符', 3), ('语气不当', 2), ('其他', 1)],
     'handoff_reasons': [('风险信号', 14), ('意图规则为转人工', 6), ('客户情况需人工跟进', 5), ('AI 知识不足', 4), ('其他 6 类', 6)],
@@ -962,13 +969,13 @@ SEND_RULES = [
     ('订单查询', '自动发送', '85%', '96%', '212', ('ok', '全量 · 09-08 起'), 'on'),
     ('发票与收据', '自动发送', '90%', '98%', '64', ('trial', '试运行 50% · 09-06 起'), 'on'),
     ('产品咨询', '待审草稿', '80%', '91%', '57', ('ok', '满足，可放开 · 回归 5 / 5'), 'off'),
-    ('购买咨询', '待审草稿', '80%', '84%', '38', ('wait', [('样本', '38', '50', 76)]), 'disabled'),
+    ('购买咨询', '待审草稿', '80%', '84%', '38', ('wait', [('采纳率', '84%', '90%', 93), ('样本', '38', '50', 76)]), 'disabled'),
     ('未收到与异常', '待审草稿', '80%', '78%', '61', ('wait', [('采纳率', '78%', '90%', 87), ('回归', '0', '5', 0)]), 'disabled'),
     ('修改订单', '待审草稿', '—', '88%', '22', ('hard', '含高风险动作'), 'disabled'),
     ('到货问题', '待审草稿', '—', '83%', '31', ('hard', '含高风险动作'), 'disabled'),
     ('产品故障与使用问题', '待审草稿', '80%', '72%', '96', ('wait', [('采纳率', '72%', '90%', 80), ('回归', '3', '5', 60)]), 'disabled'),
     ('退货与退款', '待审草稿', '80%', '81%', '45', ('wait', [('采纳率', '81%', '90%', 90), ('样本', '45', '50', 90)]), 'disabled'),
-    ('保修与配件购买', '待审草稿', '80%', '86%', '18', ('wait', [('样本', '18', '50', 36)]), 'disabled'),
+    ('保修与配件购买', '待审草稿', '80%', '86%', '18', ('wait', [('采纳率', '86%', '90%', 96), ('样本', '18', '50', 36)]), 'disabled'),
     # 批发与合作（18-8）：默认发送方式由转人工改为待审草稿（✦ 告知已转交销售，发出时通知销售对接人），按普通意图走放开条件
     ('批发与合作', '待审草稿', '80%', '92%', '6', ('wait', [('样本', '6', '50', 12)]), 'disabled'),
     # 评价与反馈（票 18 过审第三节）：亚马逊转人工（平台限制），Shopify 与直邮待审草稿；锁定，不能放开自动发送，不设阈值
@@ -976,7 +983,7 @@ SEND_RULES = [
 ]
 # 第 13 行「进展回复」（票 16 过审第三节）：SLA 剩 2 小时且含审批项时 ✦ 自动起草的进展回复，与意图同一套放开条件，默认关；
 # 采纳样本另含提交审批时一并发出的那一封（没改记采纳、改了记修改后，取消勾选不进分母，v2.48）
-PROGRESS_RULE = ('进展回复', '待审草稿', '80%', '89%', '9', ('wait', [('样本', '9', '50', 18)]), 'disabled')
+PROGRESS_RULE = ('进展回复', '待审草稿', '80%', '89%', '9', ('wait', [('采纳率', '89%', '90%', 99), ('样本', '9', '50', 18)]), 'disabled')
 # 自动发送三态（17-1）：关 · 试运行 50% · 全量；没列的为关。打开先进试运行，满足升档条件后客服主管手动升全量
 SEND_MODE = {'订单查询': '全量', '发票与收据': '试运行 50%'}
 # 试运行进度（17-1 升全量条件：满 7 天、期间自动发送 ≥ 20 封、抽检需修改 ≤ 10%、期间没有熔断）
@@ -1366,10 +1373,11 @@ PLACED_NOTIFICATIONS = [
 ]
 # AI 类通知（票 20 · v2.46，D-37；11.4 第 16-14、17-9、18-6、19-13 与等外部提醒各行）。不并进 NOTIFICATIONS（夹具读它）。
 # 各条取自对应状态板的场景，时刻按各自画面：熔断同 K27 ⑤（订单查询 10:05）；待抽检同 I28（5 封）；AI 起草暂不可用同 I4（09-10 16:02 起）；
-# 等外部提醒同 I24（WAIT_EXT_OLD）；待审核同 K2 / P16（3 条）；知识缺口同 K26（KB_GAP_CLUSTERS）；过期同 P16「Q3 促销运费政策」。
+# 等外部提醒同 I24（WAIT_EXT_OLD）；待审核同 K12 / P16；知识缺口同 K13（KB_GAP_CLUSTERS）；过期同 P16「Q3 促销运费政策」；动作分级熔断同 K30 ④（09-16）。
 AI_NOTIFICATIONS = {
     # 周敏（客服主管）
     'zhoumin': [
+        ('09-16 15:05', 'danger', 'shield', '动作分级已熔断 · 修改订单 × 改地址', '24 小时内确认人撤销 3 / 8 = 38%，超过 30%，已降回主管审批', 'P19 · 动作分级', False),  # 同 K30 ④（v2.50）
         ('10:05', 'danger', 'shield', '自动发送已熔断 · 订单查询', '24 小时内需修改 4 / 11 = 36%，超过 30%，已降回待审草稿', 'P19 · 订单查询', False),
         ('09:48', 'danger', 'alert', '安全事故 · Ryan Cooper', '原文「it started to smoke」· 已转人工，优先级紧急，请指派负责人', 'T-20260911-0044', False),
         ('09:30', 'accent', 'eye', '今日待抽检 5 封', '昨天自动发送 31 封 · 一半随机，一半按 judge 低分等挑选', 'P04 · 待抽检', False),
@@ -1380,8 +1388,8 @@ AI_NOTIFICATIONS = {
     ],
     # 赵倩（知识库负责人，也是审核人）：每天 09:30 待审核汇总（没有新增不发）；每周一 09:30 知识缺口周汇总
     'zhaoqian': [
-        ('09:30', 'accent', 'book', '知识库待审核 4 条', '昨天新增 2 条 · FAQ 候选 2 条、✦ 缺口起草 1 条、✦ 种子起草 1 条', 'P16 · 待审核', False),
-        ('09-07 09:30', 'accent', 'spark', '本周新增知识缺口 5 个', '聚成 3 类 · 已 ✦ 起草 1 条', 'P16 · 知识缺口', True),
+        ('09:30', 'accent', 'book', '知识库待审核 4 条', '昨天新增 1 条 · FAQ 候选 2 条、✦ 缺口起草 1 条、✦ 种子起草 1 条', 'P16 · 待审核', False),  # 昨天（09-10）只有李婷的 FAQ 候选
+        ('09-07 09:30', 'accent', 'spark', '上周新增知识缺口 5 个', '聚成 3 类 · 已 ✦ 自动起草 3 条', 'P16 · 知识缺口', True),
     ],
     # 陈晨（坐席，工单负责人）：进入「等外部」起每满 3 个工作日提醒一次；没有负责人时发客服主管
     'chenchen': [
@@ -1480,10 +1488,10 @@ INTENT_GUIDE = {
 }
 # 本周修改建议（19-8，K21 右栏）：✦ 每周一 09:30 按坐席修改、拒绝原因与意图纠正起草；每条写改哪一段、改成什么、依据哪几张工单；客服主管逐条采纳或忽略，
 # 采纳后写进该意图的草稿版本，照常过回归、发布
-GUIDE_SUGGEST = {'at': '09-07 09:30', 'basis': '上周 11 封修改、3 封拒绝、2 次意图纠正', 'items': [
-    ('何时给哪种方案', '客户写明截止日期时，补发的承诺写「预计 X 日送到」，不写「保证」', '改承诺 5 封', ['T-20260903-0042', 'T-20260904-0118', '另 3 张']),
+GUIDE_SUGGEST = {'at': '09-07 09:30', 'basis': '上周 6 封修改、2 封拒绝、2 次意图纠正', 'items': [
+    ('何时给哪种方案', '客户写明截止日期时，补发的承诺写「预计 X 日送到」，不写「保证」', '改承诺 3 封', ['T-20260903-0042', 'T-20260904-0118', '另 1 张']),
     ('适用与不适用', '补一句：显示签收、客户附了破损照片的，归「到货问题」', '意图纠正 2 次', ['T-20260905-0087', 'T-20260906-0021']),
-    ('语气与禁忌', '先致歉的句子不超过一句，不重复道歉', '改语气 4 封', ['T-20260902-0063', '另 3 张']),
+    ('语气与禁忌', '先致歉的句子不超过一句，不重复道歉', '改语气 2 封', ['T-20260902-0063', '另 1 张']),
 ]}
 INTENT_GUIDE_LIST = [(i, 'v4' if i == '未收到与异常' else 'v%d' % (2 + n % 3), i == '未收到与异常') for n, i in enumerate(
     ['产品咨询', '购买咨询', '批发与合作', '订单查询', '未收到与异常', '修改订单', '到货问题', '产品故障与使用问题', '退货与退款', '保修与配件购买', '发票与收据', '评价与反馈'])]
@@ -1591,7 +1599,7 @@ P2_SUBMIT = {
 SARAH_PROGRESS = {
     'sla_due': '16:00',  # 09-10 16:00 来信 + 亚马逊 24 小时；演示时刻 10:20 剩 5h 40m
     'template': '进展回复 · 英语',
-    'late_why': '审批 %s 截止，再加积加补发 4 个工作小时，晚于 SLA 截止 16:00；承诺补发的回复来不及在 SLA 内发出（R-SL-05）' % P2_SUBMIT['deadline'],
+    'late_why': '审批 %s 截止，再加积加补发 4 个工作小时，晚于 SLA 截止 16:00；承诺补发的回复来不及在 SLA 内发出' % P2_SUBMIT['deadline'],  # 画面文字不带规则号（修-B19）
     'en': "Hi Sarah, thanks for your patience. We've received your message about order 113-4567890-1234567 and are working on it. "
           "We'll update you with the next step as soon as we can.",
     'zh': 'Sarah 您好，感谢您的耐心等待。您关于订单 113-4567890-1234567 的来信我们已经收到，正在处理，有进一步进展会尽快告诉您。',
@@ -1649,7 +1657,8 @@ FACTORY_TICKET_DEMO = dict(next(t for t in P1_EXTRA_TICKETS if t['source'] == '�
 # 执行失败（E-05，同 StatesApproval A5）：Marcus Lee 的 AP-20260911-002 批准后易仓出库单创建失败，工单保持待审批并标「执行失败」
 EXEC_FAIL_DEMO = {'ticket': 'T-20260910-0195', 'approval': 'AP-20260911-002', 'at': '11:13'}
 # 我方回复卡三种写法（票 06 ⑤）：坐席手写（陈晨 10:22 发出 Mateo Rivas 的进展回复）与系统外回复（09-09 09:30 有人直接在 forcome.mx 邮箱回复 Valeria Ríos）
-MANUAL_REPLY_DEMO = {'by': '陈晨', 'via': 'amz-direct@forcome.com', 'at': '10:22', 'type': '进展回复'}
+MANUAL_REPLY_DEMO = {'by': '陈晨', 'via': 'amz-direct@forcome.com', 'at': '10:22', 'type': '进展回复',  # 坐席手写，不是 ✦ 兜底进展回复（修-B09）
+                     'body': 'Estimado Sr. Rivas: revisé su caso personalmente. Le escribiré mañana antes del mediodía con una respuesta sobre su reembolso. Gracias por su paciencia.'}
 OUTSIDE_REPLY_DEMO = {'from': 'support@forcome.mx', 'at': '09-09 09:30', 'ticket': 'T-20260909-0131',
                       'body': 'Hola Valeria, le recomendamos cambiar el filtro HEPA cada 3 a 6 meses, según el uso. Saludos, Forcome México'}
 # 待发队列（E-02）：店铺邮箱连接中断时发出的邮件回复进待发队列，邮箱恢复后按提交顺序发出。

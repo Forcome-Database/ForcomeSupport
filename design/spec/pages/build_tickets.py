@@ -284,7 +284,10 @@ def p05():
         message('李婷', '%s · 10:40 · 排查步骤' % via, "Hi Oliver, sorry about the trouble. Could you try a different 12V socket and check the car's cigarette lighter fuse? If it still won't charge, just reply here and we'll sort it out.", 'out', me, a_chip),
         day_sep('09-05 周六'),
         message('Oliver Grant', '亚马逊买家消息 · 08:58', 'Tried another socket, still nothing. But it charges fine with my own USB-C cable.', 'in', ov),
-        ev('08:59', '系统', '排查树结论「充电线故障」，创建售后单 %s（待确认），工单转「等内部」' % lk(AS14['no'])),
+        ev('08:59', '系统', '排查树结论「充电线故障」：生成草稿，发出后转售后确认，工单转「待审草稿」'),
+        message('李婷', '%s · 09:04 · 进展回复' % via, "Hi Oliver, thanks for testing that. Since it charges with your own USB-C cable, the included charging cable seems to be faulty. "
+                "I've passed this to our after-sales team to check the replacement options, and we'll get back to you with the next step shortly.", 'out', me, a_chip),
+        ev('09:04', '系统', '回复已发出：转售后确认，创建售后单 %s（待确认），工单转「等内部」' % lk(AS14['no'])),
         ev('09:10', '人工', '王磊确认：寄配件 · 易仓有货 · 产品质量问题；报备快递费用 %s' % money(AS14['freight'])),
         ev('09:40', '人工', '周敏批准 %s，经积加创建易仓出库单' % lk(ap)),
         ev('15:20', '易仓', '易仓发出，UPS %s' % lk(trk)),
@@ -307,20 +310,21 @@ def p05():
                     kv('关联售后单', row(nowrap(AS14['no'], 12, T['accent'], 600) + state(AS14['status']), 6)) +
                     kv('关联审批单', row(nowrap(ap, 12, T['accent'], 600) + state('已执行'), 6)), 6), title='工单信息', pad=RCARD_PAD, gap=8)
     order = order_card(t['order'], recv=True)
-    slab = card(col(sla_line('09-04 10:12', '首次回复 28m', 'success', '达标') + sla_line('09-05 08:58', '首次回复 6h 32m', 'success', '达标') +
+    slab = card(col(sla_line('09-04 10:12', '首次回复 28m', 'success', '达标') + sla_line('09-05 08:58', '首次回复 6m', 'success', '达标') +
                     sla_line('09-10 09:00', '致谢，无需回复', 'muted', None), 6), title='SLA 结果', extra=nowrap('亚马逊 24 小时', 11, T['ink3']), pad=RCARD_PAD, gap=8)
     # 状态流转（票 12 · D7，D-32 ③④）：正常分诊不单列（只在分诊失败或停留超过 1 分钟时单列一步），旁注触发；
     # 默认只显示当前状态与最近 2 步，「展开全程」看全部（含预计的自动关闭）
     def st_why(st, why=''):
         return row(st + (nowrap(why, 11, T['ink4']) if why else ''), 6)
     steps = [(st_why(state('待审草稿'), '新建'), '09-04 10:13', 'done'), (state('等客户'), '09-04 10:40', 'done'),
-             (st_why(state('等内部'), '新来信'), '09-05 08:59', 'done'), (st_why(state('待审草稿'), '单号已回传'), '09-05 15:20', 'done'),
+             (st_why(state('待审草稿'), '新来信'), '09-05 08:59', 'done'), (st_why(state('等内部'), '转售后确认'), '09-05 09:04', 'done'),
+             (st_why(state('待审草稿'), '单号已回传'), '09-05 15:20', 'done'),
              (state('等客户'), '09-05 15:30', 'done'), (st_why(state('已解决'), '新来信 · 致谢'), '09-10 09:00', 'current'),
              (chip('已关闭', 'muted', 11), '预计 09-17 自动', 'todo')]
     cur = max(i for i, s_ in enumerate(steps) if s_[2] == 'current')
     fl = vflow(steps[cur - 2:cur + 1], 2) + row(link('展开全程 · 共 %d 步' % len(steps), 12, 'chev_d'), 0)
     flow = card(fl, title='状态流转', extra=nowrap('预计 09-17 自动关闭', 11, T['ink3']), pad=RCARD_PAD, gap=8)
-    ai = card(col(kv('回复', '2 次，均采纳 A 版未修改 · 已计入采纳率') + kv('知识', '充电线不充电排查（命中 2 次）'), 5),
+    ai = card(col(kv('回复', '3 次，均采纳 A 版未修改 · 已计入采纳率') + kv('知识', '充电线不充电排查（命中 2 次）'), 5),
               title='AI 记录', extra=chip('FAQ 候选 · 李婷 09-10 提交 · 待审核', 'accent', 11, 'star'), pad=RCARD_PAD, gap=8)
     right = info + order + slab + flow + ai
     body = head + '<div style="flex: 1; min-height: 0px; display: flex; gap: 16px; padding: 14px 24px 16px 24px;"><div style="flex: 1; min-width: 0px; display: flex; flex-direction: column;">%s</div><div style="width: 380px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px;">%s</div></div>' % (left, right)
