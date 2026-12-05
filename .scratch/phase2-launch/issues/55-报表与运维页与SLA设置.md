@@ -29,7 +29,7 @@ Blocked by: 30, 38, 46, 48
 - `AuditLog`：P27 审计日志（页面）
 - `StatesAdmin`：设置 · SLA（K22）；K3（第一期已实现、本期不改：改 P17 时保持，按参照图核对）；K4；K5；K18（第一期已实现、本期不改：改 P27 时保持，按参照图核对）；K22；K26（页面）
 - PRD 17.6 过渡板（StatesAdmin）：K19（第一阶段过渡板，随本张删掉对应的过渡界面）
-- 第一期已做过的页面（P17、P27）：没改的部分按 `design/spec/shots/phase1/` 的参照图核对（`docs/agents/prototype.md`「当期参照图」）。
+- 第一期已做过的页面（P17、P27）：本期在第一期代码上按原型画板改；`design/spec/shots/phase1/` 的第一期参照图已由原型画板取代，不再用来核对；第一期已实现、本期不改的状态板见 `docs/agents/prototype.md`「第一期参照图」，改到相关代码时保持原样。
 - 画板截图在 `design/spec/shots/<画板>.png`，逐字核对读同名 `design/<画板>.dc.html`；对照见 `docs/agents/prototype.md`。
 
 ## 负责的非终态（规格 1.8）
