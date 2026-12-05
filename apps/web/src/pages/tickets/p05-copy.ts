@@ -1,7 +1,8 @@
 /*
  * P05 工单详情的界面文案（逐字照原型；p05-copy.test.ts 直接读原型生成物核对）：第一期参照页
- * design/spec/phase1/P05_TicketDetail*.dc.html（已解决、待回复、等客户、已关闭），状态板 design/StatesInbox.dc.html 的 I18
- * 与补充小样③–⑧（待办 17，协调者 2026-10-07 决定 Q1–Q6）。状态、渠道、来源、关闭原因的叫法在 contracts 的 ticket.ts。
+ * design/spec/phase1/P05_TicketDetail*.dc.html（已解决、等客户、已关闭），状态板 design/StatesInbox.dc.html 的 I18
+ * 与补充小样③–⑧（待办 17，协调者 2026-10-07 决定 Q1–Q6）。待办 02 起状态换成 10 个：元信息的自动关闭、状态流转卡照原型画板
+ * TicketDetail 与 PRD P05 正文（D-32 ③④），事件行按 6.1 的事件写。状态、渠道、来源、关闭原因的叫法在 contracts 的 ticket.ts。
  * 界面上看得见的文字都在这里，组件里不写死；拼句子的写法在 p05-words.ts。
  */
 
@@ -43,14 +44,23 @@ export const LETTER = {
 /** 事件行的执行者标识（原型 who()） */
 export const ACTOR_TAG = { system: '系统', member: '人工' } as const;
 
-/** 事件行（Q6 e）：系统事件与标记、撤销 */
+/**
+ * 事件行（Q6 e）：系统事件与标记、撤销。6.1 里没有专门写法的事件（分诊结果等，随流水线与各操作的待办补）写「工单转「状态」」，
+ * 同原型「…，工单转「待审草稿」」的结尾
+ */
 export const EVENT = {
   created: (to: string) => `新建工单，状态「${to}」`,
   inbound: (to: string) => `新来信，回到「${to}」`,
+  /** 回放的来信（14 节）：追加或改投到未关闭的工单 */
+  replayInbound: (to: string) => `新来信，转「${to}」`,
   reopened: (to: string) => `同一订单来信，重开为「${to}」`,
   replyDetected: (to: string) => `识别到我方回复，转「${to}」`,
   idle7: (reason: string) => `7 天无来信，关闭（${reason}）`,
-  idle14: (reason: string) => `14 天无新来信，关闭（${reason}）`,
+  markedResolved: (actor: string, to: string) => `${actor}标记解决，转「${to}」`,
+  undoneResolved: (actor: string, to: string) => `${actor}撤销标记解决，回到「${to}」`,
+  closed: (actor: string, reason: string) => `${actor}关闭工单（${reason}）`,
+  undoneClose: (actor: string, to: string) => `${actor}撤销关闭，回到「${to}」`,
+  moved: (to: string) => `工单转「${to}」`,
   marked: (actor: string) => `${actor}标记无需回复`,
   markedTo: (actor: string, to: string) => `${actor}标记无需回复，转「${to}」`,
   undone: (actor: string) => `${actor}撤销标记无需回复`,
@@ -95,37 +105,44 @@ export const SLA = {
   results: { met: '达标', missed: '未达标', pending: '未到期' },
 } as const;
 
-/** 右栏：状态流转（Q6 d、e）：每步「触发方 · 事件」，最后一步写预计关闭或实际关闭 */
+/**
+ * 右栏：状态流转（原型 TicketDetail；PRD P05 右栏，D-32 ③④）：每步「状态徽标 · 触发旁注 · 时刻」，回复发出这类没有旁注；
+ * 卡头写「预计 09-17 自动关闭」。正常分诊（停在分诊中不到 1 分钟）不单列，它的触发（新建、新来信、重开）记到下一步的旁注上；
+ * 默认只显示当前状态与最近 2 步，「展开全程 · 共 N 步」看全部（N 含预计的关闭），全程的最后一步写「预计 09-17 自动」
+ */
 export const FLOW = {
   title: '状态流转',
-  rule: (status: string, rule: string) => `${status} ${rule}自动关闭`,
-  step: (actor: string, event: string) => `${actor} · ${event}`,
-  closedStep: (actor: string, event: string, reason: string) => `${actor} · ${event}（${reason}）`,
-  planned: (at: string) => `预计 ${at}`,
-  events: {
+  plannedHead: (day: string) => `预计 ${day} 自动关闭`,
+  plannedStep: (day: string) => `预计 ${day} 自动`,
+  expand: (steps: number) => `展开全程 · 共 ${steps} 步`,
+  /** 旁注由两段组成时（「新来信 · 致谢」） */
+  joined: (first: string, second: string) => `${first} · ${second}`,
+  notes: {
     created: '新建',
     inbound: '新来信',
     reopened: '重开',
     replyDetected: '识别到我方回复',
     marked: '标记无需回复',
     undone: '撤销标记无需回复',
+    markedResolved: '标记解决',
+    undoneResolved: '撤销标记解决',
     idle7: '7 天无来信',
-    idle14: '14 天无新来信',
+    undoneClose: '撤销关闭',
+    reopenedByMember: '重新打开',
+    handoff: '手动转人工',
   },
 } as const;
 
-/** 自动关闭的规则（6.1）：待回复 14 天、等客户与已解决 7 天 */
-export const CLOSE_RULE = {
-  awaiting_reply: '14 天无新来信',
-  awaiting_customer: '7 天无来信',
-  resolved: '7 天无来信',
-} as const;
+/** 自动关闭的规则（6.1、R-TK-05）：等客户与已解决，进入该状态起 7 天无来信 */
+export const CLOSE_RULE = '7 天无来信';
 
-/** 元信息里的自动关闭（PRD P05「第一阶段」例句；Q6 d）：待回复不写状态前缀，已关闭写实际关闭时刻 */
+/**
+ * 元信息里的自动关闭（PRD P05 例句「09-10 09:00 已解决，7 天无来信将于 09-17 自动关闭」）：进入时刻 + 状态 + 预计关闭的日期；
+ * 已自动关闭的写实际关闭时刻（第一期 I18 的写法）
+ */
 export const AUTO_CLOSE = {
-  planned: (rule: string, at: string, reason: string) => `${rule}将于 ${at} 自动关闭（${reason}）`,
-  plannedWithStatus: (status: string, rule: string, at: string, reason: string) =>
-    `${status} · ${rule}将于 ${at} 自动关闭（${reason}）`,
+  planned: (enteredAt: string, status: string, rule: string, day: string) =>
+    `${enteredAt} ${status}，${rule}将于 ${day} 自动关闭`,
   closed: (at: string, reason: string) => `已关闭 · ${at} 自动关闭（${reason}）`,
 } as const;
 

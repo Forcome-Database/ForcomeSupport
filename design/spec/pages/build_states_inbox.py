@@ -946,7 +946,8 @@ def i22():
 
 # ---------------------------------------------------------------- I23 标记解决、关闭、重开与新建
 def i23_resolve():
-    t = dict(TK[RESOLVE_DEMO['ticket']], status='已解决')
+    # 标记解决之后是已解决，SLA 写「—」（等客户时写「已回复」，prd_c P04）
+    t = dict(TK[RESOLVE_DEMO['ticket']], status='已解决', sla_left='—')
     ts = toast('success', '已标记解决', '7 天无来信将于 %s 自动关闭' % RESOLVE_DEMO['close_at'], undo=5, remain=4)
     inner = head_strip(conv_head(t, '晨')) + '<div style="position: absolute; right: 20px; bottom: 16px;">%s</div>' % ts
     return mini(inner, VW, 210, T['subtle'])

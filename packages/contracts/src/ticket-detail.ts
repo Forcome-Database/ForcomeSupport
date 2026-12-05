@@ -27,8 +27,8 @@ export type NoReplyAction = z.infer<typeof noReplyActionSchema>;
 
 /**
  * 全程记录的一条事件行（按时刻与消息合并、按日期分组）：
- * - status：一次状态变更（新建、新来信、识别到我方回复、重开、按时关闭）；
- * - no_reply：成员标记或撤销「标记无需回复」，to 为它引起的状态变化（全部未回复来信都被标记 → 已解决，撤销 → 待回复），
+ * - status：一次状态变更（6.1 的事件：新建、新来信、识别到我方回复、重开、按时关闭等）；
+ * - no_reply：成员标记或撤销「标记无需回复」，to 为它引起的状态变化（全部未回复来信都被标记 → 已解决或等内部，撤销 → 回到标记前的状态），
  *   没有引起状态变化为空。由标记引起的状态变更只作为 no_reply 给出，不另给 status。撤销不删原来那行，再追加一行（协调者 2026-10-07 决定）
  */
 export const ticketTimelineEventSchema = z.discriminatedUnion('kind', [
@@ -75,7 +75,7 @@ export const ticketDetailSchema = z.object({
   mailbox: z.string(),
   /** 服务端当前时刻（SLA 剩余按它算；开发测试环境设了起始时刻时与浏览器时钟不同） */
   now: instant,
-  /** 自动关闭预计（6.1：待回复 14 天、等客户与已解决 7 天，从最近一封来信起算）；已关闭为空 */
+  /** 自动关闭预计（6.1、R-TK-05：等客户与已解决 7 天，从进入该状态的时刻起算，待办 02）；其余状态为空 */
   autoClose: z.object({ at: instant, reason: ticketCloseReasonSchema }).nullable(),
   /** 来信与归到这里的我方回复，按到达时间先后 */
   messages: z.array(ticketMessageSchema),

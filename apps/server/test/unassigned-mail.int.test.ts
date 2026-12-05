@@ -339,7 +339,7 @@ describe('未归属店铺来信', () => {
         // 亚马逊店铺按买家消息中转域定站点：marketplace.amazon.ca → CA
         site: 'CA',
         orderNumber: '702-1234567-7654321',
-        status: 'awaiting_reply',
+        status: 'handoff',
         lastInboundAt: '2026-09-10T01:00:00.000Z',
       });
       // 工单号的日期取首封来信日期
@@ -477,7 +477,7 @@ describe('未归属店铺来信', () => {
         store: { id: created.id, name: 'Forcome Direct CA' },
         channel: 'amazon',
         site: 'CA',
-        status: 'awaiting_reply',
+        status: 'handoff',
         lastInboundAt: '2026-09-11T02:02:00.000Z',
       });
 

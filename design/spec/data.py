@@ -140,8 +140,8 @@ TICKETS = [
      'order': None, 'tags': [], 'lang': '西班牙语'},
     {'no': 'T-20260909-0128', 'customer': 'Sofía Márquez', 'store': 'Forcome Direct', 'channel': '亚马逊', 'site': 'MX',
      'subject': 'Reembolso de mi devolución', 'intent': '退货与退款', 'sentiment': '中性', 'priority': '普通',
-     'status': '等客户', 'owner': '陈晨', 'sla_left': '—', 'sla_level': 'none', 'last_in': '09-09 17:20',
-     'order': '302-4455667-1122334', 'tags': [], 'lang': '西班牙语'},
+     'status': '等客户', 'owner': '陈晨', 'sla_left': '已回复', 'sla_level': 'none', 'last_in': '09-09 17:20',
+     'order': '302-4455667-1122334', 'tags': [], 'lang': '西班牙语'},  # 等客户没有计时中的 SLA，SLA 剩余列写「已回复」（prd_c P04；待办 02 确认）
 ]
 
 # 已结束的历史工单（只在客户档案、售后单里被引用）
@@ -1124,6 +1124,39 @@ def p1_tickets():
         if m is not None:
             return (1, m, desc)
         return (2 + group[r['status']], 0, desc)
+    return sorted(rows, key=key)
+
+
+# 首次上线的示例工单（待办 02 工单状态机换代）：第一期示例工单的状态按「第一期数据迁移映射表」（合并期规格 2.5）换成 6.1 的 10 个状态——
+# 待回复 → 转人工，原因「流水线未接入」（AI 流水线接上之前，开发测试环境的来信由流水线桩转到这里）；等客户、已解决、已关闭不变。
+# 示例夹具（scripts/fixtures/export_demo_fixture.py）取 launch_tickets()；第一阶段过渡板（I16–I18，随第 10、56 张删）仍取 p1_tickets()
+P1_LAUNCH_STATUS = {'待回复': '转人工'}
+P1_LAUNCH_HANDOFF_REASON = '流水线未接入'
+# Oliver Grant（P05 时间线那张）在首次上线的规则下：已解决从李婷标记的 09-10 09:05 起算 7 天（R-TK-05 按进入时刻，不按最近来信）
+P1_LAUNCH_OLIVER_CLOSE_AT = '09-17 09:05'
+
+
+def launch_tickets():
+    """首次上线的示例工单列表行：p1_tickets() 的状态按 P1_LAUNCH_STATUS 换掉，转人工的带原因；按 P04 默认排序重排——已超时在前，
+    其后按 SLA 剩余升序，再按 没有计时中 SLA 的未关闭工单（转人工、等客户等同一组）→ 已解决 → 已关闭，组内最近来信倒序（prd_c P04）。"""
+    rows = []
+    for t in p1_tickets():
+        st = P1_LAUNCH_STATUS.get(t['status'], t['status'])
+        r = dict(t, status=st)
+        if st == '转人工':
+            r['handoff_reason'] = P1_LAUNCH_HANDOFF_REASON
+        rows.append(r)
+    group = {'已解决': 1, '已关闭': 2, '已合并': 2}
+
+    def key(r):
+        m = _sla_minutes(r)
+        last = r['last_in'] if len(r['last_in']) > 5 else NOW[5:10] + ' ' + r['last_in']
+        desc = tuple(-ord(c) for c in last)  # 组内按最近来信倒序
+        if r['sla_left'].startswith('已超时'):
+            return (0, 0, desc)
+        if m is not None:
+            return (1, m, desc)
+        return (2 + group.get(r['status'], 0), 0, desc)
     return sorted(rows, key=key)
 
 

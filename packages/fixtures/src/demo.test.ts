@@ -5,12 +5,19 @@ const demo = getDemoFixture();
 
 // 夹具转换规则见 scripts/fixtures/export_demo_fixture.py；这里在 JSON 层核对按原型数据验收的数字
 describe('示例数据夹具（design/spec/data.py → JSON）', () => {
-  it('第一期工单 16 张：p1_tickets() 的 13 张加 3 张第一期补充工单', () => {
+  it('示例工单 16 张：p1_tickets() 的 13 张加 3 张第一期补充工单，状态按第一期数据迁移映射表换成 6.1 的（待办 02）', () => {
     expect(demo.tickets).toHaveLength(16);
     expect(new Set(demo.tickets.map((t) => t.no)).size).toBe(16);
     expect(new Set(demo.tickets.map((t) => t.status))).toEqual(
-      new Set(['待回复', '等客户', '已解决', '已关闭']),
+      new Set(['转人工', '等客户', '已解决', '已关闭']),
     );
+    // 第一期的待回复 → 转人工 · 流水线未接入；其余状态没有转人工原因
+    for (const ticket of demo.tickets) {
+      expect([ticket.no, ticket.handoffReason]).toEqual([
+        ticket.no,
+        ticket.status === '转人工' ? '流水线未接入' : null,
+      ]);
+    }
   });
 
   it('台账费用合计 $188.79（AC-RP-01 的原型数字；待确认的单已丢弃）', () => {

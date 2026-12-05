@@ -349,12 +349,13 @@ PRD 里有两类「5 秒撤销」：
 
 **2.5 工单换代**
 
-- 迁移表换成 6.1 完整表（含补充说明 1–6 与 v2.50 新增的「抽检需更正」「已转销售」两条）。
-- 工单表加列（ADR 0006 三步迁移）：`owner_id` 负责人、`handoff_reason`、`handoff_note`、`priority`、`urgency` 与 `due_date`、`execution_failed`、`waiting_on` 与 `waiting_since`、`open_approval_id`、`has_open_aftersales`、`aftersales_reply_stage`、`ai_unprocessed`、`injection_suspected`（注入嫌疑，S-12）、`send_unknown_outbound_id`（发送结果不明的那封，M-05）；`version` 第一期已有（旧稿写「加」不对）。来信 `ticket_message` 加分析结果列（见 3.6）。
-- 删「待回复」状态与 14 天「未识别到回复」规则，改为 7 天自动关闭（R-TK-05）。起算点是进入等客户或已解决的时刻，不沿用第一期 `time-limits.ts` 从客户最后来信（`lastInboundAt`）起算的写法（S-04，协调者定；PRD R-TK-05 v2.52 已澄清）：这 7 天是留给客户回应我方回复的，按最后来信算，坐席回得晚就把客户的时间吃掉了；6.1「撤销标记解决 → 7 天自动关闭计时取消」也是按进入状态算。沿用第一期的 `status_change_due_at` 一列：迁入这两个状态时写「进入时刻 + 7 天」，离开时清空，撤销标记解决随之清空；迁移 0036 的检查约束去掉 `idle_14_days`。回复识别的乱序缓冲 `ticket.pending_reply`（回复先于来信入库时等 24 小时）与「待回复」状态无关，保留。
-- 「已合并」是终态（M-08）。第一期把「状态 ≠ 已关闭」当成「开着」，加了已合并之后一律改用 `isOpenStatus`：按订单归并（`merge.ts` 找开着的工单）、按身份归并（`ne(status, 'closed')`）、部分索引 `ticket_open_without_order_idx`、`ticket_open_last_inbound_idx`（迁移 0006、0027 建的，条件 `status <> 'closed'`，迁移里重建）。来信按订单或身份命中已合并的工单时改投它的合并目标（沿合并链找到第一张没合并的；目标已关闭时照 R-TK-01 的关闭规则重开或新建）。
-- 新来信与重开进 `triage`。流水线接上之前，`ai` 先放一个桩：直接转 `handoff`，原因记 `pipeline_stub`（界面写「流水线未接入」，只在开发测试环境出现），让收件箱与发信可以先做。不用 `ai_unprocessed`：恢复补跑按「AI 未处理」取积压，桩留下的工单会被当成积压整批补跑（S-05）。接上流水线的那一片删掉桩与这个原因码，开发测试库里剩下的这类工单用 `reset-inbound` 重建。
-- `mail-replay` 的落点改为 `handoff`（`pre_launch`），见「首次上线」。迁移表要有回放用的显式行——无工单、已关闭、开着的工单遇到回放来信，以及回放中识别到我方回复时从「转人工 · 上线前来信」怎么走——否则回放会撞上非法迁移（S-05）。
+- 迁移表换成 6.1 完整表（含补充说明 1–6 与 v2.50 新增的「抽检需更正」「已转销售」两条，以及 v2.57 补的「手动关闭」「撤销关闭」两行，第 2 片协调者定）。
+- 工单表加列（ADR 0006 三步迁移，第 2 片落成 0042–0044；0040、0041 是第 19 张的 pgvector 与第 03 张的 periodic_run）：`owner_id` 负责人、`handoff_reason`、`handoff_note`、`priority`、`urgency` 与 `due_date`、`execution_failed`、`waiting_on` 与 `waiting_since`、`open_approval_id`、`has_open_aftersales`、`aftersales_reply_stage`、`ai_unprocessed`、`injection_suspected`（注入嫌疑，S-12）、`send_unknown_outbound_id`（发送结果不明的那封，M-05）、`status_change_due_at`（7 天自动关闭的到期时刻，部分索引 `status IN ('awaiting_customer', 'resolved')`）、`merged_into_id`（合并到，自引用外键）；`version` 第一期已有（旧稿写「加」不对）。来信 `ticket_message` 加分析结果列（见 3.6）与 `attached_at`（归入本工单的时刻，第一期的消息按 `created_at` 回填，M-2）。数据库约束：等客户或已解决 ⇔ 有 `status_change_due_at`；已合并 ⇔ 有 `merged_into_id`；等外部要有在等谁，`waiting_on` 与 `waiting_since` 同空同非空。
+- 转人工原因 `handoff_reason` 可空：等客户、等内部、等外部、已解决 · 坐席提交审批（I20）→ 转人工不是系统转出，原因为空，P17「拒绝与转人工原因」不计（第 2 片协调者定）。能撤销的操作（全部标记无需回复、标记解决、关闭工单）离开原状态时转人工原因与说明、等外部、AI 未处理留着，撤销回去原样有效（ADR 0008「修订（第 2 片落地）」）。
+- 删「待回复」状态与 14 天「未识别到回复」规则，改为 7 天自动关闭（R-TK-05）。起算点是进入等客户或已解决的时刻，不沿用第一期 `time-limits.ts` 从客户最后来信（`lastInboundAt`）起算的写法（S-04，协调者定；PRD R-TK-05 v2.52 已澄清）：这 7 天是留给客户回应我方回复的，按最后来信算，坐席回得晚就把客户的时间吃掉了；6.1「撤销标记解决 → 7 天自动关闭计时取消」也是按进入状态算。工单加 `status_change_due_at` 一列（第一期只有状态变更记录上的 `due_at`，旧稿写「沿用第一期」不对，第 2 片订正）：迁入这两个状态时写「进入时刻 + 7 天」，离开时清空，撤销标记解决随之清空；撤销回到等客户、已解决时恢复被撤销那次操作之前的到期时刻，不重新起算。进入时刻取业务时刻：识别到我方回复取那封回复的时间，其余取操作时刻（ADR 0008「修订（第 2 片落地）」）。迁移 0036 的检查约束去掉 `idle_14_days`。回复识别的乱序缓冲 `ticket.pending_reply`（回复先于来信入库时等 24 小时）与「待回复」状态无关，保留。
+- 「已合并」是终态（M-08）。第一期把「状态 ≠ 已关闭」当成「开着」，加了已合并之后一律改用 `isOpenStatus`：按订单归并（`merge.ts` 找开着的工单）、按身份归并（`ne(status, 'closed')`）、部分索引 `ticket_open_without_order_idx`、`ticket_open_last_inbound_idx`（迁移 0006、0027 建的，条件 `status <> 'closed'`，迁移里重建）。来信按订单或身份命中已合并的工单时改投它的合并目标（沿 `merged_into_id` 找到第一张没合并的，链超过 10 层记错误日志、当作没找到；目标已关闭时照 R-TK-01 的关闭规则重开或新建）。
+- 新来信与重开进 `triage`。流水线接上之前，`ai` 先放一个桩：直接转 `handoff`，原因记 `pipeline_stub`（界面写「流水线未接入」，只在开发测试环境出现），让收件箱与发信可以先做。第 2 片的落法：进分诊中的同一事务里 `tx.publish` 领域事件 `ticket.inbound_ready`（工单、引起这次进分诊中的来信），桩是 `ai` 的订阅队列 `ai.on_inbound_ready`（1.2 事件扇出，组装根注册表登记），只处理工单最近一条状态变更是「由这封来信进分诊中」的（`triageTrigger`），排着的旧任务不做事；转人工这一步的业务时刻取那封来信；处理完调组装根给的 `afterTriage`（非生产环境按示例数据补做「标记无需回复」）。第 13 张接手这个订阅时保留 `afterTriage` 与「过时的任务不做事」。不用 `ai_unprocessed`：恢复补跑按「AI 未处理」取积压，桩留下的工单会被当成积压整批补跑（S-05）。接上流水线的那一片删掉桩与这个原因码，开发测试库里剩下的这类工单用 `reset-inbound` 重建。
+- `mail-replay` 的落点改为 `handoff`（`pre_launch`），见「首次上线」。迁移表要有回放用的显式行——无工单、已关闭、开着的工单遇到回放来信，以及回放中识别到我方回复时从「转人工 · 上线前来信」怎么走——否则回放会撞上非法迁移（S-05）。第 2 片落成事件 `replay_inbound`、`replay_reopen`、`replay_reply_detected`：回放不走致谢短路（协调者定），未回复的落转人工 · 上线前来信，已回复的转等客户、过了 7 天的按时关闭，所以生产环境的回放不会产生已解决（只有非生产环境按示例数据补做的「标记无需回复」会）；回放的新建与重开计入工单量（视图 `ticket.customer_trigger_event`）。
 - **一并要改的**（独立审阅 S-05 逐项核过，第 2 片验收附「第一期数据迁移后的状态与关闭原因映射表」，见下）：
   - 示例数据：`packages/fixtures/src/schema.ts` 的状态枚举（`z.enum(['待回复','等客户','已解决','已关闭'])`）、`scripts/fixtures/export_demo_fixture.py`（只导第一期的 `p1_tickets`，台账来源恒为「手工登记」）、`design/spec/data.py` 的第一期状态覆盖。
   - 测试与界面：`apps/web/e2e/tickets.spec.ts`、`ticket-detail.spec.ts`；`apps/server/test/*.int.test.ts` 里按旧状态断言的；`apps/web/src/pages/tickets/p05-words.ts`、`tickets-table.tsx`、`ticket-badges.tsx` 按旧状态取文案的。
@@ -365,9 +366,14 @@ PRD 里有两类「5 秒撤销」：
 | 第一期 | 迁移后（只有开发测试库有数据，迁移后跑 `reset-inbound` 重建来信） |
 |---|---|
 | 状态 待回复 `awaiting_reply` | 转人工 `handoff`，原因 `pipeline_stub` |
-| 状态 等客户、已解决、已关闭 | 不变；等客户、已解决的 `status_change_due_at` 按迁移时刻 + 7 天重写 |
+| 状态 等客户、已解决、已关闭 | 不变；等客户、已解决的 `status_change_due_at` 按迁移时刻 + 7 天写（第一期没有这一列） |
 | 关闭原因 `customer_no_reply`、`resolved_no_inbound` | 不变 |
 | 关闭原因 `reply_not_detected` | `customer_no_reply`（第一期这条规则关的单，客户都没再来信） |
+| 状态变更记录、无需回复事件里的 `awaiting_reply`（前一状态、目标状态） | `handoff`（提交时的守卫要求工单状态等于最近一条状态变更的目标状态） |
+| 状态变更事件 `idle_14_days` | `idle_7_days`，关闭原因 `customer_no_reply`，到期时刻 `due_at` 保留原值 |
+| 消息的 `attached_at`（新列） | 按 `created_at` 回填 |
+
+第 2 片落成迁移 0043（重跑无害），由 `ticket-states.int.test.ts`「第一期数据迁移映射」在迁移到 0039 的新库里写入第一期数据再迁移到底核对。
 
 **2.6 通知与导航**
 

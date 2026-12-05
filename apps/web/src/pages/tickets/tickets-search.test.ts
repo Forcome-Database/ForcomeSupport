@@ -17,7 +17,7 @@ import {
 describe('地址栏的条件', () => {
   it('带筛选、下钻、排序与页码的地址原样还原（页面按它显示芯片与计数行）', () => {
     const search = ticketsSearchSchema.parse({
-      status: 'awaiting_reply',
+      status: 'handoff',
       channel: 'amazon',
       store: '8adf47ec-435b-55d3-bd18-f3429dbee2df',
       site: 'US',
@@ -33,10 +33,10 @@ describe('地址栏的条件', () => {
       dir: 'asc',
       page: 2,
     });
-    expect(search).toMatchObject({ status: 'awaiting_reply', drill: 'triggered', page: 2 });
+    expect(search).toMatchObject({ status: 'handoff', drill: 'triggered', page: 2 });
     // 交给接口的条件与地址栏同名，去掉页面视图
     expect(ticketQueryOf({ ...search, view: 'unassigned' })).toEqual({
-      status: 'awaiting_reply',
+      status: 'handoff',
       channel: 'amazon',
       store: '8adf47ec-435b-55d3-bd18-f3429dbee2df',
       site: 'US',

@@ -22,7 +22,9 @@ import {
   type FakeGmail,
   type FakeMailInput,
 } from '../src/modules/integration';
+import { transaction, type Actor } from '../src/modules/core';
 import { amazonPollJob, shopifyPollJob, startOrderBackfill } from '../src/modules/order';
+import { applyTransition } from '../src/modules/ticket';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
 
@@ -38,6 +40,16 @@ const store = (key: string) => fixture.stores.find((s) => s.key === key)!;
 const DIRECT = store('amz-direct');
 const AUTO = store('amz-auto');
 const COM = store('shop-com');
+
+const liTing = fixture.members.find((m) => m.name === '李婷')!;
+/** 坐席李婷（示例数据）：手动关闭还没有接口（归第 55 张），直接经迁移表的写入口做 */
+const LI_TING: Actor = {
+  kind: 'member',
+  memberId: liTing.id,
+  name: liTing.name,
+  roles: ['agent'],
+  ip: null,
+};
 
 const RELAY_US = amazonDomains.US.relay;
 const slug = (name: string) => name.toLowerCase().replace(/\W+/g, '.');
@@ -144,7 +156,7 @@ describe('P17 工单指标的口径与对比（演示时刻 09-30 12:00）', () 
         await t.scanTimeLimits();
       }
     };
-    // X、Y：客户来信新建（9 月），14 天无来信关闭
+    // X、Y：客户来信新建（9 月），坐席关闭（第一期这里是 14 天无新来信关闭，这条规则随待办 02 删去，转人工不按时关闭）
     await at('2026-09-01T10:01:00+08:00', () =>
       gmail.deliver(
         amazonLetter('Xena Closed', '2026-09-01T10:00:00+08:00', { text: `Order ${X_ORDER}` }),
@@ -155,7 +167,18 @@ describe('P17 工单指标的口径与对比（演示时刻 09-30 12:00）', () 
         amazonLetter('Yuri Reopen', '2026-09-02T10:00:00+08:00', { text: `Order ${Y_ORDER}` }),
       ),
     );
-    await at('2026-09-16T10:01:00+08:00', () => undefined, true);
+    t.clock.set('2026-09-16T10:01:00+08:00');
+    const opened = await tickets(await t.loginAs('坐席'), {
+      inbound: 'custom',
+      from: '2026-09-01',
+      to: '2026-09-02',
+    });
+    for (const name of ['Xena Closed', 'Yuri Reopen']) {
+      const row = opened.tickets.find((item) => item.customer.name === name)!;
+      await transaction(t.runtime, (tx) =>
+        applyTransition(tx, row.id, 'close', { actor: LI_TING }),
+      );
+    }
     // 上一周期（09-17 至 09-23）：客户来信新建 1 次
     await at('2026-09-20T10:01:00+08:00', () =>
       gmail.deliver(amazonLetter('Prev Buyer', '2026-09-20T10:00:00+08:00')),

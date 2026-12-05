@@ -313,7 +313,8 @@
       "channel": "亚马逊",
       "site": "US",
       "source": "客户",
-      "status": "待回复",
+      "status": "转人工",
+      "handoffReason": "流水线未接入",
       "closeReason": null,
       "lastInboundAt": "2026-09-10T08:15:00+08:00",
       "order": "113-5566112-7788990",
@@ -333,7 +334,8 @@
       "channel": "亚马逊",
       "site": "MX",
       "source": "客户",
-      "status": "待回复",
+      "status": "转人工",
+      "handoffReason": "流水线未接入",
       "closeReason": null,
       "lastInboundAt": "2026-09-10T11:15:00+08:00",
       "order": "302-8811234-9901122",
@@ -353,7 +355,8 @@
       "channel": "Shopify",
       "site": "US",
       "source": "客户",
-      "status": "待回复",
+      "status": "转人工",
+      "handoffReason": "流水线未接入",
       "closeReason": null,
       "lastInboundAt": "2026-09-10T11:48:00+08:00",
       "order": null,
@@ -373,7 +376,8 @@
       "channel": "亚马逊",
       "site": "US",
       "source": "客户",
-      "status": "待回复",
+      "status": "转人工",
+      "handoffReason": "流水线未接入",
       "closeReason": null,
       "lastInboundAt": "2026-09-10T16:00:00+08:00",
       "order": "113-4567890-1234567",
@@ -393,7 +397,8 @@
       "channel": "亚马逊",
       "site": "US",
       "source": "客户",
-      "status": "待回复",
+      "status": "转人工",
+      "handoffReason": "流水线未接入",
       "closeReason": null,
       "lastInboundAt": "2026-09-10T21:30:00+08:00",
       "order": "113-9988776-5544332",
@@ -413,7 +418,8 @@
       "channel": "Shopify",
       "site": "US",
       "source": "客户",
-      "status": "待回复",
+      "status": "转人工",
+      "handoffReason": "流水线未接入",
       "closeReason": null,
       "lastInboundAt": "2026-09-11T09:12:00+08:00",
       "order": "#1063",
@@ -426,26 +432,6 @@
       }
     },
     {
-      "no": "T-20260911-0036",
-      "subject": "9 月电池批次抽检报告",
-      "customer": "FQD 品质部",
-      "storeKey": "shop-com",
-      "channel": "邮件",
-      "site": "US",
-      "source": "生产厂",
-      "status": "待回复",
-      "closeReason": null,
-      "lastInboundAt": "2026-09-11T09:58:00+08:00",
-      "order": null,
-      "from": "qc@fqd-forcome.com",
-      "body": "附件为 9 月电池批次抽检报告，请查收。若有客诉涉及该批次，请回复本邮件告知订单号，我们安排追溯。",
-      "slaDisplay": {
-        "text": "—",
-        "level": "none",
-        "internalTarget": false
-      }
-    },
-    {
       "no": "T-20260911-0035",
       "subject": "Cable does not charge the vacuum",
       "customer": "Ethan Brooks",
@@ -454,6 +440,7 @@
       "site": "US",
       "source": "客户",
       "status": "等客户",
+      "handoffReason": null,
       "closeReason": null,
       "lastInboundAt": "2026-09-11T10:04:00+08:00",
       "order": "114-7788990-2233441",
@@ -461,6 +448,27 @@
       "body": null,
       "slaDisplay": {
         "text": "已回复",
+        "level": "none",
+        "internalTarget": false
+      }
+    },
+    {
+      "no": "T-20260911-0036",
+      "subject": "9 月电池批次抽检报告",
+      "customer": "FQD 品质部",
+      "storeKey": "shop-com",
+      "channel": "邮件",
+      "site": "US",
+      "source": "生产厂",
+      "status": "转人工",
+      "handoffReason": "流水线未接入",
+      "closeReason": null,
+      "lastInboundAt": "2026-09-11T09:58:00+08:00",
+      "order": null,
+      "from": "qc@fqd-forcome.com",
+      "body": "附件为 9 月电池批次抽检报告，请查收。若有客诉涉及该批次，请回复本邮件告知订单号，我们安排追溯。",
+      "slaDisplay": {
+        "text": "—",
         "level": "none",
         "internalTarget": false
       }
@@ -474,6 +482,7 @@
       "site": "US",
       "source": "客户",
       "status": "等客户",
+      "handoffReason": null,
       "closeReason": null,
       "lastInboundAt": "2026-09-11T08:01:00+08:00",
       "order": "111-2233445-5566778",
@@ -494,6 +503,7 @@
       "site": "MX",
       "source": "客户",
       "status": "等客户",
+      "handoffReason": null,
       "closeReason": null,
       "lastInboundAt": "2026-09-11T07:52:00+08:00",
       "order": "305-1122334-4455667",
@@ -514,6 +524,7 @@
       "site": "US",
       "source": "客户",
       "status": "等客户",
+      "handoffReason": null,
       "closeReason": null,
       "lastInboundAt": "2026-09-10T10:05:00+08:00",
       "order": "#1057",
@@ -534,6 +545,7 @@
       "site": "MX",
       "source": "客户",
       "status": "等客户",
+      "handoffReason": null,
       "closeReason": null,
       "lastInboundAt": "2026-09-09T17:20:00+08:00",
       "order": "302-4455667-1122334",
@@ -554,6 +566,7 @@
       "site": "US",
       "source": "客户",
       "status": "等客户",
+      "handoffReason": null,
       "closeReason": null,
       "lastInboundAt": "2026-09-09T14:00:00+08:00",
       "order": null,
@@ -574,6 +587,7 @@
       "site": "CA",
       "source": "客户",
       "status": "已解决",
+      "handoffReason": null,
       "closeReason": null,
       "lastInboundAt": "2026-09-10T09:00:00+08:00",
       "order": "204-5566778-9900112",
@@ -594,6 +608,7 @@
       "site": "MX",
       "source": "客户",
       "status": "已解决",
+      "handoffReason": null,
       "closeReason": null,
       "lastInboundAt": "2026-09-09T08:40:00+08:00",
       "order": null,
@@ -614,6 +629,7 @@
       "site": "US",
       "source": "客户",
       "status": "已关闭",
+      "handoffReason": null,
       "closeReason": "客户未回复",
       "lastInboundAt": "2026-09-02T10:30:00+08:00",
       "order": "#1049",
@@ -1460,7 +1476,7 @@
     ],
     "statusFlow": [
       {
-        "status": "待回复",
+        "status": "转人工",
         "at": "2026-09-04T10:12:00+08:00",
         "actor": "系统",
         "event": "新建"
@@ -1472,7 +1488,7 @@
         "event": "识别到我方回复"
       },
       {
-        "status": "待回复",
+        "status": "转人工",
         "at": "2026-09-05T08:58:00+08:00",
         "actor": "系统",
         "event": "新来信"
@@ -1484,7 +1500,7 @@
         "event": "识别到我方回复"
       },
       {
-        "status": "待回复",
+        "status": "转人工",
         "at": "2026-09-10T09:00:00+08:00",
         "actor": "系统",
         "event": "新来信"
@@ -1516,7 +1532,7 @@
         "note": "不计"
       }
     ],
-    "autoCloseAt": "2026-09-17T09:00:00+08:00",
+    "autoCloseAt": "2026-09-17T09:05:00+08:00",
     "closeReason": "已解决后无来信",
     "orderSyncedAt": "2026-09-10T09:02:00+08:00"
   },

@@ -1,5 +1,6 @@
 import { businessDate } from '@forcome/calendar';
 import {
+  autoClosesAfterIdle,
   isTicketSource,
   slaTargetOf,
   usdOf,
@@ -12,19 +13,18 @@ import {
 } from '@forcome/contracts';
 import { asc, eq } from 'drizzle-orm';
 import { findOrderStore, listMessageSummaries, storeNamesById } from '../channel';
-import { exchangeRateOn, toMilliseconds, type DbExecutor, type StoreScope } from '../core';
+import { exchangeRateOn, type DbExecutor, type StoreScope } from '../core';
 import { findMirroredOrder, type MirroredOrder } from '../order';
 import { transition } from './lifecycle';
 import { pendingSla, toListItem, type TicketRow } from './queries';
 import { noReplyEvent, ticketMessage } from './schema';
 import { listStatusChanges } from './ticket-status';
-import { IDLE_LIMITS } from './time-limits';
 
 /*
  * P05 工单详情（PRD P05「第一阶段」、I18，待办 17；规格 ticket「查询接口」）：工单、消息（正文、首次回复、SLA、无需回复标记）、
  * 全程记录的事件行、状态流转、自动关闭预计与订单卡。一律按查看者的店铺范围读（ADR 0010）。
  * 时刻取业务时刻（ADR 0008「待办 17 落地」修订）：由来信或我方回复引起的状态变更（新建、新来信、重开、识别到回复）取那封邮件的时间，
- * 按时关闭取关闭时存下的到期时刻（关闭时最近一封来信 + 7 / 14 天，待办 33：不在读取时重算），标记与撤销取操作时刻。处理时刻在实时运行时与它们只差几秒，
+ * 按时关闭取关闭时存下的到期时刻（进入等客户或已解决的时刻 + 7 天，待办 02；不在读取时重算），标记与撤销取操作时刻。处理时刻在实时运行时与它们只差几秒，
  * 但 Gmail 中断后补拉、示例回放把几天的邮件压在几秒内处理时对不上邮件时间，状态流转会全挤在处理的那一刻。
  */
 
@@ -205,15 +205,14 @@ export async function ticketDetail(
     // 按时刻先后；同一时刻的保持上面的先后（状态变更在前）
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
-  const limit = IDLE_LIMITS[row.status];
-  const autoClose = limit
-    ? {
-        at: new Date(
-          row.lastInboundAt.getTime() + toMilliseconds({ days: limit.days }),
-        ).toISOString(),
-        reason: transition(row.status, limit.event, 'system').closeReason!,
-      }
-    : null;
+  // 等客户、已解决：7 天自动关闭的预计时刻（进入该状态的时刻 + 7 天，R-TK-05）与关闭原因
+  const autoClose =
+    autoClosesAfterIdle(row.status) && row.statusChangeDueAt
+      ? {
+          at: row.statusChangeDueAt.toISOString(),
+          reason: transition(row.status, 'idle_7_days', 'system').closeReason!,
+        }
+      : null;
 
   const firstInbound = messages.find((m) => m.direction === 'inbound');
   return {

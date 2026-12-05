@@ -22,14 +22,16 @@ import {
 import { ticketsChanged } from './changes';
 import { pendingReply, ticket, ticketMessage } from './schema';
 import { endTimersBefore, hasUnrepliedInbound } from './sla';
-import { applyTransition } from './ticket-status';
+import { transitionIfAllowed } from './ticket-status';
 
 /*
- * 回复识别（规格 ticket「回复识别」，PRD R-SL-08、6.1 第一阶段迁移表，待办 16；处理 channel 的「我方发信已同步」）：
+ * 回复识别（规格 ticket「回复识别」，PRD R-SL-08、6.1 补充说明 6，待办 16；处理 channel 的「我方发信已同步」）：
  * 1. 「已发送」里的一封我方邮件按 In-Reply-To、References（从最近的一封往前）、Gmail 线程（163 企业邮箱没有线程，只按前两种，待办 35）的顺序找它回复的邮件，
  *    归到那封邮件所在的工单；只归到发件邮箱所属店铺的工单（别的店铺邮箱回的不算，工单详情按店铺范围读消息）。
  * 2. 归到工单后：消息照常入工单（全程记录）；带 Auto-Submitted 或自动回复标记的不算回复，到此为止。其余结束它之前该工单内
- *    所有未回复来信的计时（sla.ts）；工单是待回复、且这之后没有未回复来信时按迁移表转等客户。已关闭的工单只记首次回复
+ *    所有未回复来信的计时（sla.ts）。「回复已发出」不当普通迁移（合并期规格 3.6 M-03）：这之后没有未回复来信、且工单当前状态在
+ *    迁移表里有「识别到我方回复」这一行（分诊中、待审草稿、没挂审批单的转人工 → 等客户或等内部）才迁移，否则状态不变、记一条日志；
+ *    回放里按回放的显式行（转人工 · 上线前来信 → 等客户或等内部，replay_reply_detected）。已关闭的工单只记首次回复
  *    （关闭前发出、关闭后才同步进来的回信也算首响），不改状态；关闭时仍未回复的已计未达标（R-SL-07），超时后才回的仍是未达标。
  * 3. 乱序（R-SL-08「回复先于它所回复的来信入库时，等来信归并后再归属」）：In-Reply-To 指向的来信还没入库、或入库了还没归并时，
  *    不退而按 References、线程归属（同一线程里可能有别的工单的邮件），记进 pending_reply 等着；三种都找不到工单时同样等着。
@@ -224,6 +226,7 @@ export async function attributeReply(
       direction: 'outbound',
       receivedAt: reply.receivedAt,
       autoReply: reply.autoReply,
+      attachedAt: tx.now,
       createdAt: tx.now,
     });
     await ticketsChanged(tx);
@@ -233,11 +236,19 @@ export async function attributeReply(
       return;
     }
     await endTimersBefore(tx, ticketId, reply.receivedAt);
-    // 6.1：待回复 · 识别到我方回复，且该回复之后没有未回复来信 → 等客户
-    if (current.status === 'awaiting_reply' && !(await hasUnrepliedInbound(tx, ticketId))) {
-      await applyTransition(tx, current, 'reply_detected', systemActor, { messageId });
-    }
-    logger.info({ messageId, ticket: current.number }, '我方回复已归到工单');
+    // 规格 3.6 M-03：该回复之后没有未回复来信、且当前状态在迁移表里有这一行才迁移，否则状态不变
+    const event = tx.replay ? 'replay_reply_detected' : 'reply_detected';
+    const moved =
+      !(await hasUnrepliedInbound(tx, ticketId)) &&
+      (await transitionIfAllowed(tx, ticketId, event, {
+        actor: systemActor,
+        // 等客户的 7 天从回复发出的时刻起算（业务时刻），不从识别到它的时刻
+        cause: { messageId, at: reply.receivedAt },
+      }));
+    logger.info(
+      { messageId, ticket: current.number, status: moved ? moved.status : current.status },
+      moved ? '我方回复已归到工单' : '我方回复已归到工单，工单状态不变',
+    );
   });
 }
 

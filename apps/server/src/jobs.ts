@@ -8,6 +8,7 @@
 import { getDemoFixture } from '@forcome/fixtures';
 import type { ServerDeps } from './deps';
 import { createAftersalesJobHandlers, onMemberDisabled } from './modules/aftersales';
+import { createPipelineStubHandlers, onInboundReady } from './modules/ai';
 import {
   channelSelfCheckProbe,
   createChannelFeeds,
@@ -63,6 +64,7 @@ import {
   shopifySyncJob,
 } from './modules/order';
 import {
+  applyFixtureMark,
   attributeReplyJob,
   createTicketJobHandlers,
   onInboundReceived,
@@ -80,6 +82,8 @@ export const eventRegistry = createEventRegistry([
   onOutboundSynced,
   // org「成员已停用」→ 售后单进入改派队列（待办 23）
   onMemberDisabled,
+  // ticket「来信已归并到工单」→ 流水线（待办 02 是流水线桩；第 13 张换成真正的流水线）
+  onInboundReady,
 ]);
 
 export const jobDefinitions: readonly AnyJobDefinition[] = [
@@ -110,6 +114,8 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
 ];
 
 export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
+  const fixtureMarks =
+    deps.config.appEnv === 'production' ? [] : fixtureNoReplyMarks(getDemoFixture());
   return [
     // 汇率的两个来源（欧洲央行、Frankfurter）与发工作通知的钉钉都是全局外部客户端，按 CLIENT_MODE_<系统> 给真实现或 Fake
     ...createCoreJobHandlers({
@@ -137,11 +143,10 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
     // 订单同步要的店铺来自 channel 的店铺配置（order 不依赖 channel）
     ...createOrderJobHandlers({ clients: deps.clients, stores: listOrderStores }),
     // 按订单归并：镜像没有时经 order 去平台补拉，用同一组外部客户端；非生产环境的示例回放另按示例数据标记无需回复（待办 17）
-    ...createTicketJobHandlers({
-      appEnv: deps.config.appEnv,
-      clients: deps.clients,
-      fixtureMarks:
-        deps.config.appEnv === 'production' ? [] : fixtureNoReplyMarks(getDemoFixture()),
+    ...createTicketJobHandlers({ appEnv: deps.config.appEnv, clients: deps.clients, fixtureMarks }),
+    // 来信已归并到工单 → 流水线桩（待办 02；第 13 张换成真正的流水线）；分诊中的工单处理完再按示例数据标记无需回复
+    ...createPipelineStubHandlers({
+      afterTriage: (messageId, context) => applyFixtureMark(fixtureMarks, messageId, context),
     }),
   ];
 }

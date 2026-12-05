@@ -1,5 +1,5 @@
 import { addDays, businessDate } from '@forcome/calendar';
-import { ticketListSchema, ticketReportSchema, type TicketReport } from '@forcome/contracts';
+import { ticketReportSchema, type TicketReport } from '@forcome/contracts';
 import { getDemoFixture } from '@forcome/fixtures';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -8,7 +8,8 @@ import { expect, test, type Page } from '@playwright/test';
  * 客服主管看到三个指标与每日工单量（数与接口一致）、点柱下钻到 P04（条数与柱一致）；管理员不可下钻；无数据、加载与加载失败。
  * AC-P1-14 用专门的验收夹具：开发接口让 worker 在验收日（示例的 09-10）投 73 封客户来信（亚马逊 52、Shopify 与邮件 21），
  * 示例数据回放平移到了当下，验收日那天没有别的工单。开发测试环境长期运行：重复投递按 Gmail 消息 ID 去重，用例可以重复执行；
- * 验收日的来信早于 14 天，时限扫描（每分钟）会把这 73 张关闭——用例最后等它们关闭，免得排在 P04 默认排序的前面影响后面的用例。
+ * 这 73 张由流水线桩转人工（待办 02），转人工不按时关闭（第一期的 14 天规则已删），一直开着；验收日早于 P04 默认的「近 30 天」，
+ * 不进默认列表，不影响后面的用例。
  */
 
 const ACCEPTANCE = getDemoFixture().reportAcceptance;
@@ -142,20 +143,6 @@ test('AC-P1-14：验收日「每日工单量」的柱为 73，点柱进入 P04�
     if (p < 4) await pager.getByRole('button', { name: '下一页' }).click();
   }
   expect(rows).toBe(73);
-
-  // 验收日的工单早于 14 天，等时限扫描把它们关闭（P04 默认排序把已超时的待回复排在最前，影响后面的用例）
-  const today = businessDate(new Date());
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get(
-          `/api/tickets?drill=triggered&drillFrom=${date}&inbound=custom&from=${date}&to=${today}&status=closed`,
-        );
-        return ticketListSchema.parse(await res.json()).total;
-      },
-      { timeout: 120_000 },
-    )
-    .toBe(73);
 });
 
 test('AC-P1-10：管理员没有工单页权限——没有「查看明细」，卡头写不可下钻，柱与指标不可点', async ({

@@ -1,5 +1,5 @@
-import type { TicketEvent, TicketStatus } from '@forcome/contracts';
-import { and, eq, gt, gte, inArray, isNotNull, lte, min, or } from 'drizzle-orm';
+import { autoClosesAfterIdle, ticketAutoCloseStatuses } from '@forcome/contracts';
+import { and, eq, gt, gte, inArray, isNotNull, lte, min } from 'drizzle-orm';
 import { listMergeableInboundIds, mailSyncedThrough } from '../channel';
 import {
   defineScan,
@@ -22,8 +22,9 @@ import { applyTransition } from './ticket-status';
 /*
  * 每分钟的时限扫描（规格 ticket「时限扫描」，ADR 0008：时限靠每分钟扫描与表里的时间列，不挂延迟任务；PRD 6.1、R-SL-07，待办 16）：
  * 1. 应回复来信过了 SLA 截止仍未回复：未到期 → 未达标；
- * 2. 按时关闭：待回复 14 天无新来信 → 已关闭（未识别到回复）；等客户、已解决 7 天无来信 → 已关闭（客户未回复 / 已解决后无来信）。
- *    都从工单内最近一封来信（不论来源）的到达时间起算，满 7 × 24、14 × 24 小时即关；关闭时仍未回复的应回复来信计未达标。
+ * 2. 按时关闭（R-TK-05，待办 02）：等客户、已解决 7 天无来信 → 已关闭（客户未回复 / 已解决后无来信）。从进入该状态的时刻起算
+ *    （工单的 status_change_due_at = 进入时刻 + 7 天，由 ticket-status.ts 随迁移维护；第一期从最近来信起算、另有待回复 14 天规则，都已去掉），
+ *    满 7 × 24 小时即关；期间来信会把工单转回分诊中、到期时刻随之清空。关闭时仍未回复的应回复来信计未达标。
  *    前提是到期前的来信都已看到（待办 33，ADR 0008 修订）：店铺的进线邮箱都已同步到到期时刻（回放按回放时钟，不看）、
  *    店铺在最近来信与到期之间到达的来信都已归并；没看到就本轮不关，等之后的扫描——否则同步滞后、归并排队时会先关再按 30 天内重开。
  *    关闭时把到期时刻记进状态变更（P05 状态流转这一步的业务时刻）；
@@ -34,33 +35,6 @@ import { applyTransition } from './ticket-status';
 
 // 每分钟的扫描（规格 1.4）：同时最多一个排队、一个在跑；失败了下一分钟照常再扫
 export const ticketTimeLimitsJob = defineScan('ticket.time_limits', '* * * * *');
-
-type IdleEvent = Extract<TicketEvent, 'idle_7_days' | 'idle_14_days'>;
-
-/**
- * 6.1 的按时关闭：哪个状态多少天无来信、按哪个事件关闭（关闭原因由迁移表给出）。扫描的候选条件与锁住后的重判都按这张表
- */
-export const IDLE_LIMITS: Readonly<
-  Partial<Record<TicketStatus, { readonly days: number; readonly event: IdleEvent }>>
-> = {
-  // 待回复 14 天无新来信 → 已关闭（未识别到回复）
-  awaiting_reply: { days: 14, event: 'idle_14_days' },
-  // 等客户 7 天无来信 → 已关闭（客户未回复）；已解决 7 天无来信 → 已关闭（已解决后无来信）
-  awaiting_customer: { days: 7, event: 'idle_7_days' },
-  resolved: { days: 7, event: 'idle_7_days' },
-};
-
-/** 按时关闭：迁移事件与到期时刻（最近来信 + 7 / 14 天）；还没到（或已关闭）为 null */
-export function idleCloseOf(
-  status: TicketStatus,
-  lastInboundAt: Date,
-  now: Date,
-): { readonly event: IdleEvent; readonly dueAt: Date } | null {
-  const limit = IDLE_LIMITS[status];
-  if (!limit) return null;
-  const dueAt = new Date(lastInboundAt.getTime() + toMilliseconds({ days: limit.days }));
-  return now.getTime() >= dueAt.getTime() ? { event: limit.event, dueAt } : null;
-}
 
 type TicketRow = typeof ticket.$inferSelect;
 
@@ -105,7 +79,10 @@ async function mailSeenBefore(
 type IdleOutcome =
   { readonly kind: 'closed' } | { readonly kind: 'held'; readonly dueAt: Date } | null;
 
-/** 锁住一张工单，到了时限、到期前的来信也都看到了，就按迁移表关闭（同时把仍未回复的应回复来信计未达标） */
+/**
+ * 锁住一张工单，到了时限、到期前的来信也都看到了，就按迁移表关闭（同时把仍未回复的应回复来信计未达标）。
+ * 关闭原因由迁移表按当时的状态给出（等客户 → 客户未回复，已解决 → 已解决后无来信）
+ */
 async function closeIfIdle(
   tx: Tx,
   appEnv: AppEnv,
@@ -118,12 +95,12 @@ async function closeIfIdle(
     .where(and(eq(ticket.id, ticketId), storeScopeCondition(SYSTEM_STORE_SCOPE, ticket.storeId)))
     .for('update');
   if (!current) return null;
-  const close = idleCloseOf(current.status, current.lastInboundAt, now);
-  if (!close) return null;
-  if (!(await mailSeenBefore(tx, appEnv, current, close.dueAt))) {
-    return { kind: 'held', dueAt: close.dueAt };
+  const dueAt = current.statusChangeDueAt;
+  if (!autoClosesAfterIdle(current.status) || !dueAt || dueAt.getTime() > now.getTime()) {
+    return null;
   }
-  await applyTransition(tx, current, close.event, systemActor, { dueAt: close.dueAt });
+  if (!(await mailSeenBefore(tx, appEnv, current, dueAt))) return { kind: 'held', dueAt };
+  await applyTransition(tx, current.id, 'idle_7_days', { actor: systemActor });
   await missUnrepliedOnClose(tx, ticketId);
   return { kind: 'closed' };
 }
@@ -157,17 +134,8 @@ export async function scanTimeLimits(
     .where(
       and(
         storeScopeCondition(SYSTEM_STORE_SCOPE, ticket.storeId),
-        or(
-          ...Object.entries(IDLE_LIMITS).map(([status, limit]) =>
-            and(
-              eq(ticket.status, status as TicketStatus),
-              lte(
-                ticket.lastInboundAt,
-                new Date(now.getTime() - toMilliseconds({ days: limit.days })),
-              ),
-            ),
-          ),
-        ),
+        inArray(ticket.status, [...ticketAutoCloseStatuses]),
+        lte(ticket.statusChangeDueAt, now),
       ),
     );
   let closed = 0;
@@ -207,7 +175,7 @@ export async function scanTimeLimits(
  * 当前时间（一封邮件改了状态，让早就到点的时限生效，调用方放在这封之后的下一分钟）。回放不逐分钟扫 90 天，而是按它把扫描放在
  * 实时 worker 会扫到的那一分钟，结果与逐分钟扫描相同：
  * - 应回复来信：截止之后（markOverdue 是「截止早于当前时间」，所以是截止 + 1 毫秒）；
- * - 按时关闭：各状态最近来信 + 7 / 14 天（IDLE_LIMITS，「满」即关）；
+ * - 按时关闭：等客户、已解决的到期时刻（进入时刻 + 7 天，「满」即关）；
  * - 等来信的我方回复：开始等 + 24 小时。
  * 给了 after 只看它之后的：扫描过、仍到点却没改动的（单线程回放里不会出现）由调用方据此跳过，免得反复扫同一刻。
  */
@@ -223,20 +191,17 @@ export async function nextTimeLimitAt(db: DbExecutor, after: Date | null): Promi
       ),
     );
   if (sla?.at) candidates.push(new Date(sla.at.getTime() + 1));
-  for (const [status, limit] of Object.entries(IDLE_LIMITS)) {
-    const ms = toMilliseconds({ days: limit.days });
-    const [idle] = await db
-      .select({ at: min(ticket.lastInboundAt) })
-      .from(ticket)
-      .where(
-        and(
-          storeScopeCondition(SYSTEM_STORE_SCOPE, ticket.storeId),
-          eq(ticket.status, status as TicketStatus),
-          after ? gt(ticket.lastInboundAt, new Date(after.getTime() - ms)) : undefined,
-        ),
-      );
-    if (idle?.at) candidates.push(new Date(idle.at.getTime() + ms));
-  }
+  const [idle] = await db
+    .select({ at: min(ticket.statusChangeDueAt) })
+    .from(ticket)
+    .where(
+      and(
+        storeScopeCondition(SYSTEM_STORE_SCOPE, ticket.storeId),
+        inArray(ticket.status, [...ticketAutoCloseStatuses]),
+        after ? gt(ticket.statusChangeDueAt, after) : isNotNull(ticket.statusChangeDueAt),
+      ),
+    );
+  if (idle?.at) candidates.push(idle.at);
   const waitMs = toMilliseconds({ hours: REPLY_WAIT_HOURS });
   const [waiting] = await db
     .select({ at: min(pendingReply.waitingSince) })

@@ -267,7 +267,8 @@ describe('163 企业邮箱收信（Fake IMAP）', () => {
         channel: 'amazon',
         site: 'US',
         source: 'customer',
-        status: 'awaiting_reply',
+        // 新来信进分诊中，流水线桩随即转人工 · 流水线未接入（待办 02）
+        status: 'handoff',
         lastInboundAt: iso(at),
       });
       const { rows } = await t.runtime.db.execute<{
@@ -279,13 +280,14 @@ describe('163 企业邮箱收信（Fake IMAP）', () => {
       expect(rows[0]!.thread_id).toBeNull();
     });
 
-    it('「已发送」里的回复（In-Reply-To 指向来信）每 5 分钟检查时收到，识别为首次回复，工单转等客户，首次回复时间 = 回信的 INTERNALDATE（AC-P1-24）', async () => {
+    it('AC-TK-25（原 AC-P1-24）：转人工的工单，「已发送」里的回复（In-Reply-To 指向来信）每 5 分钟检查时收到，识别为首次回复，工单转等客户，首次回复时间 = 回信的 INTERNALDATE', async () => {
       t.clock.advance({ minutes: 2 });
       const repliedAt = new Date(t.clock.now().getTime() - 60_000);
       imap.send(reply('Ava Chen', repliedAt));
       // 「已发送」不另开 IDLE：只跑任务收不到
       await t.runJobs();
       expect(await stored(t, 'Re: Question about my order')).toEqual([]);
+      expect((await detailOf(agent, 'Ava Chen')).ticket.status).toBe('handoff');
       await poll();
       const [sent] = await stored(t, 'Re: Question about my order');
       expect(sent).toMatchObject({ direction: 'outbound', storeId: AUTO.id });
@@ -458,11 +460,13 @@ describe('163 企业邮箱收信（Fake IMAP）', () => {
       imap.deliver(letter('Hal Moore', start));
       await t.runJobs();
       t.clock.advance({ minutes: 10 });
-      imap.send(reply('Hal Moore', t.clock.now()));
+      const repliedAt = t.clock.now();
+      imap.send(reply('Hal Moore', repliedAt));
       await poll();
       const replied = await detailOf(agent, 'Hal Moore');
       expect(replied.ticket.status).toBe('awaiting_customer');
-      const due = new Date(start.getTime() + 7 * DAY);
+      // 7 天从转等客户（回复的 INTERNALDATE）起算（R-TK-05，待办 02）
+      const due = new Date(repliedAt.getTime() + 7 * DAY);
 
       // 到期之后，邮箱一直登录不上：同步不到到期时刻，扫描不关
       imap.rejectLogin(ADDRESS, 'unreachable');

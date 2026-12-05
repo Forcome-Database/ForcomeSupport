@@ -295,6 +295,27 @@
       "when": 1796482737308,
       "tag": "0041_periodic_run",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796484976122,
+      "tag": "0042_ticket_states_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796484977122,
+      "tag": "0043_ticket_states_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796484978122,
+      "tag": "0044_ticket_states_constraints",
+      "breakpoints": true
     }
   ]
 }
