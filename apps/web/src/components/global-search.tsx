@@ -154,35 +154,34 @@ function SearchPanel({
           result?.groups.map((group, groupIndex) => (
             <Fragment key={group.kind}>
               {groupIndex > 0 && <div aria-hidden className="my-1 h-px bg-border-soft" />}
-              <CommandPrimitive.Group
-                aria-label={searchGroupLabels[group.kind]}
-                heading={
-                  <div className="flex items-center justify-between px-2 pt-1 pb-0.5">
-                    <span className="text-11 font-semibold whitespace-nowrap text-subtle-foreground">
-                      {SEARCH_COPY.groupHead(searchGroupLabels[group.kind], group.total)}
-                    </span>
-                    <Button
-                      variant="text-link"
-                      size="text"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => onGo(viewAllTarget(group, result.q, result.today))}
-                    >
-                      {SEARCH_COPY.viewAll}
-                    </Button>
-                  </div>
-                }
-              >
-                {group.hits.map((_, index) => (
-                  <CommandPrimitive.Item
-                    key={index}
-                    value={`${group.kind}:${index}`}
-                    onSelect={() => onGo(hitTarget(group, group.hits[index]!, result.today))}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 outline-none data-[selected=true]:bg-muted"
+              {/* 组头不用 cmdk 的 heading（它整段 aria-hidden，「查看全部」读屏够不到），自己放在组前面 */}
+              <div role="group" aria-label={searchGroupLabels[group.kind]}>
+                <div className="flex items-center justify-between px-2 pt-1 pb-0.5">
+                  <span className="text-11 font-semibold whitespace-nowrap text-subtle-foreground">
+                    {SEARCH_COPY.groupHead(searchGroupLabels[group.kind], group.total)}
+                  </span>
+                  <Button
+                    variant="text-link"
+                    size="text"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => onGo(viewAllTarget(group, result.q, result.today))}
                   >
-                    <HitRow group={group} index={index} q={result.q} />
-                  </CommandPrimitive.Item>
-                ))}
-              </CommandPrimitive.Group>
+                    {SEARCH_COPY.viewAll}
+                  </Button>
+                </div>
+                <CommandPrimitive.Group>
+                  {group.hits.map((_, index) => (
+                    <CommandPrimitive.Item
+                      key={index}
+                      value={`${group.kind}:${index}`}
+                      onSelect={() => onGo(hitTarget(group, group.hits[index]!, result.today))}
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 outline-none data-[selected=true]:bg-muted"
+                    >
+                      <HitRow group={group} index={index} q={result.q} />
+                    </CommandPrimitive.Item>
+                  ))}
+                </CommandPrimitive.Group>
+              </div>
             </Fragment>
           ))
         )}

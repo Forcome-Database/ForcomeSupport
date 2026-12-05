@@ -1,24 +1,17 @@
-import { loginFailureDescriptions, type CurrentMember } from '@forcome/contracts';
+import type { CurrentMember } from '@forcome/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { ChevronLeft, Loader2 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { AuthCard } from '@/components/auth-card';
-import { LoginDenied } from '@/components/login-denied';
-import { Button } from '@/components/ui/button';
-import { api, LoginDeniedError, LoginFailedError } from '@/lib/api';
-import { dismissAllToasts, showError } from '@/lib/notify';
+import { api, LoginDeniedError } from '@/lib/api';
+import { dismissAllToasts } from '@/lib/notify';
 import { resetCacheForMember } from '@/lib/session';
-import { BACK_TO_LOGIN, LOGIN_ACTION, SIGNING_IN } from './login-copy';
+import { LoginDeniedCard, showLoginFailed, SigningInCard } from './login-states';
 
 /*
  * 扫码登录的回调页（/login/dingtalk，钉钉开放平台「重定向 URL」，待办 05）：钉钉在手机上确认后把浏览器带到这里，
- * 地址带授权码 authCode 与这次登录的 state。拿它们换会话：成功进入默认首页（PRD 4.1）；被拒换成 G12 的说明；
- * 失败（授权码已失效、state 对不上、连不上钉钉）回到二维码，并照 G5 弹失败浮层。
+ * 地址带授权码 authCode 与这次登录的 state。拿它们换会话：成功进入默认首页（PRD 4.1；登录前点了钉钉卡片「打开」的回到它）；
+ * 被拒换成 G12 的说明；失败（授权码已失效、state 对不上、连不上钉钉）回到二维码，并照 G5 弹失败浮层。
  */
-
-/** 扫码登录失败的浮层，同一时间只留一条 */
-const LOGIN_ERROR_TOAST = 'dingtalk-login';
 
 /** 地址里的授权码与 state：原样取字符串（钉钉的授权码可能全是数字，不经路由的查询串解析） */
 function callbackParams(): { authCode: string; state: string } | null {
@@ -40,15 +33,7 @@ export function LoginCallbackPage() {
     },
     onError: async (error) => {
       if (error instanceof LoginDeniedError) return;
-      showError({
-        id: LOGIN_ERROR_TOAST,
-        action: LOGIN_ACTION,
-        error,
-        description:
-          error instanceof LoginFailedError
-            ? loginFailureDescriptions[error.reason]
-            : loginFailureDescriptions.dingtalk_unavailable,
-      });
+      showLoginFailed(error);
       await navigate({ to: '/login', search: {}, replace: true });
     },
   });
@@ -63,31 +48,13 @@ export function LoginCallbackPage() {
     else void navigate({ to: '/login', search: {}, replace: true });
   }, [login, navigate]);
 
-  const denied = login.error instanceof LoginDeniedError ? login.error : null;
-  if (denied) {
+  if (login.error instanceof LoginDeniedError) {
     return (
-      <AuthCard wide>
-        <LoginDenied
-          reason={denied.reason}
-          message={denied.message}
-          action={
-            // 三种被拒都是「返回登录页」（原型 G12）
-            <Button variant="outline" onClick={() => void navigate({ to: '/login', search: {} })}>
-              <ChevronLeft />
-              {BACK_TO_LOGIN}
-            </Button>
-          }
-        />
-      </AuthCard>
+      <LoginDeniedCard
+        denied={login.error}
+        onBack={() => void navigate({ to: '/login', search: {} })}
+      />
     );
   }
-
-  return (
-    <AuthCard>
-      <div role="status" className="flex items-center gap-2 py-6 text-13 text-muted-foreground">
-        <Loader2 className="size-4 animate-spin" />
-        {SIGNING_IN}
-      </div>
-    </AuthCard>
-  );
+  return <SigningInCard />;
 }

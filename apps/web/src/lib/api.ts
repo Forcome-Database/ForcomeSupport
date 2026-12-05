@@ -15,6 +15,7 @@ import {
   connectionTestResultSchema,
   currentMemberSchema,
   devMembersResponseSchema,
+  dingtalkInAppParamsSchema,
   dingtalkLoginStartSchema,
   exchangeRatesOnSchema,
   EXPORT_ROWS_HEADER,
@@ -55,6 +56,8 @@ import {
   type ConnectionTestResult,
   type CurrentMember,
   type DevMember,
+  type DingtalkInAppLoginRequest,
+  type DingtalkInAppParams,
   type DingtalkLoginRequest,
   type DingtalkLoginStart,
   type ExchangeRatesOn,
@@ -265,6 +268,14 @@ export const api = {
   /** 扫码确认后用授权码换会话；被拒抛 LoginDeniedError（G12），失败抛 LoginFailedError */
   dingtalkLogin: (request: DingtalkLoginRequest): Promise<CurrentMember> =>
     call('/api/auth/dingtalk/login', currentMemberSchema, jsonBody('POST', request)),
+
+  /** 钉钉内免登要的参数（G11）：没配 CorpId 时 inApp 为 null，照常扫码登录 */
+  dingtalkInAppParams: (): Promise<DingtalkInAppParams> =>
+    call('/api/auth/dingtalk-inapp', dingtalkInAppParamsSchema),
+
+  /** 钉钉内免登码换会话；被拒抛 LoginDeniedError（G12），失败抛 LoginFailedError（同扫码登录） */
+  dingtalkInAppLogin: (request: DingtalkInAppLoginRequest): Promise<CurrentMember> =>
+    call('/api/auth/dingtalk-inapp', currentMemberSchema, jsonBody('POST', request)),
 
   logout: async (): Promise<void> => {
     await send('/api/logout', { method: 'POST' });

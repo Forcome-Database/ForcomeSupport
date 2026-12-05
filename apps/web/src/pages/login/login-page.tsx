@@ -1,21 +1,26 @@
-import { LOGIN_QR_EXPIRES_SECONDS } from '@forcome/contracts';
-import { useQuery } from '@tanstack/react-query';
+import { loginFailureMessages, LOGIN_QR_EXPIRES_SECONDS } from '@forcome/contracts';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Clock, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { AuthCard, AuthHeading, AuthNote } from '@/components/auth-card';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
-import { api } from '@/lib/api';
-import { dismissToast, showError } from '@/lib/notify';
+import { api, LoginDeniedError, LoginFailedError } from '@/lib/api';
+import { isInDingtalk, requestInAppAuthCode } from '@/lib/dingtalk-inapp';
+import { dismissAllToasts, dismissToast, showError } from '@/lib/notify';
+import { resetCacheForMember } from '@/lib/session';
 import { LOGIN, QR_ACTION, SESSION_EXPIRED } from './login-copy';
 import { LoginQr } from './login-qr';
+import { LoginDeniedCard, showLoginFailed, SigningInCard } from './login-states';
 
 /*
  * 钉钉扫码登录页（G11）与会话过期（G12「已退出登录」），待办 05。地址 /login；7 天未操作过期后带 ?expired=true 进来，
  * 先显示「已退出登录」，点「重新扫码登录」换成二维码。扫码确认后钉钉把浏览器带到 /login/dingtalk（login-callback.tsx）。
- * 在钉钉内打开时免登随第二期。
+ * 在钉钉内打开时免登（G11，合并期规格 3.3）：不出二维码，卡片里写「正在登录…」，取免登码换内网会话后进入默认首页
+ * （登录前点了钉钉卡片「打开」的回到它）；没配 CorpId 时照常扫码，取不到免登码或换会话失败回到二维码并照 G11 ④ 弹失败浮层，
+ * 被拒同扫码登录显示 G12。
  */
 
 /** 地址栏：expired 为会话 7 天未操作过期后进来 */
@@ -44,7 +49,67 @@ export function LoginPage({ expired }: { expired: boolean }) {
       </AuthCard>
     );
   }
-  return <ScanLogin />;
+  return <DingtalkLogin />;
+}
+
+/** 在钉钉里打开的先免登，不行（没配 CorpId、免登失败、被拒后返回登录页）再扫码；在别的浏览器里直接扫码 */
+function DingtalkLogin() {
+  const [scan, setScan] = useState(() => !isInDingtalk());
+  const toScan = useCallback(() => setScan(true), []);
+  return scan ? <ScanLogin /> : <InAppLogin onFallback={toScan} />;
+}
+
+/** 取免登码失败（钉钉报错、JSAPI 加载不出来、客户端不支持）当作连不上钉钉 */
+function dingtalkUnavailable(): LoginFailedError {
+  return new LoginFailedError(
+    502,
+    'dingtalk_unavailable',
+    loginFailureMessages.dingtalk_unavailable,
+  );
+}
+
+/** 钉钉内免登：取免登参数 → dd.requestAuthCode 取免登码 → 换内网会话（GET / POST /api/auth/dingtalk-inapp） */
+function InAppLogin({ onFallback }: { onFallback: () => void }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const login = useMutation({
+    mutationFn: async () => {
+      const { inApp } = await api.dingtalkInAppParams();
+      // 没配 CorpId（先决条件 8 到位前）：照常扫码
+      if (!inApp) return null;
+      const code = await requestInAppAuthCode(inApp).catch(() => {
+        throw dingtalkUnavailable();
+      });
+      return api.dingtalkInAppLogin({ code });
+    },
+    onSuccess: async (member) => {
+      if (!member) {
+        onFallback();
+        return;
+      }
+      dismissAllToasts();
+      resetCacheForMember(queryClient, member);
+      await navigate({ to: '/', replace: true });
+    },
+    onError: (error) => {
+      if (error instanceof LoginDeniedError) return;
+      showLoginFailed(error);
+      onFallback();
+    },
+  });
+
+  // 免登码只能用一次：开发环境的 StrictMode 会把副作用跑两遍，只取一次
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    login.mutate();
+  }, [login]);
+
+  if (login.error instanceof LoginDeniedError) {
+    return <LoginDeniedCard denied={login.error} onBack={onFallback} />;
+  }
+  return <SigningInCard />;
 }
 
 /**

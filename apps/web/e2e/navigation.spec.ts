@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /*
- * 外壳（第一期待办 04）：按角色的导航与默认首页（PRD 4.1 导航表，7 个入口；合并期待办 01）、收件箱 / 审批 / 知识库的开发占位页、
+ * 外壳（第一期待办 04）：按角色的导航与默认首页（PRD 4.1 导航表，7 个入口；合并期待办 01；顶栏店铺范围、全局搜索、角标与设置落点
+ * 见 topbar.spec.ts，合并期待办 05）、收件箱 / 审批 / 知识库的开发占位页、
  * 无权限页面 G2（AC-ST-03）、密度切换并保存在服务端（AC-ST-04、G9）与保存失败的浮层（G5）、退出登录、
  * 只有生产厂对接人角色的成员登录被拒（G12 第四种「请在钉钉手机端打开」）。
  * 开发测试环境长期运行、数据会累积：改了密度的用例最后改回舒适，开头也不假定当前是哪一档。
@@ -38,8 +39,9 @@ test('各角色登录后进入自己的默认首页（PRD 4.1），导航只有�
     await expect(navLinks(page)).toHaveText(nav);
     // 当前页面对应的入口标为当前项
     await expect(navLinks(page).and(page.locator('[aria-current="page"]'))).toHaveCount(1);
-    // 顶栏还没有全局搜索（不在本片）
-    await expect(page.getByRole('banner').getByRole('searchbox')).toHaveCount(0);
+    // 顶栏的店铺范围与全局搜索（合并期待办 05，细节见 topbar.spec.ts）
+    await expect(page.getByTestId('store-scope')).toHaveText('店铺：全部店铺');
+    await expect(page.getByPlaceholder('搜索工单、订单号、客户邮箱')).toBeVisible();
     await logout(page);
   }
 });

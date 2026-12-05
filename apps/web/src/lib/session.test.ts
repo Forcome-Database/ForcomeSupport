@@ -61,6 +61,12 @@ describe('没登录时去哪里（G11、G12）', () => {
     expect(signedOutTarget(false, true)).toEqual({ to: '/login', search: { expired: true } });
   });
 
+  it('在钉钉里打开的去登录页免登（G11），开了开发登录也一样', () => {
+    expect(signedOutTarget(true, false, true)).toEqual({ to: '/login', search: {} });
+    expect(signedOutTarget(true, true, true)).toEqual({ to: '/login', search: { expired: true } });
+    expect(signedOutTarget(false, false, true)).toEqual({ to: '/login', search: {} });
+  });
+
   it('只有 7 天未操作（session_expired）才记为过期，取走一次后清掉', async () => {
     takeSessionExpired();
     const client = createQueryClient();

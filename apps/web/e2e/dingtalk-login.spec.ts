@@ -1,6 +1,7 @@
 import {
   apiErrorSchema,
   devDingtalkScanResponseSchema,
+  dingtalkInAppParamsSchema,
   dingtalkLoginStartSchema,
   loginDeniedSchema,
   loginFailedSchema,
@@ -304,5 +305,134 @@ test.describe('真实钉钉的扫码登录框（DTFrameLogin，接口桩）', ()
     );
     await expect(page.getByText('登录失败：登录已过期', { exact: true })).toBeVisible();
     await expect(page).toHaveURL((url) => url.pathname === '/login');
+  });
+});
+
+test.describe('钉钉内免登（G11，合并期待办 05）', () => {
+  // 钉钉桌面端的内置浏览器（工作通知卡片的「打开」在桌面端工作台里打开；主应用只支持桌面）
+  test.use({
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 dingtalk-win/1.0.0 nw(0.14.7) DingTalk(7.6.0) Mojo/1.0.0 Native AppType(release) Channel/201200',
+  });
+
+  type AuthCodeOptions = {
+    corpId: string;
+    clientId: string;
+    success: (result: { code: string }) => void;
+    fail: (error: unknown) => void;
+  };
+
+  /**
+   * 替身钉钉 JSAPI（e2e 不连外网）：dd.requestAuthCode 向 Fake 钉钉要一个一次有效的码（开发工具 /api/dev/dingtalk/scan，Fake 发的码
+   * 免登也认），记下页面交给它的 corpId 与 clientId。code 直接给出时原样交回（失效的码）；userId 为 null 时模拟钉钉报错
+   */
+  async function stubJsapi(page: Page, who: { userId: string } | { code: string } | null) {
+    await page.addInitScript((given) => {
+      const calls: { corpId: string; clientId: string }[] = [];
+      const target = window as unknown as {
+        dd: { requestAuthCode: (options: AuthCodeOptions) => void };
+        ddCalls: typeof calls;
+      };
+      target.ddCalls = calls;
+      target.dd = {
+        requestAuthCode: (options) => {
+          calls.push({ corpId: options.corpId, clientId: options.clientId });
+          if (!given) {
+            options.fail({ errorCode: '3', errorMessage: '模拟钉钉报错' });
+            return;
+          }
+          if ('code' in given) {
+            options.success({ code: given.code });
+            return;
+          }
+          void fetch('/api/dev/dingtalk/scan', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ userId: given.userId }),
+          })
+            .then((res) => res.json() as Promise<{ authCode: string }>)
+            .then((body) => options.success({ code: body.authCode }), options.fail);
+        },
+      };
+    }, who);
+  }
+
+  /** 记下有没有去取二维码（免登时不出二维码） */
+  function watchQr(page: Page): { started: number } {
+    const seen = { started: 0 };
+    page.on('request', (request) => {
+      if (request.url().includes('/api/auth/dingtalk/start')) seen.started += 1;
+    });
+    return seen;
+  }
+
+  test('在钉钉里打开：不出二维码，免登后进入默认首页（开了开发登录也不去开发登录页）', async ({
+    page,
+  }) => {
+    await stubJsapi(page, { userId: 'liting' });
+    const qr = watchQr(page);
+    await page.goto('/');
+    await expect(page).toHaveURL((url) => url.pathname === '/inbox');
+    await expect(page.getByRole('banner').getByText('李婷', { exact: true })).toBeVisible();
+    expect(qr.started).toBe(0);
+    // 交给钉钉的是服务端给的免登参数（Fake 钉钉的示意值）；登录后在页面里跳转，替身记着的就是免登那一次
+    const calls = await page.evaluate(() => (window as unknown as { ddCalls: unknown[] }).ddCalls);
+    expect(calls).toEqual([{ corpId: 'dingfakecorp', clientId: 'dingfakeclient' }]);
+  });
+
+  test('取不到免登码（钉钉报错）：回到二维码并弹「登录失败：暂时连不上钉钉」（G11 ④）', async ({
+    page,
+  }) => {
+    await stubJsapi(page, null);
+    await page.goto('/login');
+    await expect(page.getByText('登录失败：暂时连不上钉钉', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('请稍后重新扫码；仍不行请联系管理员。', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('img', { name: '钉钉登录二维码' })).toBeVisible();
+    // 不给重试，下一步是重新扫码
+    await expect(page.getByRole('button', { name: '立即重试' })).toHaveCount(0);
+  });
+
+  test('免登码失效：回到二维码并弹「登录失败：扫码结果已失效」（G11 ④）', async ({ page }) => {
+    await stubJsapi(page, { code: 'not-a-real-code' });
+    await page.goto('/login');
+    await expect(page.getByText('登录失败：扫码结果已失效', { exact: true })).toBeVisible();
+    await expect(page.getByText('请重新扫码。', { exact: true })).toBeVisible();
+    await expect(page.getByRole('img', { name: '钉钉登录二维码' })).toBeVisible();
+  });
+
+  test('没配 CorpId：照常扫码，不弹浮层', async ({ page }) => {
+    await stubJsapi(page, { userId: 'liting' });
+    await page.route('**/api/auth/dingtalk-inapp', (route) =>
+      route.fulfill({ status: 200, json: dingtalkInAppParamsSchema.parse({ inApp: null }) }),
+    );
+    await page.goto('/login');
+    await expect(page.getByRole('img', { name: '钉钉登录二维码' })).toBeVisible();
+    await expect(page.getByText(/登录失败/)).toHaveCount(0);
+  });
+
+  test('被拒（未分配角色）：显示 G12，「返回登录页」出二维码', async ({ page }) => {
+    await stubJsapi(page, { userId: 'factory-head-fqd' });
+    await page.goto('/login');
+    await expect(card(page).getByText('还没有分配角色', { exact: true })).toBeVisible();
+    await card(page).getByRole('button', { name: '返回登录页' }).click();
+    await expect(page.getByRole('img', { name: '钉钉登录二维码' })).toBeVisible();
+  });
+
+  test('点钉钉卡片的「打开」（只有一条）：免登后进入该对象', async ({ page }) => {
+    await stubJsapi(page, { userId: 'zhoumin' });
+    await page.goto('/open?type=unassigned_mail&objectType=message&objectId=e2e-open');
+    await expect(page).toHaveURL(
+      (url) => url.pathname === '/tickets' && url.searchParams.get('view') === 'unassigned',
+    );
+    await expect(page.getByRole('banner').getByText('周敏', { exact: true })).toBeVisible();
+  });
+
+  test('点几条合成的一条的「打开」：免登后进默认首页并展开铃铛面板（G10 ⑩）', async ({ page }) => {
+    await stubJsapi(page, { userId: 'zhoumin' });
+    await page.goto('/open?panel=notifications');
+    await expect(page).toHaveURL((url) => url.pathname === '/inbox');
+    await expect(page.getByRole('dialog', { name: '通知' })).toBeVisible();
   });
 });
