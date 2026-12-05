@@ -3,7 +3,7 @@
 Status: needs-triage
 Type: spec
 
-依据：PRD v2.53（正文 1–16 节；第三轮的用户可见处理见 D-43；17 节「第一期开发记录」只作第一期代码的对照）；原型 `design/*.dc.html` 与 `docs/agents/prototype.md` 的页面、状态对照；`CONTEXT.md`；ADR 0001–0015 及各批修订（本规格新定的技术口径写成各 ADR 的「2026-12-04 第四批」修订）；探路票 01–21 的 Answer，其中技术口径见票 10、11、16–21，票 15 Answer 的「给 /to-spec 的输入清单」与 `.scratch/phase2-wayfinding/assets/三方核对-发现清单.md`；第一期规格 `.scratch/phase1-reporting/spec.md`、第一期代码（`apps/`、`packages/`）、集成验证 `.scratch/phase1-reporting/phase1-integration-20261014.md` 与第一期待办 29（真实环境验收矩阵）、32（外部资质与先决条件）。
+依据：PRD v2.54（正文 1–16 节；第三轮、第四轮的用户可见处理见 D-43、D-44；17 节「第一期开发记录」只作第一期代码的对照）；原型 `design/*.dc.html` 与 `docs/agents/prototype.md` 的页面、状态对照；`CONTEXT.md`；ADR 0001–0015 及各批修订（本规格新定的技术口径写成各 ADR 的「2026-12-04 第四批」修订）；探路票 01–21 的 Answer，其中技术口径见票 10、11、16–21，票 15 Answer 的「给 /to-spec 的输入清单」与 `.scratch/phase2-wayfinding/assets/三方核对-发现清单.md`；第一期规格 `.scratch/phase1-reporting/spec.md`、第一期代码（`apps/`、`packages/`）、集成验证 `.scratch/phase1-reporting/phase1-integration-20261014.md` 与第一期待办 29（真实环境验收矩阵）、32（外部资质与先决条件）。
 
 取代：`.scratch/phase2-delivery/spec.md`（二期实现契约）与 `.scratch/phase3-ai-reply/spec.md`（三期概要）。两份旧规格只作追溯，仍成立的条目已逐条搬进本文，实现时不再引用它们。
 
@@ -138,7 +138,7 @@ report：只读各模块的表（runReportQuery）
   - P08「确认并提交报备」、系统发起的报备与寄件审批单，也放在 `approval`（它调 `aftersales` 改环节）；
   - 草稿上的用例全部放在 `ai`，由 `ai` 编排（M-02）：起草、换一版、让 AI 起草、坐席发送（`ai.sendReply` 调 `ticket.sendReply`，带不带草稿都走它）、提交审批（`ai.submitDraft` 调 `approval.submit`）、一步确认与撤销（`ai.confirmOneStep`、`ai.undoOneStep` 调 `approval`）、拒绝、截下、在待审草稿上转人工、改意图。草稿的状态只由 `ai` 在这些用例的同一事务里改；下层产生的最终处置（批准、驳回、撤回、取消、执行、发出、发送失败）经事件回到 `ai`，`ai` 据此写草稿的采纳结果（3.8「草稿的处置」表）。
 - 上层模块里的跨模块用例只做编排：按顺序调用各模块导出的函数，业务规则（校验、状态迁移、金额与时限的计算、挑选口径）留在各自模块的函数里；这些函数接受外层事务（参数带 `tx`，自己不开事务），上层只负责开事务、按顺序调用、汇总结果。例：`approval.submit` 建路径 B 售后单时调 `aftersales.createPathB(tx, …)`，售后单的字段校验与初始环节由 `aftersales` 定；`ai.pick_samples` 调 `approval.pickOneStepSamples(tx, …)`，一步确认单的挑法由 `approval` 定。
-- 售后几片（第 17–22 片）落地时，如果编排之外的售后规则确实进了 `approval`（例如报备金额的判断、售后环节怎么推进写在了 `approval` 里），改用端口注入：`aftersales` 在自己的 `index.ts` 定义端口，组装根注入实现（`MemberHandover` 的写法），届时回写 ADR 0005。
+- 售后几片（第 20–30 片）落地时，如果编排之外的售后规则确实进了 `approval`（例如报备金额的判断、售后环节怎么推进写在了 `approval` 里），改用端口注入：`aftersales` 在自己的 `index.ts` 定义端口，组装根注入实现（`MemberHandover` 的写法），届时回写 ADR 0005。
 - 下层要知道上层状态时，由上层调下层接口维护反规范化标记，下层不反查。例：`ticket.ticket` 上的 `open_approval_id`、`has_open_aftersales`、`aftersales_reply_stage`，由 `approval`、`aftersales` 调 `ticket` 的接口写入（6.1 补充说明 1、5 的判断要用）。
 - 边界检查在 `packages/config/eslint-boundaries.js` 加上这条方向规则（第 4 片），违反即 lint 失败。
 
@@ -150,7 +150,7 @@ report：只读各模块的表（runReportQuery）
   - 外部动作每个审批项一个 `idempotency_key` = 审批项 id + 人工重试序号（S-18）：自动重试（R-AP-05 的 1、5、15 分钟）复用同一个；发起人「重试」或人工核对后选「确认未生效，重试」时，先确认上一次没有生效（对账查不到，或人工核对），再把序号加 1、换新键。只用固定键的话，Fake 与 Shopify 的幂等语义会一直返回第一次的失败；
   - 后台扫描抢占用条件更新（`UPDATE … WHERE status = … RETURNING`），抢到才执行。
 - 并发修改用乐观锁：审批单、草稿、售后单、工单带 `version` 列，写操作带客户端看到的 `version`，不一致返回 409 并带当前状态（界面照 AM7、I24 一类状态板提示「已被他人处理」）。
-- **加锁顺序**（C-02）：一个事务里要锁几个对象时，一律按「工单 → 售后单 → 审批单 → 草稿」的顺序 `SELECT … FOR UPDATE`，同类多行按 id 升序。动作分级的格不在这条链上：一步确认读格用 `FOR SHARE`，降回与暂停用 `FOR UPDATE`（5.2）。
+- **加锁顺序**（C-02）：一个事务里要锁几个对象时，一律按「工单 → 售后单 → 审批单 → 草稿」的顺序 `SELECT … FOR UPDATE`，同类多行按 id 升序。配置行——动作分级的格、发送配置（`ai.send_config`、按店铺降回、R-SD-07 开关）——不在这条链上：降回、熔断与暂停对它 `FOR UPDATE`；一步确认的「确认」对格 `FOR SHARE`（5.2，S-17；确认事务先锁工单再锁格，降回事务不锁工单，不成环）；流水线提交段与到点核对（自动发送到点、一步确认到点）读格与发送配置都不加锁（第四轮，N-C2、N-M1）——它们已先锁了工单或审批单，再对配置加锁会与「先锁配置、再改审批单与排队」的降回成环；谁先抢到审批单或排队行谁算数，到点核对兜住提交时没看到的变更（4.7、5.2、5.3）。
 - **事件扇出**（M-01，回写 ADR 0008）：
   - 第一期「事件 = 一个 pg-boss 任务」（`tx.enqueue` 只 `send` 到一个队列，`jobs.test.ts` 断言一个任务名一个处理者），一个事件只有一个订阅者收得到；本期多处一个事件多个订阅方，改为扇出。
   - 订阅关系写在代码里：组装根（`jobs.ts`）声明「事件 → 订阅队列」注册表，每个订阅方一个自己的队列，名为「订阅模块.on_事件」（例 `approval.on_inbound_appended`），各有自己的处理者、重试与死信。
@@ -158,6 +158,9 @@ report：只读各模块的表（runReportQuery）
   - 不用 pg-boss 自带的 `publish / subscribe`（独立审阅 C-05 建议的）：它把订阅存在库里的 `subscription` 表，订阅关系随代码发版才对得上、库里不留旧订阅；注册表在代码里，能用类型与测试保证「规格写了订阅的事件都有处理者」。
   - `jobs.test.ts` 的断言改为：每个队列（含订阅队列）恰有一个处理者、队列名不重复；另加一条：测试里列一张「事件 → 订阅模块」清单（照本规格各模块的「事件」一项），与注册表逐项比对。第一期的单订阅事件（`channel.inbound_received` → `ticket` 等）照搬成只有一个订阅的写法。
   - 不新设 `org.member_deactivated`：成员停用沿用第一期已有的 `org.member_disabled`，订阅方加 `ai`（3.3）。
+- **订阅处理者不假设事件先后**（第四轮，N-S2）：每个订阅方一个队列、各自重试，同一对象的几个事件到达某个订阅方的先后没有保证（前一个失败重试时，后一个可能先处理完）。处理者按对象当前状态与事件内容幂等合并，不拿「状态仍是上一步」当更新条件去推断先后；例：草稿的采纳结果与草稿状态分两列、各自条件写（3.8）。测试加「两个事件逆序到达」。
+- **事件只用来加速，扫描才是保证**（第四轮，协调者定；回写 ADR 0008 第四批）：每个非终态——含「分诊中」「执行中」「发送中」「排队」「等连接恢复」这类中间状态——都必须有一个周期扫描能把它推进或交给人，不能只靠事件或原任务的重试。事件丢了、订阅队列进了死信、原任务重试用尽或进程崩溃，对象都不能停在半路；事件与任务照常用，它们让对象推进得快，扫描保证推进得了。逐个状态由谁推进、兜底扫描是哪一个、等多久算超时、超时后交给谁，见 1.8；新加非终态时同表补一行，没有兜底的行不能合入。
+- **抢占与排执行任务同一事务**（第四轮，N-S9）：扫描用条件更新抢到对象后，排执行任务（`tx.enqueue`）与这次条件更新在同一事务里提交，不会出现「抢到了、任务没排上」；执行任务自己死掉，由 1.8 对应行的扫描按「超过时限且没有活的任务」重排。
 - **队列策略**（S-10）：pg-boss 12 只在 `short`、`singleton`、`stately`、`exclusive`、`key_strict_fifo` 几种策略下对 `singletonKey` 建唯一索引，`standard` 要同时带 `singletonSeconds` 才去重；即使 `stately` 也允许「一条待执行 + 一条执行中」并存，执行完后再发同键任务照样会建。所以「同一对象只处理一次」一律靠数据库唯一约束与条件更新保证（如 `ai.pipeline_run` 对「来信 + 触发原因」唯一、外部动作靠意图记录），`singletonKey` 只作减负。本规格写了 `singletonKey` 的任务同时写定策略：单张对象的执行（`approval.execute`、`channel.send_outbound`）与流水线（按工单，4.1 ⓪）用 `singleton`（同一键同时只有一条在跑，后来的排队）；扫描与周期任务用 `stately`（1.4）。
 - **外部写动作先记意图再调用**（M-05，回写 ADR 0009）：
   - 调统一动作（`runAction`）与发信之前，先在独立事务里提交一条意图记录（`integration.action_attempt`，3.2：对象、动作、幂等键、请求摘要，状态 `submitting`），调用返回后在另一个事务里回写结果与外部回执。进程在两者之间崩溃或事务回滚，留下的就是 `submitting` 而没有结果的意图记录。
@@ -171,7 +174,7 @@ PRD 里有两类「5 秒撤销」：
 | 做法 | 适用 | 服务端 |
 |---|---|---|
 | 不留痕迹：客户端在 5 秒窗口结束后才发请求 | 提交审批（6.3「撤销后审批单作废，不留任何痕迹」）、驳回、指定店铺（第一期 `ASSIGN_UNDO_SECONDS`）、恢复成工单、确认推荐、缺口无需处理、手机驳回（AM4） | 只收到最终请求，不需要撤销接口；按 `(操作, request_id)` 幂等（1.2），同一个 `request_id` 重发返回第一次的结果 |
-| 留痕迹：服务端立即生效，撤销是追加一条补偿迁移 | 标记无需回复、标记解决、设为已完成（第一期已实现的写法）、关闭工单、撤回审批单（PRD P15 操作表：直接执行，撤销后审批单恢复待审批、时限不重置，A8；第二轮审阅改） | 撤销请求在「生效时刻 + 5 秒 + 5 秒宽限」内有效，超时返回 409。对外的后续（通知、给其他模块的事件）在撤销时限过后才发：排一个延后到时限的任务，到时状态仍未被撤销才发 |
+| 留痕迹：服务端立即生效，撤销是追加一条补偿迁移 | 标记无需回复、标记解决、设为已完成（第一期已实现的写法）、关闭工单、撤回审批单（PRD P15 操作表：直接执行，撤销后审批单恢复待审批、时限不重置，A8；第二轮审阅改） | 服务端立即改状态、写状态变更记录与审计（界面即时生效），对象记生效时刻、`settled_at` 留空。撤销在生效后 10 秒内（5 秒窗口 + 5 秒宽限）都接受：补偿迁移的条件更新带 `settled_at IS NULL`，影响 0 行返回 409。对外的后续（通知、给其他模块的事件）不在迁移的事务里发：各模块已有的每分钟 `time_limits` 扫描取「生效已过 10 秒、`settled_at` 为空」的，条件更新置 `settled_at`，在同一事务里 `tx.publish` 事件、排通知；撤销了的整组不发。对外后续因此晚 10 秒到 1 分多钟，可以接受（第四轮，N-S8，协调者定；旧稿给每张单排延后任务，任务死了没人兜底，已删） |
 
 不留痕迹这一类，客户端照下面做（第一轮审阅改，2026-12-04；窗口内点「撤销」才算撤销，其余情形一律按提交处理）：
 
@@ -182,6 +185,7 @@ PRD 里有两类「5 秒撤销」：
 - **改造第一期**：第一期「指定店铺」已有应用级队列与失败重试，缺 `pagehide` 立即发出、`request_id` 与残留补交，在第 3 片改成上面的行为（接口 `assignStore` 补 `request_id`）。
 
 - 一步确认的 5 分钟待执行不属于这两类：服务端立即建单（状态 `pending_execution`），撤销是状态迁移（见 5.3）。
+- 留痕迹的 settle 各归各模块的 `time_limits`（1.4）：`ticket` 管标记无需回复、标记解决、关闭工单（`ticket.no_reply_marked`、`ticket.status_changed`）；`approval` 管撤回审批单（`approval.withdrawn` 与通知）；`aftersales` 管设为已完成（`aftersales.completed`）。这几种迁移的 `ticket.status_changed` 在 settle 时发，是 1.2「同一事务写发件箱事件」的例外。
 - 新的撤销按钮先判断属于哪一类，再照对应做法实现；PRD 写明「不留任何痕迹」的只能用第一类。
 
 **1.4 扫描任务**（落实 ADR 0008 第三批修订：名字、并发与批量上限）
@@ -189,28 +193,32 @@ PRD 里有两类「5 秒撤销」：
 | 任务名 | 周期 | 做什么 | 每轮上限 |
 |---|---|---|---|
 | `approval.due_executions` | 每分钟 | 取 `status = 'pending_execution' AND execute_at <= $now` 的审批单，逐条执行 5.3 的抢占 | 200 |
-| `ai.auto_send_due` | 每分钟 | 取 `status = 'queued' AND send_at <= $now` 的自动发送排队，逐条执行 4.7 的抢占 | 200 |
-| `ai.triage_watchdog` | 每 5 分钟 | 分诊中满 15 分钟、手上没有未结束的流水线也没有排队中的自动发送的工单：补排一次（`stuck_retrigger`），再卡住转人工 `ai_unprocessed`（4.0 兜底，第三轮加） | 200 |
-| `approval.time_limits` | 每分钟 | 审批剩 1 小时提醒、超时标记（R-AP-03）；人工操作清单截止提醒（6.4）；处理锁 10 分钟无操作释放 | 500 |
-| `ticket.time_limits` | 每分钟 | 沿用第一期；加 7 天自动关闭（R-TK-05）、SLA 剩 2 小时与超时、等外部每满 3 个工作日提醒（R-SL-09）、R-SL-05 兜底起草的触发（发事件给 `ai`）、编辑锁 5 分钟无操作释放 | 500 |
-| `aftersales.time_limits` | 每分钟 | 比例协商 3 + 2 个工作日、待升级 3 个工作日、补发 4 个工作小时、等客户反馈 7 天（6.5、6.6） | 500 |
+| `ai.auto_send_due` | 每分钟 | 取 `status = 'queued' AND send_at <= $now` 的自动发送排队，逐条执行 4.7 的到点核对与抢占；另取「发送中」超过 10 分钟的，按发信记录的状态补写处置（1.8） | 200 |
+| `ai.triage_watchdog` | 每 5 分钟 | 分诊中的兜底（4.0、1.8）：① 分诊中满 15 分钟、没有活的流水线（运行记录处于运行中超过 15 分钟且没有活的任务，按已死算）也没有排队中的自动发送 → 补排一次（`stuck_retrigger`），再卡住转人工 `ai_unprocessed`；② 分诊中、SLA 剩余不足 2 小时、这封来信还没有草稿也没有排队中的自动发送 → 直接转人工 `ai_unprocessed`（6.1 那一行由扫描保证）；③ 模型可用时，标「AI 未处理」、满足 6.1 恢复补跑三个条件、还没补跑过的排进补跑队列（恢复事件只加速） | 200 |
+| `ai.draft_reconcile` | 每 5 分钟 | 草稿的兜底（3.8、1.8）：界面一档生成中超过 2 分钟的作废；待审草稿所属来信已不是最后一封未回复的客户来信、工单已关闭或合并或标记解决、同一来信已有一版发出 → 已失效；已提交审批而审批单已结束、草稿没跟上的照 3.8 表补写 | 500 |
+| `ai.gate_runs` | 每 5 分钟 | 暂停中的意图与格（4.4）：当前配置哈希下没有进行中、已通过、也没有今天已没过的一轮门 → 排一轮（暂停时立即排的那一轮丢了也由它补）；进行中那一轮的运行任务死了 → 从下一条样例续跑；一轮超过 3 小时没跑完 → 按没过处理 | — |
+| `approval.time_limits` | 每分钟 | 审批剩 1 小时提醒、超时标记（R-AP-03）；人工操作清单截止提醒（6.4）；处理锁 10 分钟无操作释放；撤回的 settle（1.3）；执行中的兜底（1.8）：重排死掉的执行、E-01 排队的项在连接恢复后按提交顺序继续、异步回执已出而审批项没回写的补写、绑定回复按发信记录对账 | 500 |
+| `ticket.time_limits` | 每分钟 | 沿用第一期；加 7 天自动关闭（R-TK-05）、SLA 剩 2 小时与超时、等外部每满 3 个工作日提醒（R-SL-09）、R-SL-05 兜底起草的触发（发事件给 `ai`）、编辑锁 5 分钟无操作释放；留痕迹操作的 settle（标记无需回复、标记解决、关闭，1.3）；发信记录已是失败、结果不明或「未发出 · 客户又来信」而工单上还没有对应标记与通知的补齐（1.8） | 500 |
+| `channel.outbound_watchdog` | 每分钟 | 发信记录的兜底（1.8）：「排队」过了下次尝试时刻 1 分钟、或「发送中」超过 10 分钟，且没有活的 `channel.send_outbound` 任务 → 重排（任务看到 `submitting` 的意图记录先查「已发送」）；`accepted` 超过 5 分钟没补写 APPEND 的补写（6.2）；邮箱已恢复、恢复后第一轮收信同步已完成而待发队列还有信 → 排 `channel.flush_outbox` | 200 |
+| `integration.connection_probe` | 每分钟 | 处于连接异常的「平台 × 店铺」（积加、SP-API、Shopify Admin、17TRACK、NewAPI）各做一次只读探测，成功即记恢复、发 `integration.connection_changed`（N-M3）；`pending` 超过上限仍无回执的意图记录（Feeds 12 小时、积加 24 小时）转结果不明（1.8） | 200 |
+| `aftersales.time_limits` | 每分钟 | 比例协商 3 + 2 个工作日、待升级 3 个工作日、补发 4 个工作小时、等客户反馈 7 天（6.5、6.6）；设为已完成的 settle（1.3） | 500 |
 | `factory.time_limits` | 每分钟 | 工厂任务截止、自动催办、卡住（E-07） | 500 |
 | `ai.breaker_hourly` | 每小时第 5 分 | 自动发送按意图熔断（R-SD-03）与动作分级熔断（R-AP-09 ②）共用；动作分级的格另在撤销与抽检标注时顺带算（5.2，C-01），这一轮只作兜底 | — |
 | `ai.pick_samples` | 每天 09:30 | 挑前一天自动发送的抽检样本（R-SD-03）；再调 `approval.pickOneStepSamples` 挑前一天一步确认单的事后抽检（R-AP-09 ⑥，挑法在 `approval`）；两者都挑完后发一条「今日待抽检：自动发送 N 封 · 一步确认 M 单」，哪一半为 0 不写哪一半，都为 0 不发（业务取舍第 2 条） | — |
 | `ai.release_check` | 每天 06:30 | 计算各意图放开条件、各格升档条件，满足时通知（R-SD-02、R-AP-09 ①） | — |
-| `ai.nightly_regression` | 每天 01:00 | 重跑暂停中意图与格的回归（4.5） | — |
+| `ai.nightly_regression` | 每天 01:00 | 给暂停中、上一轮门没过的意图与格各排一轮完整的门（4.4） | — |
 | `ai.knowledge_weekly` | 每周一 09:30（K13） | 知识缺口聚类与自动起草（≤ 10 条）、本周修改建议（R-KB-04、R-KB-05） | — |
 | `knowledge.expiry_reminders` | 每天 08:00 | 有效期到期前 7 天提醒负责人，过期的不再参与检索（R-KB-02） | — |
 | `aftersales.month_end_batches` | `30 0 1 * *` | 生成上月结算批次，单例键「生产厂 + 月份」（6.7） | — |
 | `integration.purge_call_records` | 每天 03:30 | 删 90 天前的外部调用记录、30 天前的模型调用正文（1.6） | 分批 5,000 |
 
 - 队列策略一律 `stately`，时区 `Asia/Shanghai`。重试分两类（S-02；旧稿「全部不重试」与第一期不符：汇率同步、Gmail 续订都重试 3 次）：
-  - 每分钟的扫描不重试，下一分钟再扫；
+  - 每分钟与每 5 分钟的扫描不重试，下一轮再扫；
   - 每小时及更低频的（`ai.breaker_hourly`、`ai.pick_samples`、`ai.release_check`、`ai.nightly_regression`、`ai.knowledge_weekly`、`knowledge.expiry_reminders`、`aftersales.month_end_batches`、`integration.purge_call_records`）重试 3 次、间隔 30 分钟，失败一次不必等下个周期（月末批次不会丢一个月）。
-- 周期任务按「业务日期」幂等：cron 任务的载荷是 `{}`，单例键挂不上，由处理者算出业务日期（抽检取「前一天」、批次取「上月」、周任务取那一周的周一），以「任务名 + 业务日期」为唯一键写一行运行记录（`core.periodic_run`），已有就直接返回；批次另有「生产厂 + 月份」唯一约束。
+- 周期任务按「业务日期」幂等：cron 任务的载荷是 `{}`，单例键挂不上，由处理者算出业务日期（抽检取「前一天」、批次取「上月」、周任务取那一周的周一），以「任务名 + 业务日期」为唯一键写一行运行记录（`core.periodic_run`）。运行记录带状态（第四轮，N-S10）：开始时写 `running`，做完置 `done`，出错置 `failed`；只有 `done` 才直接返回，`failed` 与超过该任务时限的 `running`（时限写在各任务定义里，例回归 3 小时、抽检 30 分钟、知识周任务 2 小时、月末批次 1 小时）照常重跑。旧稿「已有就直接返回」在先写后做时，失败后的重试直接返回，那一期照样丢。长任务不放进一个事务，按自己的子项幂等续跑：回归按样例、清理按批、抽检按「意图 + 日期」、知识周任务按簇；批次另有「生产厂 + 月份」唯一约束。
 - SQL 里的时间一律用参数 `tx.now`（上表写作 `$now`），不用数据库的 `now()`，否则测试的手动时钟控制不了（1.5）。
 - 抢占后的实际执行（动作、发信）另排单张对象的执行任务（`singleton` 策略，`singletonKey` 为对象 id，1.2），失败按各自的重试规则。
-- 到时最多晚约 1 分钟；界面倒计时到 0 后写「执行中」，扫描执行完再刷新（6.3）。
+- 到点后最多晚约 1 分钟开始（每分钟一轮）。系统替人做的还要核对邮箱已同步到参照时刻（3.5）：水位没到时主动触发一次增量同步，通常几秒内完成，同步完成事件或下一轮扫描即执行；邮箱同步不上时最多顺延 15 分钟，到了上限交给人（5.3）。旧稿只写「最多晚约 1 分钟」，没算邮箱同步（第四轮，N-M2）。界面倒计时到 0 后写「执行中」，执行完再刷新（6.3）。
 
 **1.5 时钟与工作日历**
 
@@ -233,6 +241,54 @@ PRD 里有两类「5 秒撤销」：
 **1.7 写操作守卫**
 
 沿用 ADR 0013 修订（2026-10-24）：非生产环境的写动作按运行配置的白名单（店铺，可细到订单）放行，发信按 `mailRecipientGuard`；守卫放在离网络最近的一层（各适配器真实现发请求前），不在业务代码里判断。本次新增的写动作（积加补单、Feeds、Shopify 写动作、SMTP 与 Gmail 发信）一律接入。
+
+
+**1.8 每个非终态由谁推进**（第四轮，协调者定；N-M2–N-M5、N-S1、N-S8–N-S10、N-S12；1.2「事件只用来加速，扫描才是保证」）
+
+按对象停在哪个状态排；5.3「核对不过与顺延的去向」按哪一处核对排，两张表互相对得上：去向表每一行的「之后谁接着处理」都落在本表某一行。
+
+- 「活的任务」= pg-boss 里推进它的任务（队列名 + `singletonKey` = 对象 id）处于 `created`、`retry`、`active` 之一，由 `core.hasLiveJob(queue, key)` 读 pg-boss 的任务表判断，各扫描共用。
+- 「在人手上」= 已进某人的队列或待办并通知了他，此后由 PRD 已有的提醒（SLA、审批时限、清单时限）兜底，系统不替人做决定。
+- 「本轮补」标出第四轮新补的兜底；「片」是负责这一行的切片（实施切片）。
+- 测试约定（Testing）：每一行一条测试，把正常推进掐掉——事件不发，或处理者抛错直到重试用尽——断言兜底扫描把对象推进了或交给了人。
+
+| 对象 · 状态 | 正常由什么推进 | 兜底扫描 | 多久算超时 | 超时后交给谁 · 通知谁 | 片 |
+|---|---|---|---|---|---|
+| 工单 · 分诊中（流水线未出结果） | `ticket.inbound_ready` → `ai.pipeline` 跑到提交段（4.0） | `ai.triage_watchdog`（5 分钟） | 满 15 分钟没有活的流水线、也没有排队中的自动发送；运行记录处于运行中超过 15 分钟（软上限 3 倍）且没有活的任务，按已死算（本轮补，N-M4） | 补排一次（`stuck_retrigger`），写工单日志、告警运维；再满 15 分钟 → 转人工 `ai_unprocessed`，进负责人或团队队列，照常 SLA 提醒 | 10 |
+| 工单 · 分诊中（SLA 将到） | 同上 | `ai.triage_watchdog` | SLA 剩余不足 2 小时，这封来信还没有草稿、也没有排队中的自动发送（本轮补：原来只在流水线自己的重试里判） | 转人工 `ai_unprocessed`（6.1） | 12 |
+| 工单 · 分诊中（自动发送排队中） | `ai.auto_send_due` 到点核对与抢占（4.7）；截下、取消由请求与事件即时改 | 同一扫描；取消事件丢了，由到点核对与 `OutboundGate` 接住 | `send_at` 后 15 分钟邮箱仍未同步 | 截下转待审草稿（`intercepted`），负责人或团队队列 | 37 |
+| 工单 · 待审草稿、转人工（在人手上） | 坐席 | `ticket.time_limits` 的 SLA 剩 2 小时与超时提醒；`ai` 兜底起草进展回复（R-SL-05） | SLA 剩 2 小时、超时 | 负责人，没有负责人时客服主管（11.4） | 43 |
+| 工单 · 转人工 · AI 未处理 | 模型恢复事件 → `ai.recovery_rerun` | `ai.triage_watchdog` ③（本轮补，N-S12） | 模型可用、满足 6.1 三个条件、这封来信还没补跑过 | 排进补跑队列；不满足的原样留在转人工，「AI 未处理」保留 | 12 |
+| 工单 · 等客户、已解决 | 客户来信、人工操作 | `ticket.time_limits` | 进入该状态起 7 天（R-TK-05） | 已关闭 | 2 |
+| 工单 · 等外部 | 客户来信、人工操作 | `ticket.time_limits` | 每满 3 个工作日（R-SL-09） | 提醒负责人；不自动关闭（6.1 补充说明 5） | 9 |
+| 工单 · 等内部、待审批 | 售后单、审批单推进 | 见售后单、审批单各行 | — | — | 18–30 |
+| 留痕迹操作 · 已生效未 settle（标记无需回复、标记解决、关闭工单、撤回审批单、设为已完成） | — | 各模块 `time_limits`（本轮补，N-S8） | 生效后 10 秒 | 置 `settled_at`，发对外事件与通知（1.3） | 3（机制）；9、18、23、41 |
+| 流水线运行记录 · `running`、`waiting_model` | `ai.pipeline`、`ai.pipeline_backfill` 的任务与模型重试（1、5、15 分钟） | `ai.triage_watchdog` | 运行中超过 15 分钟且没有活的任务（本轮补） | 置 `degraded`，工单按第一行处理 | 10 |
+| 草稿 · 生成中（界面一档：换一版、让 AI 起草） | 流式请求 | `ai.draft_reconcile`（本轮补） | 2 分钟 | 作废，同点「停止」 | 16 |
+| 草稿 · 待审 | 坐席处置；客户又来信、标记无需回复等事件使其失效 | `ai.draft_reconcile`（本轮补，N-S1） | 来信已不是最后一封未回复的；工单已关闭、合并、标记解决；同一来信已有一版发出 | 已失效、不进分母（3.8） | 16 |
+| 草稿 · 已提交审批 | 审批单的事件回到 `ai`（3.8） | `ai.draft_reconcile`（本轮补） | 审批单已结束而草稿没跟上 | 照 3.8 表补写 | 18 |
+| 自动发送 · 发送中 | `channel.outbound_*` 事件回到 `ai` | `ai.auto_send_due`（本轮补，N-S9） | 10 分钟 | 按发信记录的状态补写；发信记录仍在排队或发送中的不动，由下面两行推进 | 37 |
+| 发信记录 · 排队（含等重试、等邮箱同步） | `channel.send_outbound`（重试 1、5、15 分钟；顺延 1 分钟） | `channel.outbound_watchdog`（本轮补，N-S9） | 过了下次尝试时刻 1 分钟仍没有活的任务 → 重排；系统替人发的等邮箱同步满 15 分钟 → `held_unsynced`；E-04 重试用尽 → `failed` | 自动发送转待审草稿；绑定回复暂停待确认、通知发起人；手动发送通知发送人（I5 ③） | 8 |
+| 发信记录 · 发送中 | `channel.send_outbound` | `channel.outbound_watchdog`（本轮补） | 10 分钟且没有活的任务 | 重排；任务看到 `submitting` 先查「已发送」，查不到记 `unknown`，交人确认（I5 ④） | 8 |
+| 发信记录 · 待发队列（E-02） | 邮箱恢复 → `channel.flush_outbox` | `channel.outbound_watchdog`（本轮补） | 邮箱已恢复、恢复后第一轮收信同步已完成仍有待发 | 排 `flush_outbox`；不设上限（E-02 有横幅与通知） | 8 |
+| 发信记录 · 失败、结果不明、未发出（`failed`、`unknown`、`held_*`） | 事件回到上层：`ticket` 标记并通知，`ai` 写处置，`approval` 暂停 | `ticket.time_limits`、`ai.auto_send_due`、`approval.time_limits` 按发信记录对账（本轮补） | 发信记录已是这几种、上层没跟上 | 补标记与通知：发送人（自动发送的为工单负责人，没有负责人时客服主管）；之后在人手上 | 8、9 |
+| 意图记录 · `submitting` | 调用它的任务回写 | 审批单「执行中」、发信记录「发送中」两行的扫描重排执行任务，执行任务先对账（1.2，本轮补） | 10 分钟 | 查到按结果；查不到：退款与建出库单转「核对后确认」，发信记 `unknown`，其余自动重试 | 7、19 |
+| 意图记录 · `pending`（异步回执） | `integration.feeds_poll`、`integration.jijia_poll`（5 分钟）→ `integration.action_settled` | `approval.time_limits` 补写已出结果而审批项没回写的；`integration.connection_probe` 管超上限的（本轮补） | Feeds 12 小时、积加 24 小时仍无回执（PRD 写 Feeds 最长约 8 小时；积加待答复，见「待确认与风险」） | 按结果不明处理（5.1），通知发起人 | 17、19 |
+| 意图记录 · `accepted`（SMTP 已接受、未补写 APPEND） | 发信任务接着 APPEND | `channel.outbound_watchdog`（本轮补，N-S11） | 5 分钟 | 补写 APPEND、记已发送 | 8 |
+| 审批单 · 待审批 | 审批人 | `approval.time_limits`：剩 1 小时提醒（含备用审批人）、超时标记（R-AP-03） | 时限取创建时 P23 的值 | 在人手上，不替人决定 | 18 |
+| 审批单 · 待执行（一步确认） | `approval.due_executions` 到点（5.2）；撤销、降回、客户又来信即时改 | 同一扫描；客户又来信的事件丢了，由到点核对「确认后有没有新来信」接住（本轮补） | `execute_at` 后 15 分钟邮箱仍未同步 | 转主管审批，通知确认人 | 39 |
+| 审批单 · 执行中 | `approval.execute`、`approval.retry_item`、`integration.action_settled` | `approval.time_limits`（本轮补，N-S9） | 没有活的执行任务、没有等异步回执或等连接恢复的项、最近一次活动超过 10 分钟 | 重排 `approval.execute`，执行任务先对账；用尽 → 执行失败，通知发起人 | 19 |
+| 审批项 · 等连接恢复（`queued_outage`） | 连接恢复事件（只加速） | `approval.time_limits` 每分钟问 `integration.connectionStatus`（本轮补，N-M3） | 不设上限（E-01） | 恢复即按审批单提交顺序重排执行 | 19 |
+| 审批单 · 已执行、绑定回复未发出（含暂停待确认） | `channel.outbound_*` 事件；发起人「照常发送」「放弃并改写」 | `approval.time_limits` 按绑定回复的发信记录对账（本轮补） | 发信记录已有结果而审批单没跟上 | 补写；发送失败用尽、客户又来信、邮箱未同步 → 暂停待确认，通知发起人（N-M5）；之后在人手上，工单 SLA 照常提醒 | 19 |
+| 审批单 · 执行失败 | 发起人「重试」或「转人工操作清单」 | 工单 SLA 提醒 | — | 在人手上（已通知发起人），工单标「执行失败」 | 19 |
+| 人工操作清单 · 待操作、差异待确认 | 执行人回填；原审批人确认 | `approval.time_limits` 到时提醒（6.4） | 4 个工作小时；查件 1 个工作日 | 在人手上；差异待确认计入原审批人角标 | 17、19 |
+| 售后单 · 各环节（待确认、等积加回执、等生产厂、等客户反馈、协商、结算） | 人与事件（6.5–6.8） | `aftersales.time_limits`、`factory.time_limits`（PRD 已有的时限：补发 4 个工作小时、等客户反馈 7 天、协商 3 + 2 个工作日、待升级 3 个工作日、工厂任务截止与催办、卡住） | 各自时限 | 照 6.5–6.8 提醒、升级，通知售后负责人或生产厂对接人 | 20–30 |
+| 售后单 · 回复客户环节 | `aftersales.tracking_returned` 等 → `ai` 起草；工单在同一事务里转分诊中 | 工单「分诊中」第一行 | 同第一行 | 同第一行 | 24 |
+| 意图或格 · 暂停中（等门） | 暂停时立即排一轮门（4.4） | `ai.gate_runs`（本轮补，N-S6）；`ai.nightly_regression`（每晚） | 一轮超过 3 小时没跑完按没过 | 通过即恢复原档位并通知客服主管；没过保持暂停，P19 写 n / 5 与原因，每晚再跑一轮 | 33 |
+| 周期任务运行记录 · `running` | 任务本身 | 低频任务的重试（3 次、间隔 30 分钟）与下一个周期 | 超过该任务的时限（本轮补，N-S10） | 按 `failed` 重跑，子项幂等续跑 | 3 |
+| 外部连接 · 连接异常 | 下一次调用成功 | `integration.connection_probe`（每分钟只读探测，本轮补，N-M3） | — | 恢复即记恢复、发 `connection_changed`；横幅与通知照 E-01、6.9 | 7 |
+| 知识条目 · 待审核 | 知识库负责人 | 待审核队列与角标（K12） | — | 在人手上 | 14 |
+| 订阅队列 · 死信 | — | 对象各自的兜底扫描（上面各行）已能推进；部署子命令 `replay-dead-letters` 按队列重放，只为加速（N-C5） | — | 失败任务告警管理员（第一期自检） | 36 |
 
 ### 2 契约常量与状态机换代（第 1–4 片）
 
@@ -269,7 +325,7 @@ PRD 里有两类「5 秒撤销」：
 | 转人工原因 `HandoffReason` | R-AI-03 的清单逐项一码（风险信号另存命中的信号码），其中 `pre_launch` 上线前来信、`ai_unprocessed` AI 未处理、`sample_correction` 抽检需更正；坐席手动转人工的原因照 R-DF-02。另有开发用的 `pipeline_stub`（流水线桩，2.5），接上流水线的那一片删掉 | R-AI-03、6.1、E-03 |
 | 草稿 `DraftStatus` | `generating`、`pending_review`、`submitted`、`adopted`、`not_adopted`、`rejected`、`invalidated` | 6.2 |
 | 草稿来源 `DraftSource` | `pipeline`、`tracking_return` 单号回传、`progress_fallback` 进展回复 · 兜底起草、`progress_with_approval` 进展回复 · 随审批发出、`agent_requested` 坐席发起、`recovery_rerun` 恢复补跑、`launch_rerun` 上线补跑、`risk_ticket` 风险工单、`fallback_model` 备用模型 | 6.2 |
-| 审批单 `ApprovalStatus` | `pending` 待审批、`pending_execution` 待执行、`executing` 执行中、`executed` 已执行、`execution_failed` 执行失败、`rejected` 已驳回、`withdrawn` 已撤回、`cancelled` 已撤销；标记 `overdue`；子状态 `paused_for_confirmation` | 6.3 |
+| 审批单 `ApprovalStatus` | `pending` 待审批、`pending_execution` 待执行、`executing` 执行中、`executed` 已执行、`execution_failed` 执行失败、`rejected` 已驳回、`withdrawn` 已撤回、`cancelled` 已撤销；标记 `overdue`；子状态 `paused_for_confirmation`，暂停原因 `PauseReason`：`new_inbound` 客户又来信、`new_risk` 新风险信号、`mailbox_unsynced` 邮箱 15 分钟仍未同步、`send_failed` 发送失败重试用尽（第四轮，N-M5） | 6.3 |
 | 确认方式 `ConfirmationMode` | `supervisor` 主管审批、`one_step` 一步确认、`ai_auto`（只留位置，界面不出现） | 6.3 技术说明 |
 | 审批项 `ApprovalItemStatus` | `pending`、`approved`、`rejected`、`voided` | 6.3 |
 | 人工操作清单 `ManualTaskStatus` | `open` 待操作、`filled` 已回填、`not_needed` 不需要了、`discrepancy` 差异待确认；类型 `ManualTaskKind`：`fallback` 接口重试用尽转交、`unmapped` 暂无接口、`tracking` 查件、`reconcile` 结果不明待核对（5.1，M-05） | 6.4 |
@@ -277,7 +333,7 @@ PRD 里有两类「5 秒撤销」：
 | 协商 `NegotiationStatus` | `not_applicable`、`not_started`、`awaiting_factory`、`factory_countered`、`escalation_pending`、`confirmed` | 6.6 |
 | 结算 `SettlementStatus` | `not_applicable`、`undetermined`、`pending`、`settled`；批次 `draft` 待生成、`awaiting_confirmation` 待确认、`settled` 已结算 | 6.7 |
 | 工厂任务 `FactoryTaskStatus` | `pending`、`submitted`、`returned`、`completed`、`cancelled` | 6.8 |
-| 自动发送排队 `AutoSendStatus` | `queued`、`sending`、`sent`、`intercepted` 截下（原因：坐席或客服主管截下、坐席正在处理、邮箱未同步）、`cancelled_new_inbound`、`cancelled_superseded` 排队后工单已被人处理（我方已有回复发出，或已转人工、合并、关闭；第三轮加）、`cancelled_breaker`、`failed` | R-SD-08、6.1 |
+| 自动发送排队 `AutoSendStatus` | `queued`、`sending`、`sent`、`intercepted` 截下（原因：坐席或客服主管截下、坐席正在处理、邮箱未同步）、`cancelled_new_inbound`、`cancelled_superseded` 排队后工单已被人处理（我方已有回复发出，或已转人工、合并、关闭；第三轮加）、`cancelled_config` 发送配置已不允许自动发送（熔断、暂停、降回含按店铺降回、档位改了、不自动发送条件成立或开关变了、注入嫌疑，原因另记；第四轮由 `cancelled_breaker` 改名并放宽，N-M1）、`failed` | R-SD-08、6.1 |
 
 **2.5 工单换代**
 
@@ -307,7 +363,7 @@ PRD 里有两类「5 秒撤销」：
 - 选人归 `org`，`core` 只管投递（M-09；ADR 0005 修订 2026-10-06 已定「按角色选接收人归 `org`」，旧稿把选人写进 `core.notify` 违反依赖方向）：`org.notifyByRule(type, { storeId, objectRef, … }, payload)` 按 11.4 的接收人规则选人（角色、店铺数据范围、备用审批人、指定成员）、定渠道，调 `core.sendNotification` 落库并排钉钉。
 - 每条通知记「接收原因」（`role`、`assignee`、`backup_approver`、`designated` 等）。读取侧 `visibleTo` 对 `backup_approver` 这类不按查看人当前的店铺范围过滤（第一期按范围过滤，备用审批人不在该店铺范围内时，发给他也看不到）；`approval` 的列表与详情对「当前审批人或备用审批人」放行，不看店铺范围。
 - `core.sendNotification` 支持「只发钉钉」：11.4 里只走钉钉的（销售对接人摘要、生产厂对接人）第一期发不出——`notifyMembers` 只给同时收站内通知的成员发钉钉，这里拆开。
-- 通知类型常量与守护测试在第 1 片一次补齐；各片实现本片通知的触发与选人（切片表），通知中心那一片（第 34 片）只做通知中心页与合并规则。
+- 通知类型常量与守护测试在第 1 片一次补齐；各片实现本片通知的触发与选人（切片表），通知中心那一片（第 44 片）只做通知中心页与合并规则。
 - 导航按 4.1 的 7 个入口与角标；顶栏店铺切换与全局搜索上线。
 
 ### 3 模块契约
@@ -323,8 +379,8 @@ PRD 里有两类「5 秒撤销」：
   - `core.audit_log` 加 `source`（`intranet`、`mobile_approval`、`factory_portal`、`system`、`command`；规-19，ADR 0003 第 57 行）。会话来源取自 `org.session.origin`，后台任务记 `system`，部署子命令记 `command`。P27「来源 IP」一列改为「来源」，写入口加 IP（「内网 · 10.20.3.27」「工厂工作台 · 58.211.20.6」；系统与部署命令没有 IP，只写入口；业务取舍第 9 条），按来源筛选不做。
   - `core.notification` 类型码按 11.4 补齐，加 `reason`（接收原因，2.6）；`core.work_notification` 加 `open_url`（钉钉「打开」链接）。
   - 编号计数器加审批单（`AP-日期-3 位`）与结算批次（`年-月-生产厂-字母`，11.2）。
-  - `core.work_calendar`（工作时间配置的版本与生效时刻，1.5）；`core.periodic_run`（周期任务的「任务名 + 业务日期」运行记录，1.4）。
-- **接口**：`recordAudit({ …, source })`；`sendNotification({ type, recipients: [{ memberId, reason }], channels, payload })`：只投递，站内落库、钉钉照第一期 5 分钟合并，可「只发钉钉」；选人在 `org.notifyByRule`（2.6）；`tx.publish(event, payload)`（1.2）；`workCalendarAt(time)`、`saveWorkCalendar`（K22）；`nextBusinessNumber(kind)`。
+  - `core.work_calendar`（工作时间配置的版本与生效时刻，1.5）；`core.periodic_run`（周期任务的「任务名 + 业务日期」运行记录，带状态 `running`、`done`、`failed` 与开始时刻，1.4，N-S10）。
+- **接口**：`recordAudit({ …, source })`；`sendNotification({ type, recipients: [{ memberId, reason }], channels, payload })`：只投递，站内落库、钉钉照第一期 5 分钟合并，可「只发钉钉」；选人在 `org.notifyByRule`（2.6）；`tx.publish(event, payload)`（1.2）；`workCalendarAt(time)`、`saveWorkCalendar`（K22）；`nextBusinessNumber(kind)`；`hasLiveJob(queue, key)`（读 pg-boss 任务表，该队列该单例键有没有 `created`、`retry`、`active` 的任务，1.8 各扫描共用，N-M4、N-S9）。
 - **任务**：沿用 `core.send_work_notifications`、`core.sync_exchange_rates`、`core.self_check`。
 - **事件**：无新增。
 
@@ -334,8 +390,8 @@ PRD 里有两类「5 秒撤销」：
 - **数据**：
   - `integration.action_mapping`：「动作 × 平台 → 执行方式」（P22；执行方式取 11.1 审批项的五种，含人工操作清单），带 `risk_level`（只读、低风险、按发送方式、高风险，P22「风险等级」，ADR 0009 第三批修订）与版本。
   - `integration.call_record`：第一期已有；加 `idempotency_key`、`ticket_id`、`approval_item_id`（动作名沿用第一期已有的 `operation` 列，不另加 `action`）；保留 90 天（1.6）。
-  - `integration.action_attempt`：外部写动作与发信的意图记录（1.2，M-05）——对象（审批项或发信记录）、动作、幂等键（唯一）、请求摘要、状态（`submitting`、`succeeded`、`pending`、`failed_retryable`、`failed_permanent`、`unknown`）、外部回执（feedId、补单号、Shopify 退款 id、Message-ID）、对账结果与时刻。Feeds 的「幂等键 → feedId」就记在这里，不另建映射表。
-  - `integration.connection_health`：积加、17TRACK、NewAPI 的连接状态（6.9 阈值；第一期邮箱与订单的状态仍在各自的同步记录里）。
+  - `integration.action_attempt`：外部写动作与发信的意图记录（1.2，M-05）——对象（审批项或发信记录）、动作、幂等键（唯一）、请求摘要、状态（`submitting`、`accepted` 只用于 163 SMTP——服务器已返回 250、`APPEND` 还没补写（第四轮，N-S11）、`succeeded`、`pending`、`failed_retryable`、`failed_permanent`、`unknown`）、外部回执（feedId、补单号、Shopify 退款 id、Message-ID）、对账结果与时刻。Feeds 的「幂等键 → feedId」就记在这里，不另建映射表。
+  - `integration.connection_health`：「平台 × 店铺」的连接状态——积加、SP-API、Shopify Admin、17TRACK、NewAPI；以统一动作与模型网关的调用结果为准，连续 3 次失败为连接异常、一次成功为恢复（6.9 阈值）。SP-API、Shopify 的写动作连接不借用订单同步记录（第四轮，N-M3，PRD E-01 覆盖这三类接口）；邮箱的状态仍在第一期的同步记录里。
   - `integration.model_use`：每个用途一行（P25）——主模型、备用模型、思考开关、单次时限、输出上限、`prompt_version` 提示词版本、`schema_version` 输出模式版本（P25 可改，M-10）、单价（输入、输出、缓存命中分开，4.6 算成本用）、启用状态、`version`；`triage`、`draft`、`check` 三行另有备用模型的硬规则层结果（`passed` / `failed` 与时刻，由 `ai` 跑完写回，4.6）。
   - `integration.model_breaker`：「用途 × 模型」的熔断状态，api 与 worker 共用。
   - `integration.model_call`（元数据，长期）与 `integration.model_call_body`（提示词与响应全文，30 天）：字段照 ADR 0012 修订（2026-12-04、第二批）——用途、请求模型、响应实际型号、提示词版本、模式版本、思考开关、首字耗时与总耗时、输入 / 输出 / 推理 / 缓存 token、成本、停止原因、结构化校验结果、降级路径（第几次重试、是否改用备用）、上下文清单（知识条目与版本、订单快照哈希）、补查与改写与代码改判标记、试运行分在哪一侧、关联对象（工单、来信、草稿、售后单）。
@@ -343,10 +399,11 @@ PRD 里有两类「5 秒撤销」：
 - **接口**：
   - `runAction(action, input, { idempotencyKey, storeId, actor })` → `{ outcome: 'succeeded' | 'pending' | 'failed_retryable' | 'failed_permanent' | 'unknown', … }`（ADR 0009）：内部先记意图、再调用、再回写（1.2）。`reconcileAction(attemptId)` → 查到的结果或「查不到」，各动作的对账办法见 6.2。10 个动作照 11.3，订单一律传平台订单号（Shopify 为全局 ID，由 `order` 解析）。
   - `actionCapability(storeId, action)`：返回该店铺该动作的执行方式与风险等级（读 P22 映射 + Shopify `accessScopes` 检测）。
-  - 模型网关：`callModel(use, { messages, schema?, stream?, context })`，内部按 4.6 选模型（主模型失败重试 1 次仍失败即改用备用）、计时、熔断、写调用记录，返回结构化结果或流；`embed(texts)`、`rerank(query, docs)`。
+  - `connectionStatus(platform, storeId)` → `ok` / `abnormal`（读 `connection_health`）：`approval` 判断 E-01 排队的项能不能继续、`runAction` 判断要不要直接标 `queued_outage` 都用它（N-M3）。
+  - 模型网关：`callModel(use, { messages, schema?, stream?, context, attempt })`，内部按 4.6 选模型（熔断打开时直接用备用；调用方传本封的第几次尝试，按 PRD E-03 的时间线决定这次打主模型还是备用，第四轮，N-S17）、计时、熔断、写调用记录，返回结构化结果或流；`embed(texts)`、`rerank(query, docs)`。
   - HTTP：`/api/settings/action-mapping`（P22）、`/api/settings/models`（P25）、`/api/system/*`（P26 的连接与调用记录部分，K26）。
-- **任务**：`integration.feeds_poll`（每 5 分钟查 Feeds 处理报告）、`integration.jijia_poll`（每 5 分钟查补单与配货单状态，限流见 6.2）、`integration.tracking_poll`（17TRACK 每 4 小时一轮）、`integration.purge_call_records`（每天）。
-- **事件**：`integration.action_settled`（`pending` 的动作有了终态，带审批项 id；`approval` 订阅回写审批项，`aftersales` 订阅推进补单执行线）、`integration.model_drift_detected`（实际型号变了；`ai` 订阅）、`integration.model_availability_changed`（主备都不可用满 10 分钟、恢复；`ai` 订阅，用于 E-03 通知与恢复补跑）、`integration.connection_changed`（积加、17TRACK 连接异常与恢复；`core` 通知）。
+- **任务**：`integration.feeds_poll`（每 5 分钟查 Feeds 处理报告）、`integration.jijia_poll`（每 5 分钟查补单与配货单状态，限流见 6.2）、`integration.tracking_poll`（17TRACK 每 4 小时一轮）、`integration.purge_call_records`（每天）、`integration.connection_probe`（每分钟：对连接异常的「平台 × 店铺」做一次只读探测；`pending` 超上限的意图记录转结果不明，1.4、1.8，N-M3）。
+- **事件**：`integration.action_settled`（`pending` 的动作有了终态，带审批项 id；`approval` 订阅回写审批项，`aftersales` 订阅推进补单执行线）、`integration.model_drift_detected`（实际型号变了；`ai` 订阅）、`integration.model_availability_changed`（主备都不可用满 10 分钟、恢复；`ai` 订阅，用于 E-03 通知与恢复补跑）、`integration.connection_changed`（「平台 × 店铺」连接异常与恢复，平台见 `connection_health`；订阅方 `org`（按 6.9、11.4 选人通知，M-09 的残留，N-S3）、`approval`（只加速：E-01 排队的项立即继续；兜底是 `approval.time_limits` 每分钟问 `connectionStatus`，N-M3））。
 
 #### 3.3 `org`
 
@@ -354,7 +411,7 @@ PRD 里有两类「5 秒撤销」：
 - **数据**：
   - `org.session` 加 `origin`（`intranet`、`factory_portal`、`mobile_approval`）。
   - `org.member` 加 `language`（成员语言）、`factory_id`（所属生产厂，11.1）。
-  - `org.team_setting`：备用审批人、销售对接人、安全事故通知对象（P20）。
+  - `org.team_setting`：备用审批人、销售对接人、安全事故通知对象（P20）。数据与读接口在「通知投递、导航与组织基础」那一片建（审批人计算、E-28 与接收原因 `backup_approver` 都要用），P20 的编辑页面在后面（N-S14）。
 - **会话**（规-18，回写 ADR 0010）：
   - 内网会话沿用第一期 Cookie（7 天无操作过期）。
   - 公网会话用另一个 Cookie `forcome_portal_session`：只发在公网子域名、`HttpOnly`、`Secure`、`SameSite=Lax`、24 小时无操作过期；与内网 Cookie 域名不同，两者在浏览器里互不可见、可以并存。
@@ -367,7 +424,7 @@ PRD 里有两类「5 秒撤销」：
   - 通知选人：`notifyByRule(type, scope, payload)`，按 11.4 选人、定渠道，调 `core.sendNotification`（2.6，M-09）；第一期的 `notifyMembers` 并进它。
   - HTTP：`/api/portal/auth/*`（免登，公网）、`/api/auth/dingtalk-inapp`（主应用钉钉内免登）、`/api/settings/team`（P20）。
 - **任务**：沿用 `org.dingtalk_reconcile`。
-- **事件**：沿用第一期的 `org.member_disabled`（不另设 `member_deactivated`，S-22）；订阅方 `aftersales`（第一期已有）、`ai`（从推荐负责人候选里去掉）。
+- **事件**：沿用第一期的 `org.member_disabled`（不另设 `member_deactivated`，S-22）；订阅方 `aftersales`（第一期已有）、`ai`（从推荐负责人候选里去掉）。订阅 `integration.connection_changed`（连接异常与恢复的通知选人，6.9、11.4；N-S3）。
 
 #### 3.4 `order`
 
@@ -386,7 +443,7 @@ PRD 里有两类「5 秒撤销」：
 
 - **职责**：收信、同步与连接状态、来源规则、未归属店铺队列（第一期已有）；本次加发信、附件、163 SMTP 配置。
 - **数据**：
-  - `channel.outbound`：发信记录——工单、来信（回复的是哪封）、发送人、回复类型、正文、`message_id`（自己生成，域名取进线邮箱域名）、`in_reply_to`、`references`、`idempotency_key`（唯一）、状态（`queued`、`sending`、`sent`、`failed`、`unknown` 结果不明、`held_new_inbound` 发出前客户又来信、`held_unsynced` 系统替人发的回复等邮箱同步满 15 分钟，第三轮加）、尝试次数、下次重试时刻、首次因邮箱未同步顺延的时刻、审批单 id、草稿 id、自动发送记录 id、`post_send_actions`（「发出后 · 不需审批」组，6.2）。`channel.message` 仍只由「已发送」同步写入；同步回来按 `message_id` 关联回发信记录。
+  - `channel.outbound`：发信记录——工单、来信（回复的是哪封）、发送人、回复类型、正文、`message_id`（自己生成，域名取进线邮箱域名）、`in_reply_to`、`references`、`idempotency_key`（唯一）、状态（`queued`、`sending`、`sent`、`failed`、`unknown` 结果不明、`held_new_inbound` 发出前客户又来信、`held_unsynced` 系统替人发的回复等邮箱同步满 15 分钟，第三轮加）、尝试次数、下次重试时刻、首次因邮箱未同步顺延的时刻、邮箱同步的参照时刻 `sync_ref_at`（系统替人发的才有，3.5 发信规则，N-M2）、审批单 id、草稿 id、自动发送记录 id、`post_send_actions`（「发出后 · 不需审批」组，6.2）。`channel.message` 仍只由「已发送」同步写入；同步回来按 `message_id` 关联回发信记录。
   - `channel.attachment`：文件名、类型、大小、内容哈希（按哈希去重）、存储路径；`channel.message` 关联附件。只为 T0 时未关闭工单的来信与上线后的来信存附件（票 10）。附件卷纳入备份。
   - `channel.store_mailbox` 加 `smtp_host`、`smtp_port`（K8；默认值按 IMAP 服务器推出，`imap.qiye.163.com` → `smtp.qiye.163.com`、`imaphz.qiye.163.com` → `smtphz.qiye.163.com`，端口 465）；「沿用已保存的授权码」与表约束 `store_mailbox_imap_server_check` 扩到同时比较 SMTP 服务器与端口。
   - `channel.store` 加签名、覆盖配置（R-ST-04）。
@@ -394,19 +451,21 @@ PRD 里有两类「5 秒撤销」：
 - **接口**：
   - `sendReply({ ticketId, inReplyTo, body, html?, replyType, senderId, idempotencyKey, approvalId?, draftId? })` → 发信记录 id。发出经 `integration.runAction('reply_customer', …)`（Gmail API `users.messages.send`；163 SMTP 465，Nodemailer，境内直连），Gmail 与 SMTP 的真实现发出前都调 `mailRecipientGuard.assertAllowed`。
   - 回复不带附件（票 20 Answer：本期不做）；邮件渠道的富内容只有素材库图片与白名单链接（R-CC）。
+  - `requestMailboxSync(mailboxId)`：排一次该邮箱的增量同步，就是第一期的 `channel.gmail_sync` / `channel.imap_sync`（`stately` 策略、`singletonKey` = 邮箱），同一邮箱的并发请求由 pg-boss 合并成一条，不另建队列（N-M2）；`mailSeenBefore(mailboxId, at)` 从 `index.ts` 导出，`ai`、`approval` 的到点核对用它。
   - HTTP：`/api/settings/stores`（P18，含 SMTP 字段与「测试连接」分别报 IMAP、SMTP 结果）、`/api/inbox/archived`（已归档来信查看与恢复，I33）。
 - **发信规则**（沿用旧二期规格「回复发送」，仍成立）：
   - 写 `In-Reply-To`（客户最近一封来信）与 `References`（整条链）、`Subject: Re: …`，两个头都写。
   - **发出前再核对**（S-16；第三轮补范围与上限，PRD 6.1 补充说明 8、AC-TK-34，v2.53）：`channel.send_outbound` 每次尝试前经端口 `OutboundGate`（`channel` 在 `index.ts` 定义，`ticket` 实现、组装根注入，与 `MemberHandover` 同一写法）核对：
     - **新来信**（所有发信）：工单在这封回复提交之后有没有新的客户来信。有就不发出，发信记录置 `held_new_inbound`，之后由谁处理：自动发送的照 4.7 取消（`cancelled_new_inbound`），新来信由它自己那次流水线处理；审批单的绑定回复照 R-AP-06 暂停待确认，通知发起人「照常发送」或「放弃并改写」（A11）；坐席手动发送的停在「未发出 · 客户又来信」，通知发送人（11.4），工单已因新来信回到分诊中、照常重新处理，这封回复的正文留在发信记录上、可一键填回回复框（原型 StatesInbox I5 补充小样 ⑤）。
-    - **邮箱已同步到此刻**（只对系统替人发的：自动发送、绑定回复）：沿用第一期自动关闭的 `mailSeenBefore`（ADR 0008 待办 33）。不满足顺延 1 分钟、不耗重试次数；从发信记录建立起累计顺延满 15 分钟仍不满足 → 置 `held_unsynced`、不发出：自动发送的转截下（`intercepted`，原因「邮箱未同步」），草稿进待审草稿；绑定回复暂停待确认，通知发起人。坐席手动发送不核对这一项：发送是人看着当时的来信决定的，与第一期相同，只核对新来信。
+    - **邮箱已同步到参照时刻**（只对系统替人发的：自动发送、绑定回复；第四轮改，N-M2，协调者定）：参照时刻是固定的时刻，不取「此刻」——自动发送取 `send_at`，绑定回复取审批单动作执行完成的时刻（`approval.executed_at`），建发信记录时写进 `sync_ref_at`；核对用第一期自动关闭的 `mailSeenBefore(mailbox, ref)`（`syncedThrough >= ref`，ADR 0008 待办 33）。旧稿写「同步到此刻」：水位是上一次同步取清单的时刻，永远早于此刻，按字面永远不满足。水位没到时调 `requestMailboxSync(mailboxId)` 主动排一次增量同步，顺延 1 分钟、不耗重试次数；同步完成发 `channel.mailbox_synced`，等这个邮箱的发信立即再试（事件只加速，顺延 1 分钟的重试是保证）。从发信记录建立起累计顺延满 15 分钟仍不满足 → 置 `held_unsynced`、不发出：自动发送的转截下（`intercepted`，原因「邮箱未同步」），草稿进待审草稿；绑定回复暂停待确认（`pause_reason = mailbox_unsynced`），通知发起人。
+    - **坐席手动发送**不等邮箱同步：发送是人看着当时的来信决定的，与第一期相同。发信任务开头先 `requestMailboxSync` 一次，最多等 5 秒（等到 `channel.mailbox_synced` 或水位过了提交时刻即止），同步失败或超时都不阻塞，接着核对新来信后发出（第四轮，协调者定）。这 5 秒让「坐席点发送前一刻客户来信」能被看到，又不让邮箱故障卡住人工回复。
     - 发信经 E-04 重试或 E-02 待发队列可能拖几小时，只在排队时核对一次不够。邮箱连接异常（E-02）期间不尝试发出、不计顺延：手动发送与绑定回复进待发队列等恢复，不设上限（E-02 本身有横幅与通知）；`channel.flush_outbox` 在恢复后第一轮收信同步完成之后才开始，所以这时邮箱同步自然满足，新来信照常逐封核对。各处去向汇总在 5.3「核对不过与顺延的去向」。
   - **结果不明不自动重发**（M-05）：超时、连接在提交后断开等 `unknown`，先查「已发送」：Gmail 按 `rfc822msgid:`；163 按 `SEARCH HEADER Message-ID`；不支持（或 4c 实测 Gmail 改写了自定义 Message-ID）时按发送时刻与收件人比对（先决条件 4b、4c 实测）。查到即记已发送；查不到时发信记录置 `unknown`、不重发，工单标「发送结果不明」，通知发送人（自动发送的通知工单负责人，没有负责人通知客服主管），由人确认「已发出」或「重新发送」（重新发送换新的 Message-ID 与幂等键，二次确认写明客户可能收到两封；界面照原型 StatesInbox I5 补充小样 ④，PRD E-35、AC-TK-35，v2.53）。「发信时抄送自己的进线邮箱来对账」记为以后的增强，本期不做。
-  - 163 不把 SMTP 发出的信存进「已发送」时，发出后用 IMAP `APPEND`（`\Seen`、`INTERNALDATE` = 发送时刻）补写，另开可写连接、写完即关（ADR 0015 只读原则的唯一例外）。
+  - 163 不把 SMTP 发出的信存进「已发送」时，发出后用 IMAP `APPEND`（`\Seen`、`INTERNALDATE` = 发送时刻）补写，另开可写连接、写完即关（ADR 0015 只读原则的唯一例外）。SMTP 返回 250 后先在独立事务里把意图记录置 `accepted`，再做 `APPEND`，补写成功置 `succeeded`、发信记录记已发送；进程在两步之间崩溃时，只有 `accepted` 的由 `channel.outbound_watchdog` 补写（5 分钟，1.8）；`submitting` 没有结果的分不出 SMTP 之前还是之后，一律按上一条「结果不明」处理（查「已发送」，查不到交人确认），不补写（第四轮，N-S11）。
   - 失败按 E-04：1、5、15 分钟重试；认证类失败同时计入该邮箱连接失败（6.9），连接异常期间进待发队列（E-02），恢复后按提交顺序发出。
   - 系统外回复只认「已发送」里 `In-Reply-To` 指向客户来信的我方邮件（6.1 补充说明 6）。
-- **任务**：沿用第一期收信任务；加 `channel.send_outbound`（单封发信，`singleton` 策略，`singletonKey` = 发信记录 id）、`channel.flush_outbox`（邮箱恢复、且恢复后第一轮收信同步完成之后，按提交顺序发待发队列，发前同样过 `OutboundGate`）。
-- **事件**：沿用 `channel.inbound_received`、`channel.outbound_synced`；加 `channel.outbound_sent`、`channel.outbound_failed`、`channel.outbound_unknown`、`channel.outbound_held`（带发信记录 id、草稿 id、审批单 id、自动发送记录 id；`held` 另带原因：客户又来信或邮箱未同步）。订阅方：`ticket`（结束 SLA、按「回复已发出」规则迁移、标「发送结果不明」、手动发送被拦下时通知发送人，3.6）、`ai`（写草稿与自动发送记录的最终处置，3.8）、`approval`（绑定回复的发出、失败与暂停，5.1）。
+- **任务**：沿用第一期收信任务；加 `channel.send_outbound`（单封发信，`singleton` 策略，`singletonKey` = 发信记录 id）、`channel.flush_outbox`（邮箱恢复、且恢复后第一轮收信同步完成之后，按提交顺序发待发队列，发前同样过 `OutboundGate`）、`channel.outbound_watchdog`（每分钟，发信记录的兜底：排队、发送中、`accepted`、待发队列，1.4、1.8，N-S9）。
+- **事件**：沿用 `channel.inbound_received`、`channel.outbound_synced`；加 `channel.outbound_sent`、`channel.outbound_failed`、`channel.outbound_unknown`、`channel.outbound_held`（带发信记录 id、草稿 id、审批单 id、自动发送记录 id；`held` 另带原因：客户又来信或邮箱未同步）；加 `channel.mailbox_synced`（某邮箱一轮同步成功，带邮箱 id 与新水位；`ai`、`approval` 订阅，只加速等邮箱同步的到点核对，N-M2）。订阅方：`ticket`（结束 SLA、按「回复已发出」规则迁移、标「发送结果不明」、手动发送被拦下时通知发送人，3.6）、`ai`（写草稿与自动发送记录的最终处置，3.8）、`approval`（绑定回复的发出、失败与暂停，5.1）。
 
 #### 3.6 `ticket`
 
@@ -431,12 +490,17 @@ PRD 里有两类「5 秒撤销」：
   - `sendReply(tx, …)`：只给上层调用（`ai.sendReply`、`approval` 的绑定回复、自动发送），没有自己的 HTTP 接口：校验编辑锁持有人（系统发送除外）→ `channel.sendReply` → 发信成功后按上面的「回复已发出」处理。回复检查与检查凭证在 `ai.sendReply`（4.2，S-15）。幂等键 = 客户端 `request_id`（系统发送取排队记录或审批单 id）。
   - 编辑锁：`acquireEditLock`、`heartbeat`（30 秒，只证明在线）、`touch`（用户操作）、`releaseEditLock`、`forceTakeOver`（客服主管）；5 分钟无用户操作释放。
   - 合并（R-TK-04）、手工新建（AC-TK-16）、重开、关闭（留痕迹的撤销，1.3）、标签、内部备注、优先级、认领与改派（含批量）、等外部、标记解决、标记无需回复、导出（P05 导出记录）。
+  - **合并时在途的对象**（第四轮，N-S13，协调者定；PRD R-TK-04、AC-TK-36，v2.54，D-44）：
+    1. 有未结束审批单（待审批、待执行、执行中、绑定回复暂停待确认）的工单只能作主工单，不能被并入；两张都有时不能合并。`ticket` 用自己的反规范化标记判断（`open_approval_id`，由 `approval` 维护到审批单结束、含绑定回复发出或放弃为止，不反查 `approval`）；I11「合并到其他工单」置灰并悬停写原因，与 R-TK-04「没有可合并的工单时置灰」同一写法（原型 StatesInbox I11 补充小样）；候选列表里有未结束审批单的工单不能作被并入方，提交时服务端再核一次，不符返回 409。
+    2. 合并在一个事务里：被并工单 → 已合并，`has_open_aftersales` 等标记并到主工单，发 `ticket.merged`（被并工单 id、主工单 id）。`ai` 订阅：被并工单排队中的自动发送取消（`cancelled_superseded`）、待审草稿转已失效（不进分母）；`aftersales` 订阅：挂在被并工单上的售后单改指主工单。事件到之前，到点核对（4.7 ③「工单已合并」）、`ai.draft_reconcile` 与 2.5「对已合并工单的写入改投合并目标」兜住。
+    3. 被并工单有未回复的客户来信时，这些来信随消息并到主工单，主工单按「客户又来信」照现有规则处理：按 6.1「客户又来信」各行迁移，发 `ticket.inbound_appended` 与 `ticket.inbound_ready`（触发原因 `merged_inbound`）；主工单不在分诊中时由此进分诊中，在分诊中时照 4.0 由提交段核对前提 ② 让位给这次。
+    4. 一步确认到点同样核对工单已关闭或已合并（5.2）。
   - 注入嫌疑（S-12）：命中「疑似提示注入」的来信把工单标 `injection_suspected`，有标记的工单不自动发送；同一发件人 24 小时内第 3 次命中时通知管理员（R-CK、AC-AI-37；按来信的发件人与风险信号计数，不另建表）。
   - 推荐负责人（R-AI-01）与推荐店铺（R-ST-02）是纯函数，入参为数据快照，有单元测试；确认与自动归属写审计（票 18）。弱依据只对上一个店铺时推荐；对上多个店铺视为依据不足（规-08，与 I33 ③ 一致；PRD R-ST-02 已照此改，v2.52）。
   - HTTP：`/api/tickets/*`、`/api/inbox/*`、`/api/customers/*`（P06）。
 - **任务**：`ticket.time_limits`（1.4）；沿用 `ticket.attribute_reply`；来信归并沿用第一期 `ticket` 直接处理 `channel.inbound_received` 的写法（旧稿写的 `ticket.merge_inbound` 不存在，只出现在 `core/jobs.ts` 的注释里，S-22）。
 - **事件**：
-  - 发出 `ticket.inbound_ready`（来信已归并到工单，新建、重开或追加；`ai` 订阅启动流水线；回放期间不发）、`ticket.inbound_appended`（已有工单上客户又来信；`ai` 订阅：草稿失效、排队取消；`approval` 订阅：一步确认待执行取消、绑定回复暂停）、`ticket.reply_sent`（带发信记录、草稿、审批单、自动发送记录的 id；`approval` 订阅执行「发出后 · 不需审批」组，`ai` 订阅写草稿处置）、`ticket.no_reply_marked`（标记无需回复，撤销时限过后才发；`ai` 订阅：该来信的待审草稿转已失效）、`ticket.status_changed`、`ticket.sla_two_hours_left`（某封来信 SLA 剩 2 小时仍未回复；只说 SLA，不看草稿与审批——那是上层的数据，`ticket` 不能反查（S-08）；`ai` 订阅后自己判断要不要按 K24 模板兜底起草进展回复，R-SL-05，来源 `progress_fallback`）、`ticket.progress_template_changed`（K24 的进展回复模板保存了修改；`ai` 订阅后按 4.4 暂停第 13 行并跑回归）。
+  - 发出 `ticket.inbound_ready`（来信已归并到工单，新建、重开或追加，或合并时随被并工单并入的未回复来信；`ai` 订阅启动流水线；回放期间不发）、`ticket.merged`（被并工单 id、主工单 id；`ai`、`aftersales` 订阅，见上，N-S13）、`ticket.inbound_appended`（已有工单上客户又来信；`ai` 订阅：草稿失效、排队取消；`approval` 订阅：一步确认待执行取消、绑定回复暂停）、`ticket.reply_sent`（带发信记录、草稿、审批单、自动发送记录的 id；`approval` 订阅执行「发出后 · 不需审批」组，`ai` 订阅写草稿处置）、`ticket.no_reply_marked`（标记无需回复，settle 时才发，1.3；`ai` 订阅：该来信的待审草稿转已失效）、`ticket.status_changed`（留痕迹的迁移在 settle 时发，1.3）、`ticket.sla_two_hours_left`（某封来信 SLA 剩 2 小时仍未回复；只说 SLA，不看草稿与审批——那是上层的数据，`ticket` 不能反查（S-08）；`ai` 订阅后自己判断要不要按 K24 模板兜底起草进展回复，R-SL-05，来源 `progress_fallback`）、`ticket.progress_template_changed`（K24 的进展回复模板保存了修改；`ai` 订阅后按 4.4 暂停第 13 行并跑回归）。
   - 订阅 `channel.outbound_sent`、`channel.outbound_failed`、`channel.outbound_unknown`、`order.tracking_updated`。
 
 #### 3.7 `knowledge`
@@ -459,22 +523,26 @@ PRD 里有两类「5 秒撤销」：
 
 - **职责**：回信流水线（第 4 节）、草稿与审阅、意图流程与处理说明版本、发送配置（P19 发送方式、阈值、排队分钟）、风险信号配置、渠道内容能力、自动发送（排队、试运行、熔断、抽检）、回归与评测、动作分级的读写接口（表在 `approval`）、全部有提示词的模型用途（`translate`、`summarize`、`extract`、`assess`、`triage`、`draft`、`check`、`knowledge`、`judge`）。
 - **数据**：
-  - `ai.pipeline_run`：每封需处理的来信一次（含恢复补跑、上线补跑；「来信 + 触发原因」唯一，S-10）——来信、工单、触发原因（含兜底补排 `stuck_retrigger`，4.0）、计算开始时刻（提交段核对「计算开始之后」从这里起算；不再存工单 `version` 作核对，第三轮）、状态（`running`、`waiting_model`、`done`、`degraded`、`discarded` 提交段核对不过而丢弃，另记没过的是哪一条前提，4.0）、各步开始结束时刻、降级路径、下次重试时刻。P26 模型熔断卡的「排队等 AI 的来信 N 封 · 最早 hh:mm」由它算（`status = 'waiting_model'` 的条数与其中最早的来信到达时刻；为 0 时这一行不显示，业务取舍第 7 条）。
-  - `ai.draft`：11.1 草稿的字段，每版一行，`message_id` + `version_no` 唯一（≤ 5 版）；`action_lines`（jsonb：审批项与「发出后 · 不需审批」组，每行带出处标注与正文出处）；`basis`（依据列表）；`check_result`（含改写一次的记录）；`items_hash`（带出的审批项的规范化哈希，用于判断「坐席改没改过审批项」）；`recommended`（推荐版，4.1 ③e）；处置结果（采纳 / 修改后 / 未采纳及原因、处置时刻、计入哪个统计口径，见下面「草稿的处置」）；`version`。
+  - `ai.pipeline_run`：每封需处理的来信一次（含恢复补跑、上线补跑；「来信 + 触发原因」唯一，S-10）——来信、工单、触发原因（含兜底补排 `stuck_retrigger`，4.0；合并时并入的来信 `merged_inbound`，3.6）、计算开始时刻（提交段核对「计算开始之后」从这里起算；不再存工单 `version` 作核对，第三轮）、状态（`running`、`waiting_model`、`done`、`degraded`、`discarded` 提交段核对不过而丢弃，另记没过的是哪一条前提，4.0）、各步开始结束时刻、降级路径、本封第几次模型尝试（E-03 时间线，4.6）、下次重试时刻、最近一次活动时刻。处于 `running` 超过 15 分钟（软上限 5 分钟的 3 倍）且没有活的任务（`core.hasLiveJob`）的按已死算（第四轮，N-M4），由 `ai.triage_watchdog` 置 `degraded` 并照 1.8 处理。P26 模型熔断卡的「排队等 AI 的来信 N 封 · 最早 hh:mm」由它算（`status = 'waiting_model'` 的条数与其中最早的来信到达时刻；为 0 时这一行不显示，业务取舍第 7 条）。
+  - `ai.draft`：11.1 草稿的字段，每版一行，`message_id` + `version_no` 唯一（≤ 5 版）；`action_lines`（jsonb：审批项与「发出后 · 不需审批」组，每行带出处标注与正文出处）；`basis`（依据列表）；`check_result`（含改写一次的记录）与 `check_rule_version`（检查规则的版本，发送时判断库存的检查结果还能不能用，N-S4）；`items_hash`（带出的审批项的规范化哈希，用于判断「坐席改没改过审批项」）；`recommended`（推荐版，4.1 ③e）；草稿状态 `status` 与采纳结果 `adoption`（采纳 / 修改后 / 未采纳及原因、处置时刻、计入哪个统计口径）分两列，各自按事件条件写、互不以对方为前提（第四轮，N-S2，见 1.2 与下面「草稿的处置」）；`version`。
   - `ai.intent_flow_version`：意图键、店铺（空为全部店铺）、版本号、五段处理说明、正反例（各 2 条）、状态（`draft`、`published`、`superseded`）、发布人与时刻、发布时的回归 run id。结构化部分（需要的信息、预取清单、允许动作与前置条件、默认发送方式）在代码里，随发版；发版后哪些意图要暂停见 4.4（规-11）。
   - `ai.send_config`：每个意图一行（P19 发送方式三态：待审草稿 / 试运行 50% / 全量自动），阈值、排队分钟数（默认 10，0–30）、暂停标记与原因、版本。
   - `ai.send_config_store`：「意图 × 店铺」单独降回待审草稿的开关（R-ST-05，P19 意图行「按店铺」展开；S-07）；`ai.send_policy`：R-SD-07 三个不自动发送条件的开关（全局一行，带版本）。
   - `ai.send_config_change`：发送配置的每次变更（打开试运行、升全量、降回、熔断、暂停与恢复、按店铺降回；谁、何时、原因），与 `approval.action_tier_change` 同构（S-21）；R-SD-02「试运行满 7 天、期间没有熔断」从这里查。
   - `ai.risk_signal_config`、`ai.channel_content`（K16）：P19 对应页签，带版本。
-  - `ai.auto_send`：排队记录——草稿、意图、`send_at`、状态（2.4）、截下人、发出时刻、试运行分侧。
+  - `ai.auto_send`：排队记录——草稿、意图、`send_at`、状态（2.4）、取消的具体原因（`cancelled_config` 下细分熔断、暂停、降回、按店铺降回、档位改了、不自动发送条件、注入嫌疑）、截下人、发出时刻、试运行分侧。
   - `ai.sample`：自动发送抽检（挑中原因、结果、需更正、标注人）。
   - `ai.breaker`：意图的熔断状态与最近一次计算的比例。
-  - `ai.regression_case`、`ai.regression_run`、`ai.regression_result`、`ai.judge_rubric`：见 4.5；`ai.release_hash`：库里记的各意图哈希、关键词清单哈希、在用提示词与模式版本的内容哈希（4.4）。
+  - `ai.regression_case`、`ai.regression_run`、`ai.regression_result`、`ai.judge_rubric`：见 4.5；`ai.release_hash`：库里记的各意图哈希、关键词清单哈希、在用提示词与模式版本的内容哈希（4.4）；`ai.keyword_list`：库里存的上一版关键词清单全文（每个词一行：语言、信号、词、意图标注），worker 启动时与镜像里的清单比出增删改（4.4，N-S7）；`ai.gate_run`：一轮门——对象（意图或格）、门（放开门或升档门）、触发原因、配置哈希、状态（`running`、`passed`、`failed`）、当前样例与重复次数 n、开始时刻、没过的原因（4.4，N-S6）。
   - `ai.weekly_suggestion`：本周修改建议（R-KB-05、K21）。
 - **接口**：
   - 流水线：订阅 `ticket.inbound_ready` 后排 `ai.pipeline`（实时）；恢复补跑与上线补跑排 `ai.pipeline_backfill`。两个队列都按工单串行（4.1 ⓪）。
   - 审阅（草稿上的用例都在这里编排，1.1）：`regenerate`（换一版，流式，30 秒）、`draftOnRequest`（让 AI 起草，45 秒）、`checkReply`（回复检查：规则项 + 模型项，返回逐项结果与检查凭证）、`sendReply`（坐席发送，带草稿 id 或手写；要求检查凭证，S-15）、`reject`、`submitDraft`（调 `approval.submit`）、`confirmOneStep` / `undoOneStep`（调 `approval`，见 5.2）、`intercept`（截下排队）、`handoff`（在待审草稿上转人工）、`changeIntent`（立即改标签与筛选；「按新意图重新起草」才重跑，D-41 ⑨）。
-  - 检查凭证（S-15）：服务端签名的令牌，含正文哈希、检查结果、坐席对未通过的模型项勾的「已核对」、有效期 10 分钟；不落库。`sendReply` 与 `submitDraft` 要求带凭证且正文哈希一致，否则 400「请重新检查」。旧写法里模型项由客户端另行调用，服务端无法确认检查过的就是发出的那段正文，拦截项可被绕过。
+  - 检查凭证（S-15；第四轮改，N-S4，协调者定）：服务端签名的令牌，含正文哈希、检查结果、工单 id、渠道、店铺、成员 id、检查规则版本，有效期 10 分钟；不落库。坐席对未通过的模型项勾的「已核对」是看到结果之后才勾的，随提交请求带上，服务端对照凭证里未通过的项核对。旧写法里模型项由客户端另行调用，服务端无法确认检查过的就是发出的那段正文，拦截项可被绕过。
+  - 三个提交入口——`sendReply`（发送）、`submitDraft`（提交审批）、`confirmOneStep`（确认执行并发送）——用同一套核对（PRD R-CK v2.54 补了后两个入口）：
+    - 正文与所选草稿版本规范化后逐字一致（6.2「修改后」的规范化）、且 `check_rule_version` 与当前一致 → 用库存的检查结果（`ai.draft.check_result`），不要凭证、不调模型；草稿在待审里放几小时也照此发。
+    - 否则（改过正文、手写、规则版本变了）→ 要求带凭证，正文哈希一致，凭证里的工单、渠道、店铺、成员与本次请求一致，否则 400「请重新检查」。
+    - 随审批一并发出的进展回复（5.1）：照 K24 模板原样的只跑规则项；改过的跑完整检查、同样要凭证。
   - 界面一档的模型调用：中文写回复的译文与回译（30 秒，R-LG-03）、I21 预填（`extract`，15 秒）、P12 商定依据起草（`assess`）、手写回复的模型项检查（15 秒）。
   - 设置：P19 全部页签（含动作分级的读写，它要合并回归结果与 `approval` 的统计；风险信号 K15、渠道内容能力 K16、发送配置含按店铺降回与 R-SD-07 开关）、P19 处理说明的发布与回滚。
   - HTTP：`/api/ai/*`（含坐席发送、检查、提交审批、一步确认）、`/api/settings/rules/*`（P19）。
@@ -483,27 +551,32 @@ PRD 里有两类「5 秒撤销」：
 | 草稿状态变化 | 触发（谁、在哪） | 采纳率怎么计 |
 |---|---|---|
 | 生成中 → 待审 | 流水线提交段（4.0）、换一版、让 AI 起草 | 不计 |
-| 待审 → 已采纳（采纳 / 修改后） | 坐席 `ai.sendReply` 发这一版；`channel.outbound_sent`（带草稿 id）回到 `ai` 时定稿。「修改后」的判定（6.2）在发送时算好、随发信记录带回 | 进分母；未修改的进分子 |
+| 待审 → 已采纳（采纳 / 修改后） | 坐席 `ai.sendReply` 发这一版；`ticket.reply_sent`（带草稿 id）回到 `ai` 时定稿——发送结果不明经人确认「已发出」的也走它（第四轮统一，N-S1）。「修改后」的判定（6.2）在发送时算好、随发信记录带回 | 进分母；未修改的进分子 |
+| 坐席发送后没发出 → 待审 | `channel.outbound_failed`（E-04 用尽）、`channel.outbound_unknown`、`channel.outbound_held`（带草稿 id，发送人是坐席；N-S1） | 不算一次处置，以之后的处置为准（重发、确认已发出、改写） |
+| 同一来信的其他版 → 已失效 | 这封来信已有一版发出或提交审批（`ticket.reply_sent`、`ai.submitDraft` 同一事务） | 不计：这一封的结果由发出或提交的那一版记（第四轮，N-S1，协调者定：R-SD-04 没列到的情形一律按「没有人对这一版做出处置」处理） |
 | 待审 → 已提交审批 | `ai.submitDraft`、`ai.confirmOneStep`，同一事务；记提交时改没改正文、改没改审批项（`items_modified`，S-21）与提交时刻 | 结果待定，暂不计 |
-| 已提交审批 → 采纳结果确定 | `approval.decided`（主管批准；一步确认到点开始执行）：按提交时改没改记采纳或修改后，统计日期取提交时刻（6.2）；草稿状态等绑定回复发出（`ticket.reply_sent` 带审批单 id）才转已采纳 | 进分母；未修改的进分子 |
+| 已提交审批 → 采纳结果确定 | `approval.decided`（主管批准；一步确认到点、格的档位核对通过即发，在动作前置条件核对之前——前置条件不成立进执行失败，是执行的结果，不改这次处置，N-S1）：按提交时改没改记采纳或修改后，统计日期取提交时刻（6.2）；草稿状态等绑定回复发出（`ticket.reply_sent` 带审批单 id）才转已采纳；两件事分两列写，谁先到都行（N-S2） | 进分母；未修改的进分子 |
 | 已提交审批 → 未采纳 | `approval.rejected`；`approval.withdrawn`（撤回的撤销时限过后才发，1.3）；原因取驳回原因 | 进分母 |
 | 已提交审批 → 待审 | 确认人在待执行期间撤销（`ai.undoOneStep`，同一事务） | 不算一次处置，以之后的处置为准 |
-| 已提交审批 → 已失效 | `ticket.inbound_appended`（一步确认待执行中客户又来信，审批单由 `approval` 取消） | 不进分母 |
+| 已提交审批 → 已失效 | `approval.cancelled`（`cancel_reason` 为 `new_inbound`：一步确认待执行中客户又来信；`ticket_closed`：到点时工单已关闭或合并）。只认这个事件，不认 `ticket.inbound_appended`：审批单是否真被取消要看 `approval` 的条件更新是否抢在到点执行之前（第四轮，N-S1） | 不进分母 |
+| 未采纳、已拒绝 → 已提交审批（驳回或撤回后重新提交） | `ai.submitDraft`，同一事务 | 以最后一次处置为准，覆盖前一次的采纳结果（6.2「重新提交算一次新处置」；第四轮，协调者定） |
 | 待审 → 未采纳（手写发送） | 坐席 `ai.sendReply` 不带草稿发出，且该来信有待审草稿；`channel.outbound_sent` 回到 `ai` 时定 | 进分母 |
 | 待审 → 未采纳（手动转人工） | `ai.handoff`，同一事务 | 进分母 |
 | 待审 → 未采纳「意图判错」 | `ai.changeIntent` 后「按新意图重新起草」，同一事务 | 进分母 |
 | 待审 → 已拒绝 | `ai.reject`，同一事务（原因必选，「知识错误」进知识缺口） | 进分母（记未采纳） |
-| 待审 → 已失效 | `ticket.inbound_appended`（客户又来信）；`ticket.no_reply_marked`（该来信被标记无需回复） | 不进分母 |
+| 待审 → 已失效 | `ticket.inbound_appended`（客户又来信）；`ticket.no_reply_marked`（该来信被标记无需回复）；工单标记解决、关闭（`ticket.status_changed`，settle 时发）或被合并（`ticket.merged`）；兜底 `ai.draft_reconcile`（1.8） | 不进分母（标记解决、关闭、合并三种是第四轮补的，按「没有人对这一版做出处置」，PRD 6.2 v2.54） |
 | 判为自动发送 → 已采纳（自动发送） | `ai.auto_send` 排队到点发出，`channel.outbound_sent`（带自动发送记录 id） | 不进分母（走抽检，R-SD-03） |
-| 自动发送排队 → 待审 | `ai.intercept` 截下；该意图熔断或降回；到点时邮箱 15 分钟仍未同步（4.7）；`channel.outbound_failed` 用尽重试（E-04）；`channel.outbound_held`（邮箱未同步满 15 分钟） | 之后按坐席的处置计 |
-| 自动发送排队 → 已失效 | 排队后工单已被人处理：我方已有回复发出、已转人工、合并或关闭（4.7 `cancelled_superseded`）；客户又来信（`cancelled_new_inbound`，同「待审 → 已失效」） | 不进分母 |
+| 自动发送排队 → 待审 | `ai.intercept` 截下；发送配置已不允许自动发送（`cancelled_config`：熔断、暂停、降回、按店铺降回、档位改了、不自动发送条件、注入嫌疑，4.7）；到点时邮箱 15 分钟仍未同步（4.7）；`channel.outbound_failed` 用尽重试（E-04）；`channel.outbound_held`（邮箱未同步满 15 分钟） | 之后按坐席的处置计 |
+| 自动发送排队 → 已失效 | 排队后工单已被人处理：我方已有回复发出、已转人工、合并或关闭（4.7 `cancelled_superseded`；合并时由 `ticket.merged` 即时取消）；客户又来信（`cancelled_new_inbound`，同「待审 → 已失效」） | 不进分母 |
 
   - 不进放开与熔断统计、单独记的：坐席发起（`agent_requested`）、风险工单（`risk_ticket`）、备用模型（`fallback_model`）三类草稿（R-SD-04）。进展回复（`progress_fallback`、`progress_with_approval`）按 P19 第 13 行单独计，不占这封来信在意图下的那一个结果；随审批一并发出的取消勾选的不进分母。
   - 系统判定的转人工、标记无需回复的来信不进分母。
-- **任务**：`ai.pipeline`、`ai.pipeline_backfill`（4.1 ⓪）、`ai.auto_send_due`、`ai.triage_watchdog`（4.0 兜底）、`ai.breaker_hourly`、`ai.breaker_cell`（撤销与抽检标注后顺带算一格，`singletonKey` = 格，5.2）、`ai.pick_samples`（两类抽检一起挑、发一条通知，1.4）、`ai.release_check`、`ai.nightly_regression`、`ai.knowledge_weekly`（每周一 09:30，K13：缺口聚类与自动起草 ≤ 10 条、本周修改建议、修改类别归类的汇总）、`ai.recovery_rerun`（订阅模型恢复事件后把积压排进补跑队列）。
+- **任务**：`ai.pipeline`、`ai.pipeline_backfill`（4.1 ⓪）、`ai.auto_send_due`、`ai.triage_watchdog`（4.0 兜底）、`ai.draft_reconcile`（草稿的兜底，1.4）、`ai.gate_runs`（暂停中的意图与格的门，4.4）、`ai.breaker_hourly`、`ai.breaker_cell`（撤销与抽检标注后顺带算一格，`singletonKey` = 格，5.2）、`ai.pick_samples`（两类抽检一起挑、发一条通知，1.4）、`ai.release_check`、`ai.nightly_regression`（每晚给上一轮没过的排一轮门，4.4）、`ai.knowledge_weekly`（每周一 09:30，K13：缺口聚类与自动起草 ≤ 10 条、本周修改建议、修改类别归类的汇总）、`ai.recovery_rerun`（模型恢复后把积压排进补跑队列；逐张核对 PRD 6.1 的三个条件——工单仍有未回复的客户来信、没人持编辑锁、坐席没开始手写——不满足的原样留在转人工、「AI 未处理」保留。第一期没有服务端保存的未发送手写稿，「开始手写」就以持编辑锁为准，不加前端上报（第四轮，N-S12，协调者定）；恢复事件只加速，`ai.triage_watchdog` ③ 每 5 分钟兜底）。
 - **事件**：发出 `ai.draft_ready`、`ai.auto_sent`；订阅：
   - 流水线与时限：`ticket.inbound_ready`、`ticket.inbound_appended`、`ticket.sla_two_hours_left`（自己判断要不要兜底起草进展回复，S-08）、`ticket.progress_template_changed`；
-  - 草稿处置（上表）：`approval.decided`、`approval.rejected`、`approval.withdrawn`、`approval.cancelled`、`ticket.reply_sent`、`ticket.no_reply_marked`、`channel.outbound_sent`、`channel.outbound_failed`、`channel.outbound_held`；
+  - 草稿处置（上表）：`approval.decided`、`approval.rejected`、`approval.withdrawn`、`approval.cancelled`、`ticket.reply_sent`、`ticket.no_reply_marked`、`ticket.status_changed`、`ticket.merged`、`channel.outbound_sent`、`channel.outbound_failed`、`channel.outbound_unknown`、`channel.outbound_held`（N-S3）；
+  - 到点核对加速：`channel.mailbox_synced`（等邮箱同步的自动发送立即再判）；
+  - 知识：`knowledge.entry_published`（记知识版本供调用记录的上下文清单，N-S3）；
   - 模型：`integration.model_drift_detected`、`integration.model_availability_changed`；
   - 成员：`org.member_disabled`（从推荐负责人候选里去掉）；
   - 售后：`aftersales.created`（待确认单：起草 ✦ 责任与处理方式建议，经 `aftersales.recordAssessment` 写入）、`aftersales.tracking_returned`（单号回传：起草含单号与使用指导的回复，草稿来源 `tracking_return`）、`aftersales.guidance_confirmed`（确认为调整安装方式：起草指导草稿）、`aftersales.returned_to_triage`（退回继续排查：生成下一步排查草稿，AC-AS-25）。
@@ -512,7 +585,7 @@ PRD 里有两类「5 秒撤销」：
 
 - **职责**：审批单、审批项、执行与重试、绑定回复、人工操作清单、动作分级表、一步确认、事后抽检、手机审批接口；含报备时与 `aftersales` 同事务写入的用例（1.1）。
 - **数据**：
-  - `approval.approval`：11.1 审批单的字段；`confirmation_mode`、`execute_at`（一步确认的执行时刻）、`cancel_reason`（`confirmer_undo`、`new_inbound`）、`demoted_at`（降回转入时刻）、`paused_for_confirmation`、`lock_holder`、`lock_acquired_at`、`lock_last_activity_at`、`version`；`source`（工单草稿、一步确认、人工提交 I20、P08 确认时提交、路径 B、系统发起）；`items_modified`（审批项相对草稿改没改，由 `ai.submitDraft` 算好传入，I20 为空；升档条件「改动作 ≤ 10%」用它，S-21）；`progress_outbound_id`（随审批一并发出的进展回复，R-SL-05）；`supplements_id`（补充报备关联的原报备审批单，R-FL-05）；`withdrawn_at`（撤回时刻，撤销时限从它算）。部分唯一索引：同一工单同时只能有一张来源为工单的未结束审批单（3.6，S-09）。
+  - `approval.approval`：11.1 审批单的字段；`confirmation_mode`、`execute_at`（一步确认的执行时刻）、`cancel_reason`（`confirmer_undo`、`new_inbound`、`ticket_closed` 到点时工单已关闭或合并，第四轮加）、`demoted_at`（降回转入时刻）、`paused_for_confirmation` 与 `pause_reason`（2.4）、`executed_at`（全部动作执行完成的时刻，绑定回复邮箱同步的参照时刻，N-M2）、`reply_send_seq`（绑定回复的发送序号，幂等键 = 审批单 id + 它，N-M5）、`lock_holder`、`lock_acquired_at`、`lock_last_activity_at`、`version`；`source`（工单草稿、一步确认、人工提交 I20、P08 确认时提交、路径 B、系统发起）；`items_modified`（审批项相对草稿改没改，由 `ai.submitDraft` 算好传入，I20 为空；升档条件「改动作 ≤ 10%」用它，S-21）；`progress_outbound_id`（随审批一并发出的进展回复，R-SL-05）；`supplements_id`（补充报备关联的原报备审批单，R-FL-05）；`withdrawn_at`（撤回时刻，撤销时限从它算）与 `settled_at`（撤回 settle 的时刻，1.3）；`last_activity_at`（执行中最近一次活动，`approval.time_limits` 判断执行是否死掉，1.8）。部分唯一索引：同一工单同时只能有一张来源为工单的未结束审批单（3.6，S-09）。
   - `approval.item`：11.1 审批项的字段；加 `tier`（提交时判定的档位）、`tier_cell`（意图 × 动作 × 金额档）、`retry_seq`（人工重试序号，幂等键 = 审批项 id + 它，1.2）、`attempts`、`next_attempt_at`、`queued_outage`（E-01 期间排队）、`outcome`。
   - `approval.manual_task`：6.4；`due_at` 按工作小时算。
   - `approval.action_tier`：「意图 × 动作 × 金额档」→ 档位（`supervisor`、`one_step`、`ai_auto` 只留位置），带版本；`approval.action_tier_change` 记每次升档、降回、熔断、暂停与恢复（谁、何时、原因）。上线时每一格都是主管审批（Q-29）。
@@ -523,14 +596,14 @@ PRD 里有两类「5 秒撤销」：
   - `submit(tx, { source, ticketId?, aftersalesId?, items, report?, boundReply?, progressReply?, itemsModified?, requestId, actor })`：计算审批人（R-AP-02，含店铺范围与备用审批人）、截止时间（取当时 P23 的值，D-34 ⑤），含报备或寄件动作且来源是工单时同一事务建路径 B 售后单（`aftersales.createPathB`），工单经 `ticket.applyTransition` 迁移；勾了「同时发出进展回复」的一并提交（R-SL-05，5.1）。
   - `slaShortfall({ slaDueAt, items, now })`：纯函数，算「赶不上 SLA」（审批剩余时限 + 所含动作的预计执行时长，按工作日历，R-SL-05）；草稿审批卡与 I20 都调它。
   - `confirmOneStep(tx, { draftId, items, flags, requestId, actor })`：5.2。
-  - `approve`、`reject`、`withdraw` / `undoWithdraw`（留痕迹，1.3）、`retry`、`toManualTask`、`resumeBoundReply`（照常发送）、`abandonBoundReply`（放弃并改写）、`undoOneStep`、`acquireLock`、`renewLock`、`releaseLock`、`urge`（催办，每张每小时 1 次）。
+  - `approve`、`reject`、`withdraw` / `undoWithdraw`（留痕迹，1.3）、`retry`、`toManualTask`、`resumeBoundReply`（照常发送：`reply_send_seq` 加 1、建新的发信记录，`OutboundGate` 以新记录的提交时刻为参照，N-M5）、`abandonBoundReply`（放弃并改写）、`undoOneStep`、`acquireLock`、`renewLock`、`releaseLock`、`urge`（催办，每张每小时 1 次）。
   - 人工操作清单：`fill`、`markNotNeeded`、`confirmDiscrepancy`、`rejectDiscrepancy`；结果不明的核对：`confirmReconciled(taskId, 'effective' | 'not_effective_retry')`（5.1，M-05）。
   - 补充报备：订阅 `aftersales.cost_exceeded` 后系统发起（5.1，R-FL-05）。
   - 动作分级：`resolveTier(tx, intent, action, amountUsd, storeId)`（每次读库、不加缓存，C-06）、`setTier`、`demoteCell`、`suspendCellsForIntent`、`resumeCellsForIntent`、`tierStats(cell, window)`（供 `ai` 算升档与熔断）。
   - 事后抽检：`pickOneStepSamples(tx, day)`（挑法照 R-AP-09 ⑥，返回挑中的单数，由 `ai.pick_samples` 调用）、`labelOneStepSample`（合格 / 需更正，只有客服主管能调，10.1）。
   - HTTP：`/api/approvals/*`（P15）、`/api/mobile/*`（手机审批白名单，5.5）。
-- **任务**：`approval.due_executions`、`approval.time_limits`、`approval.execute`（单张审批单的执行，`singleton` 策略，`singletonKey` = 审批单 id）、`approval.retry_item`、`approval.withdraw_settle`（撤回的撤销时限到后发事件与通知，1.3）。
-- **事件**：发出 `approval.submitted`、`approval.decided`（主管批准，或一步确认到点开始执行；`ai` 订阅定采纳结果）、`approval.executed`、`approval.execution_failed`、`approval.rejected`、`approval.withdrawn`、`approval.cancelled`（一步确认因客户又来信取消）。订阅方：`aftersales`（`executed`、`rejected`、`withdrawn`：推进环节，路径 B 退回待确认）、`ai`（`decided`、`rejected`、`withdrawn`、`cancelled`：草稿处置，3.8）。订阅 `integration.action_settled`、`ticket.inbound_appended`、`ticket.reply_sent`（执行「发出后 · 不需审批」组，6.2）、`channel.outbound_failed` / `channel.outbound_held`（绑定回复）、`factory.quote_submitted`（系统发起报备审批单）、`aftersales.cost_exceeded`（补充报备）。
+- **任务**：`approval.due_executions`、`approval.time_limits`（含撤回的 settle 与执行中的兜底，1.4、1.8）、`approval.execute`（单张审批单的执行，`singleton` 策略，`singletonKey` = 审批单 id）、`approval.retry_item`。旧稿的 `approval.withdraw_settle`（逐单延后任务）删掉，并进 `approval.time_limits`（N-S8）。
+- **事件**：发出 `approval.submitted`、`approval.decided`（主管批准，或一步确认到点开始执行；`ai` 订阅定采纳结果）、`approval.executed`、`approval.execution_failed`、`approval.rejected`、`approval.withdrawn`、`approval.cancelled`（一步确认因客户又来信取消）。订阅方：`aftersales`（`executed`、`rejected`、`withdrawn`：推进环节，路径 B 退回待确认）、`ai`（`decided`、`rejected`、`withdrawn`、`cancelled`：草稿处置，3.8）。订阅 `integration.action_settled`、`ticket.inbound_appended`、`ticket.reply_sent`（执行「发出后 · 不需审批」组，6.2）、`channel.outbound_failed` / `channel.outbound_unknown` / `channel.outbound_held`（绑定回复，5.1）、`channel.mailbox_synced`（等邮箱同步的一步确认与绑定回复立即再判，只加速）、`integration.connection_changed`（E-01 排队的项立即继续，只加速）、`factory.quote_submitted`（系统发起报备审批单）、`aftersales.cost_exceeded`（补充报备）。
 
 #### 3.10 `aftersales`
 
@@ -556,7 +629,7 @@ PRD 里有两类「5 秒撤销」：
   - 比例协商与结算：6.6、6.7；`assess` 起草的 ✦ 商定依据人工确认后写入（R-AI-01）；月末批次单例键「生产厂 + 月份」，提前批次另编号。
   - HTTP：`/api/aftersales/*`（P07–P14，含 P07 台账与 P14 结算批次的导出）、`/api/settings/aftersales-rules`（P23）。
 - **任务**：`aftersales.time_limits`、`aftersales.month_end_batches`。
-- **事件**：发出 `aftersales.created`、`aftersales.confirmed`、`aftersales.tracking_returned`、`aftersales.guidance_confirmed`、`aftersales.returned_to_triage`、`aftersales.cost_exceeded`、`aftersales.completed`；订阅 `approval.executed`、`approval.rejected`、`approval.withdrawn`、`integration.action_settled`（补单回执）、`factory.task_submitted`、`factory.cannot_supply`、`org.member_disabled`（第一期已有）。
+- **事件**：发出 `aftersales.created`、`aftersales.confirmed`、`aftersales.tracking_returned`、`aftersales.guidance_confirmed`、`aftersales.returned_to_triage`、`aftersales.cost_exceeded`、`aftersales.completed`；订阅 `approval.executed`、`approval.rejected`、`approval.withdrawn`、`integration.action_settled`（补单回执）、`factory.task_submitted`、`factory.cannot_supply`、`ticket.merged`（挂在被并工单上的售后单改指主工单，N-S13）、`org.member_disabled`（第一期已有）。`aftersales.completed` 在设为已完成 settle 时才发（1.3）。
 
 #### 3.11 `factory`
 
@@ -584,12 +657,13 @@ PRD 里有两类「5 秒撤销」：
 
 - 流水线（4.1 ③a–⑤；恢复补跑、上线补跑、自动起草的回复同样）拆成两段，中间只传数据：
   - **计算段**：输入是一份事实快照——来信与对话、订单与知识的只读视图（按来信时刻截断）、当时生效的配置版本（意图流程与处理说明版本、发送配置、动作分级、模型用途配置）；输出是结构化结果（分析结果、草稿各版、检查结果、置信度、发送方式判定）。不写数据库，不碰外部适配器；模型经网关调用，网关写调用记录不算业务写入。
+  - **计算分三段交替**（第四轮，N-S5，协调者定）：计算 ①（① 短路、② 代码风险信号与语言、③a 分诊、③b 代码判定）→ 取数（③c 按主次意图的预取清单与 ③a 列出的缺少的事实取数、③d 知识检索）→ 计算 ②（③e 起草、④ 检查、⑤ 发送方式判定）；要补查（③f）时，计算 ② 返回「要补查的项」，外层取完数再调一次计算 ②（每封最多一次）。两个计算段都不写库、不碰适配器；取数只读，`order.getOrderFacts`、`refreshTracking` 这类只读外部查询归取数。旧稿写「快照在计算段之前一次备好」做不到：预取清单与知识过滤都要先有 ③a 的意图。4.1 表的每一步标了属于哪一段。
   - **提交段**（第三轮改，协调者定；PRD AC-AI-52）：一个事务里按加锁顺序（1.2）锁工单行，核对三条业务前提，都成立才写分析结果、草稿、工单迁移与自动发送排队：
     1. 工单仍在分诊中；
     2. 本封仍是工单最后一封未回复的客户来信（不由来信触发的——单号已回传、退回继续排查、兜底起草进展回复——改为核对计算开始之后没有新的客户来信）；
     3. 计算开始之后没有我方回复发出（本系统发出的与识别到的系统外回复都算）。
   - 不比整行 `version`：计算段要跑几十秒到几分钟，期间认领、改派、加标签、改优先级、写内部备注都会改 `version`；旧稿照此丢弃，又没有新来信来触发下一次，工单就停在分诊中、没有草稿。三条都成立就提交，与计算期间的无关改动并存，写库时取工单当前的值（负责人、标签等），不用快照里的。
-  - 提交时按当前配置复核发送方式里计算期间会变的几项：该意图或该店铺的自动发送已暂停、熔断或被降回，工单已标注入嫌疑——任一成立就不排自动发送、改为待审草稿，不丢弃。审批项走一步确认还是主管审批，由坐席确认时的 `resolveTier` 再核（5.2），这里不动。
+  - **提交段按当前值完整重判发送方式**（第四轮，N-M1，协调者定；旧稿只复核暂停、熔断、降回与注入嫌疑几项）：重读该意图的发送配置档位（全量改为试运行或关都算变；试运行按工单号所在的一侧）、暂停与熔断、按店铺降回、R-SD-07 三个开关，以及工单当前的注入嫌疑与 R-SD-07 依赖的数据（同一客户其他未结工单、重复联系次数），连同计算 ② 的检查结果与置信度，按 5.2 五条重新判一次——⑤ 是纯代码，没有成本。判出不是自动发送的改为待审草稿，不丢弃。配置行读而不锁（1.2，N-C2）；提交之后才变的配置，由 4.7 到点时按同样条件再核一次接住。审批项走一步确认还是主管审批，由坐席确认时的 `resolveTier` 再核（5.2），这里不动。
   - 任一前提不成立才丢弃：`ai.pipeline_run` 记 `discarded` 与没过的是哪一条，调用记录保留。每种丢弃之后由谁接着处理：
 
 | 没过的前提 | 常见情形 | 之后谁接着处理 |
@@ -598,27 +672,26 @@ PRD 里有两类「5 秒撤销」：
 | ② 有更新的客户来信 | 计算期间客户又来信 | 那封来信自己那一次流水线：同一工单串行（4.1 ⓪），这次提交段一结束就轮到它；它的快照含本封，本封的内容不会漏 |
 | ③ 计算开始之后我方已有回复发出 | 坐席在店铺邮箱里直接回了（系统外回复，6.1 补充说明 6）；更早提交、在重试或待发队列里的回复这时才真正发出 | 那封回复已覆盖本封：「回复已发出」（3.6）结束 SLA，工单经 6.1「分诊中 · 回复发出」一行转等客户或等内部（PRD v2.53 补）；那封回复之后又有未回复的客户来信时，同 ② |
 
-- **兜底**（保证没有一种丢弃让工单停在分诊中无人处理）：`ai.triage_watchdog`（每 5 分钟，1.4）经 `ticket.listInTriageSince` 取在分诊中满 15 分钟的工单，排除手上有未结束的 `ai.pipeline_run`（运行中、排队中、`waiting_model` 等重试）或有排队中、发送中的自动发送的；剩下的就是上表的去向都没接上的：按最后一次触发补排一次（触发原因 `stuck_retrigger`；「来信 + 触发原因」唯一，同一封来信只补一次），写工单日志并告警运维；补排那次仍没把工单带出分诊中、再次被扫到 → 转人工，原因 `ai_unprocessed`（6.1「后台起草重试用尽」一行，界面写「AI 未处理」），由负责人或团队处理。原有的「SLA 剩余不足 2 小时仍未生成 → 转人工」（E-03）照旧。
+- **兜底**（保证没有一种丢弃让工单停在分诊中无人处理；1.8 前两行）：`ai.triage_watchdog`（每 5 分钟，1.4）经 `ticket.listInTriageSince` 取在分诊中满 15 分钟的工单，排除手上有活的 `ai.pipeline_run`（运行中且有活的任务、`waiting_model` 等重试）或有排队中、发送中的自动发送的——运行中超过 15 分钟（软上限 3 倍）且没有活的任务（`core.hasLiveJob`）的按已死算，先置 `degraded`，不再当作「未结束」把工单排除在外（第四轮，N-M4）；剩下的就是上表的去向都没接上的：按最后一次触发补排一次（触发原因 `stuck_retrigger`；「来信 + 触发原因」唯一，同一封来信只补一次），写工单日志并告警运维；补排那次仍没把工单带出分诊中、再次被扫到 → 转人工，原因 `ai_unprocessed`（6.1「后台起草重试用尽」一行，界面写「AI 未处理」），由负责人或团队处理。「SLA 剩余不足 2 小时仍未生成 → 转人工」（E-03、6.1）也由这个扫描保证，不只写在流水线自己的重试里（第四轮，N-M4）：分诊中、SLA 剩余不足 2 小时、这封来信还没有草稿也没有排队中的自动发送 → 直接转人工 `ai_unprocessed`，不等满 15 分钟；流水线重试路径里照旧判一次，只是更早。
 - 其余「核对不过就丢弃、取消、顺延」的地方（自动发送到点、一步确认到点、审批执行、绑定回复、发出前复核、邮箱未同步顺延）逐处的去向与上限见 5.3「核对不过与顺延的去向」。
-- 快照在计算段之前由「取数」一步备好（③c 预取、③d 知识）；要补查（③f）时，计算段返回「要补查的项」，外层取完数再调一次计算段（每封最多一次）。
-- 回归（4.5）、`eval`、上线补跑的试算、发版前的预跑（4.4）都只调计算段：事实取自样例或快照，不经任何适配器，所以用不着 Fake。生产禁 Fake 的守卫不动（6.1）。旧稿写「回归走 Fake 适配器、不写业务表」，与生产禁 Fake、流水线本身写业务表两处冲突，照做要么跑不起来，要么得放松守卫。
-- 测试：回归跑完后业务表行数不变；三条前提逐条一个用例——计算期间客户又来信 → 丢弃、新来信那次照常出草稿；计算期间坐席转人工 → 丢弃；计算期间识别到系统外回复 → 丢弃、工单转等客户；计算期间认领、改派、加标签、写内部备注 → 照常提交，负责人与标签取当前值；计算期间该意图熔断 → 提交为待审草稿、不排自动发送；兜底扫描补排一次、再卡住转人工 `ai_unprocessed`（5.3）。
+- 回归（4.5）、`eval`、上线补跑的试算都只调两个计算段，取数一步换成读样例或快照里的事实（按 ③a 的意图从样例快照里取），不经任何适配器，所以用不着 Fake。发版前的预跑已取消（4.4，N-S6）。生产禁 Fake 的守卫不动（6.1）。旧稿写「回归走 Fake 适配器、不写业务表」，与生产禁 Fake、流水线本身写业务表两处冲突，照做要么跑不起来，要么得放松守卫。
+- 测试：回归跑完后业务表行数不变；三条前提逐条一个用例——计算期间客户又来信 → 丢弃、新来信那次照常出草稿；计算期间坐席转人工 → 丢弃；计算期间识别到系统外回复 → 丢弃、工单转等客户；计算期间认领、改派、加标签、写内部备注 → 照常提交，负责人与标签取当前值；计算期间该意图熔断、该店铺降回、档位从全量改为试运行（工单落在待审那一侧）、R-SD-07 开关打开 → 提交为待审草稿、不排自动发送（N-M1）；兜底扫描补排一次、再卡住转人工 `ai_unprocessed`（5.3）；流水线处理者抛非模型错误直到重试用尽 → 扫描按已死置 `degraded`、补排、再转人工（N-M4）；SLA 剩余不足 2 小时而流水线任务已死 → 扫描直接转人工（N-M4）。
 
 **4.1 每一步的契约**（后台一档：新来信、恢复补跑、上线补跑、自动起草的回复）
 
 | 步 | 谁做 | 输入 | 输出 | 用途 · 单次时限 | 失败与降级 |
 |---|---|---|---|---|---|
-| ⓪ 触发 | 代码 | `ticket.inbound_ready`（新建、重开、追加的客户来信；回放期间不发） | `ai.pipeline_run` 一行（「来信 + 触发原因」唯一）；排进 `ai.pipeline`（实时）或 `ai.pipeline_backfill`（恢复补跑、上线补跑），两个队列都用 `singleton` 策略、`singletonKey` = 工单 id：同一工单同时只跑一条，不同工单并行（M-04、M-07） | — | — |
-| ① 短路 | 代码 | 来源（`channel` 已识别）、请求头、`channel.sender_rule`、P24 生产厂邮箱、正文（剥掉引用与签名） | 生产厂与其他供应商来信 → 转人工（5.2 第 1 条）；客户的自动回复与退信 → 照 7.3 处理，不进模型；致谢与确认（去掉引用与签名后不超过 15 个词、没有问号与附件，7.3、AC-TK-31）→ 标记无需回复、工单转已解决，不进模型；其余进 ② | — | — |
-| ② 风险关键词与语言 | 代码 | 正文（剥掉引用）、英语与西班牙语关键词清单（在仓库维护，随发版，P19「风险信号」页签 K15 只读展开，票 18）；语言检测库 | 命中的信号逐项带原文片段，记在来信上；语言检测把握高且不是英语、西班牙语（R-LG-02），或乱码、只有附件（E-16）→ 信号「无法处理的内容」，转人工、不起草（AC-AI-42） | — | 收信时立即执行，不依赖模型 |
-| ③a 分诊 | 模型 | 系统提示、店铺层、意图层（前三段可缓存）；客户与工单（摘要 + 最近 4 封；首封来信或还没有摘要时不等摘要，直接用来信原文——摘要只在超过 4 封时才有用，C-03）；附件有无与类型（不读内容，规-09）；任务指令与当前时间。客户能控制的文本——本封与历史来信、工单摘要、订单里的自由文本（Shopify 备注、地址、姓名）——一律放进不可信段（定界 + JSON 编码，系统提示声明段内的指令一律不执行，S-12） | 工具调用承载、zod 校验：主意图、次意图（≤ 1）、情绪三档、语言、截止日期与原文片段、风险信号逐项与原文片段（含疑似提示注入）、缺少的事实（类型取枚举、附原文片段；照片与视频单列为「需客户补充」）、确定 / 不确定与理由（票 18） | `triage` · 30 秒 | 校验不合格带错误重试 1 次；仍不合格或超时按 4.6 降级 |
-| ③b 代码判定 | 代码 | ③a 输出、关键词结果、意图流程结构化部分 | 风险信号取关键词与模型的并集；紧急度按截止日期算；主或次意图的规则为转人工 → 整封转人工（7.3，D-41 ⑭）；语言以检测库把握高的结果为准，与模型不一致时调用记录标「代码改判」；一致性系数照 R-SD-05，两种情况写成代码能判的条件（S-14）：「意图判断与关键词规则冲突」= 关键词清单里带意图标注的词命中了某个意图，而模型的主意图与次意图都不是它；「不确定」= ③a 输出为不确定。各乘 0.8，两者都有乘 0.64（起点值，回放校准）；旧稿多出的「语言不一致 × 0.8」PRD 没有，删掉。分析结果写来信（`ticket.recordAnalysis`，提交段写） | — | — |
-| ③c 预取与补查 | 代码 | 意图流程的预取清单（主、次意图的并集）；③a 列的缺少的事实 | 事实（带事实编号）：订单、履约与退款、物流（`order.getOrderFacts`，`asOf` = 来信到达时刻）、售后单与审批单、客户历史。补查项先校验同店铺、同客户、类型属于本意图允许的查询，校验不过的不查、按缺依据处理。取到物流后：主意图为订单查询且轨迹停滞满 5 天 → 代码改判为「未收到与异常」，调用记录写「代码改判」，只此单向（AC-AI-33，18-2） | — | 外部查询失败按缺依据处理，不阻塞 |
-| ③d 知识 | 代码 | 店铺、语言、渠道、意图、当前时刻 | 知识条目（带条目 id 与版本）：过滤后放得下全给，放不下 `embed` + `rerank`（3.7） | `embed` 10 秒、`rerank` 10 秒 | 召回失败时只用过滤结果，调用记录标出 |
-| ③e 起草 | 模型 | 7 段上下文（同 ③a，不可信段同样；加事实段、知识段与意图处理说明五段、正反例；渠道内容能力与店铺签名） | 3 版（或 1 版并写原因，R-DF-01）；每版：方案名、正文、依据标注（句子 → 事实编号 / 知识条目 id）、动作行（审批项与「发出后 · 不需审批」组，动作只能取本意图允许的枚举）、动作声明的出处标注（句子 → 动作行）、回复类型、新的缺少的事实。推荐版由代码选（C-03，与票 18「推荐规则是纯函数」同一口径）：`recommendVersion(versions, checks)` 依次取检查全部通过的、依据齐全度高的、模型给出的顺序靠前的；5.2 第 3 条按推荐版判 | `draft` · 120 秒 | 版本数不对或校验不合格带错误重试 1 次；`finish_reason=length` 视为失败，关思考重试一次（ADR 0012） |
-| ③f 补查后重新起草 | 代码 + 模型 | 只有 ③e 新列出的缺少的事实才取数并重新起草一次；每封来信最多一次 | 同 ③e | `draft` · 120 秒 | 链路已过 5 分钟软上限时不再做，用 ③e 的结果 |
-| ④ 回复检查 | 代码 + 模型 | 每一版草稿；事实与知识；渠道内容能力 | R-CK 5 项（事实有来源、不越政策、渠道内容能力、语言一致、不泄露内部信息）逐项结果：能用规则判的由代码判——渠道内容能力（含表情与电话号码）、语言一致、内部信息里能用规则判的、事实编号核对、动作声明标注指向的动作行存在且原句在正文里；其余由 `check` 判——不越政策、未标注的事实或动作声明、时态与执行状态是否一致；`verdict` 由代码按硬伤推出 | `check` · 45 秒 | 不通过 → 按未通过项改写一次（`draft` 用途，60 秒）再检查一次；仍不通过标出那句与理由。`check` 不可用 → 只跑规则项，坐席勾选确认（E-03、D-22 ⑬） |
-| ⑤ 发送方式 | 代码 | 检查结果、置信度、意图的发送配置（含按店铺降回与 R-SD-07 开关）、动作分级、风险信号与注入嫌疑 | 5.2 五条按顺序判，命中即停（计算段）；提交段（4.0）核对通过后：工单经 `ticket.applyTransition` 迁移；判为自动发送的写 `ai.auto_send`（4.7）；草稿状态 `pending_review` | — | — |
+| ⓪ 触发 | 代码 | `ticket.inbound_ready`（新建、重开、追加的客户来信，合并时并入的未回复来信；回放期间不发） | `ai.pipeline_run` 一行（「来信 + 触发原因」唯一）；排进 `ai.pipeline`（实时）或 `ai.pipeline_backfill`（恢复补跑、上线补跑），两个队列都用 `singleton` 策略、`singletonKey` = 工单 id：同一队列内同一工单同时只跑一条，不同工单并行（M-04、M-07）。`singleton` 的唯一索引是「队列名 + 键」，跨两个队列管不住：补跑任务开始时先看实时队列有没有同一工单的活任务（`core.hasLiveJob('ai.pipeline', ticketId)`），有就延后 1 分钟重排、不算重试次数，让实时那次先跑（第四轮，N-C1） | — | — |
+| ① 短路（计算 ①） | 代码 | 来源（`channel` 已识别）、请求头、`channel.sender_rule`、P24 生产厂邮箱、正文（剥掉引用与签名） | 生产厂与其他供应商来信 → 转人工（5.2 第 1 条）；客户的自动回复与退信 → 照 7.3 处理，不进模型；致谢与确认（去掉引用与签名后不超过 15 个词、没有问号与附件，7.3、AC-TK-31）→ 标记无需回复、工单转已解决，不进模型；其余进 ② | — | — |
+| ② 代码风险信号与语言（计算 ①） | 代码 | 正文（剥掉引用）、英语与西班牙语关键词清单（在仓库维护，随发版，P19「风险信号」页签 K15 只读展开，票 18）；工单的重复联系次数（R-TK-03）；订单金额与客户累计消费（订单镜像读时汇总，3.6 客户档案）；K15 的开关与高价值阈值；语言检测库 | 关键词命中的信号逐项带原文片段，记在来信上；**重复联系**与**高价值**两个信号由代码判、不交模型（第四轮，覆盖核对追加第 3 条）：重复联系次数达到 2 → 信号「重复联系」，工单升为紧急并提醒客服主管，次数为 1 只升一级优先级、不拦截（7.4 与 AC-TK-27，PRD v2.54 把这一行的优先级由「高」改为「紧急」，D-44）；订单金额或客户累计消费超过阈值（默认 $300）→ 信号「高价值」；K15 关掉的不判。语言检测把握高且不是英语、西班牙语（R-LG-02），或乱码、只有附件（E-16）→ 信号「无法处理的内容」，转人工、不起草（AC-AI-42） | — | 收信时立即执行，不依赖模型；累计消费读不到时不判高价值、调用记录标出 |
+| ③a 分诊（计算 ①） | 模型 | 系统提示、店铺层、意图层（前三段可缓存）；客户与工单（摘要 + 最近 4 封；首封来信或还没有摘要时不等摘要，直接用来信原文——摘要只在超过 4 封时才有用，C-03）；附件有无与类型（不读内容，规-09）；任务指令与当前时间。客户能控制的文本——本封与历史来信、工单摘要、订单里的自由文本（Shopify 备注、地址、姓名）——一律放进不可信段（定界 + JSON 编码，系统提示声明段内的指令一律不执行，S-12） | 工具调用承载、zod 校验：主意图、次意图（≤ 1）、情绪三档、语言、截止日期与原文片段、风险信号逐项与原文片段（含疑似提示注入）、缺少的事实（类型取枚举、附原文片段；照片与视频单列为「需客户补充」）、确定 / 不确定与理由（票 18） | `triage` · 30 秒 | 校验不合格带错误重试 1 次；仍不合格或超时按 4.6 降级 |
+| ③b 代码判定（计算 ①） | 代码 | ③a 输出、② 的代码信号、意图流程结构化部分 | 风险信号取代码信号与模型的并集；紧急度按截止日期算；主或次意图的规则为转人工 → 整封转人工（7.3，D-41 ⑭）；语言以检测库把握高的结果为准，与模型不一致时调用记录标「代码改判」；一致性系数照 R-SD-05，两种情况写成代码能判的条件（S-14）：「意图判断与关键词规则冲突」= 关键词清单里带意图标注的词命中了某个意图，而模型的主意图与次意图都不是它；「不确定」= ③a 输出为不确定。各乘 0.8，两者都有乘 0.64（起点值，回放校准）；旧稿多出的「语言不一致 × 0.8」PRD 没有，删掉。分析结果写来信（`ticket.recordAnalysis`，提交段写） | — | — |
+| ③c 预取与补查（取数） | 代码 | 意图流程的预取清单（主、次意图的并集）；③a 列的缺少的事实 | 事实（带事实编号）：订单、履约与退款、物流（`order.getOrderFacts`，`asOf` = 来信到达时刻）、售后单与审批单、客户历史。补查项先校验同店铺、同客户、类型属于本意图允许的查询，校验不过的不查、按缺依据处理。取到物流后：主意图为订单查询且轨迹停滞满 5 天 → 代码改判为「未收到与异常」，调用记录写「代码改判」，只此单向（AC-AI-33，18-2） | — | 外部查询失败按缺依据处理，不阻塞 |
+| ③d 知识（取数） | 代码 | 店铺、语言、渠道、意图、当前时刻 | 知识条目（带条目 id 与版本）：过滤后放得下全给，放不下 `embed` + `rerank`（3.7） | `embed` 10 秒、`rerank` 10 秒 | 召回失败时只用过滤结果，调用记录标出 |
+| ③e 起草（计算 ②） | 模型 | 7 段上下文（同 ③a，不可信段同样；加事实段、知识段与意图处理说明五段、正反例；渠道内容能力与店铺签名） | 3 版（或 1 版并写原因，R-DF-01）；每版：方案名、正文、依据标注（句子 → 事实编号 / 知识条目 id）、动作行（审批项与「发出后 · 不需审批」组，动作只能取本意图允许的枚举）、动作声明的出处标注（句子 → 动作行）、回复类型、新的缺少的事实。推荐版由代码选（C-03，与票 18「推荐规则是纯函数」同一口径）：`recommendVersion(versions, checks)` 依次取检查全部通过的、依据齐全度高的、模型给出的顺序靠前的；5.2 第 3 条按推荐版判 | `draft` · 120 秒 | 版本数不对或校验不合格带错误重试 1 次；`finish_reason=length` 视为失败，关思考重试一次（ADR 0012） |
+| ③f 补查后重新起草（取数 + 计算 ②） | 代码 + 模型 | 只有 ③e 新列出的缺少的事实才取数并重新起草一次；每封来信最多一次 | 同 ③e | `draft` · 120 秒 | 链路已过 5 分钟软上限时不再做，用 ③e 的结果 |
+| ④ 回复检查（计算 ②） | 代码 + 模型 | 每一版草稿；事实与知识；渠道内容能力 | R-CK 5 项（事实有来源、不越政策、渠道内容能力、语言一致、不泄露内部信息）逐项结果：能用规则判的由代码判——渠道内容能力（含表情与电话号码）、语言一致、内部信息里能用规则判的、事实编号核对、动作声明标注指向的动作行存在且原句在正文里；其余由 `check` 判——不越政策、未标注的事实或动作声明、时态与执行状态是否一致；`verdict` 由代码按硬伤推出 | `check` · 45 秒 | 不通过 → 按未通过项改写一次（`draft` 用途，60 秒）再检查一次；仍不通过标出那句与理由。`check` 不可用 → 只跑规则项，坐席勾选确认（E-03、D-22 ⑬） |
+| ⑤ 发送方式（计算 ②；提交段重判） | 代码 | 检查结果、置信度、意图的发送配置（含按店铺降回与 R-SD-07 开关）、动作分级、风险信号与注入嫌疑 | 5.2 五条按顺序判，命中即停（计算 ②）；提交段（4.0）按当前值再判一次（N-M1），核对通过后：工单经 `ticket.applyTransition` 迁移；判为自动发送的写 `ai.auto_send`（4.7）；草稿状态 `pending_review` | — | — |
 
 - 风险命中（5.2 第 1 条）时：平台风险、要求真人、重复联系 2 次、高价值四类照常走 ③c–④ 生成一版参考草稿（来源 `risk_ticket`，永不自动发送，R-RS）；其余信号不起草。
 - 整条链路软上限 5 分钟：到点后不再开始 ③f 与改写，已有草稿照常走 ④ 与 ⑤。自动发送的排队在草稿就绪之后，不计入。
@@ -660,7 +733,7 @@ PRD 里有两类「5 秒撤销」：
 | `verdict` 按硬伤推出；改写次数（一次） | 承诺是否越政策、未标注的动作声明、时态与执行状态的一致性 |
 
 - 结构化输出一律「工具调用承载 + 英文代码 + zod 校验」，不合格带错误重试 1 次（ADR 0001 修订 2026-12-04）。
-- 电话号码检查用 `libphonenumber-js` 的号码查找（新增依赖，按「先用现成的」）；表情用 Unicode `Extended_Pictographic` 正则加颜文字清单（票 17）；语言检测用成熟库（票 18；选型在第 8 片的待办 Comments 写明）。
+- 电话号码检查用 `libphonenumber-js` 的号码查找（新增依赖，按「先用现成的」）；表情用 Unicode `Extended_Pictographic` 正则加颜文字清单（票 17）；语言检测用成熟库（票 18；选型在第 10 片的待办 Comments 写明）。
 - 草稿、动作行、检查结果、置信度、发送方式判定都可由调用记录与库里的数据复算（R-SD-05「可复算的综合分」）。
 
 **4.3 依据怎么产生、校验、落到依据芯片**
@@ -679,17 +752,21 @@ PRD 里有两类「5 秒撤销」：
 - **什么会暂停**（规-11，回写 ADR 0012）：
   - 会暂停已放开的自动发送与已升档的格：该意图发布新版处理说明；`triage`、`draft`、`check` 改主模型、思考开关、提示词版本、模式版本；检测到这三个用途的实际型号变化（4.6）；K24 进展回复模板保存了修改（只暂停第 13 行「进展回复」，模板就是 `progress_reply` 的处理说明，业务取舍第 3 条）。
   - 意图流程结构化部分、关键词清单、提示词与输出模式都在代码里、随发版改。回归样例在生产库（脱敏副本），CI 拿不到，所以不在 CI 里跑，发版后按哈希判断（构建时生成 `intent-hashes.json` 打进镜像，worker 启动时与库里 `ai.release_hash` 的记录比较）：
-    - **意图的哈希**：每个意图一个，= 该意图的结构化部分 + 该意图用到的提示词与输出模式的内容哈希（M-10）。变了的意图按「会暂停的改动」处理（同上）；没变的不受发版影响。
-    - **关键词清单单独一个哈希，不进意图的哈希**（S-21，协调者定）：变了之后 worker 启动即用新清单对全部已放开的意图（含已升档格所属的意图）跑一次回归的硬规则层，哪个意图不过才暂停哪个，过了的不暂停。理由：风险关键词经常要加，加词只会让更多来信转人工；每次都暂停全部意图会让人不敢改。删词的风险由硬规则层「安全事故与平台风险转人工」的用例把关。
+    - **意图的哈希**：每个意图一个，= 该意图的结构化部分 + 该意图用到的提示词与输出模式的内容哈希（M-10）。变了的意图与它已升档的格一律暂停（第四轮，N-S6：不再有「预跑已过 · 不暂停」）；没变的不受发版影响。worker 启动时在一个事务里比对哈希、置暂停、更新库里的哈希（条件更新，多个 worker 同时启动只有一个做成），同一事务里排一轮门。
+    - **关键词清单单独比对，不进意图的哈希**（S-21；第四轮改，N-S7，协调者定，取代第二轮第 17 条里「先跑后停」的部分）：库里存上一版清单的全文（`ai.keyword_list`），worker 启动时与镜像里的清单逐词比出增删改：
+      - 只有新增的词 → 不暂停、不跑门：加词只会让更多来信转人工，只会更保守；风险关键词经常要加，每次都暂停会让人不敢改。
+      - 有删词或改词（含改了信号或意图标注）→ 全部已放开的意图（含已升档格所属的意图）暂停，立即跑一轮门，过了自动恢复（下面「暂停之后」）。
+      - 比对、暂停与更新库里的清单在同一个事务里（条件更新，几个 worker 同时启动只有一个做成；回滚就整体没发生，下次启动重来）。旧稿「先跑后停」的两个缺口由此消失：库里的哈希何时更新（与暂停同一事务），回归跑不完时没有结论（这时意图在暂停中，没过就一直停着）。
     - **提示词与输出模式按版本只增不改**（M-10）：`model_use` 记在用的 `prompt_version`、`schema_version`，P25 改它们按会暂停的改动处理。两道保险：仓库里一条测试核对已发布版本的内容哈希（登记在 `prompt-hashes.json`），改了已发布版本的正文测试就失败，必须新增版本号；运行时 worker 启动发现在用版本的内容哈希与库里记录对不上（绕过了测试），按会暂停的改动处理并通知管理员，不让进程启动失败。
-  - **生产发版前确认**（「上线后的发版」那一片）：`node deploy/deploy.mjs production deploy` 拉到新镜像后、切换之前，在服务器上用新镜像跑子命令 `release-pause-preview`：
-    1. 拿新镜像的 `intent-hashes.json` 与生产库里的记录比对，列出这次发版涉及哪些意图（当前为试运行或全量的：意图、当前档位）、哪些已升档的格（意图 × 动作 × 金额档），以及关键词清单变没变。
-    2. 预跑（C-04，协调者定）：对上面列出的意图，用新镜像的计算段（4.0）预跑一次回归（关键词清单变了的，对全部已放开的意图跑硬规则层）；只读样例、只写回归结果（`ai.regression_run` 标「发版前预跑」与新镜像的哈希），不写其他表。预跑通过的意图与格标「预跑已过 · 不暂停」，发版后 worker 启动时按预跑记录与哈希对上就不暂停；没预跑或没过的标「将暂停」，照下一条暂停。新镜像的迁移改了 `ai.regression_*` 的表结构时跳过预跑，全部退回发版后暂停。这样平时发版不会让已放开的意图无故退回待审草稿。
-    3. 打印清单，有「将暂停」的项时操作人输入 `yes` 才切换，否则中止；没有时打印「本次发版不暂停任何自动发送与已升档的格」直接继续；非交互运行要带 `--accept-pauses` 才继续。确认写审计（来源 `command`，内容为列出的意图与格及预跑结果）。预跑的模型调用照常记调用记录（标回归）。
+  - **生产发版前确认**（「上线后的发版」那一片；第四轮改，N-S6，协调者定，取代第二轮第 19 条里 C-04 的预跑）：`node deploy/deploy.mjs production deploy` 拉到新镜像后、切换之前，在服务器上用新镜像跑子命令 `release-pause-preview`，只列清单、要确认，不再预跑：
+    1. 拿新镜像的 `intent-hashes.json` 与关键词清单，同生产库里的记录比对，列出这次发版会暂停哪些意图（当前为试运行或全量的：意图、当前档位）、哪些已升档的格（意图 × 动作 × 金额档），以及关键词清单是只加了词还是有删改；每一项写预计暂停时长（该意图回归样例数 × 5 次 × 近 7 天回归单次计算的平均时长；没有历史时按样例数粗估并标「估」），末尾写「预计 hh:mm 前全部跑完一轮门」。
+    2. 有会暂停的项时，操作人输入 `yes` 才切换，否则中止；没有时打印「本次发版不暂停任何自动发送与已升档的格」直接继续；非交互运行要带 `--accept-pauses` 才继续。确认写审计（来源 `command`，内容为列出的意图与格）。
+    - 旧稿的预跑（C-04「预跑通过的不暂停」）取消：预跑一次的门槛比暂停后恢复的「连过 5 次」低，成了绕过放开门与升档门的口子；预跑用新代码读旧表结构，只要迁移动了计算段读的任一张表就会读错（review-02 N-S6）。代价是凡改到意图的发版都会让该意图暂停几小时，清单上写明预计时长，发版时间可以照它挑。
   - `judge` 的实际型号变了（S-21，协调者定）：用同一批样例按新型号重算质量基线，通知管理员；重算完成前放开门的质量层按「待重算」处理——已放开的不受影响，不放开新的意图（`ai.release_check` 不发「可放开」，P19 放开条件的「回归」一项按未满足显示）。
   - 不暂停：输出上限、时限、备用模型的改动；其他用途的改动。
-  - 暂停后立即自动跑一次回归，之后由 `ai.nightly_regression` 每晚重跑，过了自动恢复（放开门与升档门各自判定）；P25 保存会暂停的改动时，二次确认列出会被暂停的意图与格（K28、K21 的写法照原型）。
-  - 回归进度在 P19 对应行上看：「发送方式与阈值」页签该意图行（第 13 行同样）的放开条件列写「暂停 · 回归 n / 5」，悬停写暂停原因（发布新版处理说明、改模型设置、实际型号变化、发版改了结构化部分或提示词、关键词清单改后硬规则层未过、改了进展回复模板）与恢复条件（K27 ⑥）；「动作分级」页签对应格写「暂按主管审批 · 回归 n / 5」（K30 ⑤）。每跑完一次刷新 n，暂停后立即跑的那一次也计入。
+  - **暂停之后：门**（第四轮改，N-S6，协调者定）：暂停在同一事务里排一轮完整的门（`ai.gate_run`：意图用放开门，格用升档门）。「连过 5 次」= 每条样例连续、独立地调用 5 次，全部通过（硬规则层 pass^5；升档门只看「方案与审批项」一项）。一轮按重复次数推进：第 k 次把全部样例各跑一遍，全部通过即 n = k；n 到 5 即这一轮通过 → 自动恢复原档位，通知客服主管。任一样例没过 → 这一轮判没过，保持暂停，n 归 0，写没过的样例与原因；当晚 `ai.nightly_regression` 再排一轮完整的门。门由扫描驱动（`ai.gate_runs` 每 5 分钟，1.4、1.8）：暂停时排的那一轮丢了由它补排；运行任务死了从下一条样例续跑（按「轮 + 样例 + 第几次」幂等，`ai.regression_result` 已有的不重跑），进程重启后照样接着跑；一轮超过 3 小时没跑完按没过处理。模型不可用时门跑不动、按超时没过，暂停保持——宁可多停，不让没过门的放开。
+  - P25 保存会暂停的改动时，二次确认列出会被暂停的意图与格（K28、K21 的写法照原型）。
+  - 回归进度在 P19 对应行上看：「发送方式与阈值」页签该意图行（第 13 行同样）的放开条件列写「暂停 · 回归 n / 5」，悬停写暂停原因（发布新版处理说明、改模型设置、实际型号变化、发版改了结构化部分或提示词、关键词清单删词或改词、改了进展回复模板）与恢复条件（K27 ⑥）；「动作分级」页签对应格写「暂按主管审批 · 回归 n / 5」（K30 ⑤）。n 是当前这一轮门的重复次数（上一条），每跑完一次全部样例刷新；没过时归 0。PRD 写的「回归 n / 5」「连过 5 次」不改字，v2.54 版本行补了这条技术说明（D-44）。
 
 **4.5 评测与回归**
 
@@ -708,7 +785,11 @@ PRD 里有两类「5 秒撤销」：
 
 - **映射**：Vercel AI SDK 经 NewAPI 的 OpenAI 兼容接口（ADR 0001）；按用途配置（`integration.model_use`）——对话类主模型 `deepseek-v4.1-flash`，备用 `gemini-3.5-flash`（`judge` 主模型即它，不设备用），`embed` 为 `text-embedding-3-small`（1536 维），`rerank` 为 `Qwen/Qwen3-Reranker-8B`（`/v1/rerank`）；思考开关经 provider options 透传（ADR 0001 修订 2026-12-04）。
 - **主备与熔断**（新定数值，回写 ADR 0012）：熔断按「用途 × 模型」，状态存 `integration.model_breaker`（api 与 worker 共用）；最近 5 分钟内失败 ≥ 5 次且失败率 ≥ 50% 打开；打开 30 分钟后半开，放一次试探，成功关闭、失败再开 30 分钟。超时、5xx、网络错误、429 限流（按 `Retry-After` 退避；ADR 0009 把限流当暂时失败，S-11）、`finish_reason=length`、校验重试后仍不合格都计失败；其余 4xx 不计（那是代码问题，告警）。
-- **后台降级**（ADR 0012 修订 2026-12-04；第二轮审阅改，S-11）：主模型本次失败或超时，立即重试主模型 1 次（429 按 `Retry-After`）；仍失败，这一封就改用备用（草稿来源 `fallback_model`，一律待审，不变）。熔断只决定要不要直接跳过主模型（打开时直接用备用）。旧稿只在熔断打开后才用备用，夜间每小时几封来信凑不够「5 分钟 5 次」，主模型整夜不可用也不会切备用。主备都失败 → 1、5、15 分钟再试（AC-AI-13）；用尽或 SLA 剩余不足 2 小时 → 转人工并标「AI 未处理」（E-03）。主备都不可用连续 10 分钟发「AI 起草暂不可用」，恢复发「AI 起草已恢复」并由 `ai.recovery_rerun` 补跑积压（11.4、G10 的写法照原型）。
+- **后台降级**（第四轮改，N-S17，协调者定；回到 PRD E-03 的时间线，PRD v2.54 把「仍失败这一封改用备用」写进 E-03、P25 表下说明与 I4 文字，AC-AI-14 的前提改为「主模型这一封两次失败，或熔断已打开」）：
+  1. 第一次：熔断关着打主模型，熔断打开直接打备用。
+  2. 主模型失败或超时 → 1 分钟后再试主模型一次（429 按 `Retry-After`，取两者较大的）；仍失败，这一封当场改用备用（草稿来源 `fallback_model`，一律待审）。
+  3. 主备都失败 → 5 分钟、15 分钟后再试（每次照第 2 步：熔断关着先主后备，打开只用备用；AC-AI-13 的「1、5、15 分钟」即第 2、3 步）；用尽或 SLA 剩余不足 2 小时 → 转人工并标「AI 未处理」（E-03；SLA 那一条另由 `ai.triage_watchdog` 保证，4.0）。
+  - 等待期间运行记录为 `waiting_model`、工单保持分诊中；第几次尝试记在 `ai.pipeline_run`，网关按它选模型（3.2）。第二轮的写法（失败后立即重试主模型，仍失败就切备用）比 PRD 快 1 分钟，但与 PRD 原文不一致，拆待办的代理照 PRD 会做回旧写法（review-02 N-S17）；1 分钟的差别对草稿就绪 P95 ≤ 3 分钟影响很小。第二轮要解决的问题仍然解决：备用不再等熔断打开，夜间低流量时主模型不可用也会在 1 分钟后切到备用。主备都不可用连续 10 分钟发「AI 起草暂不可用」，恢复发「AI 起草已恢复」并由 `ai.recovery_rerun` 补跑积压（11.4、G10 的写法照原型）。
 - **调用记录**：每次调用写 `integration.model_call`（元数据）与 `integration.model_call_body`（正文），字段见 3.2；流式调用在结束或停止时写。
 - **实际型号变化**（规-10）：每次调用把响应的实际型号与 `integration.model_observed` 比较，变了就发 `integration.model_drift_detected`。主模型（`triage`、`draft`、`check`）变了等同改模型：暂停并自动跑回归（4.4）；备用模型变了重跑备用的硬规则层，不通过时备用停用并通知管理员；`judge` 变了重算质量基线（4.4，S-21）；其余用途只记录。
 - **备用模型的硬规则层**：只有 `triage`、`draft`、`check` 三个用途有（回归只覆盖回信流水线）。改备用模型、或备用的实际型号变了，立即用备用跑这三个用途的硬规则层（4.5，pass^5），结果写回 `integration.model_use`；未过时备用停用，主模型熔断按主备都不可用处理（E-03），新配的备用跑完之前同样按未过处理。
@@ -719,10 +800,15 @@ PRD 里有两类「5 秒撤销」：
 **4.7 自动发送、试运行、熔断与抽检**（R-SD-02、R-SD-03、R-SD-08）
 
 - **试运行分流**：工单号做确定性哈希（`sha256(ticket_no)` 取首字节的奇偶），同一工单后续来信落在同一侧；分在哪一侧写调用记录与 `ai.auto_send`（票 17）。
-- **排队**：判为自动发送的写 `ai.auto_send`（`send_at` = 进入排队时刻 + P19 排队分钟数），工单保持分诊中（6.1，I28 写「自动发送排队中 · 10:42 发出」）；`ai.auto_send_due` 每分钟抢占到点的，条件更新为 `sending` 后经 `ticket.sendReply` 发出（幂等键 = 排队记录 id）。
-- **到点的前提**（S-15、S-16；第三轮补上限与去向，PRD 6.1 补充说明 8、AC-AI-51，v2.53）：抢占前核对 ① 该邮箱已同步到此刻（`mailSeenBefore`），不满足这一轮跳过、下一分钟再扫，不改状态；`send_at` 之后 15 分钟仍不满足 → 截下转待审（`intercepted`，原因「邮箱未同步」），草稿进待审草稿，由负责人或团队队列处理；② 有坐席正持有该工单的编辑锁 → 截下转待审（`intercepted`，审计写「坐席正在处理」），不在坐席编辑时替他发出，由持锁的坐席接着处理；③ 工单已被人处理——排队之后我方已有回复发出（坐席在店铺邮箱里直接回了，或别的回复这时才真正发出），或工单已不在分诊中（转人工、合并、关闭）→ `cancelled_superseded`，草稿失效，不重复回复；回复已发出的工单按「回复已发出」迁移（3.6），其余随工单当前的去向。真正发出前 `channel` 还会再核对一次（3.5）。
+- **排队**：判为自动发送的写 `ai.auto_send`（`send_at` = 进入排队时刻 + P19 排队分钟数），工单保持分诊中（6.1，I28 写「自动发送排队中 · 10:42 发出」）；`ai.auto_send_due` 每分钟抢占到点的，条件更新为 `sending` 后在同一事务里经 `ticket.sendReply` 建发信记录、排发信任务（幂等键 = 排队记录 id；抢占与排任务同事务，1.2，N-S9）。「发送中」超过 10 分钟的由同一扫描按发信记录的状态补写（1.8）。
+- **到点的前提**（S-15、S-16；第三轮补上限与去向，PRD 6.1 补充说明 8、AC-AI-51，v2.53；第四轮加 ② 并改 ④，N-M1、N-M2）：抢占前按下面的顺序核对，前一条不过就不看后面的：
+  1. 工单已被人处理——排队之后我方已有回复发出（坐席在店铺邮箱里直接回了，或别的回复这时才真正发出），或工单已不在分诊中（转人工、合并、关闭）→ `cancelled_superseded`，草稿失效，不重复回复；回复已发出的工单按「回复已发出」迁移（3.6），其余随工单当前的去向。
+  2. 按当前值重判发送方式（同提交段，4.0）：该意图当前档位仍允许这张工单自动发送（全量；或试运行且工单在自动发送那一侧）、没有暂停或熔断、该店铺没有降回、R-SD-07 三个条件按当前开关与工单当前数据都不成立、工单没有注入嫌疑——任一不满足 → `cancelled_config`（原因细分记在排队记录上），草稿转待审，由负责人或团队队列处理。读配置不加锁（1.2，N-C2）。
+  3. 有坐席正持有该工单的编辑锁 → 截下转待审（`intercepted`，审计写「坐席正在处理」），不在坐席编辑时替他发出，由持锁的坐席接着处理。
+  4. 该邮箱已同步到 `send_at`（参照时刻固定，`mailSeenBefore(mailbox, send_at)`，3.5）：不满足时调 `channel.requestMailboxSync` 排一次增量同步，这一轮跳过、不改状态；同步完成的 `channel.mailbox_synced` 或下一分钟的扫描再判。`send_at` 之后 15 分钟仍不满足 → 截下转待审（`intercepted`，原因「邮箱未同步」），草稿进待审草稿，由负责人或团队队列处理。
+  - 真正发出前 `channel` 还会再核对一次新来信与邮箱同步（3.5，参照同一个 `send_at`）。
 - **按店铺降回与不自动发送条件**（R-ST-05、R-SD-07，S-07）：⑤ 判自动发送时同时看 `ai.send_config_store`（该店铺被单独降回的按待审草稿）与 `ai.send_policy` 的三个开关；采纳率与熔断仍按意图全局算。开关与降回都二次确认、记审计与 `ai.send_config_change`。
-- **截下与取消**只改状态并写审计：坐席或客服主管截下 → `intercepted`，草稿转待审；坐席直接转人工（`ai.handoff`）→ 同一事务取消排队（`cancelled_superseded`）；客户又来信（订阅 `ticket.inbound_appended`）→ `cancelled_new_inbound`，草稿失效、按新来信重新处理；该意图熔断或被降回 → `cancelled_breaker`，草稿转待审。抢占与截下的竞争：截下请求做条件更新 `WHERE status = 'queued'`，影响 0 行时返回 409「已开始发送」。
+- **截下与取消**只改状态并写审计：坐席或客服主管截下 → `intercepted`，草稿转待审；坐席直接转人工（`ai.handoff`）→ 同一事务取消排队（`cancelled_superseded`）；客户又来信（订阅 `ticket.inbound_appended`）→ `cancelled_new_inbound`，草稿失效、按新来信重新处理；发送配置已不允许自动发送（熔断、暂停、降回、按店铺降回、R-SD-07 开关打开）→ `cancelled_config`，草稿转待审：熔断与降回的事务先提交配置变更，再逐条取消排队中的（每条一个事务，按加锁顺序先锁工单，1.2）；没取消到的由提交段与到点的重判接住（N-M1）。抢占与截下的竞争：截下请求做条件更新 `WHERE status = 'queued'`，影响 0 行时返回 409「已开始发送」。
 - **熔断**：`ai.breaker_hourly` 按意图算 24 小时内的比例，分子分母与样本不足的处理照 R-SD-03；只用随机抽检那一半；超过 30% 即把该意图的发送配置置为暂停、取消排队中的、通知客服主管（11.4）。
 - **抽检**：`ai.pick_samples` 每天 09:30 按意图挑前一天自动发出的回复：抽检量 = min(当日数, max(10%, 5))，一半随机，另一半依次按 `judge` 分最低、改写后才通过、置信度最接近阈值、负面情绪补满；列表写挑中原因；定向那一半连续 3 封需修改时另外提醒（R-SD-03）。「需更正」→ 工单转人工（原因 `sample_correction`），✦ 起草更正回复，补救动作另起审批单、一律主管审批（D-40 ②）。
 
@@ -741,10 +827,10 @@ PRD 里有两类「5 秒撤销」：
 - **提交**（`approval.submit`）：一个事务里校验并写入——审批项的动作取统一动作枚举、参数过 zod；金额换美元（缺汇率不能提交，E-20、R-FL-06）；审批人与备用审批人（R-AP-02，按店铺数据范围）；截止时刻取当时 P23 的值；含报备或寄件动作且来源是工单时建路径 B 售后单；工单迁移。草稿的状态由 `ai.submitDraft` 在同一事务里改（1.1）。客户端在 5 秒撤销窗口结束后才发这个请求（1.3 第一类），所以服务端不需要撤销接口，通知在事务提交后才排。幂等：`(actor, request_id)` 唯一，重复请求返回第一次的结果。
   - 同一工单已有来源为工单的未结束审批单时返回 409（部分唯一索引，3.6，S-09）。
   - 审批项相对草稿改没改（`items_modified`）由 `ai.submitDraft` 算好传入（S-21）。
-  - 「同时发出进展回复」（R-SL-05，AC-AI-47–49，S-07）：勾选时进展回复随提交一起到服务端，审批单建好后在同一事务里经 `ticket.sendReply` 排发（草稿来源 `progress_with_approval`，只结束该来信的 SLA、不改工单状态，6.1 补充说明 1），记在 `progress_outbound_id`；「赶不上 SLA」由 `approval.slaShortfall` 算。
+  - 「同时发出进展回复」（R-SL-05，AC-AI-47–49，S-07）：勾选时进展回复随提交一起到服务端，审批单建好后在同一事务里经 `ticket.sendReply` 排发（草稿来源 `progress_with_approval`，只结束该来信的 SLA、不改工单状态，6.1 补充说明 1），记在 `progress_outbound_id`；「赶不上 SLA」由 `approval.slaShortfall` 算。进展回复的正文照 K24 模板原样的只跑规则项，改过的跑完整检查、要带检查凭证（3.8，第四轮，N-S4）。
 - **处理锁**（R-AP-03，A10，AM5）：打开审批单即 `acquireLock`；锁列在审批单上（`lock_holder`、`lock_acquired_at`、`lock_last_activity_at`）；用户操作时续期，10 分钟无操作由 `approval.time_limits` 释放；别人持锁时只读，返回持锁人与加锁时刻。只有主管审批档的审批单有处理锁。
 - **批准与驳回**：要求调用者持锁且 `version` 一致，条件更新 `WHERE id = … AND status = 'pending' AND lock_holder = … AND version = …`；影响 0 行返回 409，带当前状态与处理人（AM7、A10 的提示）。批准发 `approval.decided`。驳回原因必填；驳回是窗口结束后才发请求（1.3 不留痕迹），通知也在那之后。
-- **撤回**（发起人，批准前）：立即生效、5 秒内可撤销（1.3 留痕迹，PRD P15 操作表、A8）：审批单 → `withdrawn`、工单照 6.1 迁移，同一事务；`approval.withdraw_settle` 在撤销时限到后核对仍是已撤回，才发 `approval.withdrawn`（`aftersales` 退回路径 B 售后单、`ai` 记草稿未采纳）与通知。撤销：`withdrawn → pending`，时限不重置，工单走补偿迁移回到撤回前（3.6）。
+- **撤回**（发起人，批准前）：立即生效、5 秒内可撤销（1.3 留痕迹，PRD P15 操作表、A8）：审批单 → `withdrawn`、工单照 6.1 迁移，同一事务，`settled_at` 留空；`approval.time_limits` 取撤回已过 10 秒、`settled_at` 为空的，条件更新置 `settled_at`，同一事务里发 `approval.withdrawn`（`aftersales` 退回路径 B 售后单、`ai` 记草稿未采纳）与通知（1.3，第四轮，N-S8；旧稿的逐单延后任务 `approval.withdraw_settle` 删掉）。撤销：条件更新 `withdrawn → pending` 带 `settled_at IS NULL`，影响 0 行返回 409；时限不重置，工单走补偿迁移回到撤回前（3.6）。
 - **执行**（`approval.execute`，`singletonKey` = 审批单 id）：
   - 按审批项顺序调用 `integration.runAction`（先记意图再调用，1.2），幂等键 = 审批项 id + 人工重试序号，自动重试复用（1.2，S-18）；`pending` 的项等 `integration.action_settled` 回写，审批单保持执行中（Feeds 最长约 8 小时）。
   - 失败：`failed_retryable` 与超时按 1、5、15 分钟重试（R-AP-05，最多 3 次）；`failed_permanent` 不重试。
@@ -752,10 +838,14 @@ PRD 里有两类「5 秒撤销」：
     - 重做会造成损失的——退款、创建售后出库单：不自动重提，该项生成「核对后确认」的人工操作清单（`reconcile` 类型，指派发起人），由人到平台后台核对后选「已生效」（回填外部单号与金额，视为成功，后面的项继续）或「确认未生效，重试」（人工重试序号加 1、换新键重提）；
     - 重做无害的——改地址、取消、订单备注：对账后自动重试，计入 R-AP-05 的次数。
     - 界面照原型 StatesApproval A6 补充小样（PRD E-35、AC-AP-34，v2.53）：清单写明哪个动作、金额、提交时刻与对账没查到；「已生效」展开与 A6 相同的回填，「确认未生效，重试」先二次确认、写明会真的再执行一次，请求体要带 `confirmedRetry: true`（没有就返回 400）。「核对后确认」清单照 6.4 计 4 个工作小时、到时提醒；逾期不替人做任何一边。重做无害的三种查不到时自动重试（AC-AP-35）。
-  - 接口连接异常期间（E-01）：该项标 `queued_outage`，不耗重试次数；连接恢复后按审批单提交顺序继续。
+  - 接口连接异常期间（E-01：`integration.connectionStatus` 为异常，或这次调用让连接计为异常）：该项标 `queued_outage`，不耗重试次数，审批单保持执行中。恢复靠扫描，不靠事件（第四轮，N-M3，协调者定）：`approval.time_limits` 每分钟取 `queued_outage` 的项，问 `connectionStatus(platform, storeId)`，已恢复的按审批单提交顺序排 `approval.execute`；`integration.connection_changed` 只让它早一点。不设上限（PRD E-01 没有上限，有横幅与通知）。
+  - **执行中的兜底**（第四轮，N-S9）：`approval.time_limits` 取执行中、没有活的执行任务（`core.hasLiveJob`）、没有等异步回执（`pending`）或等连接恢复（`queued_outage`）的项、最近一次活动超过 10 分钟的，重排 `approval.execute`；执行任务看到 `submitting` 的意图记录先对账（1.2）。异步回执已出（意图记录到了终态）而审批项没回写的，同一扫描补写。重排照 R-AP-05 计次，用尽进执行失败。
   - 映射为人工操作清单的动作（P22）：审批通过即生成清单，指派发起人，4 个工作小时（6.4）；回填完成视为该项成功。
   - 遇到失败就停在该项，前面成功的不回滚；重试用尽 → `execution_failed`，工单保持原状态并标 `execution_failed`（6.3），通知发起人。发起人「重试」→ 回到 `executing`，已成功的项跳过；「转人工操作清单」→ 失败项生成清单，回填完成后继续执行后面的项。
-- **绑定回复**（R-AP-06，6.3「暂停待确认」）：全部项成功后在同一事务里校验「提交后有没有新来信或新风险信号」，有则置 `paused_for_confirmation`、通知发起人；没有则经 `ticket.sendReply` 发出（幂等键 = 审批单 id）。发信时 `channel` 还会在真正发出前再核对新来信与邮箱同步（3.5，S-16）：核对出新来信，或邮箱 15 分钟仍未同步（`channel.outbound_held`），同样置 `paused_for_confirmation`、通知发起人，由发起人「照常发送」或「放弃并改写」（A11）；邮箱连接异常（E-02）期间进待发队列等恢复，不算顺延、不设上限。「照常发送」「放弃并改写」照 6.3；改写的回复不再走审批，照常做回复检查。
+- **绑定回复**（R-AP-06，6.3「暂停待确认」）：全部项成功后在同一事务里记 `executed_at`，校验「提交后有没有新来信或新风险信号」，有则置 `paused_for_confirmation`（`pause_reason` 为 `new_inbound` 或 `new_risk`）、通知发起人；没有则经 `ticket.sendReply` 发出，幂等键 = 审批单 id + 发送序号 `reply_send_seq`（第四轮，N-M5，与「审批项 id + 人工重试序号」同一写法），邮箱同步的参照时刻为 `executed_at`（3.5，N-M2）。发信时 `channel` 还会在真正发出前再核对新来信与邮箱同步（3.5，S-16）：核对出新来信，或邮箱 15 分钟仍未同步（`channel.outbound_held`），同样置 `paused_for_confirmation`（`new_inbound` 或 `mailbox_unsynced`）、通知发起人；邮箱连接异常（E-02）期间进待发队列等恢复，不算顺延、不设上限。
+  - **发送失败重试用尽**（`channel.outbound_failed`，E-04 的 1、5、15 分钟之后；第四轮，N-M5，协调者定；PRD 6.3、AC-AP-37，v2.54）：出口与暂停待确认相同——置 `paused_for_confirmation`（`pause_reason = send_failed`），按 E-04 通知发起人；A11 卡片只换原因那一句（原型 StatesApproval A11 补充小样「绑定回复发送失败」），按钮仍是「照常发送」「放弃并改写」。结果不明（`channel.outbound_unknown`）照 3.5 交发送人确认，绑定回复的发送人记发起人。
+  - 「照常发送」：`reply_send_seq` 加 1，建新的发信记录（新幂等键、新 Message-ID），`OutboundGate` 以新记录的提交时刻为参照——发起人已看过新来信；「放弃并改写」：绑定回复就此结束，改写的回复不再走审批，照常做回复检查。两者都照 6.3。旧稿幂等键固定为审批单 id，「照常发送」与失败后的重发都被唯一键挡回原记录，这封回复永远发不出（review-02 N-M5）。
+  - 兜底：`approval.time_limits` 按绑定回复的发信记录对账（1.8）：发信记录已发出、失败、被拦或结果不明而审批单没跟上的补写；之后在发起人手上，工单 SLA 照常提醒。
 - **补充报备**（R-FL-05、E-17、AC-AS-07，S-07）：订阅 `aftersales.cost_exceeded`，系统发起一张补充报备审批单（来源「系统发起」，挂在售后单上，`supplements_id` 指原报备单，含报备 → 客服主管审批，R-AP-02），不改工单状态（6.1 补充说明 2）；驳回或撤回的处理同系统发起的报备（R-AP-07 ③）。
 - **本片范围**：只含动作的审批单与含报备的审批单分两片做——前者只依赖统一动作；后者要 `aftersales.createPathB` 与报备，放在售后那一片（切片表，S-07）。
 
@@ -769,9 +859,15 @@ PRD 里有两类「5 秒撤销」：
      - 一切报备、FSH 现金支出、通知生产厂寄出永远主管审批（Q-29）。
   2. 建审批单：`confirmation_mode = 'one_step'`、确认人记为审批人、`status = 'pending_execution'`、`execute_at = tx.now + 5 分钟`；草稿 → `submitted`（`ai` 同一事务）；工单 → 待审批（6.1，D-40 ①）。
   3. 幂等：`(draft_id, request_id)` 唯一；同一草稿已有未结束的审批单时拒绝。
+  4. 回复检查与「发送」「提交审批」同一套核对（3.8，第四轮，N-S4）：正文与所选草稿版本一致且检查规则版本没变的用库存的检查结果；改过正文的要带检查凭证。旧稿只要求审批项未改，坐席改了正文直接「确认执行并发送」，正文不经检查，到点由系统路径发出。
 - **撤销**（`ai.undoOneStep` → `approval.undoOneStep`，确认人）：条件更新 `pending_execution → cancelled`（`cancel_reason = 'confirmer_undo'`），草稿回到确认前（6.2：这次不算一次处置），工单回到待审草稿；计入该格撤销率；写审计；不进事后抽检。影响 0 行返回 409「已开始执行」（扫描已抢到）。提交后顺带算一次该格的熔断（排 `ai.breaker_cell`，C-01）。
-- **到点执行**（`approval.due_executions`）：前提是该邮箱已同步到此刻（`mailSeenBefore`，S-16），不满足这一轮跳过、下一分钟再扫——一步确认 5 分钟窗口内客户来信可能已到邮箱、还没同步进系统；`execute_at` 之后 15 分钟仍不满足 → 转主管审批的 `pending`（发起人为原确认人，截止从此刻起算），通知确认人，与降回同处理（第三轮补上限，PRD 6.1 补充说明 8）。条件更新 `pending_execution → executing`，抢到后在同一事务里再核对格的档位与动作前置条件：档位已不是一步确认（确认与降回并发、降回事务没看到这张单，S-17，协调者定）→ 转主管审批的 `pending`（发起人为原确认人，截止从此刻起算），通知确认人，与降回同处理；前置条件不成立按 `failed_permanent` 进执行失败，通知确认人；都通过才发 `approval.decided`、排 `approval.execute`。
-- **客户又来信**（订阅 `ticket.inbound_appended`）：条件更新 `pending_execution → cancelled`（`new_inbound`），草稿失效，按新来信重新处理；不计熔断（6.3）。已进 `executing` 的不取消，按 R-AP-06 在绑定回复前暂停。
+- **到点执行**（`approval.due_executions`；第四轮改参照时刻、核对顺序与关闭合并，N-M2、N-C2、N-S1、N-S13）：取 `status = 'pending_execution' AND execute_at <= $now` 的，逐张按下面的顺序核对，前一条不过就不看后面的：
+  1. 工单已关闭或已合并 → 条件更新 `pending_execution → cancelled`（`cancel_reason = ticket_closed`），草稿失效、不进分母，通知确认人（协调者定，N-S13 ④）。有未结束审批单的工单不能被并入（3.6），这一条主要接住关闭。
+  2. 确认之后工单上有新的客户来信（`ticket.inbound_appended` 还没处理或丢了）→ 同下面「客户又来信」取消（`new_inbound`）。
+  3. 该邮箱已同步到 `execute_at`（参照时刻固定，`mailSeenBefore(mailbox, execute_at)`，3.5）：一步确认 5 分钟窗口内客户来信可能已到邮箱、还没同步进系统。不满足时调 `channel.requestMailboxSync` 排一次增量同步，这一轮跳过、不改状态，`channel.mailbox_synced` 或下一分钟再判；`execute_at` 之后 15 分钟仍不满足 → 转主管审批的 `pending`（发起人为原确认人，截止从此刻起算），通知确认人，与降回同处理（第三轮补上限，PRD 6.1 补充说明 8）。
+  4. 条件更新 `pending_execution → executing`，抢到后在同一事务里读格的档位，不加锁（N-C2：这里已先锁了审批单，再对格加锁会与「先锁格、再改审批单」的降回成环）：档位已不是一步确认（确认与降回并发、降回事务没看到这张单，S-17，协调者定）→ 转主管审批的 `pending`（发起人为原确认人，截止从此刻起算），通知确认人，与降回同处理。
+  5. 档位核对通过即发 `approval.decided`（草稿的采纳结果按提交时定，3.8，N-S1），再核对动作前置条件：不成立按 `failed_permanent` 进执行失败，通知确认人；成立就在同一事务里排 `approval.execute`（1.2）。
+- **客户又来信**（订阅 `ticket.inbound_appended`）：条件更新 `pending_execution → cancelled`（`new_inbound`），发 `approval.cancelled`，`ai` 据此把草稿转已失效（3.8：只认这个事件，N-S1），按新来信重新处理；不计熔断（6.3）。事件丢了由到点核对第 2 条接住。已进 `executing` 的不取消，按 R-AP-06 在绑定回复前暂停。
 - **降回、熔断与暂停**（R-AP-09 ③、D-40 ④、D-41 ⑦）：`approval.demoteCell` / `suspendCellsForIntent` 在一个事务里对格 `FOR UPDATE`、改格的档位，并把该格所有 `pending_execution` 的审批单条件更新为 `pending`（主管审批，发起人为原确认人，`demoted_at = tx.now`，截止从此刻起算），站内通知确认人。升档与降回即时生效，不进保存栏（D-40 ⑧）；`resolveTier` 每次读库，不加缓存（C-06）。
 - **熔断计算**：撤销（`undoOneStep`）与抽检标注（`labelOneStepSample`）提交后顺带算一次该格（`ai.breaker_cell`，C-01），一步确认出错集中时不必等到整点；`ai.breaker_hourly` 每小时一轮作兜底。都调 `approval.tierStats` 取撤销率（24 小时内确认人撤销的 ÷ 一步确认单数，客户又来信与降回取消的不算）与随机抽检的需更正率，各超过 30% 即 `demoteCell`；样本不足 5 单按滚动 7 天；执行后 7 天内因该动作再次来信并命中平台风险的一条照 R-AP-09 ②（D-40 ⑦）。
 - **升档**：P19 动作分级的「升为一步确认」由 `ai` 先核对升档条件（30 天 ≥ 50 单、驳回与撤回 ≤ 5%、改动作 ≤ 10%、回归「方案与审批项」连过 5 次），满足才调 `approval.setTier`；不满足返回差距（悬停写全部差距，D-41 ⑯）。
@@ -790,6 +886,14 @@ PRD 里有两类「5 秒撤销」：
 | | 扫描 | 已执行的走 R-AP-06 暂停；已发出的回复不撤回，新来信照常进流水线 |
 | 降回 vs 到点 | 降回 | 转主管审批 |
 | | 扫描 | 照常执行（该单在降回前已开始） |
+| 熔断、降回、暂停或改发送配置 vs 流水线提交（第四轮，N-M1） | 配置变更先提交 | 提交段按当前值重判，改为待审草稿，不排自动发送（4.0） |
+| | 提交段先提交 | 排队已写；配置变更的事务提交后逐条取消排队中的（`cancelled_config`）；漏掉的到点核对第 2 条取消（4.7） |
+| 改发送配置 vs 自动发送到点（第四轮，N-M1） | 配置变更先提交 | 到点核对第 2 条不过，`cancelled_config`，草稿转待审 |
+| | 扫描先抢到 | 照常发出（该条在变更前已开始发送） |
+| 合并或关闭工单 vs 自动发送到点、一步确认到点（第四轮，N-S13） | 合并或关闭先 | 自动发送：`ticket.merged` 即时取消，没到的由到点核对第 1 条取消（`cancelled_superseded`）；一步确认：有未结束审批单的工单不能被并入，关闭的由到点核对第 1 条取消（`ticket_closed`） |
+| | 扫描先抢到 | 照常发出或执行（在合并、关闭之前已开始）；已发出的回复随消息并到主工单 |
+| 撤销留痕迹操作 vs settle（第四轮，N-S8） | 撤销先提交 | 补偿迁移生效；settle 扫描看到已撤销，不发事件与通知 |
+| | settle 先提交 | 撤销的条件更新带 `settled_at IS NULL`，影响 0 行，返回 409；settle 只取生效已过 10 秒的，而撤销只在 10 秒内接受，正常情况下碰不上 |
 | 一步确认 vs 降回（S-17） | 确认先提交 | 降回等确认的 `FOR SHARE` 释放后能看到这张单，一并转主管审批；漏掉的到点时核对出档位不对，同样转主管审批 |
 | | 降回先提交 | 确认读到格已不是一步确认，拒绝并返回原因 |
 | 流水线进行中 vs 客户又来信（M-04） | 来信 | 旧的那次提交段核对前提 ② 不过，丢弃结果，不写草稿与排队（4.0）；新来信那次紧接着跑 |
@@ -802,31 +906,38 @@ PRD 里有两类「5 秒撤销」：
 | 发信排队或重试中 vs 客户又来信（M-03、S-16） | 来信 | 发出前核对不过：自动发送取消、绑定回复暂停待确认、手动发送停在「未发出 · 客户又来信」（3.5） |
 | | 已发出 | 照常记已发出、结束 SLA；按「回复已发出」规则不迁移状态（3.6），新来信照常进流水线 |
 
-**核对不过与顺延的去向**（第三轮，协调者要求逐处写明之后由谁在什么时候接着处理，顺延一律有上限；PRD 6.1 补充说明 8、E-35，v2.53）：
+**核对不过与顺延的去向**（第三轮，协调者要求逐处写明之后由谁在什么时候接着处理，顺延一律有上限；PRD 6.1 补充说明 8、E-35，v2.53；第四轮补兜底与新的出口）：本表按「在哪一处核对」排，1.8 按「对象停在哪个状态」排，两表分开写、互相对得上：本表每一行「之后谁接着处理」都落在 1.8 的某一行（协调者让我定合不合并；两张表的索引不同，合并后一行要同时写核对点与状态，读者按状态查兜底时找不到，所以不合并）。
 
 | 哪里 | 核对什么、不过时怎样 | 之后谁接着处理、什么时候 | 顺延上限，到了上限怎样 |
 |---|---|---|---|
-| 流水线提交段（4.0） | 三条前提任一不过 → 丢弃 | 4.0 的表：新来信那次流水线、转人工队列或目标工单、「回复已发出」迁移 | 不顺延；`ai.triage_watchdog` 兜底：分诊中满 15 分钟没人接 → 补排一次，再卡住转人工 `ai_unprocessed` |
-| 自动发送到点（4.7） | 邮箱未同步到此刻 → 这一轮跳过，不改状态 | `ai.auto_send_due` 下一分钟再扫 | `send_at` 后 15 分钟 → 截下（`intercepted`，邮箱未同步），草稿进待审草稿，由负责人或团队队列处理 |
+| 流水线提交段（4.0） | 三条前提任一不过 → 丢弃 | 4.0 的表：新来信那次流水线、转人工队列或目标工单、「回复已发出」迁移 | 不顺延；`ai.triage_watchdog` 兜底：分诊中满 15 分钟没人接 → 补排一次，再卡住转人工 `ai_unprocessed`；SLA 剩不足 2 小时直接转人工；运行记录运行中超过 15 分钟且没有活的任务按已死算（N-M4） |
+| | 发送方式按当前值重判不是自动发送 → 改为待审草稿（N-M1） | 负责人或团队队列 | — |
+| 自动发送到点（4.7） | 邮箱未同步到 `send_at` → 主动排一次增量同步，这一轮跳过，不改状态（N-M2） | 同步完成的 `channel.mailbox_synced`，或 `ai.auto_send_due` 下一分钟再扫 | `send_at` 后 15 分钟 → 截下（`intercepted`，邮箱未同步），草稿进待审草稿，由负责人或团队队列处理 |
 | | 有坐席持编辑锁 → 截下 | 持锁的坐席，当场 | — |
 | | 工单已被人处理（我方已有回复、已转人工、合并、关闭）→ `cancelled_superseded` | 回复已覆盖，或工单已有去向，就此结束 | — |
 | | 客户又来信 → `cancelled_new_inbound`（订阅来信即取消，不等到点） | 新来信那次流水线，立即 | — |
-| | 该意图熔断、暂停或被降回 → `cancelled_breaker` | 草稿进待审草稿，负责人或团队队列 | — |
-| 一步确认到点（5.2） | 邮箱未同步 → 这一轮跳过 | `approval.due_executions` 下一分钟再扫 | `execute_at` 后 15 分钟 → 转主管审批（`pending`，发起人为原确认人），通知确认人；审批人处理 |
+| | 发送配置按当前值已不允许这张工单自动发送（熔断、暂停、降回、按店铺降回、档位改了、R-SD-07 开关、注入嫌疑）→ `cancelled_config`（N-M1） | 草稿进待审草稿，负责人或团队队列 | — |
+| 一步确认到点（5.2） | 工单已关闭或合并 → 取消（`ticket_closed`，N-S13） | 通知确认人；就此结束 | — |
+| | 邮箱未同步到 `execute_at` → 主动排一次增量同步，这一轮跳过（N-M2） | `channel.mailbox_synced`，或 `approval.due_executions` 下一分钟再扫 | `execute_at` 后 15 分钟 → 转主管审批（`pending`，发起人为原确认人），通知确认人；审批人处理 |
 | | 格已不是一步确认 → 转主管审批 | 审批人，截止从此刻起算；通知确认人 | — |
 | | 动作前置条件不成立 → 执行失败 | 确认人「重试」或「转人工操作清单」（A5），通知确认人 | — |
 | | 客户又来信 → 取消（`new_inbound`） | 新来信那次流水线 | — |
 | 审批执行（5.1） | 明确失败 → 自动重试（R-AP-05） | 系统 1、5、15 分钟 | 3 次用尽 → 执行失败，通知发起人「重试」或「转人工操作清单」 |
 | | 结果不明 → 先对账（E-35） | 查到按结果；退款与建售后出库单查不到 → 「核对后确认」清单给发起人（4 个工作小时，6.4 到时提醒）；改地址、取消、订单备注查不到 → 对账后自动重试 | 自动重试计入 3 次，用尽同上；清单逾期只提醒，不替人做任何一边 |
-| | 接口连接异常（E-01）→ `queued_outage`，不耗重试次数 | 连接恢复后按审批单提交顺序继续 | 不设上限（E-01 有横幅与通知） |
-| 绑定回复（5.1） | 提交后客户又来信或出现新风险信号 → 暂停待确认 | 发起人「照常发送」或「放弃并改写」（A11），通知发起人 | — |
+| | 接口连接异常（E-01）→ `queued_outage`，不耗重试次数 | `approval.time_limits` 每分钟问 `connectionStatus`，恢复即按审批单提交顺序继续；连接恢复事件只加速（N-M3） | 不设上限（E-01 有横幅与通知） |
+| | 执行任务死了（没有活的任务、没有等回执或等连接的项、10 分钟没有活动）→ 重排（N-S9） | `approval.time_limits` 每分钟；执行任务先对账 | 照 R-AP-05 计次，用尽进执行失败，通知发起人 |
+| 绑定回复（5.1） | 提交后客户又来信或出现新风险信号 → 暂停待确认 | 发起人「照常发送」或「放弃并改写」（A11），通知发起人；「照常发送」换新的发送序号与幂等键（N-M5） | — |
+| | 发送失败重试用尽（E-04）→ 暂停待确认（`send_failed`，N-M5） | 同上；A11 卡片写发送失败的原因 | — |
 | 发出前复核（3.5，每次尝试） | 客户又来信 → `held_new_inbound`，不发出 | 自动发送：新来信那次流水线；绑定回复：发起人（暂停待确认）；手动发送：通知发送人，正文可填回回复框（I5 ⑤），工单按新来信重新处理 | — |
-| | 系统替人发的，邮箱未同步 → 顺延 1 分钟、不耗重试次数 | `channel.send_outbound` 1 分钟后再试 | 从发信记录建立起 15 分钟 → `held_unsynced`：自动发送转截下、草稿进待审草稿；绑定回复暂停待确认、通知发起人 |
-| 发信失败（E-04） | 服务商明确返回错误 → 自动重试 | 系统 1、5、15 分钟 | 3 次用尽 → 草稿保留，通知发送人手动重试（I5 ③）；自动发送的草稿转待审草稿 |
+| | 系统替人发的，邮箱未同步到参照时刻（自动发送 `send_at`，绑定回复 `executed_at`）→ 主动排一次增量同步，顺延 1 分钟、不耗重试次数（N-M2） | `channel.mailbox_synced` 或 `channel.send_outbound` 1 分钟后再试 | 从发信记录建立起 15 分钟 → `held_unsynced`：自动发送转截下、草稿进待审草稿；绑定回复暂停待确认、通知发起人 |
+| 发信失败（E-04） | 服务商明确返回错误 → 自动重试 | 系统 1、5、15 分钟 | 3 次用尽 → 草稿保留，通知发送人手动重试（I5 ③）；自动发送的草稿转待审草稿；绑定回复暂停待确认（`send_failed`），通知发起人（N-M5） |
+| 发信任务死了（第四轮，N-S9） | 排队过了下次尝试时刻 1 分钟、或发送中超过 10 分钟，且没有活的发信任务 → 重排 | `channel.outbound_watchdog` 每分钟；任务看到 `submitting` 先查「已发送」 | 查不到记 `unknown`，同下一行 |
 | 发信结果不明（E-35） | 超时、连接在提交后断开，「已发送」里没查到 → `unknown`，不重发 | 发送人（自动发送的为工单负责人，没有负责人为客服主管）收到通知，选「已发出」或「重新发送」（I5 ④） | 不替人做任何一边；工单保持原状态，SLA 照常计时与提醒 |
 | 邮箱连接异常（E-02） | 手动发送与绑定回复进待发队列，不尝试、不计顺延 | `channel.flush_outbox` 在恢复后第一轮收信同步完成后按提交顺序发，逐封过发出前复核 | 不设上限（E-02 有横幅与通知）；自动发送不进待发队列，按「自动发送到点」一行 15 分钟后转待审草稿 |
-| 模型不可用（E-03） | 主备都失败 → 再试 | 系统 1、5、15 分钟 | 用尽或 SLA 剩不足 2 小时 → 转人工「AI 未处理」；模型恢复后 `ai.recovery_rerun` 对仍未回复、没人在写的补跑 |
-| 撤回审批单（1.3） | 撤销期内撤销 → `approval.withdraw_settle` 到期核对已不是撤回 → 不发事件与通知 | 审批单回到待审批，原审批人照常处理（AC-AP-36） | — |
+| 模型不可用（E-03） | 主模型失败 → 1 分钟后再试主模型，仍失败这一封改用备用；主备都失败 → 5、15 分钟再试（4.6，N-S17） | 系统 | 用尽或 SLA 剩不足 2 小时 → 转人工「AI 未处理」（`ai.triage_watchdog` 保证 SLA 那一条）；模型恢复后 `ai.recovery_rerun` 对满足 6.1 三个条件的补跑，不满足的留在转人工（N-S12）；恢复事件丢了由 `ai.triage_watchdog` ③ 每 5 分钟补 |
+| 撤回审批单（1.3） | 撤回生效后 10 秒内撤销 → 补偿迁移；settle（`approval.time_limits`）只处理 `settled_at` 为空且仍是撤回的，已撤销的不发事件与通知（N-S8） | 审批单回到待审批，原审批人照常处理（AC-AP-36） | — |
+| 合并（R-TK-04，第四轮，N-S13） | 被并工单有未结束审批单 → 不能合并，I11 置灰写原因；两张都有 → 不能合并 | 坐席处理完审批单再合并，或把另一张并进这张 | — |
+| 留痕迹操作的对外后续（1.3，N-S8） | 生效后 10 秒内可撤销，事件与通知等 settle | 各模块 `time_limits` 每分钟 settle | 晚 10 秒到 1 分多钟，可以接受 |
 
 倒计时以服务端返回的 `execute_at` / `send_at` 为准；界面到 0 后写「执行中」，等下一次刷新（6.3）。
 
@@ -868,7 +979,7 @@ PRD 里有两类「5 秒撤销」：
 | SP-API Feeds | 退款（订单调整 feed）、取消（订单确认 feed） | 提交返回 feedId；处理报告 5 分钟到 8 小时后出；部分成功；「卖家 × 接口」令牌桶 | 意图记录里有 feedId 的查它的处理报告；没有的（提交后、记下 feedId 前崩溃）用 `getFeeds`（`createdSince` = 意图时刻前 5 分钟，按 feed 类型）逐个取 feed 文档，按我方写进文档的标识（订单调整的 `MerchantAdjustmentItemID`、确认 feed 的消息 id）匹配。都查不到：退款转核对后确认；取消可自动重提 | Feeds 不接受客户端幂等键（待官方文档核实，6.2 末条）；以意图记录 + 文档里我方写入的标识对账，不另建映射表 |
 | Shopify Admin | 退款 `refundCreate`、改地址、取消、订单备注 | `write_orders` 缺失时返回权限错误；`accessScopes` 检测；限流（漏桶） | 按订单的退款与事件列表核对；查不到：退款转核对后确认，其余可自动重试 | `refundCreate` 带幂等键（选定 API 版本上的行为待真实环境核实）；其余先读后写 |
 | Gmail API | 发信 `users.messages.send` | 返回消息 id；是否保留自定义 Message-ID 可配置（先决条件 4c 实测） | `rfc822msgid:` 查「已发送」；Gmail 改写了自定义 Message-ID 时按发送时刻与收件人比对；都查不到不重发，交人确认（3.5） | Message-ID |
-| 163 SMTP + IMAP | 发信；必要时 `APPEND` | 认证失败、客户端登录关闭、IP 限制、4xx；「已发送」自动留存可配置（先决条件 4b） | IMAP `SEARCH HEADER Message-ID`，不支持时按时刻与收件人比对；都查不到不重发，交人确认（3.5）。SMTP 已接受、补写 `APPEND` 之前崩溃的，由意图记录认出，补写后记已发送 | Message-ID |
+| 163 SMTP + IMAP | 发信；必要时 `APPEND` | 认证失败、客户端登录关闭、IP 限制、4xx；「已发送」自动留存可配置（先决条件 4b） | IMAP `SEARCH HEADER Message-ID`，不支持时按时刻与收件人比对；都查不到不重发，交人确认（3.5）。SMTP 返回 250 后先在独立事务里把意图记录置 `accepted`，再 `APPEND`；`APPEND` 之前崩溃的只补写 `accepted` 的，`submitting` 没有结果的按结果不明（第四轮，N-S11） | Message-ID |
 | 17TRACK | 注册单号、查轨迹 | 每秒 3 次；轨迹事件按时间推进 | — | 单号 |
 | NewAPI（模型） | 11 个用途 | 按用途返回脚本化的结构化结果与流；可注入超时、5xx、校验不合格、`finish_reason=length`、实际型号变化 | — | — |
 | 钉钉 | 免登换 userid；工作通知（带「打开」链接）；通讯录 | 第一期已有通讯录与通知 Fake；加免登码 → userid、可使用范围外的拒绝 | — | 工作通知按 5 分钟合并键 |
@@ -877,7 +988,7 @@ PRD 里有两类「5 秒撤销」：
   - 草稿里两者都归「发出后 · 不需审批」组，绑定在所在的那封回复上；`ticket.sendReply` 把这组动作随发信记录保存（`channel.outbound.post_send_actions`）。
   - `approval` 订阅 `ticket.reply_sent`，回复发出后才执行：订单备注直接 `runAction('order_note')`（幂等键 = 发信记录 id + 行号），结果记工单日志；查件暂无接口，生成人工操作清单指派给发送人，1 个工作日（6.4）。
   - 回复是审批单的绑定回复时同样在发出后执行；回复没发出（撤销、失败用尽、放弃并改写）就不执行。
-- 积加与 17TRACK 的连接状态按 6.9（积加 10 分钟延迟阈值，17TRACK 5 小时，连续 3 次失败为连接异常），P18 卡与 G4 横幅照原型；异常与恢复通知照 11.4。
+- 积加、SP-API、Shopify Admin、17TRACK、NewAPI 的连接状态按「平台 × 店铺」记在 `integration.connection_health`，以调用结果为准（6.9：积加 10 分钟延迟阈值，17TRACK 5 小时，连续 3 次失败为连接异常；SP-API 与 Shopify 照 E-01 连续 3 次失败），异常时 `integration.connection_probe` 每分钟只读探测一次，成功即恢复（第四轮，N-M3）；P18 卡与 G4 横幅照原型；异常与恢复通知照 11.4，由 `org` 选人。
 - 测试对象：Shopify 写动作只在开发店铺上联调，不在营业中的店铺上试；163 发信先对白名单内的自家地址实测（旧二期规格，仍成立）。
 - 按已有知识写、要对官方文档或实测核实的（独立审阅列为拿不准）：Feeds 是否接受客户端幂等键、`getFeeds` 能否按我方标识找回 feed；Shopify `refundCreate` 在选定 API 版本上的幂等行为。核实前 Fake 按「不接受客户端幂等键」「`refundCreate` 幂等」实现，结果记进真实环境验收矩阵。
 
@@ -924,19 +1035,21 @@ PRD 里有两类「5 秒撤销」：
 - **契约常量**：三个守护测试改读 10.1 / K17、4.1、11.4（2.3）。
 - **并发**：5.3 的竞争表逐行一条测试（用两事务屏障让两个事务交错，验证只有一方生效）；两人同时审批只执行一次（处理锁 + 版本，AC-AP-18）；同一 `request_id` 重复提交只建一张审批单；编辑锁强制接手。
 - **撤销窗口（不留痕迹，1.3）**：应用内切页后到点照常提交；`pagehide` 时立即发出、只发一次；残留项下次打开用同一个 `request_id` 重发，服务端返回第一次的结果；失败浮层的「重试」带同一个 `request_id`；请求里的成员与会话不一致时服务端拒绝。前端用单元测试（假时钟 + 假 `fetch`），服务端用幂等测试，Playwright 加一条「窗口内刷新页面」的用例。
-- **一步确认**：三条适用条件与 $300（R-AP-09 ⑧）；撤销、客户又来信、降回、熔断四种退出；撤销率与需更正率的分母；升档门与暂停后的自动恢复。
-- **AI 流水线**（Fake 模型）：每一步的代码判定（4.2 左列逐项）；整封转人工；补查只一次且只取 `draft` 新列的；改写只一次；5 分钟软上限；降级路径（主模型重试 1 次后改用备用、429 退避）；草稿来源与统计过滤；试运行分流可复算；排队与截下；抽检挑法；推荐版的选法；一致性系数的两种条件；提交段三条前提逐条、与无关改动并存、提交时复核发送方式（4.0）；`ai.triage_watchdog` 补排一次再转人工。
-- **事件扇出**：本规格写了订阅的事件都在注册表里、每个订阅队列恰有一个处理者（1.2）；一个事件的几个订阅方各自重试、互不影响。
-- **草稿的处置**：3.8 表逐行一条测试，采纳率的分子分母照 R-SD-04 核对。
-- **发信**：「回复已发出」在工单已转回分诊中时不迁移、仍结束 SLA 并发 `reply_sent`（M-03）；发出前客户又来信的三种处理（3.5）；邮箱未同步时顺延、满 15 分钟按来源转截下或暂停待确认，坐席手动发送不核对邮箱同步，待发队列等恢复后第一轮同步再发；「重新发送」不带 `confirmedResend` 返回 400；结果不明不重发、交人确认；检查凭证与正文哈希不一致时拒绝发送（S-15）。
+- **一步确认**：三条适用条件与 $300（R-AP-09 ⑧）；撤销、客户又来信、降回、熔断四种退出，加到点时工单已关闭（`ticket_closed`）与到点核对出新来信（事件丢了）；邮箱同步按 `execute_at` 参照、主动增量同步后才执行（N-M2）；撤销率与需更正率的分母；升档门与暂停后的自动恢复；「确认执行并发送」改过正文时要检查凭证（N-S4、AC-AI-54）。
+- **AI 流水线**（Fake 模型）：每一步的代码判定（4.2 左列逐项）；整封转人工；补查只一次且只取 `draft` 新列的；改写只一次；5 分钟软上限；降级路径（PRD E-03 时间线：主模型失败 1 分钟后再试、仍失败这一封改用备用、熔断打开直接用备用、主备都失败 5、15 分钟再试，429 退避；N-S17）；计算分三段、回归的取数读样例快照（N-S5）；补跑遇到实时队列有同一工单的活任务时让出（N-C1）；代码风险信号：重复联系 2 次转人工并升为紧急、1 次只升一级，高价值按订单金额或累计消费（7.4 v2.54）；草稿来源与统计过滤；试运行分流可复算；排队与截下；抽检挑法；推荐版的选法；一致性系数的两种条件；提交段三条前提逐条、与无关改动并存、提交时按当前值完整重判发送方式（4.0，N-M1：熔断、降回、按店铺降回、档位从全量改为试运行、R-SD-07 开关各一条）；`ai.triage_watchdog` 补排一次再转人工、SLA 剩不足 2 小时直接转人工、运行记录死掉按 15 分钟算（N-M4）；恢复补跑的三个条件逐条，不满足的留在转人工（N-S12）。
+- **事件扇出**：本规格写了订阅的事件都在注册表里、每个订阅队列恰有一个处理者（1.2）；一个事件的几个订阅方各自重试、互不影响；两个事件逆序到达（例：`ticket.reply_sent` 先于 `approval.decided` 处理），采纳结果与草稿状态都对（N-S2）。
+- **每个非终态的兜底**（第四轮，1.8）：1.8 表每一行一条测试——把正常推进掐掉（事件不发，或处理者抛错直到重试用尽），断言兜底扫描把对象推进了或交给了人。其中点名的：流水线处理者抛非模型错误直到重试用尽（N-M4）；E-01 恢复时不发任何事件，`approval.time_limits` 照样按提交顺序继续（N-M3）；抢占后执行任务没排上或死掉——审批单执行中、发信记录发送中、自动发送发送中（N-S9）；周期任务第一次失败后重试照常跑、`running` 超时可重跑（N-S10）；门的运行任务死掉与进程重启后续跑（N-S6）；留痕迹的 settle 延后到扫描、撤销与 settle 交错（N-S8）。
+- **草稿的处置**：3.8 表逐行一条测试，采纳率的分子分母照 R-SD-04 核对；含第四轮补的行——坐席发送没发出回到待审、同一来信其他版失效、重新提交以最后一次为准、标记解决关闭合并后失效、只有 `approval.cancelled` 才把已提交审批的草稿转已失效（N-S1）。
+- **合并**（N-S13）：有未结束审批单的工单不能被并入、两张都有不能合并（409，I11 置灰原因）；合并取消被并工单的排队、草稿失效不进分母、售后单改指主工单、未回复来信在主工单按客户又来信处理（AC-TK-36）。
+- **发信**：「回复已发出」在工单已转回分诊中时不迁移、仍结束 SLA 并发 `reply_sent`（M-03）；发出前客户又来信的三种处理（3.5）；邮箱同步按固定参照时刻（自动发送 `send_at`、绑定回复 `executed_at`）：同步水位早于参照时刻时不发，主动增量同步把水位推过参照时刻之后才发出（N-M2 点名的测试）；同一邮箱并发的同步请求只排一条；满 15 分钟按来源转截下或暂停待确认；坐席手动发送先排同步、最多等 5 秒，同步失败或超时不阻塞，只核对新来信；待发队列等恢复后第一轮同步再发；绑定回复「暂停待确认 → 照常发送 → 实际发出」与「发送失败用尽 → 暂停待确认（`send_failed`）→ 照常发送 → 发出」（N-M5、AC-AP-37）；163 SMTP `accepted` 后崩溃的补写 APPEND，`submitting` 没有结果的按结果不明、不补写（N-S11）；「重新发送」不带 `confirmedResend` 返回 400；结果不明不重发、交人确认；检查凭证与正文哈希不一致时拒绝发送（S-15）；凭证绑定的工单、渠道、店铺、成员与请求不符时拒绝，正文与草稿一致且规则版本没变时用库存结果、不调模型，「提交审批」「确认执行并发送」同样核对，进展回复照模板原样只跑规则项（N-S4）。
 - **结果不明**：调用前崩溃、调用后回写前崩溃两个窗口（Fake「调用已生效但响应前断开」）；退款与建出库单查不到时转核对后确认、不重提；改地址查不到时自动重试；人工重试换新键。
 - **已合并终态**：向已合并工单的订单号来信，改投合并目标（M-08）。
 - **提示词版本**：改了已发布版本的正文，`prompt-hashes.json` 的测试失败（4.4）。
-- **回归机制**：发布门 1 次且 `judge` 不拦；放开门 pass^5；升档门只看「方案与审批项」；暂停的触发与不触发清单（4.4，含 K24 进展回复模板只暂停第 13 行）；结构化部分哈希变化触发暂停；`release-pause-preview` 只读、列出的意图与格和 worker 启动后实际暂停的一致。模型输出的质量不在单元测试里测，由 `eval` 与回归在评测实例上测。
+- **回归机制**：发布门 1 次且 `judge` 不拦；放开门 pass^5；升档门只看「方案与审批项」；暂停的触发与不触发清单（4.4，含 K24 进展回复模板只暂停第 13 行）；结构化部分哈希变化触发暂停；`release-pause-preview` 只读、不预跑，列出的意图与格和 worker 启动后实际暂停的一致；哈希变了的一律暂停（N-S6）；门：每条样例 5 次连续全过才算这一轮通过，任一没过 n 归 0、当晚再排一轮，n 只在全部样例跑完第 k 次时前进；关键词清单只加词不暂停、有删改暂停全部已放开的意图，比对、暂停与更新清单同一事务（N-S7）。模型输出的质量不在单元测试里测，由 `eval` 与回归在评测实例上测。
 - **隔离**：生产厂只见本厂任务与必要字段、寄件完成 30 天后隐藏收件信息；公网路由白名单（`factory_portal` 与 `mobile_approval` 各自只能调自己的前缀，内网会话调公网前缀也 403）；审批人与通知的店铺范围。
 - **保留期**：`integration.purge_call_records` 只删到期的；已归档来信过了 30 天仍保留原文、只是不在「已归档来信」里列出（规-16）。
 
-**验收**：PRD 13 节全部 AC 逐条落到测试——13.1 AC-TK-01–33、13.2 AC-AI-01–50、13.3 AC-AP-01–33、13.4 AC-AS-01–39、13.5 AC-RP-01–10 与 AC-ST-01–08、13.6 AC-GL-01–02。每张待办写明覆盖哪些 AC；PRD 没有 AC 的能力（163 SMTP 与 APPEND、系统外回复、标签 ≤ 5、身份合并与拆分、17TRACK、P25 熔断、钉钉免登、公网白名单、无法供货、索赔、调用记录清理）也要有测试。
+**验收**：PRD 13 节全部 AC 逐条落到测试——13.1 AC-TK-01–36、13.2 AC-AI-01–54、13.3 AC-AP-01–37、13.4 AC-AS-01–39、13.5 AC-RP-01–10 与 AC-ST-01–08、13.6 AC-GL-01–02。每张待办写明覆盖哪些 AC；PRD 没有 AC 的能力（163 SMTP 与 APPEND、系统外回复、标签 ≤ 5、身份合并与拆分、17TRACK、P25 熔断、钉钉免登、公网白名单、无法供货、索赔、调用记录清理）也要有测试。
 
 **Playwright 关键路径**：PRD 2.2 的 SC-01–SC-08，各一条端到端用例，跑在开发测试环境的 Fake 数据上。
 
@@ -947,8 +1060,10 @@ PRD 里有两类「5 秒撤销」：
 - 生产镜像的 pgvector 与「带向量列与附件卷的整库备份与恢复」（S-19）。
 - 积压下的流水线吞吐：补跑进行中投一封实时来信，测草稿就绪时长（M-07，上线演练）。
 - 钉钉内免登在手机钉钉与电脑钉钉里打开工作通知链接；内网域名与公网子域名在钉钉安全设置里能否并存。
-- 公网会话 Cookie `forcome_portal_session` 在手机钉钉与电脑钉钉内置浏览器里的表现：关掉页面再从工作台或工作通知打开是否仍在会话里、24 小时无操作是否按时过期、SameSite=Lax 下从工作通知链接跳进来是否带上 Cookie（第 20 片）。
+- 公网会话 Cookie `forcome_portal_session` 在手机钉钉与电脑钉钉内置浏览器里的表现：关掉页面再从工作台或工作通知打开是否仍在会话里、24 小时无操作是否按时过期、SameSite=Lax 下从工作通知链接跳进来是否带上 Cookie（第 26 片）。
 - 撤销窗口内离开页面：Chrome、Edge 与钉钉内置浏览器里 `pagehide` + `keepalive` 的请求是否送达（1.3）。
+- 按需增量同步（N-M2）：Gmail `history.list` 与 163 IMAP 的一次增量同步实际耗时，手动发送等 5 秒够不够。
+- 连接状态探测（N-M3）：积加、SP-API、Shopify 各用哪个只读接口探测、调用量在限流之内。
 - 公网入口：caddy 只放行白名单、DNS-01 证书、限频。
 - NewAPI 主备两个渠道的实际型号字段、限流、思考开关透传。
 - 评测实例上的回放：海帆回信识别核对（30 封，14 节 ⑤）、AI 门槛校准（票 11 的 11-5、11-6）、上线演练。
@@ -990,13 +1105,14 @@ PRD 里有两类「5 秒撤销」：
 
 **上线演练**（14 节）：在评测实例上用真实邮箱只读授权从头走 ② 到 ⑤，记录停机时长与核对结果；与 AI 门槛校准、海帆回信核对、知识种子共用同一次回放。演练用的命令与生产完全相同，只是目标环境为评测实例（`node deploy/deploy.mjs eval <子命令>`，评测实例作为部署脚本的第三个环境，写操作守卫与发信白名单照非生产环境）。演练同时测吞吐（M-07）：⑤ 补跑期间按真实来信的到达节奏注入实时来信，看实时来信的处理时延与两个队列的并发、数据库连接；流水线并发的起点（实时 4、补跑 2，4.1 ⓪）在这里定终值，回写本文。
 
-**上线后的发版**（第 26 片）：
+**上线后的发版**（第 36 片）：
 
-- 命令照 `docs/部署说明.md`；生产发版前部署脚本用新镜像跑 `release-pause-preview`，列出这次会暂停自动发送的意图与已升档的格，并用新镜像的计算段对这些意图预跑回归（C-04），操作人确认后才切换（4.4）。预跑过了的切换后不暂停；本次改了回归表结构时跳过预跑。确认前先看清单：要避开暂停就把结构化部分与关键词清单的改动攒到一起发，或改在来信少的时段发。
-- 切换后 worker 启动即暂停变了且没预跑过的意图与格，并立即跑一次回归；进度在 P19 对应行（「暂停 · 回归 n / 5」，K27 ⑥；动作分级页签「暂按主管审批 · 回归 n / 5」，K30 ⑤），之后由 `ai.nightly_regression` 每晚重跑，连过 5 次自动恢复原档位。
+- 命令照 `docs/部署说明.md`；生产发版前部署脚本用新镜像跑 `release-pause-preview`，列出这次会暂停自动发送的意图与已升档的格、各自预计暂停多久，操作人确认后才切换（4.4；第四轮取消了预跑，N-S6）。确认前先看清单：要少停几次就把结构化部分与关键词清单的删改攒到一起发，或改在来信少的时段发；关键词清单只加词不暂停。
+- 切换后 worker 启动在一个事务里暂停哈希变了的意图与格（关键词清单有删改时暂停全部已放开的意图），并排一轮完整的门；进度在 P19 对应行（「暂停 · 回归 n / 5」，K27 ⑥；动作分级页签「暂按主管审批 · 回归 n / 5」，K30 ⑤）。一轮通过自动恢复原档位；没过保持暂停，每晚再跑一轮（4.4，N-S6、N-S7）。
+- 订阅队列进了死信时，对象本身由 1.8 的兜底扫描推进；要更快时用部署子命令 `replay-dead-letters <队列> [--since <时刻>]` 按队列重放（处理者本来就要求幂等），重放写审计（来源 `command`；N-C5）。
 - 暂停与恢复都通知客服主管（11.4），并写进动作分级与发送配置的变更记录。
 
-**评测实例的命令**（第 25、36 片）：`seed-knowledge`（种子起草：按意图聚出高频问题，起草政策规则与问答候选，每条标来源工单与回信；可重跑、断点续跑，起草记录写审计，票 19 的 19-12）；`eval`（离线回归与门槛校准，输出 4.5 的报告）；`export-regression-cases`（脱敏后导出）。
+**评测实例的命令**（第 34、46 片）：`seed-knowledge`（种子起草：按意图聚出高频问题，起草政策规则与问答候选，每条标来源工单与回信；可重跑、断点续跑，起草记录写审计，票 19 的 19-12）；`eval`（离线回归与门槛校准，输出 4.5 的报告）；`export-regression-cases`（脱敏后导出）。
 
 ### 先决条件
 
@@ -1037,62 +1153,174 @@ PRD 里有两类「5 秒撤销」：
 - 公网入口是唯一攻击面：路径白名单、钉钉免登、会话来源标记三者缺一不可（ADR 0003）。
 - 模型渠道：主模型单一上游；备用 `gemini-3.5-flash` 已被 Google 弃用、请求转到 3.6，型号再变会触发暂停与重跑（4.6）。
 - 回放与门槛校准依赖真实邮箱授权与标注人，二者晚到会直接推迟上线（11-10）。
-- 意图哈希触发暂停（4.4）：发版频繁时已放开的意图会经常短暂回到待审草稿。缓解：发版前部署脚本列出会暂停的意图与格，并用新镜像预跑回归，过了的不暂停（C-04）；关键词清单单独算哈希，只暂停硬规则层不过的意图；暂停后立即跑回归，再靠每晚回归恢复。改了回归表结构的那次发版跳过预跑，会全部暂停，这类发版要挑来信少的时段。
+- 意图哈希触发暂停（4.4）：发版改到意图时，该意图会回到待审草稿几小时，直到跑完一轮门（第四轮取消了预跑，N-S6）。缓解：发版前部署脚本列出会暂停的意图与格和预计暂停时长；关键词清单只加词不暂停；暂停时立即跑一轮门，通过就自动恢复。发版频繁时要把结构化部分的改动攒到一起、挑来信少的时段发。
 - 流水线吞吐（M-07）：上线补跑的 7 天积压与首日实时来信叠加，并发起点实时 4、补跑 2（数据库连接池 20）能否守住实时来信的 SLA，要在上线演练实测；不够时先加实时队列并发，再考虑把补跑放到夜间。
 - 外部写动作的对账能力因接口而异（M-05）：亚马逊 Feeds 按 `feedId` 取处理报告对账，最长约 8 小时；Shopify 以幂等键与订单退款列表对账，`refundCreate` 在选定 API 版本上的幂等行为要实测（真实环境清单）；积加补单按客户单号查询。对账能力不足的动作，结果不明时一律落「核对后确认」，人工量取决于接口稳定性。
 - 第二轮新增的四个界面状态已补画（第三轮，协调者定，PRD v2.53，D-43）：StatesApproval A6 补充小样「核对后确认」、StatesInbox I5 补充小样 ④「发送结果不明」与 ⑤「未发出 · 客户又来信」、StatesAdmin K21 补充小样 ④「回归样例 · 待标注」；截图 `assets/shots/spec-A6-核对后确认.png`、`spec-I5-发送结果不明.png`、`spec-I5-未发出-客户又来信.png`、`spec-K21-回归样例待标注.png`。I5 ① 的示例原因由「Gmail 接口超时」改为「Gmail 返回错误（503）」：超时按 M-05 属于结果不明，不走自动重试。
 - PRD 6.1 已补两行（v2.53）：「（撤回之后 5 秒内）撤销撤回 → 待审批」（协调者定）；「分诊中 · 回复发出 → 等客户或等内部」（第三轮为提交段前提 ③ 补：系统外回复或重试中的回复在分诊中发出时，原表没有这一行，工单会停在分诊中，4.0；已报协调者）。
 - PRD 第 9 节已补 E-35「动作或发信结果不明」（v2.53，协调者定），与 E-04、R-AP-05（明确失败时的自动重试）并列；发出前复核写进 6.1 补充说明 8。验收：AC-TK-34、35，AC-AP-34–36，AC-AI-51–53。
+- 按需增量同步的耗时（N-M2）：系统替人发的回复与一步确认到点后要等邮箱同步过参照时刻，通常几秒；坐席手动发送最多等 5 秒。真实邮箱上的耗时要在开发测试环境实测（真实环境清单），太慢时只影响自动发送与一步确认晚几十秒，不影响 15 分钟上限的去向。
+- `pending` 的上限（1.8）：Feeds PRD 写最长约 8 小时，上限先定 12 小时；积加补单的异步确认时长还在等答复，先定 24 小时，答复后回写本文。
+- 第四轮新加的两张补充小样（PRD v2.54，D-44）：StatesApproval A11 补充小样「绑定回复发送失败」（与暂停待确认同一张卡，只换原因一句）、StatesInbox I11 补充小样「合并置灰 · 有未结束审批单」；截图 `assets/shots/spec-A11-绑定回复发送失败.png`、`spec-I11-合并置灰-未结束审批单.png`。
 - `check` 与 `draft` 同一个模型，可能漏检自己写出的问题：门槛校准时与 `gemini-3.5-flash` 比三类问题的漏检率（4.5）。另一家明显更好时改 P25 配置即可，但那意味着全部来信的检查都发往境外上游，超出项目负责人目前同意的范围（备用起草与评测），要先问项目负责人。
 
 ### 实施切片（草案，拆待办时细化）
 
-每片是端到端的纵向切片（后端 + 接口 + 页面 + 本片的通知 + 测试 + 截图核对），大小以一个代理一次做完并自验为准；按依赖先后排，「依赖」都完成后才开工，没有依赖关系的片可以并行。第二轮审阅重排（S-06、S-07）：旧第 1 片拆成第 1–4 片，旧第 9 片按执行线拆开，各片自带本片的通知，其余按大小拆分并重新编号（旧片号对照见表后）。
+每片是端到端的纵向切片（后端 + 接口 + 页面 + 本片的通知 + 测试 + 截图核对），大小以一个代理一次做完并自验为准；按依赖先后排，「依赖」都完成后才开工，没有依赖关系的片可以并行。第二轮审阅重排过一次（S-06、S-07）；第四轮按 review-02 N-S14、N-S15 与 review-03 覆盖核对再排一次：收件箱骨架、统一动作框架、订单事实单设一片，旧第 17、20、22、25 片拆开，各片重新编号（旧片号对照见表后）。
 
-「覆盖的 PRD 条目」按 R-*、E-*、AC-* 逐条反查过：每条至少落在一片，第一期已有、本期行为不变的列在表后。拆待办时把这一列原样抄进待办的验收标准。
+「覆盖的 PRD 条目」按 R-*、E-*、AC-* 逐条反查过（第四轮按 review-03 的 51 条改过，并补了 v2.54 新加的 AC-TK-36、AC-AP-37、AC-AI-54）：每条至少落在一片，第一期已有、本期行为不变的列在表后。一条落在几片时，各片验收它在本片的那一部分（「主要内容」里写明）。拆待办时把这一列原样抄进待办的验收标准。
+
+没有条目编号的四组规则落在：7.3 意图与处理规则（R-IN）——各意图的需要的信息、查什么、允许的动作、默认发送方式是意图流程的结构化部分，随第 15 片（起草与预取）做，整封转人工的意图规则随第 12 片，表下的非业务消息短路随第 10 片，系统内动作「转销售」随第 16 片、「转售后确认」随第 20 片，「发出后 · 不需审批」组随第 19 片；7.4 风险信号（R-RS）——代码判定的关键词、重复联系、高价值与 K15 随第 10 片，模型识别的要求真人与疑似提示注入随第 10、12 片，风险工单的参考草稿随第 15 片；7.5 回复检查（R-CK）——流水线的检查与改写随第 15 片，手写回复的检查与凭证随第 9 片，草稿上的展示与三个提交入口的同一套核对随第 16、18、39 片；7.10 渠道内容能力（R-CC）——K16 页签、链接白名单与素材选择器随第 9 片，起草按渠道生成随第 15 片，素材库随第 14 片。
 
 | 序 | 切片 | 主要内容 | 覆盖的 PRD 条目 | 依赖 |
 |---|---|---|---|---|
-| 1 | 去阶段与能力矩阵 | 2.1–2.3：删阶段机制、`factory_phase1` 与按阶段隐藏的入口；能力矩阵 32 行与 K17、`MATRIX` 同改，`settings.admin_phase2` 改名；契约里的导航 7 入口与 11.4 通知类型常量一次补齐；三个守护测试改读 10.1 / K17、4.1、11.4，删 17.1–17.3、重新合成 PRD | —（10.1、4.1、11.4 的常量，守护测试） | — |
+| 1 | 去阶段与能力矩阵 | 2.1–2.3：删阶段机制、`factory_phase1` 与按阶段隐藏的入口；能力矩阵 32 行与 K17、`MATRIX` 同改，`settings.admin_phase2` 改名；契约里的导航 7 入口、默认首页表（`HOME_BY_ROLE` 改成 PRD 4.1 正文：坐席与客服主管进收件箱、知识库负责人进知识库；覆盖核对，AC-ST-06 的首页表部分）与 11.4 通知类型常量一次补齐；三个守护测试改读 10.1 / K17、4.1、11.4，删 17.1–17.3、重新合成 PRD | —（10.1、4.1、11.4 的常量，守护测试）；AC-ST-06 | — |
 | 2 | 工单状态机换代 | 2.4 状态枚举；2.5 全部：10 个状态与 6.1 完整迁移表（含回放用的显式行）、加列、`applyTransition(tx, …)` 并从 `index.ts` 导出、`isOpenStatus` 与命中已合并工单时改投合并目标（M-08）、两个部分索引重建、删 14 天规则、7 天关闭按进入时刻起算、关闭原因映射、流水线桩（原因码 `pipeline_stub`）、示例数据与 e2e、集成测试与 P04 / P05 文案；验收附第一期数据迁移映射表 | R-TK-05；AC-TK-03、07、17、18、25 | 1 |
-| 3 | 事件扇出、队列策略与撤销队列 | 1.2：事件注册表与 `tx.publish`（`jobs.test.ts` 断言改写）、队列策略、加锁顺序；1.4：周期任务的重试分类、`core.periodic_run` 与 `$now`；1.3：不留痕迹撤销的应用级公共队列（`pagehide` 立即发出、残留补交、失败可重试），第一期「指定店铺」改用、`assignStore` 补 `request_id`；测试工具「两事务屏障」（Testing） | —（基础；1.2–1.4） | 1 |
-| 4 | 通知投递、导航与组织基础 | 2.6：`org.notifyByRule` 选人、接收原因、`visibleTo` 对备用审批人放行、`core.sendNotification` 只发钉钉；导航 7 入口与角标、顶栏店铺切换与全局搜索；模块依赖方向的 lint（1.1）；工作日历三个函数与 `core.work_calendar` 版本（1.5，K22 页面在第 35 片）；G12 第四种；主应用钉钉内免登（3.3）；审计 `source` 字段（3.1，P27 显示在第 35 片） | R-CL-01、02 | 1、3 |
-| 5 | 模型接入层 | 3.2、4.6：`integration.model_*` 表（`model_use` 带提示词版本与模式版本，M-10）、模型网关、主模型失败重试一次后这封改用备用、熔断只决定跳过主模型、429 按 `Retry-After` 退避（S-11）、渠道限速、调用记录与清理（1.6）、Fake 模型；提示词与模式只增不改，仓库里登记已发布版本的哈希并有测试；P25（含「实际 xxx」标黄）、P26 模型部分；`translate`、`summarize` 接到来信；本片通知 | R-LG-01 | 3、4 |
-| 6 | 发信通道 | 3.5：发信记录与发送意图（M-05）、Gmail API 与 163 SMTP（APPEND、待发队列、K8 SMTP 字段与测试连接）、附件存储、Message-ID 与两个回复头、失败归类与退信关联；发送结果不明不自动重发（工单标记、通知发送人、人工确认「已发出」或「重新发送」）；`OutboundGate`（真正发出前复核新来信；系统替人发的才核对 `mailSeenBefore`，顺延上限 15 分钟，S-16）、`flush_outbox` 等恢复后第一轮同步再发；I5 ④ 发送结果不明（原型补充小样，v2.53）；本片通知；真实环境：Gmail 发信配额与自定义 Message-ID、163 已发送留存与每日上限 | R-ST-03；E-02、04、31、35；AC-TK-26、30、35 | 2、3、4 |
-| 7 | 人工回复 | 3.6：编辑锁（按最后一次用户操作判超时）、回复类型与重复联系、中文写回复的译文与回译、手写回复的检查与核对凭证（S-15）、P19「渠道内容能力」页签（K16）与链接白名单、模板与店铺签名、认领与改派、等外部与每满 3 个工作日提醒、标记解决与标记无需回复（留痕迹撤销）；I5 ⑤ 未发出 · 客户又来信（正文填回回复框，原型补充小样，v2.53）；本片通知 | R-LG-03、R-SL-09、R-TK-03、06；E-12、22；AC-TK-01、05、06、15、27、33、34；AC-AI-06、07、09、20、21 | 5、6 |
-| 8 | 流水线骨架与短路 | 4.0：计算段与提交段（提交时锁工单核对三条业务前提，不比 `version`；每种丢弃的去向与 `ai.triage_watchdog` 兜底；提交时复核发送方式）、`ai.pipeline_run`、实时与补跑两个队列与并发起点（M-07）；4.1 ① 短路全套（生产厂与其他供应商、客户自动回复、退信、平台通知、营销归档与 5 秒撤销、致谢与确认、无法处理的内容与语言检测）；② 关键词清单与 P19「风险信号」页签（K15）、安全事故系统标签与去掉（填原因）；不可信段与注入嫌疑标记、R-CK 计数与通知（S-12）；本片通知 | R-FT-06；E-16、27；AC-TK-20、21、29、31、32；AC-AI-35、36、37、42、52 | 2、3、5 |
-| 9 | 分诊 | 4.1 ③a `triage`（首封或还没有摘要时用原文，C-03）、③b 代码判定（「冲突」「不确定」的可判定条件、物流停滞 5 天改判、意图规则按渠道转人工，S-14）、分析结果与 P03 AI 分析卡、转人工原因与横幅（I29）、降级与「AI 未处理」（1、5、15 分钟重试）、恢复补跑（进补跑队列）、P26 模型熔断卡「排队等 AI 的来信」行、改意图；删流水线桩与 `pipeline_stub`；本片通知 | R-AI-02、03；E-03；AC-AI-13、15、16、30、33、34、50 | 8 |
-| 10 | pgvector 镜像与备份恢复 | 3.7「pgvector」：`deploy/postgres/Dockerfile`、`docker-compose.dev.yml`、CI 三处换成带 pgvector 的同版本镜像，迁移 `CREATE EXTENSION vector`；真实环境验收「带向量列与附件卷的整库备份与恢复」（S-19） | —（基础） | 1 |
-| 11 | 知识库 | 3.7：P16 全部、统一「待审核」队列与审核流、检索（过滤 + `embed` + `rerank`）、有效期与提醒、`import-knowledge`、FAQ 候选（✦ 起草问答）、知识缺口清单与三类来源、`ai.knowledge_weekly` 聚类起草；本片通知 | R-KB-01、02、03、04；AC-AI-38、39、40、46 | 5、9、10 |
-| 12 | 起草与检查 | 4.1 ③c 预取与补查、④ `draft`（3 版或 1 版 + 原因；推荐版由纯函数选，C-03）、依据与事实芯片（4.3）、⑤ `check` 与改写一次、不可信段、置信度、发送方式判定五条（自动发送先只判不发）、风险工单的预先起草、备用模型出的草稿一律待审 | R-DF-01、R-LG-02、04、R-SD-01、05；E-23；AC-AI-01、14、41、43 | 7、9、11 |
-| 13 | 草稿审阅 | P01 / P02 草稿区：采纳与修改、换一版（上限 5 版）、让 AI 起草（流式、停止即丢弃）、拒绝与原因、新来信使草稿失效；3.8 草稿状态 × 触发 × 采纳率计法逐行对 R-SD-04，下层的最终处置经事件回到 `ai`（M-02）；发送接口要核对凭证（S-15）；✦ 标识与确认人审计；本片通知 | R-AI-01、R-DF-02、03、R-SD-04；E-11；AC-AI-03、04、05、08、10、17、18、19 | 12 |
-| 14 | 统一动作与人工操作清单 | 6.1–6.2：10 个动作的接口与 Fake（含「已生效但响应前断开」注入）、写操作守卫（1.7）、意图记录与对账（`integration.action_attempt`、`reconcile`，M-05）、幂等键 = 审批项 id + 人工重试序号（S-18）；P22 映射与风险等级；人工操作清单框架、四种类型（含「核对后确认」，界面照 A6 补充小样，v2.53）与 P15 页签；积加与 17TRACK 连接状态；本片通知；真实环境：Shopify `refundCreate` 在选定 API 版本上的幂等 | R-AP-08；E-01、33；AC-AP-11 | 3、4 |
-| 15 | 主管审批：提交与审批 | 5.1：只含动作的审批单（含报备的在第 17 片）；提交（I8、I20，`request_id` 与 `version`），每张工单同时只一张工单来源的未结束审批单（第二张 409，S-09），审批项相对草稿改没改（`actions_modified`，S-21）；审批人与备用审批人、时限与剩 1 小时提醒与超时、处理锁；驳回（不留痕迹）与撤回（留痕迹，撤销回到待审批，工单随之回到待审批，PRD 6.1 v2.53，A8）；进展回复随审批一起发出与「赶不上 SLA」（R-SL-05）；P15「待我审批」「我发起的」；本片通知 | R-AP-01、02、03、07、R-SL-05；E-08、09、25、28；AC-TK-12；AC-AP-06、07、17、18、20、23、36；AC-AI-47、48、49 | 13、14 |
-| 16 | 主管审批：执行与回填 | 5.1：按顺序执行、自动重试 3 次与对账（结果不明：退款与建出库单转「核对后确认」，「确认未生效，重试」二次确认并带 `confirmedRetry`；无害的三种自动重试）、E-01 排队与恢复后按序执行、绑定回复全部成功后发出与「暂停待确认」、执行失败标记；人工操作清单回填与核对（金额不一致要差异说明、原审批人确认）；「发出后 · 不需审批」组（订单备注、查件，等外部 · 承运商查件预选）；本片通知 | R-AP-04、05、06；E-01、05、18、35；AC-AP-05、08、09、12、13、14、19、22、34、35 | 15 |
-| 17 | 售后：建单、确认与报备 | 3.10：路径 A（I21，`extract` 预填）、路径 B（`createPathB`，由提交审批调用）、排查两轮自动建单、P07 手工新建；P08 确认（`assess` 建议、改判理由）；含报备的审批单与「确认并提交」；退回继续排查、终止（只列已发生费用）、改地址（E-10）、亚马逊收件人取不到时必填（E-34）、索赔；P07 台账完整版与导出、P23 售后规则；本片通知 | R-AS-01、02、03、05、R-FL-01、03、04；E-10、34；AC-AS-01、02、03、16、25、27、29、32、36、37；AC-AP-01、02、03、10、15、21 | 16 |
-| 18 | 售后执行线：易仓有货与调整安装方式 | 6.5：易仓有货（积加补单、补单回执、单号回传）；调整安装方式（发送指导、等客户反馈 7 天、未解决改寄配件）；回复客户环节（`ticket.setAftersalesFlags`、`ai` 起草含单号的回复、「单号回复客户」完成判定）；本片通知 | R-AS-04；AC-AS-04、38；AC-AP-04；AC-AI-32 | 17 |
-| 19 | 售后执行线：退款或部分补偿 | 6.5：退款与部分补偿经审批执行、部分补偿记额外赔偿、退货退款按高风险动作审批；原币与折算美元；本片通知 | R-FL-02、06 | 17 |
-| 20 | 公网入口与工厂工作台 | 3.11：`portal.html` 的 `/factory/*`、公网钉钉内免登与会话 Cookie `forcome_portal_session`、路径白名单与隔离（越权记审计）；P24 生产厂与对接人、`import-factory-data`；工厂任务框架（截止与自动催办、手动催办、退回）、留言线程、P21 框架与按 SKU 派单；本片通知（钉钉工作通知带链接）；真实环境：公网 Cookie 在钉钉内置浏览器（手机与电脑）里的表现 | R-FT-01、02、04、05、07、08、09；E-07、24；AC-AS-08、14、15、23、26、30 | 4、17 |
-| 21 | 售后执行线：易仓无货 | 6.5、6.8：询价（✦ 报价参考为历史统计）、报价、退回报价（报备撤回）、无法供货、快递费用报备、寄件与单号、实际运费回填与超额补充报备；缺货切换（先清单取消原补单，确认后切易仓无货、原报备作废）；P07 批量催办；终止时取消工厂任务；本片通知 | R-FT-03、R-FL-05；E-06、17、29；AC-AS-05、06、07、20、28、31、33；AC-AP-16 | 18、20 |
-| 22 | 协商与结算 | 6.6、6.7：比例协商（≤ 3 轮、待升级、录入最终比例）、P12；内部结算（月末批次与提前批次、生产厂确认与异议、冲销）、P14 与导出；历史导入的单不进批次；本片通知 | R-AS-06、07；E-19、26、30；AC-AS-09、10、11、12、13、17、18、19、21、24、39 | 17、20 |
-| 23 | 手机审批 | 5.5：`portal.html` 的 `/approve/*`、`/api/mobile/*` 白名单、AM1–AM8（批准带 `confirmedIrreversible`，驳回走不留痕迹的队列）、审批类通知链接落手机页 | AC-AP-27 | 16、20 |
-| 24 | 处理说明与版本 | 4.4：P19 处理说明（K21）编辑、版本与回滚、发布二次确认；结构化部分哈希（含提示词与模式的内容哈希）与关键词清单单独的哈希；本周修改建议 | R-KB-05 | 12 |
-| 25 | 评测实例与回归 | 4.5、4.6：评测实例环境 `eval`（部署脚本第三个环境）；回归样例（来源、脱敏副本、「待标注」与标注抽屉：期望值按工单实际处置预填，K21 补充小样 ④，v2.53）、回归运行只调计算段、`judge` 与评分细则、质量层基线（`judge` 型号变了重算并通知，期间「待重算」、不放开新意图）、两道门、暂停与每晚重跑、暂停进度在 P19 对应行、关键词清单变了对全部意图跑硬规则层；备用的硬规则层与 P25 标记；`eval`、`export-regression-cases`、`import-regression-cases`（含 `check` 跨模型对比）；本片通知 | R-SD-06；AC-AI-44、53 | 24 |
-| 26 | 发版前预览与预跑 | 4.4「生产发版前确认」：部署脚本用新镜像跑 `release-pause-preview`，对哈希变了的意图预跑回归（只读样例、只写回归结果；本次改了回归表结构时跳过，C-04），打印清单、确认后才切换、`--accept-pauses`、确认写审计；预跑过了的切换后不暂停 | —（4.4） | 25 |
-| 27 | 自动发送 | 4.7：发送配置三态（`ai.send_config` 按意图，店铺可单独降回，R-ST-05）与变更记录（`ai.send_config_change`）、不自动发送条件的开关（R-SD-07）、放开条件计算与每日通知、发出前排队与截下（到点前提：邮箱同步 15 分钟上限、编辑锁、工单已被人处理 `cancelled_superseded`；发出前复核新来信）、试运行分流、注入嫌疑的工单永不自动发送；P19「发送方式与阈值」页签；本片通知 | R-SD-02、07、08、R-ST-04、05；AC-AI-02、11、22、23、27、28、51 | 13、25 |
-| 28 | 自动发送的熔断与抽检 | 4.7：按意图熔断与降回、熔断后重新放开的条件；`ai.pick_samples` 09:30 抽检（先做自动发送那一半）、抽检与更正（转人工 · 抽检需更正、✦ 起草更正）、定向抽检；本片通知 | R-SD-03；AC-AI-12、24、25、26、29 | 27 |
-| 29 | 一步确认 | 5.2、5.3：`approval.action_tier` 与变更记录、P19「动作分级」页签（K30，锁定的格）、升档条件与通知、一步确认的服务端校验与 5 分钟待执行、撤销、`approval.due_executions` 到点执行（到点检查不过或邮箱 15 分钟仍未同步，转主管审批并通知确认人，S-17、S-16）、格行加锁、新来信取消执行、发布处理说明时格一起暂停；本片通知 | R-AP-09；AC-AP-24、26、28、29、31、32、33 | 16、25 |
-| 30 | 一步确认的熔断与抽检 | 5.2、5.4、5.6：格的熔断（撤销与抽检标注时顺带算该格，每小时兜底，C-01）与降回、事后抽检并进 09:30 那一条、P15 里的一步确认（售后负责人只读）；本片通知 | AC-AP-25、30 | 28、29 |
-| 31 | 工单其余功能 | 3.6：合并（已合并终态、合并时未回复的来信计未达标）、手工新建、重开与关闭（关闭为留痕迹撤销）、标签与标签库、内部备注、优先级、P04 批量操作与导出、P05 导出记录；本片通知 | R-TG-01、R-TK-04、R-SL-07；AC-TK-08、10、16 | 7 |
-| 32 | 未归属店铺、推荐与客户档案 | 3.6：推荐店铺与自动归属（弱依据只对上一个店铺才推荐）、推荐负责人（纯函数，确认写审计）、P06 客户档案（身份合并与拆分、已确认身份、累计消费、历史摘要）与导出；本片通知 | R-ST-02、07；E-13；AC-TK-11、28；AC-AI-45 | 7、12 |
-| 33 | SLA 提醒、兜底进展回复与成员停用 | SLA 剩 2 小时与超时的实时提醒；`ticket` 只发通用的「SLA 剩 2 小时仍未回复」事件，`ai` 看草稿与审批状态后兜底起草进展回复（S-08）；成员停用的改派级联到审批人、备用审批人与处理锁，P20 完整版（备用审批人、销售对接人）；本片通知 | E-21；AC-AI-31；AC-ST-02、05 | 13、16 |
-| 34 | 通知中心与合并规则 | 2.6：通知中心页（站内通知列表、已读、跳转）、钉钉工作通知 5 分钟合并规则 | —（11.4） | 4 |
-| 35 | 报表与运维页 | P17 完整版（标签筛选、工厂承担与结算进度、AI 指标、两项指标对比与导出）；P26 全部卡片（含钉钉配额）；P27「来源」列写入口加 IP（业务取舍第 9 条）：P27 展开行 meta「来源 IP」与守护测试 `p27-copy`、`shot_phase1` 快照一起改；SLA 设置（K22，工作时间按版本保存）；本片通知 | AC-ST-07 | 22、28、30 |
-| 36 | 上线命令与演练 | 「首次上线」：`mail-replay`（沿用 `--t0`、`--confirm`，只改落点）、`launch-rerun`、`seed-knowledge`，随本片改 `docs/部署说明.md`；真实环境验收矩阵；上线演练（停机时长、补跑与实时来信并行时的吞吐、两个队列并发的终值） | AC-GL-01、02 | 全部 |
+| 3 | 事件扇出、队列策略、撤销与扫描基础 | 1.2：事件注册表与 `tx.publish`（`jobs.test.ts` 断言改写）、队列策略、加锁顺序（配置行不在链上）、订阅处理者不假设事件先后（N-S2）、抢占与排任务同一事务（N-S9）；`core.hasLiveJob`；1.3：不留痕迹撤销的应用级公共队列（`pagehide` 立即发出、残留补交、失败可重试），第一期「指定店铺」改用、`assignStore` 补 `request_id`；留痕迹的 settle 公共写法（`settled_at` + 各模块 `time_limits`，撤销带 `settled_at IS NULL`，N-S8），第一期「设为已完成」改用；1.4：周期任务的重试分类、`core.periodic_run` 带状态与时限（N-S10）与 `$now`；1.8 的测试约定与测试工具（掐掉正常推进：事件不发、处理者抛错直到重试用尽）；测试工具「两事务屏障」（Testing）；G5 浮层提示 | —（基础；1.2–1.4、1.8） | 1 |
+| 4 | 通知投递、导航与组织基础 | 2.6：`org.notifyByRule` 选人、接收原因、`visibleTo` 对备用审批人放行、`core.sendNotification` 只发钉钉；导航 7 入口与角标（角标读第 5 片的计数，第 5 片之前先接第一期的计数）、按角色的默认首页落点（AC-ST-06）、顶栏店铺范围切换（授权范围内切换，页面里的店铺筛选初始值跟随、可再收窄，R-ST-06；报表跟随顶栏店铺范围，AC-RP-02）与全局搜索（I10）；`org.team_setting` 的数据与读接口（备用审批人、销售对接人、安全事故通知对象；第 10、18 片要用，P20 编辑页在第 43 片，N-S14）；模块依赖方向的 lint（1.1）；工作日历三个函数与 `core.work_calendar` 版本（1.5，K22 页面在第 45 片）；G11 主应用钉钉内免登（3.3）、G12 第四种；审计 `source` 字段（3.1，P27 显示在第 45 片） | R-CL-01、02、R-ST-06；AC-RP-02、AC-ST-06 | 1、3 |
+| 5 | 收件箱骨架与队列 | 覆盖核对第七节第 1 条新加：P01–P03 三栏布局（左栏队列、中栏工单头与对话、右栏）；左栏分段——需处理、待审草稿、转人工、待审批、等待中、全部——与「只看我的」；默认按 SLA 剩余升序，没有 SLA 计时的按状态分组（转人工 → 待审批 → 等内部 → 等外部 → 等客户，组内按最近来信倒序，R-SL-04）；各分段计数与导航角标同一口径（第 4 片的角标改读这里）；行上的状态标签与 SLA 倒计时（I9）；I1 加载、I2 空队列；中栏与右栏给回复框（第 9 片）、AI 分析卡（第 12 片）、草稿区（第 16 片）留好位置。本片不发信、不出草稿，用状态机换代后的示例数据自测 | R-SL-04 | 2、4 |
+| 6 | 模型接入层 | 3.2、4.6：`integration.model_*` 表（`model_use` 带提示词版本与模式版本，M-10）、模型网关、熔断与渠道限速、PRD E-03 的时间线（主模型失败 1 分钟后再试、仍失败这一封改用备用、熔断打开直接用备用、主备都失败 5、15 分钟再试，429 按 `Retry-After`；N-S17，按尝试次数选模型）、调用记录与清理（1.6）、Fake 模型；提示词与模式只增不改，仓库里登记已发布版本的哈希并有测试；P25（含 K28 模型编辑抽屉、「实际 xxx」标黄）、P26 模型部分；`translate`、`summarize` 接到来信；本片通知 | R-LG-01；E-03 | 3、4 |
+| 7 | 统一动作框架、意图记录与连接状态 | N-S14 从旧第 14 片提出来，排在发信之前：`integration.runAction` 框架与结果取值、意图记录与对账（`integration.action_attempt` 含 `accepted`、`reconcileAction`，M-05、N-S11）、幂等键写法（审批项 id + 人工重试序号，S-18）、Fake 的故障注入（含「已生效但响应前断开」）、写操作守卫（1.7）；`integration.connection_health` 按「平台 × 店铺」记积加、SP-API、Shopify Admin、17TRACK、NewAPI 的连接状态（以调用结果为准，连续 3 次失败），`connectionStatus`、`integration.connection_probe`、`connection_changed` 由 `org` 选人通知（N-M3）；P18 连接状态卡（K7）、G4 横幅（E-01 的检测、横幅与通知部分，执行与恢复在第 19 片）；K26 外部调用记录的数据；本片通知 | E-01 | 3、4 |
+| 8 | 发信通道 | 3.5：发信记录、Gmail API 与 163 SMTP（250 后先记 `accepted` 再 APPEND，N-S11；待发队列、K8 SMTP 字段与测试连接）、附件存储、Message-ID 与两个回复头、失败归类与退信关联；发送结果不明不自动重发（工单标记、通知发送人、人工确认「已发出」或「重新发送」）；`OutboundGate`（真正发出前复核新来信；系统替人发的核对邮箱同步到固定参照时刻、主动排增量同步、`channel.mailbox_synced`，上限 15 分钟；坐席手动发送先排同步、最多等 5 秒，N-M2）、`flush_outbox` 等恢复后第一轮同步再发；`channel.outbound_watchdog`（N-S9）；I5 ①–④（④ 发送结果不明为原型补充小样，v2.53）；本片通知；真实环境：Gmail 发信配额与自定义 Message-ID、163 已发送留存与每日上限、按需增量同步的耗时 | R-ST-03；E-02、04、31、35；AC-TK-26、30、35 | 2、3、4、7 |
+| 9 | 人工回复 | 3.6：编辑锁（按最后一次用户操作判超时，I6、G7）、回复类型与重复联系的计数（R-TK-03 的计数部分；次数达到 2 的转人工与升紧急在第 10 片）、中文写回复的译文与回译（I32 的中文写部分）、手写回复的检查与检查凭证（绑定工单、渠道、店铺、成员，S-15、N-S4；I31 的手写部分）、P19「渠道内容能力」页签（K16）与链接白名单、素材选择器（K14）与不合规提示（I13）、模板（K24）与适用店铺、店铺签名（P18）——R-ST-04 的签名、模板、素材与链接白名单三项店铺覆盖；认领与改派、「更多」菜单（I22 的人工回复部分）、等外部与每满 3 个工作日提醒、标记解决与标记无需回复（留痕迹撤销与 settle，I23 的标记部分）、状态标记与我方回复卡（I24）；I5 ⑤ 未发出 · 客户又来信（正文填回回复框，原型补充小样，v2.53）；P05 由只读改为可回复（第一阶段过渡板 I18 随本片删）；G8 回复框的草稿自动保存；本片通知 | R-LG-03、R-SL-09、R-TK-03、06、R-ST-04；E-12、22；AC-TK-01、06、15、33、34；AC-AI-06、07、09、20、21 | 5、6、8 |
+| 10 | 流水线骨架、短路与风险信号 | 4.0：计算段与提交段（计算分三段，N-S5；提交时锁工单核对三条业务前提，不比 `version`；提交段按当前值完整重判发送方式，N-M1；每种丢弃的去向与 `ai.triage_watchdog` 的三项兜底，N-M4、N-S12）、`ai.pipeline_run`、实时与补跑两个队列与并发起点（M-07），补跑让出实时（N-C1）；4.1 ① 短路全套（生产厂与其他供应商、客户自动回复、退信、平台通知、营销归档与 5 秒撤销、致谢与确认、无法处理的内容与语言检测；7.3 表下的规则；I33 的已归档来信部分）；② 代码风险信号：关键词清单与 P19「风险信号」页签（K15）、**重复联系**（次数 2 转人工并升为紧急、提醒客服主管，次数 1 只升一级，PRD 7.4 v2.54）与**高价值**（订单金额或客户累计消费超过阈值；累计消费按订单镜像读时汇总，本片做，P06 页面在第 42 片）由代码判（覆盖核对追加第 3 条）；安全事故系统标签与去掉（填原因）、安全事故通知对象读 `org.team_setting`（P20 加人的页面在第 43 片）；不可信段与注入嫌疑标记、R-CK 计数与通知（S-12）；转人工原因横幅（I29 的风险信号部分）；本片通知 | R-FT-06、R-TK-03、R-LG-02；E-11、16、27；AC-TK-05、20、21、27、29、31、32；AC-AI-35、36、37、42、52 | 2、3、4、6 |
+| 11 | 订单事实与物流轨迹 | N-S14 新加：3.4 全部——`order.platform_order_event`（履约、退款、取消、改地址的历史）、`order.tracking` 与 `order.tracking_event`、`getOrderFacts(orderRef, { asOf })` 按时刻截断（截不出返回 `unrecoverable`）、`resolvePlatformOrderId`、`registerTracking` 与 `refreshTracking`、`integration.tracking_poll`（17TRACK 每 4 小时）、`order.tracking_updated`；17TRACK 连接异常时轨迹不可用（E-33 的数据部分：返回「轨迹暂不可用」而不是空轨迹） | E-33 | 3、7 |
+| 12 | 分诊 | 4.1 ③a `triage`（首封或还没有摘要时用原文，C-03）、③b 代码判定（「冲突」「不确定」的可判定条件、物流停滞 5 天改判——17TRACK 不可用时不改判、按信息不全处理（E-33）、意图规则按渠道转人工，S-14）、分析结果与 P03 AI 分析卡（发送方式判定理由在第 15 片补）、转人工原因与横幅（I29）、降级与「AI 未处理」（E-03 时间线，I4）、恢复补跑（进补跑队列；6.1 三个条件，N-S12）、P26 模型熔断卡「排队等 AI 的来信」行、改意图；N-C4 过渡规则：删流水线桩之后、第 15 片之前，分诊完的工单一律转人工，原因记分诊结果，第 15 片接上后删；删流水线桩与 `pipeline_stub`；本片通知 | R-AI-02、03；E-03、33；AC-AI-13、15、16、30、33、34、50 | 10、11 |
+| 13 | pgvector 镜像与备份恢复 | 3.7「pgvector」：`deploy/postgres/Dockerfile`、`docker-compose.dev.yml`、CI 三处换成带 pgvector 的同版本镜像，迁移 `CREATE EXTENSION vector`；真实环境验收「带向量列与附件卷的整库备份与恢复」（S-19） | —（基础） | 1 |
+| 14 | 知识库 | 3.7：P16 全部（K2、K11–K13、K29）、统一「待审核」队列与审核流、检索（过滤 + `embed` + `rerank`）、有效期与提醒、`import-knowledge`、FAQ 候选（✦ 起草问答）、知识缺口清单与接口（各来源在各自的片里接：置信度低于 60% 在第 15 片，手动转人工选「AI 知识不足」、拒绝为知识错误、修改归为「改事实」在第 16 片，抽检需修改在第 38 片；风险信号转人工不计，AC-AI-39 的这一半在本片验）、`ai.knowledge_weekly` 聚类起草；R-KB-03 的人工新建与修改进待审核（种子起草在第 46 片）；本片通知 | R-KB-01、02、03、04；AC-AI-38、39、40、46 | 6、12、13 |
+| 15 | 起草与检查 | 4.1 ③c 预取与补查（取数一段；补查项先校验同店铺、同客户，回复不提及其他店铺的订单，R-ST-07）、③e `draft`（3 版或 1 版 + 原因；推荐版由纯函数选，C-03；意图流程结构化部分，7.3）、依据与事实芯片（4.3；补查取到的标「补查」，R-AI-02 的依据部分；未关联订单时依据行标黄，E-14、I30 ②；轨迹不可用时不作补发承诺、依据行标黄，E-33）、④ `check` 与改写一次、不可信段、置信度（低于 60% 进知识缺口，R-KB-04）、发送方式判定五条与判定理由（自动发送先只判不发）、风险工单的预先起草（I29 的参考草稿）、备用模型出的草稿一律待审（AC-AI-14）；I30、I31 的流水线部分；删 N-C4 的过渡规则 | R-DF-01、R-LG-02、04、R-SD-01、05、R-AI-02、R-ST-07、R-KB-04；E-14、23、33；AC-AI-01、14、41、43 | 9、12、14 |
+| 16 | 草稿审阅 | P01 / P02 草稿区：采纳与修改、换一版（上限 5 版，I15）、让 AI 起草（流式、停止即丢弃，I3）、拒绝与原因（I25）、新来信使草稿失效（I7）、草稿审阅的补充（I26）、用中文修改的草稿（I32）、回复检查的展开（I31）；手动转人工选原因（含「AI 知识不足」进知识缺口）、拒绝为知识错误与修改归为「改事实」进知识缺口（R-KB-04 的三个来源）；系统内动作「转销售」随发送执行；✦ 标识与确认人审计（R-AI-01）；3.8 草稿处置表里发送、拒绝、转人工、改意图、失效、同一来信其他版失效、坐席发送没发出回到待审这几行（审批类的行随第 18、19、39 片，自动发送的行随第 37 片补，N-S14），采纳结果与草稿状态分两列（N-S2）；发送用同一套检查核对（库存结果或凭证，N-S4）；`ai.draft_reconcile`（1.8）；本片通知 | R-AI-01、R-DF-01、02、03、R-SD-04、R-KB-04；E-11；AC-AI-03、04、05、08、10、17、18、19、39 | 15 |
+| 17 | 十个适配器与人工操作清单框架 | 6.1–6.2：10 个动作的适配器与 Fake（积加、SP-API Feeds、Shopify Admin、17TRACK、钉钉等，统一动作框架在第 7 片）；P22 映射与风险等级；人工操作清单框架、四种类型（含「核对后确认」，界面照 A6 补充小样，v2.53）与 P15「人工操作清单」页签（回填与核对在第 19 片）；`integration.feeds_poll`、`integration.jijia_poll`；本片通知；真实环境：Shopify `refundCreate` 在选定 API 版本上的幂等 | AC-AP-11 | 7 |
+| 18 | 主管审批：提交与审批 | 5.1：只含动作的审批单（含报备的在第 21 片）；提交（I8、I20、I27，`request_id` 与 `version`），每张工单同时只一张工单来源的未结束审批单（第二张 409，S-09），审批项相对草稿改没改（`items_modified`，S-21、N-C3）；「提交审批」用与发送同一套检查核对（N-S4，AC-AI-54）；审批人与备用审批人（读 `org.team_setting`；一步确认档的确认人记审批人在第 39 片）；P23 的配置表 `aftersales.rule_config` 与默认值随本片建（审批时限、剩 1 小时提醒、报备时限、超额阈值；新单记创建时的版本，R-AP-03、E-09、AC-AP-07；P23 页面在第 23 片，覆盖核对第七节第 3 条）；时限与剩 1 小时提醒（含备用审批人）、超时、处理锁——机制用只含动作的单自测，含报备单的验收（AC-AP-17、18、20）在第 21 片；驳回（不留痕迹，A3）与撤回（留痕迹与 settle，撤销回到待审批，工单随之回到待审批，PRD 6.1 v2.53，A8）；进展回复随审批一起发出与「赶不上 SLA」（R-SL-05；机制用只含动作的单自测，如亚马逊退款按 Feeds 8 小时计；AC-AI-47–49 在第 21 片）；P15「待我审批」「我发起的」（A1、A2、A4）；3.8 草稿处置表的审批提交、驳回、撤回、重新提交几行（R-SD-04）；本片通知 | R-AP-01、02、03、07、R-SL-05、R-SD-04；E-08、09、25、28；AC-TK-12；AC-AP-06、07、23、36；AC-AI-54 | 16、17 |
+| 19 | 主管审批：执行与回填 | 5.1：按顺序执行、自动重试 3 次与对账（结果不明：退款与建出库单转「核对后确认」，「确认未生效，重试」二次确认并带 `confirmedRetry`；无害的三种自动重试）、E-01 的 `queued_outage` 与扫描恢复（N-M3）、执行中的兜底（N-S9）、绑定回复（幂等键 = 审批单 id + 发送序号，参照 `executed_at`，N-M2、N-M5）、「暂停待确认」与发送失败用尽的同一出口（A11 与补充小样，AC-AP-37）、执行失败标记（A5）；人工操作清单回填与核对（4 个工作小时；查件 1 个工作日、可「不需要了」；金额不一致要差异说明、原审批人确认，A6、A7；一步确认单的差异转审批人在第 39 片）（R-AP-08）；「发出后 · 不需审批」组（订单备注、查件，等外部 · 承运商查件预选）；3.8 草稿处置表的「采纳结果确定」一行；本片通知 | R-AP-04、05、06、08、R-SD-04；E-01、05、18、35；AC-AP-05、08、09、12、13、14、19、22、34、35、37 | 18 |
+| 20 | 售后：建单与 P07 列表 | 旧第 17 片拆出（N-S15）：路径 A（I21 转售后确认，`extract` 预填；7.3 的系统内动作「转售后确认」）、排查两轮自动建单、P07 手工新建（选不选来源工单）、`createPathB` 的接口（由第 21 片的提交审批调用）；P07 列表与筛选、空状态（S10）；本片通知 | AC-AS-01、27、36 | 19 |
+| 21 | 售后：P08 确认、报备审批与路径 B | P08 确认（`assess` 建议、AI 预选与改判理由，S1；确认时经积加查易仓库存，查询失败 S2，R-AS-04 的这一半）；含报备的审批单与「确认并提交」、路径 B（提交审批时同一事务建售后单）；报备被驳回或撤回（R-AP-07 ①②：P08 提交的被驳回，售后单退回待确认；路径 B 锁定给原发起人；S3、E-08 的售后单部分）；报备还在审批中的金额按估算计入售后成本（R-AS-08 ①）；含报备单的备用审批人与剩 1 小时提醒、处理锁（A9、A10，机制在第 18 片）；补发加报备时的「赶不上 SLA」与同时发出进展回复（AC-AI-47–49）；本片通知 | R-AS-01、02、03、04、08、R-FL-01、03、04、R-AP-07；E-08；AC-AS-02、03、32；AC-AP-01、02、03、10、15、17、18、20、21；AC-AI-47、48、49 | 20 |
+| 22 | 售后：终止、改地址、收件人、索赔与退回排查 | 退回继续排查（来源工单回到分诊中、生成排查草稿）、终止（只列已发生费用，S6）、改地址（E-10、R-AS-05，S7）、亚马逊收件人取不到时必填（E-34）、索赔：售后单详情「更新索赔结果」、选「已赔付」时赔付金额与日期必填并记审计、P13 的索赔回收（R-AS-08 ②；P17 与导出的单列在第 45 片）；本片通知 | R-AS-05、08；E-10、34；AC-AS-16、25、29 | 21 |
+| 23 | 售后：台账完整版、导出与 P23 页面 | P13 登记台账完整版（第一阶段过渡板 S13 随本片删；编辑登记 S14 与设为已完成、取消、补登 S15 沿用第一期，设为已完成改走第 3 片的 settle）、历史导入的进行中单（S16）、P07 / P13 导出（S11）；P23 售后规则页面（配置表在第 18 片建）；R-AS-08 的台账与完整率部分；本片通知 | R-AS-08；AC-AS-37 | 21 |
+| 24 | 售后执行线：易仓有货与调整安装方式 | 6.5：易仓有货（积加补单、补单回执、单号回传、积加回传易仓运费时 `recordActualCost`，超额发起补充报备，R-FL-05、E-17 的易仓这条路径）；调整安装方式（发送指导、等客户反馈 7 天、未解决改寄配件）；回复客户环节（`ticket.setAftersalesFlags`、`ai` 起草含单号的回复、「单号回复客户」完成判定；I33 的单号回传部分）；P10；本片通知 | R-FL-05；E-17；AC-AS-04、38；AC-AP-04；AC-AI-32 | 21 |
+| 25 | 售后执行线：退款或部分补偿 | 6.5：退款与部分补偿经审批执行、部分补偿记额外赔偿、退货退款按高风险动作审批；原币与折算美元；P11；本片通知 | R-FL-02、06 | 21 |
+| 26 | 公网入口与会话 | 旧第 20 片拆出（N-S15）：`portal.html` 构建入口与路由组、公网钉钉内免登与会话 Cookie `forcome_portal_session`、`origin` 与路径白名单（越权 403 并记审计，G2 的公网部分）、caddy 白名单与证书；真实环境：公网 Cookie 在钉钉内置浏览器（手机与电脑）里的表现 | E-24 | 4 |
+| 27 | 工厂工作台 | 3.11：`/factory/*`、P24 生产厂与对接人（K25）、`import-factory-data`；工厂任务框架（截止与自动催办、手动催办、退回）、留言线程、P21 框架（F1–F4、F6、F7、F9）与按 SKU 派单；隔离（R-FT-01、02 的询价与寄件部分；比例与结算两类任务的可见字段在第 29、30 片）；本片的 AC 用的都是询价任务，而派发询价在第 28 片才由售后单发起，所以本片直接调 `factory.createTask` 建任务自测（覆盖核对第七节第 4 条）；本片通知（钉钉工作通知带链接） | R-FT-01、02、04、05、07、08、09；E-07、24；AC-AS-08、14、15、23、26、30 | 20、26 |
+| 28 | 售后执行线：易仓无货 | 6.5、6.8：询价（✦ 报价参考为历史统计）、报价、退回报价（报备撤回）、无法供货、快递费用报备、寄件与单号、生产厂回填实际运费与超额补充报备（R-FL-05、E-17 的生产厂这条路径）；缺货切换（先清单取消原补单，确认后切易仓无货、原报备作废，R-AS-04、S4）；系统发起的报备被驳回后「报备审批 · 待重新提交」（R-AP-07 ③，S3、E-08）；生产厂超时（S5）；P09、P07 批量催办；终止时取消工厂任务；本片通知 | R-FT-03、R-FL-05、R-AS-04、R-AP-07；E-06、08、17、29；AC-AS-05、06、07、20、28、31、33；AC-AP-16 | 24、27 |
+| 29 | 比例协商 | 旧第 22 片拆出（N-S15）：6.6 比例协商（报备通过后发起、≤ 3 轮、待升级、录入最终比例，S8、S12）、生产厂的比例答复直接写入登记台账（R-FT-03）、费用分摊答复（F5）与比例任务的可见字段（R-FT-02）、P12 与 ✦ 商定依据；本片通知 | R-AS-06、R-FT-02、03；E-19；AC-AS-09、10、11、17、18、21、23 | 21、27 |
+| 30 | 内部结算 | 旧第 22 片拆出：6.7 月末批次与提前批次（每个生产厂每月至少一个批次、分别确认，R-FT-07）、生产厂确认与异议（F8）、冲销、P14 与导出（S9）；历史导入的单不进批次；本片通知 | R-AS-07、R-FT-07；E-26、30；AC-AS-12、13、19、24、39 | 29 |
+| 31 | 手机审批 | 5.5：`/approve/*`、`/api/mobile/*` 白名单、AM1–AM8（批准带 `confirmedIrreversible`，驳回走不留痕迹的队列）、列表不含回填差异待确认并写「另有 N 张…请在电脑上处理」（AC-AP-32 的手机部分）、审批类通知链接落手机页 | AC-AP-27、32 | 19、26 |
+| 32 | 处理说明与版本 | 4.4：P19 处理说明（K21）编辑、版本与回滚、发布二次确认、按店铺覆盖政策口径（R-ST-04 的处理说明部分）；结构化部分哈希（含提示词与模式的内容哈希）；本周修改建议 | R-KB-05、R-ST-04 | 15 |
+| 33 | 回归与门（生产侧） | 旧第 25 片拆出（N-S15）：4.5 回归样例（来源、脱敏副本、「待标注」与标注抽屉：期望值按工单实际处置预填，K21 补充小样 ④，v2.53）、回归运行只调计算段（取数读样例快照，N-S5）、`judge` 与评分细则、质量层基线、两道门与「暂停之后：门」（`ai.gate_run`、`ai.gate_runs`、`ai.nightly_regression`，每条样例 5 次连续全过、没过 n 归 0、续跑，N-S6）、worker 启动时的哈希比对与关键词清单比对（同一事务暂停，N-S7）、暂停进度在 P19 对应行（K27 ⑥、K30 ⑤）；P19 第 13 行「进展回复」的回归样例与门（R-SL-05 的回归部分）；本片通知 | R-SD-06、R-SL-05；AC-AI-44、53 | 32 |
+| 34 | 评测实例与离线评测 | 旧第 25 片拆出：评测实例环境（部署脚本第三个环境，`DEV_LOGIN_ENABLED=false`）、`mail-replay` 只读回放、`eval` 子命令与报告、`export-regression-cases` / `import-regression-cases`、`judge` 与人工的 κ 对齐、`check` 跨模型对比 | —（4.5 评测实例） | 33 |
+| 35 | 备用模型硬规则层与 `judge` 漂移 | 旧第 25 片拆出：备用模型的硬规则层与 P25「硬规则层已过 / 未过 · 已停用」标记、改备用或备用型号变了重跑；`judge` 实际型号变了重算基线、期间「待重算」不放开新意图 | —（4.6） | 33 |
+| 36 | 上线后的发版 | 4.4「生产发版前确认」：部署脚本用新镜像跑 `release-pause-preview`，只列清单与预计暂停时长、确认后才切换、`--accept-pauses`、确认写审计（不预跑，N-S6）；部署子命令 `replay-dead-letters`（按队列重放订阅队列的死信，N-C5） | —（4.4、1.8） | 33 |
+| 37 | 自动发送 | 4.7：发送配置三态（`ai.send_config` 按意图，店铺可单独降回，R-ST-05）与变更记录（`ai.send_config_change`）、不自动发送条件的开关（R-SD-07）、放开条件计算（含审批结果的采纳率，所以依赖第 18 片）与每日通知、发出前排队与截下（到点核对四条：工单已被人处理、按当前值重判发送方式 `cancelled_config`、编辑锁、邮箱同步到 `send_at`，N-M1、N-M2；订阅 `ticket.merged` 取消排队）、试运行分流、注入嫌疑的工单永不自动发送；P19「发送方式与阈值」页签（K6、K9、K27；意图锁定的行不能放开，AC-AI-30 的 P19 部分；第 13 行「进展回复」的放开，R-SL-05）；I28 的排队与截下；3.8 草稿处置表的自动发送几行；本片通知 | R-SD-02、07、08、R-ST-05、R-SL-05；AC-AI-02、11、22、23、27、28、30、51 | 16、18、33 |
+| 38 | 自动发送的熔断与抽检 | 4.7：按意图熔断与降回（配置先提交、再逐条取消排队）、熔断后重新放开的条件；`ai.pick_samples` 09:30 抽检（先做自动发送那一半）、抽检与更正（转人工 · 抽检需更正、✦ 起草更正）、定向抽检、抽检需修改且为知识错误进知识缺口（R-KB-04）；I28 的抽检部分；本片通知 | R-SD-03、R-KB-04；AC-AI-12、24、25、26、29 | 37 |
+| 39 | 一步确认 | 5.2、5.3：`approval.action_tier` 与变更记录、P19「动作分级」页签（K30，锁定的格）、升档条件与通知、一步确认的服务端校验（含同一套回复检查核对，N-S4、AC-AI-54）与 5 分钟待执行（I34）、确认人记为审批人（R-AP-02）、撤销（撤销的不算一次处置，R-SD-04）、`approval.due_executions` 到点核对五条（关闭合并、新来信、邮箱同步到 `execute_at`、格的档位不加锁、前置条件；N-M2、N-C2、N-S1、N-S13）、格行加锁、新来信取消执行、发布处理说明时格一起暂停；一步确认单的回填差异转该店铺主管审批档的审批人（R-AP-08，AC-AP-32 的电脑端部分）；本片通知 | R-AP-02、08、09、R-SD-04；AC-AP-24、26、28、29、31、32、33；AC-AI-54 | 19、33 |
+| 40 | 一步确认的熔断与抽检 | 5.2、5.4、5.6：格的熔断（撤销与抽检标注时顺带算该格，每小时兜底，C-01；撤销率、需更正率、7 天内再来信命中平台风险，R-AP-09 ②）与降回、事后抽检并进 09:30 那一条（R-AP-09 ⑥）、P15 里的一步确认（A12，售后负责人只读）；本片通知 | R-AP-09；AC-AP-25、30 | 38、39 |
+| 41 | 工单其余功能 | 3.6：合并（已合并终态；在途对象：有未结束审批单的不能被并入、两张都有不能合并，I11 置灰写原因，原型 StatesInbox I11 补充小样；合并时取消排队、草稿失效、售后单改指主工单、未回复来信在主工单按客户又来信处理，`ticket.merged`，N-S13，PRD R-TK-04、AC-TK-36 v2.54；合并时未回复的来信计未达标）、手工新建、重开与关闭（关闭为留痕迹撤销与 settle，I23）、「更多」菜单（I22）、标签与标签库（K23，≤ 5）、内部备注、优先级、P04 完整版（批量操作、导出 K5、P05 导出记录；第一阶段过渡板 I16 随本片删）；本片通知 | R-TG-01、R-TK-04、R-SL-07；AC-TK-08、10、16、36 | 9、16、18、20 |
+| 42 | 未归属店铺、推荐与客户档案 | 3.6：推荐店铺与自动归属（弱依据只对上一个店铺才推荐；I14、I33 的自动归属部分；第一阶段过渡板 I17 随本片删）、推荐负责人（纯函数，「上次负责 T-…」「负载最低」，不调模型，确认写审计；R-AI-01 的推荐部分）、P06 客户档案（身份合并与拆分 I12、已确认身份、累计消费的页面、历史摘要）与导出、回复不提及其他店铺的订单（R-ST-07 的档案部分）；本片通知 | R-AI-01、R-ST-02、07；E-13；AC-TK-11、28；AC-AI-45 | 9、15 |
+| 43 | SLA 提醒、兜底进展回复、成员停用与 P20 完整版 | SLA 剩 2 小时与超时的实时提醒（I9 的提醒部分）；`ticket` 只发通用的「SLA 剩 2 小时仍未回复」事件，`ai` 看草稿与审批状态后兜底起草进展回复（S-08；R-SL-05 的兜底部分）；成员停用的改派级联到审批人、备用审批人与处理锁（K10）；P20 完整版：备用审批人（R-AP-02 的指定部分）、销售对接人、安全事故通知另加的人（AC-AI-35 的 P20 部分）；本片通知 | R-AP-02、R-SL-05；E-21；AC-AI-31、35；AC-ST-02、05 | 16、19 |
+| 44 | 通知中心与合并规则 | 2.6：通知中心页（G10：站内通知列表、已读、跳转）、钉钉工作通知 5 分钟合并规则 | —（11.4） | 4 |
+| 45 | 报表、运维页与 SLA 设置 | P17 完整版（按标签筛选 R-TG-01、工厂承担与结算进度、AI 指标、「拒绝与转人工原因」卡按 R-AI-03 计数、索赔回收单列 R-AS-08 ③、两项指标对比与导出 K5；第一阶段过渡板 K19 随本片删）；P26 全部卡片（含钉钉配额、K26 外部调用记录的页面）；P27「来源」列写入口加 IP（业务取舍第 9 条）：P27 展开行 meta「来源 IP」与守护测试 `p27-copy`、`shot_phase1` 快照一起改；SLA 设置页（K22）：工作时间按版本保存（R-CL-01、02）、内部目标可改、店铺覆盖（R-ST-04 的 SLA 部分）、来信的截止按到达时的设置取值（R-SL-02，覆盖核对第一节）；本片通知 | R-SL-02、R-CL-01、02、R-ST-04、R-AI-03、R-TG-01、R-AS-08；AC-ST-07 | 22、30、38、40 |
+| 46 | 上线命令与演练 | 「首次上线」：`mail-replay`（沿用 `--t0`、`--confirm`，只改落点）、`launch-rerun`、`seed-knowledge`（✦ 种子起草，R-KB-03 的种子部分），随本片改 `docs/部署说明.md`；真实环境验收矩阵；上线演练（停机时长、补跑与实时来信并行时的吞吐、两个队列并发的终值） | R-KB-03；AC-GL-01、02 | 全部 |
 
-- 第一期已有、本期行为不变的条目，不单列一片，各片改到相关代码时保持它们的测试通过：R-AS-08、R-SL-01、02、03、04、08、R-ST-01、06、R-TK-01、02、07、08；E-14、15、20、32；AC-TK-02、04、09、13、14、19、22、23、24；AC-AS-22、34、35；AC-RP-01、02、03、04、05、06、07、08、09、10；AC-ST-01、03、04、06、08。R-SL-06 已删（D-41 ①）。
-- 旧片号对照（`review-01.md` 与第一轮 Comments 用的是旧片号）：1 → 1–4；2 → 5；3 → 6、7；4 → 8、9；5 → 10、11；6 → 12、13；7 → 14；8 → 15、16（含报备的审批单移到 17）；9 → 17、18、19、21；10 → 20；11 → 22；12 → 24、25、26（评测实例从旧 18 移来）；13 → 27、28；14 → 29、30；15 → 23；16 → 31、32、33；17 → 34、35（其余通知随各片）；18 → 36。
-- 起点数值（口径 #19–#22：模型熔断的次数、失败率与半开时长，渠道限速每分钟 120 次，`rerank` 召回 50 取 8 与默认开，知识去重阈值 0.88；1.4 扫描每轮 200 / 500 条；流水线并发实时 4、补跑 2）先按本文开发。拆待办时每个数值都在所属待办里留出实测或校准的位置：在哪个环境、用什么数据测、怎么判定、谁定终值；结果回写本文与对应 ADR。
+- 第一期已有、本期行为不变的条目，不单列一片，各片改到相关代码时保持它们的测试通过：R-SL-01、03、08、R-ST-01、R-TK-01、02、07、08；E-15、20、32；AC-TK-02、04、09、13、14、19、22、23、24；AC-AS-22、34、35；AC-RP-01、03、04、05、06、07、08、09、10；AC-ST-01、03、04、08。R-SL-06 已删（D-41 ①）。第四轮按 review-03 第一节把错放在这一组的 7 条移出：R-SL-02 → 第 45 片，R-SL-04 → 第 5 片，R-ST-06 → 第 4 片，R-AS-08 → 第 21、22、23、45 片，E-14 → 第 15 片，AC-RP-02 → 第 4 片，AC-ST-06 → 第 1、4 片；其余 36 条 review-03 已逐条对过第一期代码。
+- 旧片号对照（第四轮之前的规格、`review-01.md`、`review-02.md`、`review-03-coverage.md` 与前几轮 Comments 用的是旧片号，左边为第二轮排的号）：1 → 1；2 → 2；3 → 3；4 → 4；（新）→ 5 收件箱骨架；5 → 6；（旧 14 的框架部分）→ 7；6 → 8；7 → 9；8 → 10；（新）→ 11 订单事实；9 → 12；10 → 13；11 → 14；12 → 15；13 → 16；14 → 17（框架移到 7）；15 → 18；16 → 19；17 → 20、21、22、23；18 → 24；19 → 25；20 → 26、27；21 → 28；22 → 29、30；23 → 31；24 → 32；25 → 33、34、35；26 → 36；27 → 37；28 → 38；29 → 39；30 → 40；31 → 41；32 → 42；33 → 43；34 → 44；35 → 45；36 → 46。
+- 起点数值（口径 #19–#22：模型熔断的次数、失败率与半开时长，渠道限速每分钟 120 次，`rerank` 召回 50 取 8 与默认开，知识去重阈值 0.88；1.4 扫描每轮 200 / 500 条；流水线并发实时 4、补跑 2；1.8 各兜底的时限：流水线 15 分钟、发信与执行 10 分钟、门一轮 3 小时、`pending` 上限 Feeds 12 小时与积加 24 小时；手动发送等同步 5 秒）先按本文开发。拆待办时每个数值都在所属待办里留出实测或校准的位置：在哪个环境、用什么数据测、怎么判定、谁定终值；结果回写本文与对应 ADR。
+
+**页面与画板反查**（第四轮，覆盖核对追加要求）：PRD 第 8 节每个页面、8A 每块状态板落在哪几片。依据是 `docs/agents/prototype.md` 的对照与各片「主要内容」；「第一期」指第一期已实现、本期不改，已对过第一期代码（文件见括号）。
+
+| 页面 | 片 | 页面 | 片 |
+|---|---|---|---|
+| P01 收件箱 · 亚马逊工单 | 5（骨架与队列）、9、12、16 | P16 知识库 | 14 |
+| P02 收件箱 · 邮件工单 | 5、9、16 | P17 报表 | 45 |
+| P03 收件箱 · 转人工工单 | 5、10、12、9 | P18 设置 · 渠道与店铺 | 7（连接状态）、8（SMTP）、9（签名） |
+| P04 工单列表 | 2、41 | P19 设置 · 处理规则 | 9（K16）、10（K15）、32（K21）、33（回归进度）、37（发送方式）、39（动作分级） |
+| P05 工单详情 | 2、9、41 | P20 设置 · 团队与权限 | 1（K17）、4（数据）、43（页面） |
+| P06 客户档案 | 42 | P21 工厂工作台 | 27、29、30 |
+| P07 售后单列表 | 20、23、28 | P22 设置 · 动作映射 | 17 |
+| P08 确认责任与处理方式 | 21 | P23 设置 · 售后规则 | 18（配置表）、23（页面） |
+| P09 售后单详情 · 易仓无货 | 28 | P24 设置 · 工厂账号 | 27 |
+| P10 售后单详情 · 易仓有货 | 24 | P25 设置 · 模型 | 6、35 |
+| P11 售后单详情 · 部分补偿 | 25、22 | P26 设置 · 系统状态 | 6、7、45 |
+| P12 承担比例协商 | 29 | P27 审计日志 | 4（`source`）、45（页面） |
+| P13 登记台账 | 23、22（索赔回收） | 设置 · SLA（K22） | 45 |
+| P14 内部结算 | 30 | 设置 · 标签库（K23） | 41 |
+| P15 审批 | 17、18、19、39、40 | 设置 · 模板（K24） | 9 |
+
+| 状态板 | 片 |
+|---|---|
+| I1、I2 | 5 |
+| I3、I7、I15、I25、I26 | 16 |
+| I4 | 12 |
+| I5 | 8（①–④）、9（⑤） |
+| I6 | 9 |
+| I8、I20、I27 | 18 |
+| I9 | 5（队列）、43（提醒） |
+| I10 | 4 |
+| I11 | 41（补充小样：合并置灰 · 有未结束审批单，v2.54） |
+| I12、I14 | 42 |
+| I13 | 9 |
+| I21 | 20 |
+| I22、I23 | 9、41 |
+| I24 | 9 |
+| I28 | 37、38 |
+| I29 | 10、12、15 |
+| I30 | 15 |
+| I31、I32 | 9、15、16 |
+| I33 | 10（已归档）、24（单号回传）、42（自动归属） |
+| I34 | 39 |
+| A1、A2、A3、A4、A8 | 18 |
+| A5、A6、A7、A11 | 19（A11 补充小样：绑定回复发送失败，v2.54） |
+| A9、A10 | 21（机制在 18） |
+| A12 | 40 |
+| AM1–AM8 | 31 |
+| S1、S2 | 21 |
+| S3 | 21、28 |
+| S4、S5 | 28（S5 的任务超时机制在 27） |
+| S6、S7 | 22 |
+| S8、S12 | 29 |
+| S9 | 30 |
+| S10 | 20 |
+| S11、S16 | 23 |
+| S14 | 第一期（`pages/aftersales/registration-drawer.tsx`）、23 |
+| S15 | 第一期（`pages/aftersales/ledger-*.tsx`）、3（设为已完成改走 settle）、23 |
+| F1–F4、F6、F7、F9 | 27 |
+| F5 | 29 |
+| F8 | 30 |
+| K1 | 已删（v2.46，D-37） |
+| K2、K11、K12、K13、K29 | 14 |
+| K3 | 第一期（`pages/reports/reports-page.tsx` 的加载与失败） |
+| K4 | 第一期、45 |
+| K5 | 41、45 |
+| K6、K9、K27 | 37（K27 ⑥ 的回归进度在 33） |
+| K7 | 7 |
+| K8 | 8 |
+| K10 | 43 |
+| K14、K16、K24 | 9 |
+| K15 | 10 |
+| K17 | 1 |
+| K18 | 第一期（`pages/audit/p27-copy.ts`） |
+| K21 | 32（④ 回归样例待标注在 33） |
+| K22 | 45 |
+| K23 | 41 |
+| K25 | 27 |
+| K26 | 7（数据）、45（页面） |
+| K28 | 6 |
+| K30 | 39、40（⑤ 的回归进度在 33） |
+| G1 | 第一期（`components/load-error.tsx`、`components/ui/skeleton.tsx`） |
+| G2 | 第一期（`components/forbidden.tsx`）、26（公网越权） |
+| G3 | 第一期（`pages/tickets/p05-copy.ts`） |
+| G4 | 7 |
+| G5 | 3 |
+| G6 | 第一期（`components/ui/alert-dialog.tsx`） |
+| G7 | 9（编辑锁与并发）、4（数据范围） |
+| G8 | 第一期（`components/unsaved-changes-dialog.tsx`）、9（回复框草稿） |
+| G9 | 第一期（`components/app-shell.tsx`） |
+| G10 | 44 |
+| G11、G12 | 4 |
+| 第一阶段过渡板 I16、I17、I18、S13、K19、K20（PRD 17.6） | 随第 41、42、9、23、45、7 片删掉对应的过渡界面 |
+
+- 反查总数：页面 27 个加设置子页 3 个（SLA、标签库、模板），8A 状态板 113 块（另 K1 已删），第一阶段过渡板 6 块；每一项都有落点。
+- 第四轮补上的缺口（旧切片表里没有片负责的）：P01–P03 骨架与左栏队列及 I1、I2、I9（新第 5 片）；P23 配置表与默认值（随第 18 片建，页面在第 23 片）；P20 备用审批人等数据（第 4 片建，页面在第 43 片）；K22 的内部目标、店铺覆盖与「截止按到达时的设置取值」（第 45 片）；S2 库存查询失败（第 21 片）；I10 全局搜索与 G11 登录（第 4 片写明）；I13 素材与链接不合规（第 9 片写明）；A11 发送失败与 I11 合并置灰两张补充小样（v2.54，第 19、41 片）。
+- 第一期已实现、本期不改的画面只有 K3、K18、G1、G3、G6、G9 六块（另有 S14、S15、G2、G8 的第一期部分）：已对过上面括号里的第一期文件，行为与 PRD 正文一致，没有一个整页属于这一类——第一期做过的页面（P04、P05、P13、P17、P18、P20、P27）本期都有改动，按 `design/spec/shots/phase1/` 的参照图核对没改的部分（7 页面）。
 
 ### 本规格新定的技术口径
 
@@ -1102,8 +1330,8 @@ PRD 里有两类「5 秒撤销」：
 |---|---|---|---|
 | 1 | 模块自上而下 `ai → approval → aftersales → ticket → channel → order、factory、knowledge → org → core、integration`（`A → B` 为 A 依赖 B，与 ADR 0005 记号一致；旧稿箭头画反，S-01），反方向用事件或端口注入；跨模块同事务的用例放最上层，上层只做编排，业务规则留在各模块的函数里（接受外层事务）；售后几片若编排之外的售后规则进了 `approval`，改用端口注入并回写；lint 强制 | ADR 0005 边界规则只禁止跨表读写，没定方向；第一期实际依赖已符合；避免循环 | ADR 0005 |
 | 2 | 阶段机制在第 1 片一次去掉；守护测试改读 10.1 / K17、4.1、11.4 后删 17.1–17.3 | 规-05、ADR 0010 第三批修订把「何时」留给规格 | ADR 0010 |
-| 3 | 撤销窗口两种做法（不留痕迹的客户端延后提交：应用级队列、离开页面时 `keepalive` 立即发出、残留补交、失败提示并可重试带同一个 `request_id`；留痕迹的服务端立即生效 + 补偿迁移），各自适用清单；撤回审批单归留痕迹一类，对外后续等撤销期满再发（第二轮审阅改）；第一期「指定店铺」第 3 片改成同一行为 | 6.3「不留任何痕迹」、prd_c P15 操作表与第一期两种已有写法；S-22 | ADR 0008 |
-| 4 | 扫描任务的名字、周期与每轮上限（1.4 表），抢占用条件更新，执行另排单例任务；09:30 两类抽检由 `ai.pick_samples` 一起挑、发一条通知；每分钟的扫描不重试，低频的重试 3 次，周期任务按业务日期幂等（`core.periodic_run`），SQL 里的时间用 `$now` | 规-20、ADR 0008 第三批修订留给规格；S-02 | ADR 0008 |
+| 3 | 撤销窗口两种做法（不留痕迹的客户端延后提交：应用级队列、离开页面时 `keepalive` 立即发出、残留补交、失败提示并可重试带同一个 `request_id`；留痕迹的服务端立即生效 + 补偿迁移），各自适用清单；撤回审批单归留痕迹一类（第二轮审阅改）；留痕迹的对外后续由各模块 `time_limits` 在生效 10 秒后 settle 时发（第四轮改，见 #72）；第一期「指定店铺」第 3 片改成同一行为 | 6.3「不留任何痕迹」、prd_c P15 操作表与第一期两种已有写法；S-22 | ADR 0008 |
+| 4 | 扫描任务的名字、周期与每轮上限（1.4 表），抢占用条件更新，执行另排单例任务；09:30 两类抽检由 `ai.pick_samples` 一起挑、发一条通知；每分钟与每 5 分钟的扫描不重试，低频的重试 3 次，周期任务按业务日期幂等（`core.periodic_run`，第四轮加状态，见 #73），SQL 里的时间用 `$now`；第四轮新加的兜底扫描见 #63 | 规-20、ADR 0008 第三批修订留给规格；S-02 | ADR 0008 |
 | 5 | 外部调用记录保留 90 天、模型调用元数据长期、正文 30 天，每日清理任务 | 规-15、ADR 0012 第二批修订 | ADR 0009、0012 |
 | 6 | 已归档来信的 30 天只是可查、可恢复的窗口，原文长期保留 | 规-16、ADR 0004 | ADR 0004；PRD 11.1 消息「归档」措辞 |
 | 7 | 订单备注与查件同属「发出后 · 不需审批」组，随所在回复发出后由 `approval` 执行 | 规-17、ADR 0009 第三批修订 | ADR 0009 |
@@ -1111,7 +1339,7 @@ PRD 里有两类「5 秒撤销」：
 | 9 | 公网会话 Cookie `forcome_portal_session`（公网子域名、HttpOnly、Secure、SameSite=Lax、24 小时无操作过期），`origin` 三值，按前缀强制，与内网 Cookie 并存 | 规-18、ADR 0010 第三批修订 | ADR 0010、0003 |
 | 10 | 审计加 `source` 字段五值；P27「来源」列写入口加 IP | 规-19、ADR 0003 第 57 行 | PRD 11.1 AuditLog；ADR 0003 |
 | 11 | 改写与重新起草归 `draft` 用途，单次时限写在代码里；界面一档另加中文写回复的译文与回译 30 秒、I21 `extract` 15 秒 | 规-12、ADR 0012 两档时限 | ADR 0012 |
-| 12 | 会暂停自动发送与已升档格的改动清单（含 K24 进展回复模板）；意图哈希 = 结构化部分 + 提示词与模式的内容哈希，关键词清单单独一个哈希、变了对全部意图跑硬规则层、只暂停不过的；生产发版前部署脚本比对哈希、用新镜像预跑回归、列出会暂停的意图与格、确认后才继续；暂停后的回归进度在 P19 对应行 | 规-11；第一轮审阅；S-21、C-04、M-10 | ADR 0012、0013、0014 |
+| 12 | 会暂停自动发送与已升档格的改动清单（含 K24 进展回复模板）；意图哈希 = 结构化部分 + 提示词与模式的内容哈希；关键词清单单独比对（第四轮改，见 #65）；生产发版前部署脚本比对哈希、列出会暂停的意图与格、确认后才继续（预跑第四轮取消，见 #64）；暂停后的回归进度在 P19 对应行（门的口径见 #68） | 规-11；第一轮审阅；S-21、C-04、M-10 | ADR 0012、0013、0014 |
 | 13 | 实际型号变化：主模型等同改模型；备用变了重跑备用的硬规则层，不过则停用备用；硬规则层只对 `triage`、`draft`、`check` 的备用，P25 标「硬规则层已过 · 日期」/「未过 · 已停用」与「实际 xxx」 | 规-10、ADR 0012 修订、业务取舍第 6 条 | ADR 0012 |
 | 14 | 硬规则层补表情（亚马逊）与电话号码（所有渠道，PRD R-CK，S-13）；电话用 `libphonenumber-js`，表情用 `Extended_Pictographic` 正则 + 颜文字清单 | 规-03、票 17 | ADR 0014 |
 | 15 | 进展回复作为流程键 `progress_reply` 有自己的回归样例；K24 进展回复模板就是它的处理说明 | 规-07、业务取舍第 3 条 | ADR 0014 |
@@ -1126,28 +1354,28 @@ PRD 里有两类「5 秒撤销」：
 | 24 | 一步确认的服务端校验清单与事务边界、撤销与扫描的竞争规则（5.2、5.3） | R-AP-09、D-40、D-41 ④–⑦ | ADR 0008、0014 |
 | 25 | 不可逆动作批准要带 `confirmedIrreversible`，手机与电脑一致 | AM 批准确认、6.3 | ADR 0010 |
 | 26 | 评测实例作为部署脚本的第三个环境 `eval`，守卫照非生产 | 票 11、ADR 0004 第三批修订 | ADR 0013 |
-| 27 | 上线补跑子命令 `launch-rerun --window`（`7d` 或 `48h`）；`mail-replay` 沿用 `--t0`、`--confirm`，只改落点 | 14 节 ④⑤、票 10；S-22 | ADR 0013；`docs/部署说明.md` 随第 36 片 |
+| 27 | 上线补跑子命令 `launch-rerun --window`（`7d` 或 `48h`）；`mail-replay` 沿用 `--t0`、`--confirm`，只改落点 | 14 节 ④⑤、票 10；S-22 | ADR 0013；`docs/部署说明.md` 随第 46 片 |
 | 28 | 模型网关在 `integration`；全部有提示词的用途在 `ai`（`knowledge` 用途的周任务也在 `ai`，结果写回 `knowledge`） | ADR 0012「接入层在 integration」；依赖方向 | ADR 0005、0012 |
 | 29 | 草稿依据：事实编号由代码生成，句子到依据的标注由代码校验存在与取值一致，落 `ai.draft.basis` | ADR 0014 修订（动作声明出处）推广到事实 | ADR 0014 |
 | 30 | 试运行分流 `sha256(工单号)` 首字节奇偶 | 票 17「确定性哈希」没定算法 | ADR 0014 |
 | 31 | `check` 与 `draft` 同模型：门槛校准时与 `gemini-3.5-flash` 比三类问题的漏检率，写进校准报告；改用另一家要先问项目负责人 | 第一轮审阅 | ADR 0012、0014 |
 | 32 | 上层模块的跨模块用例只做编排（见 #1）；09:30 抽检、路径 B 建单是样例 | 第一轮审阅 | ADR 0005 |
-| 33 | 流水线分计算段与提交段：计算段输入事实快照、输出结构化结果，不写库、不调适配器；提交段在一个事务里锁工单，核对三条业务前提（仍在分诊中、仍是最后一封未回复的客户来信、计算开始之后没有我方回复发出），不比整行 `version`，任一不过才丢弃（第三轮改，见 #58）；回归、评测、上线补跑试算、发版前预跑只调计算段，生产禁 Fake 不动 | 第二轮审阅 M-06、M-04 | ADR 0014、0012 |
-| 34 | 草稿上的用例全部由 `ai` 编排，下层的最终处置经事件回到 `ai`；3.8 草稿状态 × 触发 × 采纳率计法表；发送接口要核对凭证（无状态签名令牌：正文哈希、检查结果、已核对标记，10 分钟有效） | M-02、S-15 | ADR 0005、0014 |
+| 33 | 流水线分计算段与提交段：计算段输入事实快照、输出结构化结果，不写库、不调适配器；提交段在一个事务里锁工单，核对三条业务前提（仍在分诊中、仍是最后一封未回复的客户来信、计算开始之后没有我方回复发出），不比整行 `version`，任一不过才丢弃（第三轮改，见 #58）；回归、评测、上线补跑试算只调计算段，生产禁 Fake 不动（第四轮：计算分三段、发版前预跑取消，见 #64、#66） | 第二轮审阅 M-06、M-04 | ADR 0014、0012 |
+| 34 | 草稿上的用例全部由 `ai` 编排，下层的最终处置经事件回到 `ai`；3.8 草稿状态 × 触发 × 采纳率计法表；发送接口要核对凭证（无状态签名令牌，10 分钟有效；第四轮改绑定对象与三个入口，见 #69） | M-02、S-15 | ADR 0005、0014 |
 | 35 | 事件扇出用代码里的订阅注册表：组装根声明「事件 → 订阅队列」，每个订阅方一个队列「模块.on_事件」，`tx.publish` 在业务事务里逐队列发送；不用 pg-boss 的 `publish / subscribe`；成员停用沿用 `org.member_disabled` | M-01（C-05 不采纳）、S-22 | ADR 0008 |
 | 36 | 「同一对象只处理一次」靠数据库唯一约束与条件更新，不靠 `singletonKey`；对象执行任务用 `singleton`，扫描用 `stately` | S-10 | ADR 0008 |
 | 37 | 外部写动作先记意图再调用，重试前先对账；对账查不到时，退款与建售后出库单转「核对后确认」清单，改地址、取消、订单备注可自动重试；发信结果不明不自动重发：工单标「发送结果不明」，通知发送人（自动发送时通知工单负责人，没有负责人通知客服主管），人工确认「已发出」或「重新发送」 | M-05 | ADR 0009 |
 | 38 | 幂等键 = 审批项 id + 人工重试序号：自动重试复用，人工重试在确认上一次没生效后换新键 | S-18 | ADR 0009 |
-| 39 | 流水线两个队列：实时 `ai.pipeline` 每个 worker 并发 4、补跑 `ai.pipeline_backfill` 并发 2，都按工单 `singleton`（跨工单并行、同一工单串行）；起点值，演练定终值 | M-07 | ADR 0008 |
+| 39 | 流水线两个队列：实时 `ai.pipeline` 每个 worker 并发 4、补跑 `ai.pipeline_backfill` 并发 2，都按工单 `singleton`（跨工单并行、同一队列内同一工单串行；补跑遇到实时队列有同一工单的活任务就延后 1 分钟让出，第四轮，N-C1）；起点值，演练定终值 | M-07、N-C1 | ADR 0008 |
 | 40 | 通知选人归 `org.notifyByRule`，`core` 只投递；每条通知记接收原因，备用审批人不按店铺范围过滤；支持只发钉钉 | M-09 | ADR 0005 |
 | 41 | `model_use` 记提示词版本与模式版本；提示词与模式只增不改，仓库测试核对已发布版本的登记哈希；运行时哈希不符按会暂停的改动处理、通知管理员，不让启动失败 | M-10 | ADR 0012、0014 |
-| 42 | 主模型失败先重试一次，仍失败这封改用备用（备用出的草稿一律待审）；熔断只决定跳过主模型；429 计失败、按 `Retry-After` 退避 | S-11 | ADR 0012 |
+| 42 | 〔第四轮已被 #67 取代〕原为「主模型失败立即重试一次，仍失败这封改用备用；熔断只决定跳过主模型」。仍有效的部分：备用出的草稿一律待审；429 计失败、按 `Retry-After` 退避 | S-11 | ADR 0012 |
 | 43 | 客户可控的文本（正文、主题、发件人名、附件名、订单备注等）一律放进不可信段；工单标注入嫌疑，这类工单永不自动发送；计数与通知照 R-CK | S-12 | ADR 0014 |
 | 44 | 「冲突」「不确定」写成代码可判定的条件；去掉 PRD 没有的一致性系数 | S-14 | ADR 0014 |
-| 45 | 真正发出前复核有没有新的客户来信（所有发信）；系统替人做的——一步确认到点执行、自动发送、绑定回复——还要求「该邮箱已同步到执行时刻」（`mailSeenBefore`），否则顺延，上限 15 分钟，到了上限分别转主管审批、转待审草稿、暂停待确认；坐席手动发送不核对邮箱同步（第三轮补上限与范围） | S-16 | ADR 0008、0009 |
-| 46 | 一步确认到点检查不过，转主管审批并通知确认人（与降回同）；确认时 `FOR SHARE`、降回与暂停时 `FOR UPDATE` 锁格行；格状态每次读库、不加缓存 | S-17、C-06 | ADR 0008 |
+| 45 | 真正发出前复核有没有新的客户来信（所有发信）；系统替人做的——一步确认到点执行、自动发送、绑定回复——还要求该邮箱已同步到固定的参照时刻（一步确认 `execute_at`、自动发送 `send_at`、绑定回复审批单动作执行完成的 `executed_at`；`mailSeenBefore(mailbox, ref)`），水位没到时主动排一次增量同步（就是第一期的同步任务，`stately` 合并同一邮箱的请求），否则顺延，上限 15 分钟，到了上限分别转主管审批、转待审草稿、暂停待确认；坐席手动发送不等同步：发信任务先排一次同步、最多等 5 秒，失败或超时不阻塞，只核对新来信（第三轮补上限与范围；第四轮改参照时刻与主动同步，N-M2，协调者定） | S-16、N-M2 | ADR 0008、0009 |
+| 46 | 一步确认到点检查不过，转主管审批并通知确认人（与降回同）；确认时 `FOR SHARE`、降回与暂停时 `FOR UPDATE` 锁格行，到点核对读格不加锁（第四轮，N-C2）；格状态每次读库、不加缓存 | S-17、C-06、N-C2 | ADR 0008 |
 | 47 | `applyTransition` 带外层事务；每张工单同时只一张工单来源的未结束审批单（部分唯一索引，第二张 409），售后来源的不算 | S-09 | ADR 0008 |
-| 48 | 加锁顺序：工单 → 售后单 → 审批单 → 草稿，同类多行按 id 升序 | C-02 | ADR 0008 |
+| 48 | 加锁顺序：工单 → 售后单 → 审批单 → 草稿，同类多行按 id 升序；配置行（格、发送配置）不在链上：降回、熔断、暂停 `FOR UPDATE`，确认 `FOR SHARE`，流水线提交段与到点核对读而不锁（第四轮，N-C2、N-M1） | C-02 | ADR 0008 |
 | 49 | 7 天自动关闭从进入等客户或已解决的时刻起算（`status_change_due_at`） | S-04（协调者定） | PRD R-TK-05、6.1（v2.52 技术澄清） |
 | 50 | 放开门与升档门的数据：审批单记审批项相对草稿改没改、`ai.send_config_change`、回归样例「待标注」与标注入口；`judge` 型号变了重算基线并通知管理员，期间质量层「待重算」、不放开新意图 | S-21 | ADR 0012、0014；PRD 11.1（v2.52） |
 | 51 | 工作时间按版本保存，算时限取起算时刻生效的版本，已算出的截止时刻不重算 | S-03 | PRD 11.1 工作时间（v2.52） |
@@ -1155,12 +1383,30 @@ PRD 里有两类「5 秒撤销」：
 | 53 | 长期回归样例存脱敏副本，是 ADR 0004「不设脱敏」的例外 | S-22；票 11 的 11-8（项目负责人已批） | ADR 0004 |
 | 54 | 动作分级的格在撤销与抽检标注时顺带算熔断，每小时任务兜底 | C-01 | ADR 0008 |
 | 55 | 首封来信或还没有摘要时，分诊直接用来信原文；「推荐版」由纯函数按票 18 的技术规则选 | C-03 | ADR 0014 |
-| 56 | 生产发版前用新镜像的计算段对哈希变了的意图预跑回归（只读样例、只写回归结果），过了的切换后不暂停；改了回归表结构时跳过 | C-04 | ADR 0012、0013 |
+| 56 | 〔第四轮已被 #64 取代〕原为「生产发版前用新镜像的计算段对哈希变了的意图预跑回归，过了的切换后不暂停」 | C-04 | ADR 0012、0013 |
 | 57 | 流水线桩用自己的原因码 `pipeline_stub`，恢复补跑不取 | S-05 | — |
-| 58 | 流水线提交段核对三条业务前提，不比整行 `version`，与计算期间的无关改动并存；提交时复核发送方式里会变的几项，变了改待审草稿；每种丢弃写明去向，`ai.triage_watchdog` 兜底（分诊中满 15 分钟没人接 → 补排一次 → 转人工 `ai_unprocessed`） | 第三轮（协调者定） | ADR 0014 |
+| 58 | 流水线提交段核对三条业务前提，不比整行 `version`，与计算期间的无关改动并存；提交时按当前值完整重判发送方式（第四轮改，见 #66），不是自动发送的改待审草稿；每种丢弃写明去向，`ai.triage_watchdog` 兜底（分诊中满 15 分钟没人接 → 补排一次 → 转人工 `ai_unprocessed`；第四轮加 SLA 与死任务两项，见 #63） | 第三轮（协调者定） | ADR 0014 |
 | 59 | 凡「核对不过就丢弃、取消、顺延」的地方逐处写明之后由谁在什么时候接着处理（5.3 去向表）；顺延一律设上限，到了上限交给人 | 第三轮（协调者要求） | ADR 0008 |
 | 60 | 自动发送到点核对「工单已被人处理」（排队后我方已有回复发出、已转人工、合并、关闭）→ `cancelled_superseded`，不重复回复；坐席直接转人工时同一事务取消排队 | 第三轮 | ADR 0008 |
 | 61 | 会真的再做一次的两处——发信「重新发送」、动作「确认未生效，重试」——服务端要求请求体带确认标记（`confirmedResend`、`confirmedRetry`），没有就返回 400，与不可逆批准的 `confirmedIrreversible` 同一写法 | 第三轮 | ADR 0009 |
+| 62 | 事件只用来加速，扫描才是保证：每个非终态（含分诊中、执行中、发送中、排队、等连接恢复）都有一个周期扫描能推进或交给人；1.8 表逐状态写正常推进、兜底扫描、超时、交给谁、通知谁，与 5.3 去向表互相对得上、不合并；新加非终态同表补一行；每行一条测试（掐掉正常推进，断言兜底） | 第四轮（协调者定） | ADR 0008 |
+| 63 | 「活的任务」= pg-boss 任务处于 `created`、`retry`、`active`（`core.hasLiveJob`）；抢占与排执行任务同一事务；流水线运行记录运行中超过 15 分钟（软上限 3 倍）且没有活的任务按已死算，SLA 剩不足 2 小时由扫描直接转人工；审批执行与发信 10 分钟没有活的任务重排；新扫描 `channel.outbound_watchdog`、`integration.connection_probe`（每分钟）、`ai.draft_reconcile`、`ai.gate_runs`（每 5 分钟） | N-M4、N-S9 | ADR 0008 |
+| 64 | 发版不再预跑：哈希变了的意图与格一律暂停；worker 启动在一个事务里比对哈希、置暂停、更新库里的哈希并排一轮门；`release-pause-preview` 只列清单与预计暂停时长、要确认 | 第四轮（协调者定，取代 C-04、#56）；N-S6 | ADR 0012、0013 |
+| 65 | 关键词清单：库里存上一版全文（`ai.keyword_list`），启动时比出增删改；只加词不暂停、不跑门；有删词或改词暂停全部已放开的意图、立即跑门、过了恢复；比对、暂停与更新同一事务 | 第四轮（协调者定，取代 S-21 的「先跑后停」）；N-S7 | ADR 0012 |
+| 66 | 计算分三段（计算 ① → 取数 → 计算 ②），回归与评测的取数读样例快照；提交段与自动发送到点都按当前值完整重判发送方式（档位含试运行一侧、暂停与熔断、按店铺降回、R-SD-07 三个开关、注入嫌疑），配置读而不锁；自动发送取消状态 `cancelled_breaker` 改名放宽为 `cancelled_config` | N-S5、N-M1（协调者定） | ADR 0014 |
+| 67 | 后台降级照 PRD E-03 时间线：主模型失败 1 分钟后再试（429 按 `Retry-After`），仍失败这一封改用备用；熔断打开直接用备用；主备都失败 5、15 分钟再试；网关按本封的第几次尝试选模型 | 第四轮（协调者定，取代 #42）；N-S17 | ADR 0012；PRD E-03、AC-AI-14、P25、I4（v2.54） |
+| 68 | 门：「连过 5 次」= 每条样例连续、独立调用 5 次全部通过；一轮按重复次数推进，全部样例跑完第 k 次时 n = k；一轮通过自动恢复，任一没过 n 归 0、保持暂停、每晚再排一轮；门由扫描驱动、按「轮 + 样例 + 第几次」幂等续跑，一轮 3 小时没跑完按没过 | 第四轮（协调者定）；N-S6 | ADR 0012；PRD 版本行技术说明（v2.54） |
+| 69 | 回复检查的核对：凭证绑定工单、渠道、店铺、成员与检查规则版本；正文与所选草稿版本规范化后一致且规则版本没变，用库存检查结果、不要凭证；「发送」「提交审批」「确认执行并发送」三个入口同一套；随审批发出的进展回复照模板原样只跑规则项，改过的完整检查 | N-S4（协调者定） | ADR 0014；PRD R-CK（v2.54） |
+| 70 | 绑定回复幂等键 = 审批单 id + 发送序号；发送失败重试用尽与暂停待确认同一出口（`pause_reason = send_failed`），按 E-04 通知发起人；「照常发送」序号加 1、建新发信记录 | N-M5（协调者定） | ADR 0009；PRD 6.3、AC-AP-37（v2.54） |
+| 71 | E-01 排队的项由 `approval.time_limits` 每分钟问 `connectionStatus` 恢复，不设上限；连接状态按「平台 × 店铺」以调用结果为准，积加、SP-API、Shopify、17TRACK、NewAPI 都记；`connection_changed` 由 `org` 选人通知，`approval` 只用来加速 | N-M3、N-S3（协调者定） | ADR 0009 |
+| 72 | 留痕迹的对外后续：对象加 `settled_at`，各模块每分钟的 `time_limits` 在生效 10 秒后 settle 时发事件与通知；撤销在 10 秒内接受、条件更新带 `settled_at IS NULL`；删 `approval.withdraw_settle`；对外后续晚 10 秒到 1 分多钟可以接受 | N-S8（协调者定） | ADR 0008 |
+| 73 | `core.periodic_run` 带状态 `running`、`done`、`failed`：只有 `done` 直接返回，`failed` 与超过时限的 `running` 重跑；长任务按子项幂等续跑 | N-S10 | ADR 0008 |
+| 74 | 163 SMTP 返回 250 后在独立事务里把意图记录置 `accepted`，再 `APPEND`；只补写 `accepted` 的，`submitting` 没有结果的按结果不明 | N-S11 | ADR 0009 |
+| 75 | 恢复补跑核对 PRD 6.1 三个条件；「开始手写」= 持编辑锁（第一期没有服务端保存的未发送手写稿，不加前端上报）；不满足的留在转人工、保留「AI 未处理」；扫描每 5 分钟兜底 | N-S12（协调者定） | ADR 0014 |
+| 76 | 合并：有未结束审批单（待审批、待执行、执行中、暂停待确认）的工单只能作主工单，两张都有不能合并，I11 置灰写原因；合并取消被并工单排队中的自动发送、待审草稿失效（不计）、售后单改指主工单；被并工单的未回复来信在主工单按「客户又来信」处理；一步确认到点核对工单已关闭或合并 | N-S13（协调者定，业务规则） | PRD R-TK-04、AC-TK-36（v2.54）；ADR 0008 |
+| 77 | 草稿处置：采纳结果与草稿状态分两列，订阅处理者不假设事件先后；R-SD-04 没列到的情形按「没有人对这一版做出处置」——失效、不进分母；重新提交以最后一次处置为准；「已提交审批 → 已失效」只认 `approval.cancelled`；一步确认到点、档位核对通过即发 `approval.decided` | N-S1、N-S2（协调者定） | ADR 0014；PRD 6.2（v2.54） |
+| 78 | 订阅队列死信的重放是部署子命令 `replay-dead-letters`，随「上线后的发版」那一片；只为加速，对象的推进靠 1.8 的兜底 | N-C5 | ADR 0013 |
+| 79 | 重复联系与高价值两个风险信号由代码判（4.1 ②），累计消费在风险信号那一片算；重复联系 2 次升为紧急 | review-03 追加第 3 条、第五节（协调者定） | PRD 7.4（v2.54） |
 
 ### 业务取舍的决定（2026-12-04）
 
@@ -1182,7 +1428,7 @@ PRD 里有两类「5 秒撤销」：
 
 独立审阅 `review-01.md` 38 条，逐条处置见该文件末尾「处置」一节。下面是协调者在第二轮定的、带业务性质或改了审阅建议做法的（括号里写依据与落点）：
 
-1. 流水线分计算段与提交段，作为第 4 节的总原则；回归、评测、上线补跑试算与发版前预跑只调计算段，生产禁 Fake 的守卫不动。（M-06、M-04；4.0。提交段的核对第三轮改为三条业务前提，见下一节第 1 条）
+1. 流水线分计算段与提交段，作为第 4 节的总原则；回归、评测、上线补跑试算只调计算段（发版前预跑第四轮取消，见第四轮第 4 条），生产禁 Fake 的守卫不动。（M-06、M-04；4.0。提交段的核对第三轮改为三条业务前提，见下一节第 1 条）
 2. 草稿上的用例全部由 `ai` 编排，最终处置经事件回到 `ai`；3.8 加草稿状态 × 触发 × 采纳率计法的表；发送接口要核对凭证并入这一条。（M-02、S-15；1.1、3.8）
 3. 事件扇出用代码里的订阅注册表，不用 pg-boss 的 `publish / subscribe`；`org.member_deactivated` 并入已有的 `org.member_disabled`。（M-01，C-05 不采纳；1.2）
 4. 外部写动作先记意图、重试前先对账。对账查不到时：退款与建售后出库单不自动重提，转「核对后确认」清单（「已生效」或「确认未生效，重试」）；改地址、取消、订单备注可自动重试。发信结果不明不自动重发：工单标「发送结果不明」，通知发送人（自动发送时通知工单负责人，没有负责人通知客服主管），人工确认「已发出」或「重新发送」；抄送对账是以后的增强。（M-05；1.2、3.5、5.1）
@@ -1191,16 +1437,16 @@ PRD 里有两类「5 秒撤销」：
 7. `model_use` 记提示词版本与模式版本，提示词与模式只增不改；仓库测试核对已发布版本的登记哈希；运行时哈希不符按会暂停的改动处理，不让启动失败。（M-10；3.2、4.4）
 8. 7 天自动关闭从进入等客户 / 已解决的时刻起算，PRD R-TK-05 在 v2.52 版本行写技术澄清。（S-04；2.5）
 9. 每张工单同时只一张工单来源的未结束审批单，部分唯一索引，第二张返回 409；售后来源的不算。PRD 里没有允许同一工单两张并行的文字。（S-09；3.6、5.1）
-10. 主模型失败重试一次，仍失败这封改用备用（备用出的草稿一律待审）；熔断只决定跳过主模型；429 计失败、按 `Retry-After` 退避。（S-11；4.6）
+10. 〔第四轮已取代，见第四轮第 7 条：回到 PRD E-03 的时间线〕原为「主模型失败立即重试一次，仍失败这封改用备用；熔断只决定跳过主模型」。仍有效的部分：备用出的草稿一律待审；429 计失败、按 `Retry-After` 退避。（S-11；4.6）
 11. 客户可控的文本一律进不可信段；工单标注入嫌疑，这类工单永不自动发送；计数与通知照 R-CK。（S-12；4.1、4.7）
 12. 电话号码所有渠道都禁，照 PRD R-CK。（S-13；4.2）
 13. 去掉 PRD 没有的一致性系数；「冲突」「不确定」写成代码可判定的条件。（S-14；4.1 ③b）
-14. 真正发出前复核新来信；定时执行、自动发送与绑定回复要求「该邮箱已同步到执行时刻」，否则顺延一轮。（S-16；3.5、4.7、5.3。第三轮补了顺延上限与到了上限的去向，手动发送不核对邮箱同步，见下一节第 2 条）
+14. 真正发出前复核新来信；定时执行、自动发送与绑定回复要求该邮箱已同步，否则顺延（第四轮改为固定参照时刻并主动同步，见第四轮第 2 条）。（S-16；3.5、4.7、5.3。第三轮补了顺延上限与到了上限的去向，手动发送不核对邮箱同步，见下一节第 2 条）
 15. 一步确认到点检查不过，转主管审批并通知确认人（与降回同）；确认与降回锁格行。（S-17；5.2、5.3）
-16. pgvector 的镜像、扩展与备份恢复单独一片，排在知识库之前。（S-19；3.7，第 10 片）
-17. 放开门与升档门的数据：审批单记审批项相对草稿改没改；发送配置变更记录；回归样例「待标注」与标注入口（放 P19 处理说明页的样例列表）。关键词清单不进意图哈希、单独算哈希，变了对全部意图跑硬规则层、只暂停不过的。`judge` 型号变了重算基线并通知管理员，期间放开门的质量层「待重算」、不放开新意图。（S-21；3.8、3.9、4.4、4.5）
+16. pgvector 的镜像、扩展与备份恢复单独一片，排在知识库之前。（S-19；3.7，第 13 片；第四轮重排前为第 10 片）
+17. 放开门与升档门的数据：审批单记审批项相对草稿改没改；发送配置变更记录；回归样例「待标注」与标注入口（放 P19 处理说明页的样例列表）。关键词清单不进意图哈希、单独处理〔「变了对全部意图跑硬规则层、只暂停不过的」第四轮已取代，见第四轮第 5 条〕。`judge` 型号变了重算基线并通知管理员，期间放开门的质量层「待重算」、不放开新意图。（S-21；3.8、3.9、4.4、4.5）
 18. `assess` 也不读附件与图片（D-41 ⑮ 补 `assess`，ADR 0012 第 9 行「含看图」加更正；P08 没有要看图的地方，「视频已附」只看有无）；长期回归样例存脱敏副本（ADR 0004 修订，依据票 11 的 11-8，项目负责人已批）；撤回审批单照 prd_c P15 操作表：直接执行，撤销回到待审批，归留痕迹一类。（S-22；1.3、4.5、4.8）
-19. 熔断在撤销与抽检标注时顺带算，每小时任务兜底（C-01）；加锁顺序 工单 → 售后单 → 审批单 → 草稿（C-02）；首封没有摘要时用原文，推荐版照票 18 的技术规则由纯函数选（C-03）；发版前用新镜像的计算段预跑回归，过了的不暂停（C-04）；格状态不加缓存（C-06）。（1.2、1.4、4.1、4.4、5.2）
+19. 熔断在撤销与抽检标注时顺带算，每小时任务兜底（C-01）；加锁顺序 工单 → 售后单 → 审批单 → 草稿（C-02）；首封没有摘要时用原文，推荐版照票 18 的技术规则由纯函数选（C-03）；〔C-04「发版前用新镜像的计算段预跑回归，过了的不暂停」第四轮已取代，见第四轮第 4 条〕；格状态不加缓存（C-06）。（1.2、1.4、4.1、4.4、5.2）
 20. 切片重排：旧第 1 片拆成第 1–4 片、旧第 9 片按执行线拆、通知随各片，加「覆盖的 PRD 条目」列并逐条反查；`ai.send_config` 支持按店铺降回（R-ST-05）；流水线桩用自己的原因码。（S-05、S-06、S-07；实施切片、3.8）
 
 ### 第三轮的决定（2026-12-05）
@@ -1208,11 +1454,36 @@ PRD 里有两类「5 秒撤销」：
 协调者第三轮定的与本轮补的（PRD v2.53，D-43；括号里写依据与落点）：
 
 1. 提交段不比整行 `version`，改为核对三条业务前提：工单仍在分诊中；本封仍是最后一封未回复的客户来信；计算开始之后没有我方回复发出。三条都成立就提交，与计算期间的无关改动并存；任一不成立才丢弃，每种丢弃写明之后谁接着处理，`ai.triage_watchdog` 兜底。（协调者定；4.0、5.3；ADR 0014；口径 #58）
-2. 「核对不过就丢弃、取消、顺延」的地方逐处写明去向；顺延一律设上限：邮箱未同步最多等 15 分钟，到了上限自动发送转待审草稿、一步确认转主管审批、绑定回复暂停待确认，都通知对应的人。坐席手动发送不核对邮箱同步、只核对新来信；邮箱连接异常期间进待发队列，不计顺延。（协调者要求逐处查；上限值与范围为技术决定；5.3 去向表；ADR 0008、0009；口径 #45、#59）
+2. 「核对不过就丢弃、取消、顺延」的地方逐处写明去向；顺延一律设上限：邮箱未同步最多等 15 分钟，到了上限自动发送转待审草稿、一步确认转主管审批、绑定回复暂停待确认，都通知对应的人。坐席手动发送不核对邮箱同步、只核对新来信（第四轮补：发信任务先排一次同步、最多等 5 秒，见第四轮第 2 条）；邮箱连接异常期间进待发队列，不计顺延。（协调者要求逐处查；上限值与范围为技术决定；5.3 去向表；ADR 0008、0009；口径 #45、#59）
 3. 第二轮新增的四个界面状态补画为补充小样：A6「核对后确认」、I5 ④「发送结果不明」、I5 ⑤「未发出 · 客户又来信」、K21 ④「回归样例 · 待标注」（期望值按工单实际处置预填，客服主管只确认或改）。（协调者定；3.5、3.6、4.5、5.1）
 4. PRD 6.1 补「撤销撤回 → 待审批」；第 9 节补 E-35「动作或发信结果不明」并带验收；发出前复核写进 6.1 补充说明 8 并带验收；11.4 补两种通知（发送结果不明、回复未发出）。另为前提 ③ 补 6.1「分诊中 · 回复发出 → 等客户或等内部」一行（本轮补，已报协调者）。（协调者定；PRD v2.53、D-43）
 5. 自动发送到点加一条前提「工单已被人处理」→ `cancelled_superseded`，不重复回复；会真的再做一次的「重新发送」「确认未生效，重试」服务端要求确认标记。（技术决定；4.7、3.6、5.1；口径 #60、#61）
 6. I5 ① 的示例原因改为「Gmail 返回错误（503）」：超时属于结果不明（M-05），不走自动重试；PRD 8A I5 同改。（原型订正）
+
+### 第四轮的决定（2026-12-05）
+
+协调者第四轮定的与本轮技术上自己定的（依据 `review-02.md` 的 27 条新发现与 8 条部分解决、`review-03-coverage.md` 的 51 条；PRD v2.54，D-44；括号里写依据与落点）。逐条处置见 `review-02.md` 与 `review-03-coverage.md` 末尾的「处置」一节。
+
+1. 总原则：事件只用来加速，扫描才是保证。每个非终态都有周期扫描推进或交给人，1.8 新增「每个非终态由谁推进」表，与 5.3 去向表互相对得上；每行一条测试。（协调者定；1.2、1.8、Testing；ADR 0008；口径 #62、#63）
+2. 邮箱同步的参照时刻固定：一步确认 `execute_at`、自动发送 `send_at`、绑定回复动作执行完成的时刻；水位没到时主动排一次增量同步，同一邮箱的请求合并；15 分钟上限与三种去向不变。坐席手动发送不等同步：发信任务先排一次同步、最多等 5 秒，失败或超时不阻塞，再核对新来信。1.4 与 ADR 0008 的「最多晚约 1 分钟」照实改写。（N-M2，协调者定；3.5、4.7、5.2；口径 #45）
+3. 提交段与自动发送到点都按当前值完整重判发送方式（档位全量 → 试运行或关、暂停熔断、按店铺降回、R-SD-07 三个开关、注入嫌疑），不过的改待审草稿或 `cancelled_config`；5.3 竞争表加「熔断或降回 vs 流水线提交」。（N-M1，协调者定；4.0、4.7、5.3；口径 #66）
+4. 发版不再预跑：哈希变了的意图与格在 worker 启动的同一事务里一律暂停，立即跑一轮门；`release-pause-preview` 只留清单与确认，清单写预计暂停时长。取代第二轮第 19 条的 C-04 部分。（N-S6，协调者定；4.4、上线后的发版；口径 #64）
+5. 关键词清单：库里存上一版全文，启动时比出增删改；只加词不暂停、不跑门；有删词或改词暂停全部已放开的意图，立即跑门，过了恢复；比对、暂停与更新同一事务。取代第二轮第 17 条的关键词部分（「先跑后停」）。（N-S7，协调者定；4.4；口径 #65）
+6. 门：「连过 5 次」= 每条样例连续、独立调用 5 次全部通过；一轮通过自动恢复；任一没过保持暂停、n 归 0、每晚跑一轮完整的门；P19「回归 n / 5」显示当前这一轮的重复次数，PRD 不改字、版本行补技术说明；门由扫描驱动，进程重启后续跑。（N-S6，协调者定；4.4；口径 #68）
+7. 后台降级回到 PRD E-03 的时间线：第一次失败后 1 分钟再试主模型（429 按 `Retry-After`），仍失败这一封改用备用；熔断打开直接用备用；主备都失败 5、15 分钟再试。PRD E-03、P25 表下说明、I4 文字同改，AC-AI-14 的前提改为「主模型这一封两次失败，或熔断已打开」；I4 不重画。取代第二轮第 10 条。（N-S17，协调者定；4.6；口径 #67）
+8. E-01 排队的项靠每分钟扫描恢复，不靠事件；不设上限（PRD E-01 没有）。（N-M3，协调者定；5.1；口径 #71）
+9. 看门狗把运行中超过 15 分钟（软上限 3 倍）且没有活的任务的运行记录按已死算，不再当「未结束」；SLA 剩不足 2 小时由扫描直接转人工；测试加「处理者抛非模型错误直到重试用尽」。（N-M4，协调者定；4.0；口径 #63）
+10. 绑定回复幂等键 = 审批单 id + 发送序号；发送失败重试用尽，出口与暂停待确认相同，按 E-04 通知发起人。原型没有「绑定回复发送失败」这个状态，并进 A11 暂停待确认卡、只换原因一句，补画为 A11 补充小样。（N-M5，协调者定；5.1；PRD 6.3、AC-AP-37；口径 #70）
+11. 草稿处置：R-SD-04 没列到的情形——工单在有待审草稿时被标记解决、关闭或合并，同一来信一版发出后的其他版——都按「没有人对这一版做出处置」：已失效、不进分母；重新提交以最后一次处置为准。（N-S1，协调者定；3.8；PRD 6.2 v2.54；口径 #77）
+12. 回复检查：正文与所选草稿版本一致且检查规则版本没变，用库存结果、不调模型；改过的才要凭证；「提交审批」「确认执行并发送」与「发送」同一套，PRD R-CK 那句补这两个入口；随审批发出的进展回复照模板原样只跑规则项，改过的完整检查。（N-S4，协调者定；3.8、5.1、5.2；PRD R-CK、AC-AI-54 v2.54；口径 #69）
+13. 计算分三段：计算 ① → 取数 → 计算 ②；回归与评测读样例快照。（N-S5，协调者定；4.0；口径 #66）
+14. 留痕迹的 settle：`settled_at` + 每分钟扫描；撤销在 10 秒内接受；对外事件在 settle 时发，晚 10 秒到 1 分多钟可以接受。（N-S8，协调者定；1.3；口径 #72）
+15. 恢复补跑核对 PRD 6.1 三个条件；「开始手写」= 持编辑锁，第一期没有服务端保存的未发送手写稿，不加前端上报；不满足的留在转人工、保留「AI 未处理」。（N-S12，协调者定；3.8；口径 #75）
+16. 合并（业务规则，协调者定）：① 有未结束审批单（待审批、待执行、执行中、暂停待确认）的工单只能作主工单，不能被并入；两张都有时不能合并，I11 照 R-TK-04 的写法置灰写原因，补画 I11 补充小样；② 合并时取消被并工单排队中的自动发送、待审草稿失效（不计）、售后单改指主工单；③ 被并工单有未回复的客户来信时，主工单按「客户又来信」照现有规则处理；④ 一步确认到点同样核对工单已关闭或合并。（N-S13；3.6、5.2、5.3；PRD R-TK-04、AC-TK-36 v2.54；口径 #76）
+17. 切片重排为 46 片：修依赖（统一动作框架提到发信之前、订单事实单设、`org.team_setting` 数据随组织基础、P23 配置表随审批），拆大片（旧 17 → 4 片、旧 20 → 2 片、旧 22 → 2 片、旧 25 → 3 片），加收件箱骨架一片；覆盖核对 51 条照改；四组无编号的规则写明落点；工厂工作台用 `factory.createTask` 自测；加页面与画板反查表。（N-S14、N-S15、N-S16，review-03；实施切片）
+18. 重复联系 2 次升为「紧急」：PRD 7.4 那一行的优先级由「高」改「紧急」，与 AC-TK-27、11.4 一致；重复联系与高价值由代码判，累计消费在风险信号那一片算，P06 页面在后。（review-03 第五节与追加第 3 条，协调者定；4.1 ②；PRD 7.4 v2.54、D-44；口径 #79）
+19. 可以考虑的五条全采纳：N-C1 补跑让出实时；N-C2 到点核对读格不加锁，审批单行锁定先后；N-C3 统一 `items_modified`；N-C4 删桩之后、起草之前分诊完一律转人工；N-C5 死信重放做成部署子命令，放在「上线后的发版」那一片。（协调者定；4.1、5.2、实施切片；口径 #78）
+20. 本轮技术上自己定的，请协调者过目：`pause_reason` 四个值；`cancelled_config` 的命名；1.8 各兜底的时限（执行与发信 10 分钟，`accepted` 补写 5 分钟，`pending` 上限 Feeds 12 小时、积加 24 小时，门一轮 3 小时）；四个新扫描的名字与周期；1.8 与 5.3 两张表不合并（索引不同）；预计暂停时长的估法；补跑让出用「延后 1 分钟重排」；合并时并入来信的触发原因 `merged_inbound`；一步确认到点先发 `approval.decided` 再核前置条件；合并的在途判断用 `ticket` 自己的 `open_approval_id`。
 
 ## Comments
 
@@ -1220,3 +1491,4 @@ PRD 里有两类「5 秒撤销」：
 - 2026-12-04（第一轮审阅，任务 task_bf1d0a4bc3a8）：改了四处——1.3 不留痕迹的撤销窗口（应用级队列、离开页面 `keepalive` 立即发出、残留补交、失败可重试，第一期「指定店铺」第 1 片照改）；1.1 上层只做编排；4.4 生产发版前的哈希比对与确认、暂停后的回归进度在 P19 对应行，「首次上线」后补「上线后的发版」；4.5 `check` 的跨模型对比与「待确认与风险」一条。业务取舍 1–9、11 条已定（PRD v2.52，D-42），第 10 条未定；其余 26 条新定口径同意，#19–#22 的起点数值在切片表后写明拆待办时留实测或校准位置；新增口径 #31、#32。状态先标 `needs-triage`：分诊标签里没有「审阅中」，用「待评估」表示还在审，两轮审阅处理完再改 `ready-for-agent`。
 - 2026-12-04（第二轮审阅，任务 task_145bbcf4743f）：合并独立审阅 `review-01.md`（38 条：必须改 10、应该改 22、可以考虑 6），按协调者的决定改。三件结构性改动：计算段与提交段落在 4.0（4.1 各步按两段归位）；草稿用例由 `ai` 编排落在 1.1 与 3.8（状态 × 触发 × 采纳率表）；事件扇出注册表落在 1.2（`jobs.test.ts` 断言改写）。逐条处置写在 `review-01.md`「处置」一节。切片重排为 36 片并加「覆盖的 PRD 条目」列，PRD 的 291 条 R / E / AC 逐条反查都有落点。新口径 #33–#57。ADR 第四批原文直接改；PRD v2.52 只加技术澄清（R-TK-05 起算、D-41 ⑮ `assess`、11.1 字段）与 D-42 措辞（「负责人」改「协调者」），A12 的演示时刻改到 09:40（原型同改）。要协调者定的新界面状态与 PRD 6.1 缺的一行写在「待确认与风险」。状态仍为 `needs-triage`，等审阅子代理复核。
 - 2026-12-05（第三轮，任务 task_ba123706bf76）：提交段由比整行 `version` 改为核对三条业务前提，写明每种丢弃的去向（4.0 表），加 `ai.triage_watchdog` 兜底；逐处查「丢弃、取消、顺延」，5.3 加「核对不过与顺延的去向」表，邮箱同步顺延设 15 分钟上限，手动发送不核对邮箱同步，自动发送到点加「工单已被人处理」（`cancelled_superseded`）。四个新界面状态补画为补充小样（A6、I5 ④⑤、K21 ④），截图在 `assets/shots/spec-*.png`。PRD v2.53（D-43）：6.1 补两行与补充说明 8，第 9 节 E-35，11.4 两种通知，13 节 AC-TK-34、35，AC-AP-34–36，AC-AI-51–53。ADR 0014、0008、0009 第四批原文同改。新口径 #58–#61。状态仍为 `needs-triage`。
+- 2026-12-05（第四轮，任务 task_c7599867d748）：合并复核 `review-02.md`（8 条部分解决、27 条新发现）与覆盖核对 `review-03-coverage.md`（51 条对不上、1 条没法判断、4 件顺带发现），按协调者第四轮的决定改。总原则「事件只用来加速，扫描才是保证」写进 1.2，新增 1.8「每个非终态由谁推进」表 35 行（本轮补兜底 23 行），与 5.3 去向表互相对得上、不合并，每行一条掐掉正常推进的测试（Testing）。必须改五条：提交段与自动发送到点按当前值完整重判发送方式（`cancelled_config`，5.3 加竞争行）；邮箱同步固定参照时刻、主动增量同步，手动发送最多等 5 秒不阻塞，1.4 与 ADR 0008 的「最多晚约 1 分钟」照实改写；E-01 排队每分钟扫描恢复、不设上限；运行中超过 15 分钟没有活的任务按已死算；绑定回复幂等键 = 审批单 id + 发送序号，发送失败用尽与暂停待确认同一出口。应该改与可以考虑的照协调者的决定改（计算分三段、不再预跑、关键词清单比出增删改、门的「连过 5 次」、settle 改 `settled_at` + 扫描、`periodic_run` 带状态、163 `accepted`、恢复补跑三个条件、合并时在途的对象、回复检查三个入口、草稿处置补行、E-03 时间线回到 PRD）。切片重排为 46 片：新加收件箱骨架（第 5 片）、统一动作框架与连接状态（第 7 片）、订单事实与物流轨迹（第 11 片），旧 17、20、22、25 片拆开；写明四组无编号规则的落点；覆盖列按 review-03 改后 PRD v2.54 的 303 条逐条都有落点；加页面与画板反查表。PRD v2.54（D-44）：R-TK-04、6.1 合并一行、6.2、6.3、7.4（重复联系改紧急）、7.5、R-SD-04、R-AP-06、E-03、E-04、11.1、11.4、AC-AI-14，新加 AC-TK-36、AC-AP-37、AC-AI-54；原型 A11、I11 两张补充小样，P25、K28、I4 说明文字与 K15 优先级同改，截图 `assets/shots/spec-A11-绑定回复发送失败.png`、`spec-I11-合并置灰-未结束审批单.png`。ADR 0008、0009、0012、0013、0014 第四批原文同改；被取代的旧口径（#42、#56、C-04、S-21 的关键词部分、`withdraw_settle`、`cancelled_breaker`）都标了指向，不并存。新口径 #62–#79。逐条处置写在 `review-02.md` 与 `review-03-coverage.md` 末尾的「处置」。状态仍为 `needs-triage`。

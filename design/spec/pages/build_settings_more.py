@@ -97,7 +97,7 @@ def p25():
     head = between(row(label('用途') + nowrap('%d 个' % len(MODEL_USES), 12, T['ink3']), 8),
                    row(icon('edit', 13, T['ink4']) + nowrap('「编辑」打开右侧抽屉：主备模型、思考、输出上限、时限、提示词版本、模式版本（K28）', 12, T['ink4']), 4))
     notes = col(row(icon('clock', 14, T['ink4']) + muted('时限分两档：后台按单次调用（%s）；界面上坐席在等的（%s）一律关思考、流式输出，超时提示坐席，不进重试。' % (MODEL_LIMITS_BG, MODEL_LIMITS_UI), 12), 6, 'flex-start') +
-                row(icon('refresh', 14, T['ink4']) + muted('后台调用失败：1 分钟后重试主模型；主模型熔断时改用备用（对话类用途为 %s，备用出的草稿一律待审，调用记录记响应返回的实际型号）；主备都不可用时 5、15 分钟再试，仍不行或 SLA 剩余不足 2 小时标「AI 未处理」（E-03）。' % MODEL_BACKUP, 12), 6, 'flex-start') +
+                row(icon('refresh', 14, T['ink4']) + muted('后台调用失败：1 分钟后重试主模型，仍失败这一封改用备用；主模型熔断打开时直接用备用（对话类用途为 %s，备用出的草稿一律待审，调用记录记响应返回的实际型号）；主备都不可用时 5、15 分钟再试，仍不行或 SLA 剩余不足 2 小时标「AI 未处理」（E-03）。' % MODEL_BACKUP, 12), 6, 'flex-start') +
                 row(icon('lock', 14, T['ink4']) + muted('triage、draft、check 与意图相关：改动后须重新通过回归样例，才能用于自动发送（R-SD-06），抽屉内写明。', 12), 6), 6)
     inner = brk + col(head + p25_table(), 10) + notes
     return BS.spage('liuyang', '模型', '模型', '按用途配置主备模型，业务代码不写模型名；经 NewAPI 网关调用，渠道切换由网关负责，模型切换在这里。',

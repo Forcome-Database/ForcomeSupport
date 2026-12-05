@@ -154,7 +154,7 @@ def k28():
     """P25 行尾「编辑」打开右侧抽屉（本例为 draft 草稿）：主备模型、思考、输出上限、时限、提示词版本、模式版本；triage / draft / check 写 R-SD-06 提示。保存进吸底栏。"""
     u = next(x for x in MODEL_USES if x[0] == 'draft')
     body = (grid(field('主模型', select_box(u[2])) +
-                 field('备用模型', select_box(u[3]), hint='主模型熔断时改用备用，备用出的草稿一律待审；可留空（写「未配置」）'), 2, 12) +
+                 field('备用模型', select_box(u[3]), hint='主模型这一封再试仍失败、或熔断打开时改用备用，备用出的草稿一律待审；可留空（写「未配置」）'), 2, 12) +
             grid(field('思考（后台）', row(toggle(False) + nowrap('关', 13, T['ink2']), 8), hint='默认值待回归比较后定；坐席在界面上触发的（换一版、让 AI 起草）固定关思考，不受此开关影响') +
                  field('输出上限', input_box('4,000', suffix='tokens', mono=True), hint='开思考时不低于 8,000'), 2, 12) +
             grid(field('时限（后台单次调用）', input_box('120', suffix='秒', mono=True), hint='整条链路软上限 5 分钟；界面一档（换一版 30 秒、让 AI 起草 45 秒）只读') +

@@ -151,7 +151,7 @@ def i4():
     a = mini('<div style="flex: 1; display: flex; min-height: 0px;">%s%s</div>' % (left, right), VW, 400)
     frame = stack(('① 16:20 的画面：Sarah Mitchell 的来信重试用尽记为转人工；Marcus Lee 的新来信还在排队重试（分诊中）', a),
                   ('② 补充小样：同一时刻的来信卡与回复框——暂无译文，可重试；「用中文写」置灰，直接用英语写', i4_extra()))
-    return variant('I4 AI 未处理', '后台起草失败先排队重试（1 分钟后重试主模型；主模型熔断时改用备用 gemini-3.5-flash；主备都不可用再 5、15 分钟），期间工单保持「分诊中」；用尽或 SLA 剩余不足 2 小时才记「转人工」并带「AI 未处理」标记（E-03）。'
+    return variant('I4 AI 未处理', '后台起草失败先排队重试（1 分钟后重试主模型，仍失败这一封改用备用 gemini-3.5-flash；主模型熔断打开时直接用备用；主备都不可用再 5、15 分钟），期间工单保持「分诊中」；用尽或 SLA 剩余不足 2 小时才记「转人工」并带「AI 未处理」标记（E-03）。'
                    '横幅只在主备都不可用连续超过 10 分钟时出现；回复框直接可写，「让 AI 起草」置灰直到恢复；模型项检查不可用，「不越政策」由坐席勾选确认。界面上「换一版」「让 AI 起草」的失败不走这里，见 I3 ③。'
                    '② 模型不可用时来信卡的译文位置写「暂无译文」与原因，带「重试」，不影响回复与处理；回复框「用中文写」开关置灰，悬停说明原因，直接用客户语言写，模型恢复后可切回中文写。',
                    frame, VW, trigger='后台模型不可用（E-03）。本例为 Sarah 来信（09-10 16:00）后起草一直超时、16:20 的画面。')
@@ -356,8 +356,25 @@ def i11():
         muted('只列出同店铺（Forcome Direct）、同客户（Mateo Rivas）的未关闭工单。合并后当前工单变为「已合并」只读，消息与标签并入主工单。', 12)
     dlg = dialog('合并工单', body, btn('取消', 'secondary') + btn('合并到 T-20260902-0071', 'primary', 'md', 'merge'), 520)
     bg = build_inbox_scaled(build_inbox.p03())
-    return variant('I11 合并工单', '选择主工单（单选）；候选只来自同店铺、同客户的未关闭工单；不同店铺的工单不出现。成功后跳转主工单并浮层提示。',
-                   scrim_frame(bg, dlg), VW, trigger='演示时刻之后到达的新来信 %s（%s，Mateo Rivas 另开的一封）：打开它点「更多 → 合并」。背景为 P03 画面（%s，此时尚无其他未关闭工单），仅示意。' % (MERGE_DEMO['no'], MERGE_DEMO['at'], NOW[-5:]))
+    return variant('I11 合并工单', '选择主工单（单选）；候选只来自同店铺、同客户的未关闭工单；不同店铺的工单不出现。成功后跳转主工单并浮层提示。'
+                   '下方为补充小样（v2.54，D-44）：有未结束审批单（待审批、待执行、执行中，或绑定回复暂停待确认）的工单只能作主工单、不能被并入，「更多」菜单的「合并」置灰，悬停写原因与可行的做法；两张都有时不能合并。'
+                   '合并时被并工单排队中的自动发送取消、待审草稿失效，售后单改挂主工单，未回复的客户来信在主工单按客户又来信处理（R-TK-04）。',
+                   col(scrim_frame(bg, dlg) + i11_blocked(), 0), VW, trigger='演示时刻之后到达的新来信 %s（%s，Mateo Rivas 另开的一封）：打开它点「更多 → 合并」。背景为 P03 画面（%s，此时尚无其他未关闭工单），仅示意。' % (MERGE_DEMO['no'], MERGE_DEMO['at'], NOW[-5:]))
+
+
+def i11_blocked():
+    """I11 补充小样（v2.54，D-44 ①；R-TK-04 合并时在途的对象）：有未结束审批单的工单只能作主工单、不能被并入；两张都有时不能合并。
+    「合并」在「更多」菜单里置灰，悬停写原因，与「没有可合并的工单」同一写法（AC-TK-10）。"""
+    m = MERGE_BLOCK_DEMO
+    t = TK[m['ticket']]
+    why = '这张工单有未结束的审批单 %s（%s），不能并入其他工单。可以打开 %s，把它并入这张' % (m['approval'], m['approval_state'], m['other'])
+    both = '这张工单与 %s 都有未结束的审批单，不能合并。等其中一张的审批单结束后再合并' % m['other']
+    head = conv_head(t, '婷', actions=btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28, active=True))
+    menu = col(sub('坐席（李婷）') + more_menu('坐席', {'合并': why}), 6)
+    tips = col(sub('「合并」置灰 · 悬停说明') + tooltip(why) + sub('两张都有未结束的审批单时') + tooltip(both), 8, 'flex: 1; min-width: 0px;')
+    body = '<div style="padding: 14px 20px; display: flex; gap: 24px; align-items: flex-start;">%s%s</div>' % (menu, tips)
+    return cap('补充小样（v2.54）· 合并置灰 · 有未结束审批单：Marcus Lee %s 另开会话来信建了 %s；在 %s（%s %s）点「更多」' % (
+        m['at'], m['other'], m['ticket'], m['approval'], m['approval_state'])) + mini(head_strip(head) + body, VW, 350, T['subtle'])
 
 
 # ---------------------------------------------------------------- I12 合并客户身份

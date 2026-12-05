@@ -288,9 +288,39 @@ def a11():
     frame = mini(col(capf('敏', 'accent', '① 周敏 · 客服主管 · %s · 待我审批' % d['view1']) + c1 +
                      capf('婷', 'green', '② 李婷 · 坐席（发起人）· %s · 我发起的' % d['view']) + c2 +
                      capf('敏', 'accent', '③ 周敏 · 已处理 · %s 之后' % d['chosen']) + c3, 10), VW, 1040, pad='20px')
-    return variant('A11 绑定回复暂停待确认（新增）', '① 提交后客户又来信时，审批卡头显示非阻断提示「提交后客户又来信 N 封」（信息色），可展开查看原文与 ✦ 中文译文，不影响批准。② 「暂停待确认」是审批单「已执行」之后、绑定回复发出之前的子状态：绑定回复发送前校验不通过（提交后客户又来信，或出现新风险信号）时进入，已执行的外部动作不撤回；发起人在「我发起的」看到卡片标「已执行 · 暂停待确认」，对照新来信与待发回复二选一——「照常发送」：回复发出，工单按原规则转等客户或等内部；「放弃并改写」：绑定回复作废，工单回到待审草稿（转人工工单保持转人工），改写后的回复不再审批、发送前照常过回复检查，原来信与新来信的 SLA 在改写后的回复发出时结束。③ 审批人的卡片写明暂停与发起人的选择（6.3、R-AP-06、D-23）。',
+    frame = col(frame + a11_failed(), 0)
+    return variant('A11 绑定回复暂停待确认（新增）', '① 提交后客户又来信时，审批卡头显示非阻断提示「提交后客户又来信 N 封」（信息色），可展开查看原文与 ✦ 中文译文，不影响批准。② 「暂停待确认」是审批单「已执行」之后、绑定回复发出之前的子状态：绑定回复发送前校验不通过（提交后客户又来信，或出现新风险信号）时进入，已执行的外部动作不撤回；发起人在「我发起的」看到卡片标「已执行 · 暂停待确认」，对照新来信与待发回复二选一——「照常发送」：回复发出，工单按原规则转等客户或等内部；「放弃并改写」：绑定回复作废，工单回到待审草稿（转人工工单保持转人工），改写后的回复不再审批、发送前照常过回复检查，原来信与新来信的 SLA 在改写后的回复发出时结束。③ 审批人的卡片写明暂停与发起人的选择（6.3、R-AP-06、D-23）。'
+                   '下方为补充小样（v2.54，D-44）：绑定回复发送失败、自动重试 3 次用尽，与客户又来信同一出口——进暂停待确认，卡片只换原因一句、不出新来信对照，站内通知发起人；「照常发送」即立即再发一次。',
                    frame, VW, trigger='AP-20260911-002 提交（09:35）后，Marcus Lee %s 又来信（演示时刻之后，P15 的 10:20 画面里没有）；周敏 %s 打开看到提示，%s 批准，%s 易仓出库单创建成功（积加回传已推送易仓且未缺货），发送绑定回复前校验暂停；李婷 %s 选择「%s」。' % (
                        mail['at'], d['view1'], d['approve'], d['outbound'], d['chosen'], d['choice']))
+
+
+def a11_failed():
+    """A11 补充小样（v2.54，D-44 ④；规格 5.1 N-M5）：绑定回复发送失败、按 E-04 自动重试 3 次用尽，出口与「客户又来信」相同——
+    审批单进暂停待确认（原因：发送失败），站内通知发起人。卡片与 ② 相同，只换原因一句；没有新来信，不出对照，只列待发的绑定回复；按钮不变。"""
+    no = 'AP-20260911-002'
+    a, d, f = P.AP[no], A11_DEMO, A11_FAIL_DEMO
+    ch, sm = P.AP_SUMMARY[no]
+    paused = chip('暂停待确认', 'warning', 11, dot=True)
+    retries = '、'.join(f['retries'])
+    head = between(row(nowrap(no, 14, T['ink'], 700) + ch + state('已执行') + paused, 8), nowrap('周敏 %s 批准' % d['approve'], 12, T['ink3']))
+    bn = banner('warning', '绑定回复已暂停，等你确认',
+                '绑定回复发送失败：%s 首次发送 %s，%s 自动重试均失败。审批单已执行，出库单已创建，外部动作不撤回。' % (f['first'], f['err'], retries))
+    steps = col(exec_step('ok', '报备快递费用 $8.40 已登记', '%s 报备已批准 · 金额已在提交时计入台账 · %s' % (d['approve'], a['aftersales'])) +
+                exec_step('ok', '易仓创建售后出库单：易仓 US · 整机黑色 ×1', '%s 积加回传：已推送易仓且未缺货' % d['outbound']) +
+                exec_step('fail', '发出英语绑定回复', '%s 发送失败 · 已暂停，等你选择' % f['paused']), 8)
+    reply = '<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0px; background: %s; border: 1px solid %s; border-radius: 6px; padding: 8px 12px;">%s%s</div>' % (
+        T['subtle'], T['line'], nowrap('待发的绑定回复 · English', 12, T['ink3'], 600), text(DRAFTS['marcus_bound'], 13))
+    opt = lambda k, v: '<div style="font-size: 12px; color: %s; line-height: 1.5;"><b style="color: %s;">%s</b>　%s</div>' % (T['ink3'], T['ink2'], k, v)
+    opts = col(opt('照常发送', '立即再发一次，发出后工单按原规则转等客户或等内部；再失败照样自动重试，用尽后回到这里。') +
+               opt('放弃并改写', '回复作废，工单回到待审草稿（转人工工单保持转人工）；改写后不再审批，发送前照常过回复检查。'), 2)
+    foot = P.draft_like_foot(btn('照常发送', 'primary', 'md', 'send') + btn('放弃并改写', 'secondary', 'md', 'edit'),
+                             nowrap('选择后离开「暂停待确认」，结果写入执行日志', 12, T['ink3']))
+    c = card(head + P.ap_meta(a) + bn + steps + reply + opts + foot, pad='12px 18px', gap=10, tone='warning')
+    capf = row(avatar('婷', 'green', 20) + nowrap('李婷 · 坐席（发起人）· %s · 我发起的' % f['view'], 12, T['ink3'], 600), 6)
+    note = row(icon('info', 13, T['ink4']) + text('李婷 %s 收到站内通知「绑定回复暂停待确认」，点开到这张卡。工单保持待审批，SLA 照常计时。' % f['paused'], 12, T['ink3']), 6, 'flex-start')
+    return cap('A11 补充小样（v2.54）· 绑定回复发送失败：%s 首次发送失败，%s 自动重试均失败（E-04），与客户又来信同一出口——暂停待确认，只换原因一句' % (f['first'], retries)) + \
+        mini(col(capf + c + note, 10), VW, 600, pad='20px')
 
 
 # ---------------------------------------------------------------- 补充小样（探路票 14，D-34）
