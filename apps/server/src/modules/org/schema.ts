@@ -1,4 +1,11 @@
-import { densities, memberDisabledReasons, memberStatuses, roles } from '@forcome/contracts';
+import {
+  densities,
+  memberDisabledReasons,
+  memberStatuses,
+  roles,
+  sessionOrigins,
+  type Role,
+} from '@forcome/contracts';
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, pgSchema, text, uuid } from 'drizzle-orm/pg-core';
 import { primaryId, timestamptz, version } from '../core';
@@ -127,6 +134,48 @@ export const session = orgSchema.table(
     createdAt: timestamptz('created_at').notNull(),
     /** 最后一次有操作的时间：超过 7 天未更新即过期 */
     lastActiveAt: timestamptz('last_active_at').notNull(),
+    /**
+     * 会话的来源（合并期规格 3.3）：主应用内网（扫码或钉钉内免登）、工厂工作台与手机审批的公网入口（待办 36 起）；
+     * 写审计时取它作来源。迁移 0045 前的会话都是内网扫码登录的，默认 intranet
+     */
+    origin: text('origin', { enum: sessionOrigins }).notNull().default('intranet'),
   },
-  (t) => [index('session_member_idx').on(t.memberId)],
+  (t) => [
+    index('session_member_idx').on(t.memberId),
+    check(
+      'session_origin_check',
+      sql`${t.origin} IN ('intranet', 'factory_portal', 'mobile_approval')`,
+    ),
+  ],
+);
+
+/**
+ * 团队设置（PRD P20 右侧三项单项配置，合并期规格 3.3）：备用审批人、销售对接人、安全事故通知对象。只有一行；
+ * 数据与读接口（teamSettings）随待办 05 建，审批人计算、批发摘要与安全事故通知读它，P20 的编辑在待办 58。
+ * 迁移 0045 写入这一行：备用审批人与销售对接人为空（P20 保存时要求填上），安全事故默认客服主管、售后负责人两个角色。
+ */
+export const teamSetting = orgSchema.table(
+  'team_setting',
+  {
+    /** 固定为 team */
+    id: text('id').primaryKey(),
+    /** 备用审批人：店铺范围内除发起人外无人可审时转给此人；剩 1 小时也提醒此人（R-AP-02、R-AP-03） */
+    backupApproverId: uuid('backup_approver_id').references(() => member.id),
+    /** 销售对接人：「批发与合作」的回复发出时，内部摘要以钉钉工作通知发给此人（18-8；不必有系统角色） */
+    salesContactId: uuid('sales_contact_id').references(() => member.id),
+    /** 安全事故通知的角色（默认客服主管、售后负责人，11.4、18-6） */
+    safetyRoles: text('safety_roles', { enum: roles })
+      .array()
+      .$type<Role[]>()
+      .notNull()
+      .default(sql`'{supervisor,aftersales_owner}'::text[]`),
+    /** 安全事故通知另加的人（成员 ID） */
+    safetyMemberIds: uuid('safety_member_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    updatedAt: timestamptz('updated_at').notNull(),
+    version: version(),
+  },
+  (t) => [check('team_setting_singleton_check', sql`${t.id} = 'team'`)],
 );

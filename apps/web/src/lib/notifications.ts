@@ -129,14 +129,15 @@ export const notificationSearch: Readonly<
 
 /**
  * 这一条能不能点进去（同 P27 v2.20「对象按查看者能否打开目标页决定可不可点」）：例如客服主管收到渠道连接异常，
- * 但 P18 只对管理员开放——点了只标为已读、不跳转，对象编号不用主色
+ * 但 P18 只对管理员开放——点了只标为已读、不跳转，对象编号不用主色。对象的店铺不在查看者当前的店铺范围内的
+ * （备用审批人、P20 指定的人收到的，服务端按读取时的范围给出 inScope）同样不是链接（PRD 11.4 v2.58）
  */
 export function notificationTarget(
   notification: Notification,
   member: CurrentMember,
 ): PageDefinition | null {
   const page = notificationTargets[notification.type];
-  return page && canOpenPage(member, page) ? page : null;
+  return page && notification.inScope && canOpenPage(member, page) ? page : null;
 }
 
 /** 标为已读的对象：点了的一条，或「全部已读」 */

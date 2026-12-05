@@ -4,7 +4,7 @@ import { CONNECTION_FAILURE_LIMIT } from '@forcome/contracts';
  * Shopify 订单同步连接异常与恢复的站内通知（PRD 11.4「渠道连接异常」「渠道连接恢复」，E-01）与审计对象的写法：
  * 原型只画了 Gmail（G10、AUDIT_LOG），Shopify 照 Gmail 的写法（协调者 2026-10-06 决定，套用待办 09 用户确认的写法），
  * 已回写原型（data.py 的 SHOPIFY_NOTICES）；shopify-copy.test.ts 读原型生成物逐字核对。
- * 接收人按角色（管理员、客服主管），连接异常另发钉钉工作通知（org 的 notifyMembers 按 11.4 自动排）。
+ * 接收人按角色（管理员、客服主管），连接异常另发钉钉工作通知（org 的 notifyByRule 按 11.4 自动排）。
  */
 export const SHOPIFY_CONNECTION_NOTICES = {
   disconnected: {

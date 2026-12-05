@@ -108,6 +108,7 @@ const LI_TING: Actor = {
   name: liTing.name,
   roles: ['agent'],
   ip: null,
+  source: 'intranet',
 };
 
 /** 一封来信的首次回复与 SLA 结果，按断言的写法 */

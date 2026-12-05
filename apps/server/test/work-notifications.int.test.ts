@@ -1,17 +1,27 @@
-import { devNotificationResponseSchema, type NotificationContent } from '@forcome/contracts';
+import {
+  devNotificationResponseSchema,
+  NOTIFICATION_PANEL_OPEN_PATH,
+  notificationOpenPath,
+  type NotificationContent,
+} from '@forcome/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createJobHandlers } from '../src/jobs';
 import { defineJob, handleJob, sendWorkNotificationsJob, transaction } from '../src/modules/core';
-import { dingtalkClient } from '../src/modules/integration';
-import { notifyMembers } from '../src/modules/org';
+import {
+  dingtalkClient,
+  dingtalkOpenLink,
+  FAKE_DINGTALK_LINK_SETTINGS,
+} from '../src/modules/integration';
+import { notifyByRule } from '../src/modules/org';
 import { startTestHarness, type TestHarness } from './harness';
 
 /*
  * 钉钉工作通知（待办 05；规格 core「钉钉工作通知发送（内容带对象编号与时间，同一人 5 分钟内合并）」、PRD 11.4「渠道」、ADR 0010）：
- * 11.4 里要同时发钉钉的通知类型（渠道连接异常、未归属店铺来信），按 11.4 发站内通知时（org 的 notifyMembers）一并排入；
- * 每分钟的发送任务把同一人最早一条已等满 5 分钟的全部待发合成一条发出。第一期产生这两类通知的业务随 09、15，
- * 这里经开发登录环境的示例通知接口（与业务调用方同一个 notifyMembers）产生；发送任务在测试里用 t.enqueue 显式排。
+ * 11.4 里要同时发钉钉的通知类型（渠道连接异常、未归属店铺来信），按 11.4 发通知时（org 的 notifyByRule → core 的 sendNotification）
+ * 一并排入；每分钟的发送任务把同一人最早一条已等满 5 分钟的全部待发合成一张卡片发出（合并期待办 05 从文本升级成卡片：标题行下
+ * 逐条列出，底部「打开」，D-29 ③）。这里经开发登录环境的示例通知接口（与业务调用方同一个 notifyByRule）产生；发送任务在测试里用
+ * t.enqueue 显式排。
  */
 
 const GMAIL_DOWN: NotificationContent = {
@@ -30,7 +40,8 @@ const SHOPIFY_DOWN: NotificationContent = {
 /** 示范的流水线任务（同 notifications.int.test.ts）：历史回放（26）在回放的运行时里跑它 */
 const demoJob = defineJob('channel.demo_disconnected', z.object({}));
 const demoHandler = handleJob(demoJob, async (_payload, { runtime }) => {
-  await transaction(runtime, (tx) => notifyMembers(tx, GMAIL_DOWN));
+  const { type, ...content } = GMAIL_DOWN;
+  await transaction(runtime, (tx) => notifyByRule(tx, type, {}, content));
 });
 
 let t: TestHarness;
@@ -82,6 +93,18 @@ describe('同一人 5 分钟内的工作通知合并为一条', () => {
       ]),
     );
     expect(dingtalk().sent).toHaveLength(2);
+    // 卡片：整体跳转的 action_card，几条合成一条时「打开」进主应用并展开铃铛面板（G10 ⑩）
+    for (const sent of dingtalk().sent) {
+      expect(sent.msg).toEqual({
+        msgtype: 'action_card',
+        action_card: {
+          title: '【Forcome Support】2 条新通知',
+          markdown: sent.card.markdown,
+          single_title: '打开',
+          single_url: dingtalkOpenLink(NOTIFICATION_PANEL_OPEN_PATH, FAKE_DINGTALK_LINK_SETTINGS),
+        },
+      });
+    }
 
     // 发过的不再发
     await sendAt('2026-09-11T10:40:00+08:00');
@@ -124,6 +147,19 @@ describe('同一人 5 分钟内的工作通知合并为一条', () => {
         ].join('\n'),
       ],
     ]);
+    // 只有一条：「打开」在钉钉里免登进该对象（主应用的 /open 按类型与对象跳转，PRD 11.4、D-29 ③）
+    const [card] = dingtalk().sent;
+    expect(card?.msg).toMatchObject({
+      msgtype: 'action_card',
+      action_card: { single_title: '打开' },
+    });
+    const url = new URL(card?.msg.msgtype === 'action_card' ? card.msg.action_card.single_url : '');
+    expect(url.searchParams.get('redirect_url')).toBe(
+      `${FAKE_DINGTALK_LINK_SETTINGS.appBaseUrl}${notificationOpenPath('unassigned_mail', {
+        type: 'message',
+        id: 'tom',
+      })}`,
+    );
   });
 
   it('11.4 渠道只有站内的类型不发钉钉（渠道连接恢复）', async () => {

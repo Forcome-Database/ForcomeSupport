@@ -33,6 +33,7 @@ function notification(type: Notification['type']): Notification {
     object: { type: 'channel', id: 'gmail', label: 'P18 · Gmail' },
     createdAt: '2026-09-11T02:14:00.000Z',
     read: false,
+    inScope: true,
   };
 }
 
@@ -65,6 +66,11 @@ describe('点一条跳到哪里', () => {
     expect(
       notificationTarget(notification('channel_disconnected'), member('supervisor', 'admin')),
     ).toBe(pages.settingsChannels);
+  });
+
+  it('对象的店铺不在查看者当前的范围内（备用审批人、P20 指定的人收到的）：照常显示，但不是链接（PRD 11.4 v2.58）', () => {
+    const outside = { ...notification('channel_disconnected'), inScope: false };
+    expect(notificationTarget(outside, member('admin'))).toBeNull();
   });
 
   it('自动归位的通知点进归并成的工单的 P05（待办 17）；其余通知没有工单号', () => {

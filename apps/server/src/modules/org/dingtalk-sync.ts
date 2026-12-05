@@ -37,7 +37,7 @@ import {
   type DepartmentTree,
   type DirectoryChanges,
 } from './directory';
-import { notifyMembers } from './notifications';
+import { notifyByRule } from './notifications';
 import { dingtalkSync } from './schema';
 
 /*
@@ -165,12 +165,16 @@ async function recordFailure(runtime: Runtime, error: unknown): Promise<number> 
           ? DINGTALK_SYNC_FAILED.disconnected
           : null;
     if (notice) {
-      await notifyMembers(tx, {
-        type: 'dingtalk_sync_failed',
-        title: notice.title,
-        body: notice.body,
-        object: { ...DINGTALK_SYNC_FAILED.object },
-      });
+      await notifyByRule(
+        tx,
+        'dingtalk_sync_failed',
+        {},
+        {
+          title: notice.title,
+          body: notice.body,
+          object: { ...DINGTALK_SYNC_FAILED.object },
+        },
+      );
     }
     return failures;
   });

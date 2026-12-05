@@ -59,6 +59,7 @@ const LI_TING: Actor = {
   name: liTing.name,
   roles: ['agent'],
   ip: null,
+  source: 'intranet',
 };
 
 /** 客户来信（亚马逊买家消息）；给了订单号的写在正文里（同一订单的来信按 R-TK-01 归到同一张工单） */

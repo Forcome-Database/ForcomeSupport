@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { getConnInfo } from '@hono/node-server/conninfo';
+import type { SessionOrigin } from '@forcome/contracts';
 import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
@@ -24,16 +25,24 @@ function hashToken(token: string): string {
 
 /**
  * 开出一个会话，返回给浏览器的令牌（32 字节随机数，base64url）。在登录的业务事务里调用，
- * 与登录审计同时提交或回滚。
+ * 与登录审计同时提交或回滚。来源（合并期规格 3.3）：主应用的扫码与钉钉内免登都是内网（intranet），
+ * 工厂工作台与手机审批的公网入口随待办 36
  */
 export async function openSession(
   tx: Tx,
   memberId: string,
+  origin: SessionOrigin,
 ): Promise<{ id: string; token: string }> {
   const token = randomBytes(32).toString('base64url');
   const [row] = await tx.db
     .insert(session)
-    .values({ tokenHash: hashToken(token), memberId, createdAt: tx.now, lastActiveAt: tx.now })
+    .values({
+      tokenHash: hashToken(token),
+      memberId,
+      origin,
+      createdAt: tx.now,
+      lastActiveAt: tx.now,
+    })
     .returning({ id: session.id });
   if (!row) {
     throw new Error('会话创建失败');
@@ -49,6 +58,8 @@ export type SessionLookup =
   | {
       readonly status: 'active';
       readonly sessionId: string;
+      /** 会话的来源：写审计时作来源 */
+      readonly origin: SessionOrigin;
       readonly member: MemberRow;
       /** 这次请求是否续期了（续期后要重发 Cookie，让浏览器端的有效期也往后顺延） */
       readonly renewed: boolean;
@@ -88,7 +99,13 @@ export async function lookupSession(
   if (renewed) {
     await db.update(session).set({ lastActiveAt: now }).where(eq(session.id, row.session.id));
   }
-  return { status: 'active', sessionId: row.session.id, member: row.member, renewed };
+  return {
+    status: 'active',
+    sessionId: row.session.id,
+    origin: row.session.origin,
+    member: row.member,
+    renewed,
+  };
 }
 
 /** 结束会话（退出登录、成员不能再进入时） */

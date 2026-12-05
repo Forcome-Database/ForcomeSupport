@@ -6,7 +6,7 @@ import {
   type TestRuntime,
 } from '../../../test/database';
 import { findAuditRecords } from './audit';
-import { recordAudit, systemActor, transaction, type Actor } from './index';
+import { commandActor, recordAudit, systemActor, transaction, type Actor } from './index';
 
 let database: TestDatabase;
 let t: TestRuntime;
@@ -27,6 +27,7 @@ const admin: Actor = {
   name: '刘洋',
   roles: ['admin'],
   ip: '10.0.8.21',
+  source: 'intranet',
 };
 
 describe('审计写入', () => {
@@ -134,3 +135,57 @@ describe('审计写入', () => {
     ]);
   });
 });
+
+describe('审计来源（合并期规格 3.1）', () => {
+  it('写入五值：成员操作取会话的来源（内网、手机审批、工厂工作台），后台任务记 system，部署子命令记 command', async () => {
+    const member = (source: 'intranet' | 'mobile_approval' | 'factory_portal'): Actor => ({
+      kind: 'member',
+      memberId: '01920000-0000-7000-8000-000000000002',
+      name: '周敏',
+      roles: ['supervisor'],
+      ip: '10.20.3.27',
+      source,
+    });
+    const actors: [string, Actor][] = [
+      ['source-intranet', member('intranet')],
+      ['source-mobile', member('mobile_approval')],
+      ['source-portal', member('factory_portal')],
+      ['source-system', systemActor],
+      ['source-command', commandActor],
+    ];
+    await transaction(t.runtime, async (tx) => {
+      for (const [objectId, actor] of actors) {
+        await recordAudit(tx, actor, { action: 'store.update', objectType: 'store', objectId });
+      }
+    });
+    const sources = await Promise.all(
+      actors.map(async ([objectId]) => {
+        const [record] = await findAuditRecords(t.runtime.db, { objectId });
+        return [record?.actorType, record?.source];
+      }),
+    );
+    expect(sources).toEqual([
+      ['member', 'intranet'],
+      ['member', 'mobile_approval'],
+      ['member', 'factory_portal'],
+      ['system', 'system'],
+      ['system', 'command'],
+    ]);
+  });
+
+  it('数据库拒绝对不上的组合：成员操作不能记成系统或部署命令', async () => {
+    await expect(
+      transaction(t.runtime, (tx) =>
+        recordAudit(tx, { ...member(), source: 'system' } as unknown as Actor, {
+          action: 'store.update',
+          objectType: 'store',
+          objectId: 'source-mismatch',
+        }),
+      ),
+    ).rejects.toThrow();
+  });
+});
+
+function member(): Extract<Actor, { kind: 'member' }> {
+  return { ...(admin as Extract<Actor, { kind: 'member' }>) };
+}

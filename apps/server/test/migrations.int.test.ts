@@ -282,6 +282,7 @@ describe('report 只读数据库角色（ADR 0005、0006）', () => {
         occurredAt: tx.now,
         actorType: 'system',
         actorName: '系统',
+        source: 'system',
         action: 'store.create',
         objectType: 'store',
         objectId: 'store-for-report',

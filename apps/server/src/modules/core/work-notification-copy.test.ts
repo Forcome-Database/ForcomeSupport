@@ -20,4 +20,8 @@ describe('钉钉工作通知（PRD 11.4）', () => {
     expectInPrd(`${copy.brand}${copy.merged('N')}`);
     expectInPrd(copy.more('M'));
   });
+
+  it('卡片底部的按钮', () => {
+    expectInPrd(copy.open);
+  });
 });

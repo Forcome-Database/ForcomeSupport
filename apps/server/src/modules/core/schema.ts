@@ -9,13 +9,16 @@ import {
   jsonb,
   pgSchema,
   primaryKey,
+  smallint,
   text,
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
 import {
+  auditSources,
   foreignCurrencies,
   notificationObjectTypes,
+  notificationReasons,
   notificationTypes,
   publishedRateSources,
   type AuditObjectType,
@@ -47,6 +50,11 @@ export const auditLog = coreSchema.table(
       .default(sql`'{}'::text[]`),
     /** 来源 IP；系统操作为空 */
     ip: inet('ip'),
+    /**
+     * 来源（合并期规格 3.1）：成员操作取会话的来源（内网、手机审批、工厂工作台），后台任务记 system，部署子命令记 command。
+     * 迁移 0045 前的记录按操作人类型回填（成员为 intranet，系统为 system）
+     */
+    source: text('source', { enum: auditSources }).notNull(),
     objectType: text('object_type').$type<AuditObjectType>().notNull(),
     objectId: text('object_id').notNull(),
     /** 对象编号或名称（P27「对象」列显示用），如 T-20260911-0038 */
@@ -65,6 +73,15 @@ export const auditLog = coreSchema.table(
     index('audit_log_actor_idx').on(t.actorId, desc(t.occurredAt)),
     index('audit_log_object_idx').on(t.objectType, t.objectId),
     index('audit_log_store_idx').on(t.storeId, desc(t.occurredAt)),
+    check(
+      'audit_log_source_check',
+      sql`${t.source} IN ('intranet', 'mobile_approval', 'factory_portal', 'system', 'command')`,
+    ),
+    // 系统操作只能是后台任务或部署命令，成员操作只能来自会话
+    check(
+      'audit_log_source_actor_check',
+      sql`(${t.actorType} = 'system') = (${t.source} IN ('system', 'command'))`,
+    ),
   ],
 );
 
@@ -107,8 +124,8 @@ export const exchangeRate = coreSchema.table(
 );
 
 /**
- * 站内通知（PRD 11.1 Notification、11.4、G10，待办 31）：每个接收人一行。其他模块只经 core 的写入（sendNotification，
- * 或 org 按 11.4 取接收人的 notifyMembers）写这张表，不直接写。接收人只存成员 ID（org 的成员，跨模块不设外键）；
+ * 站内通知（PRD 11.1 Notification、11.4、G10，待办 31）：每个接收人一行。其他模块只经 org 按 11.4 选人的 notifyByRule
+ * （它调 core 的 sendNotification 投递）写这张表，不直接写。接收人只存成员 ID（org 的成员，跨模块不设外键）；
  * 通知是给人看的提醒，不是业务数据：不加版本号、不记审计，标记已读只改 read_at。
  */
 export const notification = coreSchema.table(
@@ -126,8 +143,13 @@ export const notification = coreSchema.table(
     objectType: text('object_type', { enum: notificationObjectTypes }).notNull(),
     objectId: text('object_id').notNull(),
     objectLabel: text('object_label').notNull(),
-    /** 关联对象所属店铺；没有店铺属性的为空。查询时按接收人当前的店铺范围过滤（R-ST-06） */
+    /**
+     * 关联对象所属店铺；没有店铺属性的为空。查询时按接收人当前的店铺范围过滤（R-ST-06）；接收原因为备用审批人的不过滤
+     * （合并期规格 2.6）
+     */
     storeId: uuid('store_id'),
+    /** 接收原因（PRD 11.1，合并期规格 2.6）；迁移 0045 前的记录都是按角色发的，回填 role */
+    reason: text('reason', { enum: notificationReasons }).notNull(),
     createdAt: timestamptz('created_at').notNull(),
     /** 已读时间；未读为空 */
     readAt: timestamptz('read_at'),
@@ -138,13 +160,17 @@ export const notification = coreSchema.table(
     index('notification_unread_idx')
       .on(t.recipientId, desc(t.createdAt))
       .where(sql`${t.readAt} IS NULL`),
+    check(
+      'notification_reason_check',
+      sql`${t.reason} IN ('role', 'assignee', 'backup_approver', 'designated')`,
+    ),
   ],
 );
 
 /**
  * 钉钉工作通知的待发与已发（规格 core「钉钉工作通知发送」、ADR 0010「钉钉通知」，待办 05）：每个接收人一行。
- * 写入只经 core 的 queueWorkNotifications（11.4 渠道里有钉钉的通知类型由 org 的 notifyMembers 一并排入）；
- * 每分钟的发送任务把同一人最早一条已等满 5 分钟的全部待发合成一条发出（同一人 5 分钟内合并）。
+ * 写入只经 core 的 sendNotification（11.4 渠道里有钉钉的通知类型由 org 的 notifyByRule 选人后一并排入）；
+ * 每分钟的发送任务把同一人最早一条已等满 5 分钟的全部待发合成一条卡片消息发出（同一人 5 分钟内合并，PRD 11.4）。
  * 接收人存成员 ID 与当时的钉钉用户 ID（org 的成员，跨模块不设外键）。
  */
 export const workNotification = coreSchema.table(
@@ -162,6 +188,11 @@ export const workNotification = coreSchema.table(
     objectType: text('object_type', { enum: notificationObjectTypes }).notNull(),
     objectId: text('object_id').notNull(),
     objectLabel: text('object_label').notNull(),
+    /**
+     * 「打开」链接（PRD 11.4、D-29 ③；合并期规格 3.1）：只有这一条时卡片的「打开」用它，在钉钉内免登进入该对象。
+     * 主应用的链接由 org 的 notifyByRule 生成，公网入口（工厂工作台、手机审批）的由各自的待办给出；迁移 0045 前的为空
+     */
+    openUrl: text('open_url'),
     createdAt: timestamptz('created_at').notNull(),
     /** 发出时间；待发为空 */
     sentAt: timestamptz('sent_at'),
@@ -293,6 +324,36 @@ export const periodicRun = coreSchema.table(
     check(
       'periodic_run_finished_check',
       sql`(${t.status} = 'done') = (${t.finishedAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
+ * 工作时间配置的版本（R-CL-01、R-CL-02，合并期规格 1.5）：每次保存一个版本、带生效时刻；算时限时取「起算时刻」那一刻生效的
+ * 一版（workCalendarAt），已算出的截止时刻落在各对象上，改了工作时间不重算。上线时的初始值（周一至周五 09:00–18:00 北京时间）
+ * 由迁移 0045 写入，生效时刻为 1970-01-01，保证任何时刻都有一版。K22 页面随待办 60。
+ */
+export const workCalendar = coreSchema.table(
+  'work_calendar',
+  {
+    id: primaryId(),
+    /** 从这一刻起按这一版算（保存时刻） */
+    effectiveAt: timestamptz('effective_at').notNull().unique(),
+    /** 工作日：ISO 星期，1 = 周一 … 7 = 周日 */
+    workdays: smallint('workdays').array().notNull(),
+    /** 每日时段（北京时间 HH:mm） */
+    startTime: text('start_time').notNull(),
+    endTime: text('end_time').notNull(),
+    createdAt: timestamptz('created_at').notNull(),
+  },
+  (t) => [
+    check(
+      'work_calendar_workdays_check',
+      sql`cardinality(${t.workdays}) > 0 AND ${t.workdays} <@ '{1,2,3,4,5,6,7}'::smallint[]`,
+    ),
+    check(
+      'work_calendar_times_check',
+      sql`${t.startTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND ${t.endTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND ${t.endTime} > ${t.startTime}`,
     ),
   ],
 );

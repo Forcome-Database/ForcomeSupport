@@ -1,5 +1,5 @@
 import { businessDateTime } from '@forcome/calendar';
-import type { NotificationContent } from '@forcome/contracts';
+import { NOTIFICATION_PANEL_OPEN_PATH, type NotificationContent } from '@forcome/contracts';
 import { and, asc, eq, inArray, isNull, lte, min, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineJob, type JobContext } from './jobs';
@@ -8,42 +8,65 @@ import { workNotification } from './schema';
 import { WORK_NOTIFICATION_COPY } from './work-notification-copy';
 
 /*
- * 钉钉工作通知（规格 core「钉钉工作通知发送」、ADR 0010「钉钉通知」，待办 05）：
- * - 排入：queueWorkNotifications 在业务事务里给每个接收人写一行待发（11.4 渠道里有钉钉的类型，org 的 notifyMembers 一并排入）；
- *   历史回放（tx.replay）里不排；
- * - 合并发送：每分钟的任务找出「最早一条待发已等满 5 分钟」的人，把他的全部待发合成一条发出——同一人 5 分钟内的几条
- *   合成一条（第一条最多晚 5 分钟到）；
+ * 钉钉工作通知（规格 core「钉钉工作通知发送」、ADR 0010「钉钉通知」；PRD 11.4、D-29 ③）：
+ * - 排入：只经 notifications.ts 的 sendNotification（org 的 notifyByRule 选好人后调它），在业务事务里给每个接收人写一行待发，
+ *   带「打开」的落点；历史回放（tx.replay）里不排。queueWorkNotifications 不从 core 的 index.ts 导出；
+ * - 合并发送：每分钟的任务找出「最早一条待发已等满 5 分钟」的人，把他的全部待发合成一条卡片消息发出——同一人 5 分钟内的几条
+ *   合成一条（第一条最多晚 5 分钟到）；卡片标题行下逐条列出，底部「打开」（只有一条时进该对象，几条时进主应用并展开铃铛面板）；
  * - 内容带对象编号与时间：钉钉对「同一员工一天内容相同的通知」只送达一条，带上编号与时刻就不会被吞掉。
- * 真正发送的是钉钉客户端（integration），由入口交给任务处理器（core 不依赖 integration，同汇率来源）。
+ * 真正发送的是钉钉客户端（integration），由入口交给任务处理器（core 不依赖 integration，同汇率来源）；「打开」的落点由它包成
+ * 钉钉的打开链接（官方「消息链接说明」的 dingtalk://dingtalkclient/action/openapp，在钉钉里打开并免登）。
  */
 
 /** 同一人在这么长的时间里收到的工作通知合成一条 */
 export const WORK_NOTIFICATION_MERGE_MS = 5 * 60_000;
 /** 一个人的一批发送失败这么多次后不再重试（记下放弃时间、写错误日志） */
 export const WORK_NOTIFICATION_MAX_ATTEMPTS = 5;
-/** 钉钉文本消息的上限是 2048 字节 */
-const MAX_TEXT_BYTES = 2048;
+/**
+ * 钉钉的长度上限（官方「发送工作通知」与「消息通知类型」）：整条消息不超过 2048 字节，卡片正文建议 1000 字以内，
+ * 按钮链接最长 500 字符。正文按「2048 − 标题 − 链接上限 − 消息外壳」的字节数与 1000 字截断
+ */
+const MAX_MESSAGE_BYTES = 2048;
+const MAX_MARKDOWN_CHARS = 1000;
+const MAX_LINK_CHARS = 500;
+const ENVELOPE_BYTES = 160;
+/** 钉钉 markdown 的换行（官方写法：\n 前后各加两个空格） */
+const LINE_BREAK = '  \n  ';
 const { brand: BRAND, merged, more } = WORK_NOTIFICATION_COPY;
+
+/** 一条卡片消息（官方 action_card 的整体跳转样式：标题、markdown 正文、一个按钮） */
+export interface WorkNotificationCard {
+  /** 会话列表与通知里透出的文案，同卡片第一行 */
+  readonly title: string;
+  /** 卡片正文（钉钉 markdown） */
+  readonly markdown: string;
+  /**
+   * 「打开」的落点：主应用站内地址（以 / 开头）或公网入口的完整 https 地址，由钉钉客户端包成钉钉的打开链接；
+   * 为空时不带「打开」（收件人不用主应用，如只发钉钉的销售对接人摘要）
+   */
+  readonly open: string | null;
+}
 
 /** 发工作通知的一方（integration 的钉钉客户端实现它） */
 export interface WorkNotificationSender {
   sendWorkNotification(input: {
     readonly userIds: readonly string[];
-    readonly text: string;
+    readonly card: WorkNotificationCard;
   }): Promise<{ taskId: string }>;
 }
 
-/** 一位接收人：成员 ID 与他的钉钉用户 ID */
+/** 一位接收人：成员 ID、他的钉钉用户 ID 与他这条的「打开」落点（见 WorkNotificationCard.open；他打不开对象时为空） */
 export interface WorkNotificationRecipient {
   readonly memberId: string;
   readonly dingtalkUserId: string;
+  readonly openUrl: string | null;
 }
 
 export interface WorkNotificationDraft extends Omit<NotificationContent, 'storeId'> {
   readonly recipients: readonly WorkNotificationRecipient[];
 }
 
-/** 在业务事务里排入工作通知（每个接收人一条待发，时间取 tx.now）；回放模式下不排 */
+/** 在业务事务里排入工作通知（每个接收人一条待发，时间取 tx.now）；回放模式下不排。只由 sendNotification 调用 */
 export async function queueWorkNotifications(tx: Tx, draft: WorkNotificationDraft): Promise<void> {
   if (tx.replay || draft.recipients.length === 0) return;
   const unique = new Map(draft.recipients.map((r) => [r.memberId, r]));
@@ -57,6 +80,7 @@ export async function queueWorkNotifications(tx: Tx, draft: WorkNotificationDraf
       objectType: draft.object.type,
       objectId: draft.object.id,
       objectLabel: draft.object.label,
+      openUrl: recipient.openUrl,
       createdAt: tx.now,
     })),
   );
@@ -70,6 +94,7 @@ export interface WorkNotificationItem {
   readonly body: string;
   readonly objectLabel: string;
   readonly createdAt: Date;
+  readonly openUrl: string | null;
 }
 
 /** 「09-11 10:05」：北京时间的月-日 时:分 */
@@ -82,33 +107,42 @@ function bytes(text: string): number {
 }
 
 /**
- * 一个人的一批待发写成一条文本（按时间先后）：
- * - 一条：「【Forcome Support】标题」/ 说明 /「对象 · 月-日 时:分」；
- * - 几条：「【Forcome Support】N 条新通知」，之后每条一行「· 标题：说明（对象 · 月-日 时:分）」；
- *   超过钉钉的 2048 字节时截掉后面的，末行写「· 另有 M 条，请在系统里查看」。
+ * 一个人的一批待发写成一张卡片（按时间先后，PRD 11.4「钉钉工作通知」）：
+ * - 一条：「【Forcome Support】标题」/ 说明 /「对象 · 月-日 时:分」三行，「打开」进该对象；
+ * - 几条：「【Forcome Support】N 条新通知」，之后每条一行「· 标题：说明（对象 · 月-日 时:分）」，「打开」进主应用并展开铃铛面板；
+ *   超出钉钉的长度上限时截掉后面的，末行写「· 另有 M 条，请在系统里查看」。
+ * 没有落点的条目（收件人不用主应用）不带「打开」。
  */
-export function workNotificationText(items: readonly WorkNotificationItem[]): string {
+export function workNotificationCard(items: readonly WorkNotificationItem[]): WorkNotificationCard {
   const [first] = items;
   if (!first) throw new Error('没有要发的工作通知');
   if (items.length === 1) {
-    return [
-      `${BRAND}${first.title}`,
+    const title = `${BRAND}${first.title}`;
+    const lines = [
+      title,
       ...(first.body ? [first.body] : []),
       `${first.objectLabel} · ${shortTime(first.createdAt)}`,
-    ].join('\n');
+    ];
+    return { title, markdown: lines.join(LINE_BREAK), open: first.openUrl };
   }
-  const lines = [`${BRAND}${merged(items.length)}`];
+  const title = `${BRAND}${merged(items.length)}`;
+  const budget = MAX_MESSAGE_BYTES - bytes(title) - MAX_LINK_CHARS - ENVELOPE_BYTES;
+  const fits = (lines: readonly string[]) => {
+    const markdown = lines.join(LINE_BREAK);
+    return markdown.length <= MAX_MARKDOWN_CHARS && bytes(markdown) <= budget;
+  };
+  const lines = [title];
   for (const [index, item] of items.entries()) {
     const line = `· ${item.title}${item.body ? `：${item.body}` : ''}（${item.objectLabel} · ${shortTime(item.createdAt)}）`;
     const remaining = items.length - index - 1;
-    const tail = remaining > 0 ? `\n${more(remaining)}` : '';
-    if (bytes([...lines, line].join('\n') + tail) > MAX_TEXT_BYTES) {
+    if (!fits([...lines, line, ...(remaining > 0 ? [more(remaining)] : [])])) {
       lines.push(more(items.length - index));
       break;
     }
     lines.push(line);
   }
-  return lines.join('\n');
+  const open = items.some((item) => item.openUrl !== null) ? NOTIFICATION_PANEL_OPEN_PATH : null;
+  return { title, markdown: lines.join(LINE_BREAK), open };
 }
 
 // ---------------------------------------------------------------- 发送
@@ -162,7 +196,7 @@ export async function sendDueWorkNotifications(
     try {
       ({ taskId } = await sender.sendWorkNotification({
         userIds: [dingtalkUserId],
-        text: workNotificationText(rows),
+        card: workNotificationCard(rows),
       }));
     } catch (error) {
       failed += 1;

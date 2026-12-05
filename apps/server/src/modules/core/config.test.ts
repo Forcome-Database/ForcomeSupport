@@ -11,6 +11,7 @@ const DINGTALK = {
   DINGTALK_CLIENT_ID: 'dingexampleclientid',
   DINGTALK_CLIENT_SECRET: 'example-client-secret-value',
   DINGTALK_AGENT_ID: '3100000001',
+  APP_BASE_URL: 'https://support.forcome.internal:4512/',
 };
 
 /** Google 服务账号密钥文件（示例内容，只校验形状）：Gmail 推送用真实接口时（生产环境默认）必填 */
@@ -273,6 +274,8 @@ describe('钉钉企业内部应用的凭据（用户上线时填进环境文件�
     expect(error).toBeInstanceOf(ConfigError);
     const message = (error as Error).message;
     expect(message).toContain('DINGTALK_AGENT_ID：钉钉用真实接口时必填');
+    // 卡片「打开」拼在主应用地址后面（合并期待办 05）
+    expect(message).toContain('APP_BASE_URL：钉钉用真实接口时必填');
     expect(message).not.toContain('DINGTALK_CLIENT_ID：');
     expect(message).not.toContain('top-secret-value');
     // 开发测试环境显式切到真实接口时同样要填
@@ -286,10 +289,28 @@ describe('钉钉企业内部应用的凭据（用户上线时填进环境文件�
       clientId: 'dingexampleclientid',
       clientSecret: 'example-client-secret-value',
       agentId: '3100000001',
+      // CorpId 可以不填（先决条件 8 到位前）；主应用地址去掉结尾的 /
+      corpId: null,
+      appBaseUrl: 'https://support.forcome.internal:4512',
     });
+    expect(
+      loadConfig({ DATABASE_URL, ...REAL, APP_ENV: 'production', DINGTALK_CORP_ID: 'dingcorp01' })
+        .dingtalk?.corpId,
+    ).toBe('dingcorp01');
     expect(() =>
       loadConfig({ DATABASE_URL, ...REAL, APP_ENV: 'production', DINGTALK_AGENT_ID: 'abc' }),
     ).toThrow(/DINGTALK_AGENT_ID：只能是数字/);
+  });
+
+  it('主应用地址必须是 https 地址', () => {
+    expect(() =>
+      loadConfig({
+        DATABASE_URL,
+        ...REAL,
+        APP_ENV: 'production',
+        APP_BASE_URL: 'http://support.forcome.internal',
+      }),
+    ).toThrow(/APP_BASE_URL：必须是 https:\/\/ 开头的地址/);
   });
 
   it('用 Fake 时（非生产环境默认）不要求凭据，填了也不用', () => {

@@ -16,7 +16,7 @@ import {
   type Runtime,
   type Tx,
 } from '../core';
-import { notifyMembers } from '../org';
+import { notifyByRule } from '../org';
 import { mailboxAuditObject, mailboxConnectionNotices } from './mailbox-copy';
 import { liveMailOpen } from './mail-cutover';
 import { mailboxSync, storeMailbox } from './schema';
@@ -26,7 +26,7 @@ import { mailboxSync, storeMailbox } from './schema';
  * - 每个进线邮箱按 channel.mailbox_sync 的「最近同步成功的时间」与「连续失败的次数」算状态（contracts 的 syncConnectionStatus：
  *   连续 3 次失败为连接异常，从没成功过为未连接，超过 10 分钟没同步成功为同步延迟）；
  * - 失败：watch、续订与同步的外部调用失败都记一次（163 企业邮箱为登录、常驻连接与同步，常驻连接断开后重连成功不算）；连续第 3 次时转为连接异常——给在职的管理员与客服主管发站内通知
- *   （连接异常另排钉钉工作通知，org 的 notifyMembers 按 11.4 自动），记审计「连接异常」，全站横幅随之出现（alerts）；
+ *   （连接异常另排钉钉工作通知，org 的 notifyByRule 按 11.4 自动），记审计「连接异常」，全站横幅随之出现（alerts）；
  * - 成功：一次同步把游标之后的消息全部入库（游标过期时是区间补拉全部完成）才算，清零失败次数、记下时间，另记这次取清单的时刻
  *   （synced_through：那之前到达的信都已入库，按时关闭据此判断邮箱同步到了哪里，待办 33）；
  *   之前是连接异常的，发「Gmail 已恢复」（163 企业邮箱为「163 企业邮箱已恢复」，写补拉了几封来信）并记审计「恢复连接」，横幅随之消失。
@@ -157,12 +157,16 @@ async function disconnected(
   lastSuccessAt: Date | null,
 ): Promise<void> {
   const notices = mailboxConnectionNotices(provider);
-  await notifyMembers(tx, {
-    type: 'channel_disconnected',
-    title: notices.disconnected.title,
-    body: notices.disconnected.body(address),
-    object: { ...notices.object },
-  });
+  await notifyByRule(
+    tx,
+    'channel_disconnected',
+    {},
+    {
+      title: notices.disconnected.title,
+      body: notices.disconnected.body(address),
+      object: { ...notices.object },
+    },
+  );
   const lastSuccess = lastSuccessAt?.toISOString() ?? null;
   await recordAudit(tx, systemActor, {
     action: 'channel.disconnected',
@@ -230,12 +234,16 @@ export async function recordMailboxSuccess(
   if (!before || before.failures < CONNECTION_FAILURE_LIMIT) return;
 
   const notices = mailboxConnectionNotices(provider);
-  await notifyMembers(tx, {
-    type: 'channel_recovered',
-    title: notices.recovered.title,
-    body: notices.recovered.body(address, synced.count),
-    object: { ...notices.object },
-  });
+  await notifyByRule(
+    tx,
+    'channel_recovered',
+    {},
+    {
+      title: notices.recovered.title,
+      body: notices.recovered.body(address, synced.count),
+      object: { ...notices.object },
+    },
+  );
   await recordAudit(tx, systemActor, {
     action: 'channel.recovered',
     objectType: 'channel',

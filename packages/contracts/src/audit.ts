@@ -55,6 +55,20 @@ export const phase1AuditObjectTypes = [
   'login',
 ] as const satisfies readonly AuditObjectType[];
 
+/**
+ * 审计的来源（合并期规格 3.1，ADR 0003）：主应用内网会话、手机审批与工厂工作台的公网会话取自会话的来源
+ * （org.session.origin），后台任务记 system，部署子命令记 command。P27「来源」一列的写法随待办 60
+ */
+export const auditSources = [
+  'intranet',
+  'mobile_approval',
+  'factory_portal',
+  'system',
+  'command',
+] as const;
+export const auditSourceSchema = z.enum(auditSources);
+export type AuditSource = z.infer<typeof auditSourceSchema>;
+
 /** 系统操作在审计里的操作人（PRD 10.2：系统操作写「系统」） */
 export const SYSTEM_ACTOR_NAME = '系统';
 
@@ -183,9 +197,11 @@ export const auditExportAuditSnapshotSchema = z.object({
 });
 
 /** 登录方式：钉钉扫码（G11，随待办 05）、开发登录（只在非生产环境） */
-export const loginMethods = ['dingtalk', 'dev'] as const;
+export const loginMethods = ['dingtalk', 'dingtalk_inapp', 'dev'] as const;
 export const loginMethodLabels: Record<(typeof loginMethods)[number], string> = {
   dingtalk: '钉钉扫码',
+  // 主应用在钉钉里打开时免登（G11，合并期规格 3.3）
+  dingtalk_inapp: '钉钉内免登',
   dev: '开发登录',
 };
 export const loginAuditSnapshotSchema = z.object({ method: z.enum(loginMethods) });

@@ -46,6 +46,8 @@ export async function applyFixtureMark(
     name: mark.member.name,
     roles: mark.member.roles,
     ip: null,
+    // 示例数据回放替坐席标记：按内网会话记
+    source: 'intranet' as const,
   };
   try {
     await markNoReply(clocked, actor, merged, messageId);

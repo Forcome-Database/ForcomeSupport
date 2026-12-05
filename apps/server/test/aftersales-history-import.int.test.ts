@@ -291,6 +291,8 @@ describe('售后登记表导入（合成样本，PRD 第 14 节）', () => {
     const records = await t.auditRecords({ action: 'aftersales.import' });
     expect(records).toHaveLength(11);
     expect(records.every((record) => record.actorName === '系统')).toBe(true);
+    // 部署子命令写的审计来源为 command（合并期规格 3.1，待办 05）
+    expect(new Set(records.map((record) => record.source))).toEqual(new Set(['command']));
 
     const supervisor = await t.loginAs('客服主管');
     const query = '?type=aftersales&action=aftersales.import';

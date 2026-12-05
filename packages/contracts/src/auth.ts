@@ -24,6 +24,14 @@ export const memberDisabledReasons = ['dingtalk_left', 'manual'] as const;
 export const memberDisabledReasonSchema = z.enum(memberDisabledReasons);
 export type MemberDisabledReason = z.infer<typeof memberDisabledReasonSchema>;
 
+/**
+ * 会话的来源（合并期规格 3.3）：主应用内网（扫码或钉钉内免登）、工厂工作台与手机审批的公网入口（待办 36 起）。
+ * 写审计时取它作来源（core.audit_log.source）
+ */
+export const sessionOrigins = ['intranet', 'factory_portal', 'mobile_approval'] as const;
+export const sessionOriginSchema = z.enum(sessionOrigins);
+export type SessionOrigin = z.infer<typeof sessionOriginSchema>;
+
 /** 界面密度（G9、设计规范第 12 节）：舒适（默认）与紧凑两档，按成员保存在服务端 */
 export const densities = ['comfortable', 'compact'] as const;
 export const densitySchema = z.enum(densities);

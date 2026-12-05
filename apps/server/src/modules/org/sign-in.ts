@@ -49,10 +49,11 @@ export async function signIn(
 ): Promise<CurrentMember> {
   const access = memberAccessOf(row);
   const { token } = await transaction(runtime, async (tx) => {
-    const opened = await openSession(tx, row.id);
+    // 扫码、钉钉内免登与开发登录都是主应用的内网会话（合并期规格 3.3）
+    const opened = await openSession(tx, row.id, 'intranet');
     // 最近登录只是记录，不动版本号（不与管理员在 P20 的修改冲突）
     await tx.db.update(member).set({ lastLoginAt: tx.now }).where(eq(member.id, row.id));
-    await recordAudit(tx, memberActor(access.member, clientIp(c)), {
+    await recordAudit(tx, memberActor(access.member, clientIp(c), 'intranet'), {
       action: 'auth.login',
       objectType: 'login',
       objectId: opened.id,

@@ -37,10 +37,17 @@ export {
   memberNamesById,
   type NewMember,
 } from './members';
-export { createNotificationRoutes, notifyMembers } from './notifications';
+export {
+  createNotificationRoutes,
+  notifyByRule,
+  type NotifyObjectRecipientKind,
+  type NotifyPayload,
+  type NotifyScope,
+} from './notifications';
 export { createOrgRoutes } from './routes';
 export { memberDisabledEvent } from './events';
 export { orgSelfCheckProbe } from './self-check';
 export { type MemberHandover, type TeamStoreChoices } from './team';
+export { teamSettings, writeTeamSettings, type TeamSettings } from './team-settings';
 export { createTeamRoutes } from './team-routes';
 export { SESSION_COOKIE, SESSION_IDLE_TIMEOUT_MS } from './session';

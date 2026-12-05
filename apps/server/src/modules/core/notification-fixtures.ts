@@ -29,6 +29,8 @@ export const coreNotificationsFixtureStep = defineFixtureStep({
             objectId: n.object.id,
             objectLabel: n.object.label,
             storeId: null,
+            // 示例通知（渠道、未归属来信）都是按角色发的
+            reason: 'role' as const,
             createdAt: at,
             readAt: n.read ? at : null,
           };

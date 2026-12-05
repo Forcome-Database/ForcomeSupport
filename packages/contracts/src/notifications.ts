@@ -104,6 +104,16 @@ export const notificationRecipientKinds = [
 ] as const;
 export type NotificationRecipientKind = (typeof notificationRecipientKinds)[number];
 
+/**
+ * 接收原因（PRD 11.1 Notification「接收原因：角色 / 负责人 / 备用审批人 / 指定成员」，合并期规格 2.6）：每条通知记一个，
+ * 由 org 的 notifyByRule 按接收人种类写——role 按角色；按关联对象取的人（工单负责人、发起人、审批人、执行人、审核人等）为
+ * assignee；备用审批人为 backup_approver；P20 指定的销售对接人与安全事故另加的人为 designated。
+ * 同一人按几种都该收到时只收一条，原因取 11.4 里先写的那种。读取时 backup_approver 不按查看人当前的店铺范围过滤
+ */
+export const notificationReasons = ['role', 'assignee', 'backup_approver', 'designated'] as const;
+export const notificationReasonSchema = z.enum(notificationReasons);
+export type NotificationReason = z.infer<typeof notificationReasonSchema>;
+
 /** 一类接收人；按对象取人的可以带「取不到人时改发给谁」（11.4 括号里的「没有负责人时为客服主管」等） */
 export type NotificationRecipient =
   | { readonly kind: 'role'; readonly role: Role }
@@ -467,7 +477,7 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   },
 };
 
-/** 按角色发的接收人（第一期的 notifyMembers 按它取在职成员）；不按角色、只按对象取人的类型为空 */
+/** 按角色发的接收人（org 的 notifyByRule 按它取在职成员）；不按角色、只按对象取人的类型为空 */
 export function recipientRoles(type: NotificationType): Role[] {
   return notificationTypeDefinitions[type].recipients.flatMap((recipient) =>
     recipient.kind === 'role' ? [recipient.role] : [],
@@ -476,7 +486,7 @@ export function recipientRoles(type: NotificationType): Role[] {
 
 /**
  * 关联对象的类型（PRD 11.1 Notification「关联对象」；与审计的对象类型同一套叫法）：渠道（id 为渠道，如 gmail、dingtalk）、
- * 来信、工单（id 为工单号）、售后单（id 为售后单号）、成员、店铺
+ * 来信、工单（id 为工单号）、售后单（id 为售后单号）、成员、店铺、审批单（id 为审批单号，待办 05 随备用审批人的通知加入）
  */
 export const notificationObjectTypes = [
   'channel',
@@ -485,6 +495,7 @@ export const notificationObjectTypes = [
   'aftersales',
   'member',
   'store',
+  'approval',
 ] as const satisfies readonly AuditObjectType[];
 export const notificationObjectTypeSchema = z.enum(notificationObjectTypes);
 export type NotificationObjectType = z.infer<typeof notificationObjectTypeSchema>;
@@ -499,7 +510,7 @@ export const notificationObjectSchema = z.object({
 
 /**
  * 一条通知的内容（接收人另给）：类型、标题与说明、关联对象，以及对象所属店铺。写通知的业务模块给出它
- * （后端 core 的写入、org 的 notifyMembers），开发登录环境的示例通知接口也收它
+ * （后端 org 的 notifyByRule），开发登录环境的示例通知接口也收它
  */
 export const notificationContentSchema = z.object({
   type: notificationTypeSchema,
@@ -514,6 +525,35 @@ export const notificationContentSchema = z.object({
   storeId: z.uuid().nullable().optional(),
 });
 export type NotificationContent = z.infer<typeof notificationContentSchema>;
+
+// ---------------------------------------------------------------- 钉钉卡片的「打开」
+
+/**
+ * 主应用里「打开」的落点（PRD 11.4 D-29 ③、G10 ⑩；合并期规格 2.6）：钉钉卡片的「打开」进前端的 /open，由它按与铃铛里
+ * 点这一条相同的规则跳到对象（查看者打不开目标页时进首页并展开铃铛面板）；几条合成一条时进主应用并展开铃铛面板。
+ * 地址由 org 的 notifyByRule 生成、存在 core.work_notification.open_url，钉钉客户端发送时包成钉钉的打开链接
+ */
+export const NOTIFICATION_OPEN_PATH = '/open';
+/** 几条合成一条时「打开」的落点：进主应用并展开铃铛面板（G10 ⑩） */
+export const NOTIFICATION_PANEL_OPEN_PATH = `${NOTIFICATION_OPEN_PATH}?panel=notifications`;
+
+/** /open 的地址参数：一条通知的类型与关联对象，或只展开铃铛面板 */
+export const notificationOpenSearchSchema = z.object({
+  type: notificationTypeSchema.optional().catch(undefined),
+  objectType: notificationObjectTypeSchema.optional().catch(undefined),
+  objectId: z.string().min(1).optional().catch(undefined),
+  panel: z.literal('notifications').optional().catch(undefined),
+});
+export type NotificationOpenSearch = z.infer<typeof notificationOpenSearchSchema>;
+
+/** 一条通知在主应用里的「打开」地址 */
+export function notificationOpenPath(
+  type: NotificationType,
+  object: { readonly type: NotificationObjectType; readonly id: string },
+): string {
+  const search = new URLSearchParams({ type, objectType: object.type, objectId: object.id });
+  return `${NOTIFICATION_OPEN_PATH}?${search.toString()}`;
+}
 
 // ---------------------------------------------------------------- 接口
 
@@ -536,6 +576,11 @@ export const notificationSchema = notificationContentSchema.omit({ storeId: true
   /** ISO 时刻 */
   createdAt: z.string(),
   read: z.boolean(),
+  /**
+   * 关联对象在查看者当前的店铺范围内（或不属于某个店铺）。备用审批人、P20 指定的人收到范围外店铺的通知时为 false：
+   * 照常显示、计未读，但不是链接（协调者 2026-12-05，PRD 11.4 v2.58）
+   */
+  inScope: z.boolean(),
 });
 export type Notification = z.infer<typeof notificationSchema>;
 
