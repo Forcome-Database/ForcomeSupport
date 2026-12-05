@@ -1,0 +1,2 @@
+# 演练脚本在 Git Bash 与 Linux 上执行：一律 LF（Windows 检出时不转 CRLF，否则 bash 报错）
+* text eol=lf

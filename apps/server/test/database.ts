@@ -18,9 +18,20 @@ export interface TestDatabase {
 
 /** 从本次运行的模板库复制出一个已迁移的独立库（见 global-setup.ts） */
 export async function createTestDatabase(): Promise<TestDatabase> {
+  return createDatabase(true);
+}
+
+/** 一个什么都没有的空库（没跑过迁移）：测迁移本身用。名字带模板前缀，测试没来得及删时由 global-setup 收尾删掉 */
+export async function createEmptyDatabase(): Promise<TestDatabase> {
+  return createDatabase(false);
+}
+
+async function createDatabase(fromTemplate: boolean): Promise<TestDatabase> {
   const template = inject('testTemplateDatabase');
   const name = `${template}_${randomBytes(4).toString('hex')}`;
-  await withAdmin((admin) => admin.query(`CREATE DATABASE "${name}" TEMPLATE "${template}"`));
+  await withAdmin((admin) =>
+    admin.query(`CREATE DATABASE "${name}"${fromTemplate ? ` TEMPLATE "${template}"` : ''}`),
+  );
   return {
     name,
     url: databaseUrl(name),
