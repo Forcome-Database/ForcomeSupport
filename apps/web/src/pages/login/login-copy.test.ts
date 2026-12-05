@@ -55,8 +55,8 @@ describe('G12 登录被拒', () => {
     expectText(SESSION_EXPIRED.action);
   });
 
-  it('未分配角色、账号已停用：标题、说明（管理员按在职管理员写）与「返回登录页」；生产厂对接人那一种', () => {
-    for (const reason of ['no_role', 'disabled', 'factory_phase1'] as const) {
+  it('未分配角色、账号已停用、生产厂对接人在内网扫码（第四种）：标题、说明（管理员按在职管理员写）与「返回登录页」', () => {
+    for (const reason of ['no_role', 'disabled', 'factory_portal_only'] as const) {
       expectText(loginDenialTitles[reason]);
       expectText(loginDenialMessage(reason, ['刘洋']));
     }

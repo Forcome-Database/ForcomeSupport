@@ -123,10 +123,10 @@ export const ADD_RESULT = {
   failedDescription: '填写的内容已保留在抽屉里。',
 } as const;
 
-/** 「角色权限」页签（K17 第一阶段）：小标题、说明、图例、表头 */
+/** 「角色权限」页签（K17）：小标题、说明、图例、表头 */
 export const PERMISSIONS = {
   label: '角色权限',
-  note: '只读 · 第一阶段只显示已上线的能力',
+  note: '只读 · 按角色固定；系统发起的审批单由关联售后单的负责人撤回',
   legend: {
     full: '有权限',
     own: '只能看自己发起或负责的',

@@ -137,7 +137,15 @@ export function createApp(deps: AppDeps) {
   );
   app.route('/', createChannelRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
   app.route('/', createTicketRoutes({ runtime, appEnv: config.appEnv }));
-  app.route('/', createAftersalesRoutes({ runtime, appEnv: config.appEnv }));
+  // 造数用的新建登记与开发登录同一个开关（台账上没有新建登记的入口，ADR 0010 修订：第 1 片落地）
+  app.route(
+    '/',
+    createAftersalesRoutes({
+      runtime,
+      appEnv: config.appEnv,
+      devRegistrations: devLoginAvailable(config),
+    }),
+  );
   app.route('/', createReportRoutes({ runtime, appEnv: config.appEnv }));
   // P27 审计日志在 org（查看范围看角色、店铺范围与财务权限）；店铺名与来信所在的工单号由这里注入 channel、ticket 的查询
   // （org 不依赖它们）

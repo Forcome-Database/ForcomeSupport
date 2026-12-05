@@ -1,8 +1,9 @@
 import { can, type Capability, type CurrentMember, type NavSection } from '@forcome/contracts';
 
 /*
- * 第一期的页面（PRD 4.1 第一阶段、4.2）：路径、无权限页面 G2 里写的页面名、进入页面需要的能力（PRD 10.1）。
+ * 已有的页面（PRD 4.1、4.2）：路径、无权限页面 G2 里写的页面名、进入页面需要的能力（PRD 10.1）。
  * 没有能力时页面显示 G2，写明哪个角色能看；入口（顶栏导航）由后端按同一份能力矩阵算好（/api/me 的 nav）。
+ * 收件箱、审批、知识库三个入口在页面做出来之前落到开发占位页（待办 01；分别由待办 06、23、20 换成 P01、P15、P16）。
  */
 export interface PageDefinition {
   readonly path: string;
@@ -12,14 +13,20 @@ export interface PageDefinition {
 }
 
 export const pages = {
+  /** 收件箱（开发占位页，待办 06 换成 P01）：有「处理工单」的才进得来（坐席、客服主管、售后负责人） */
+  inbox: { path: '/inbox', label: '收件箱', capability: 'ticket.handle' },
   /** P04 工单列表；P05 工单详情挂在它下面（ticketDetailPath，同一项能力与 G2 页面名） */
   tickets: { path: '/tickets', label: '工单', capability: 'ticket.view' },
-  /** P13 登记台账（第一期「售后」只有它） */
+  /** P13 登记台账（「售后」入口先落到它） */
   aftersalesLedger: {
     path: '/aftersales/ledger',
     label: '登记台账',
     capability: 'aftersales.view',
   },
+  /** 审批（开发占位页，待办 23 换成 P15）：导航上的审批入口给坐席、客服主管、售后负责人，三者都有「提交审批单」 */
+  approvals: { path: '/approvals', label: '审批', capability: 'approval.submit' },
+  /** 知识库（开发占位页，待办 20 换成 P16） */
+  knowledge: { path: '/knowledge', label: '知识库', capability: 'knowledge.maintain' },
   /** P17 报表 */
   reports: { path: '/reports', label: '报表', capability: 'report.view' },
   /** P18 设置 · 渠道与店铺 */
@@ -41,10 +48,13 @@ export const pages = {
 /** P05 工单详情的路径（TanStack Router 的参数写法，Link 用 params: { number }；待办 17） */
 export const ticketDetailPath = '/tickets/$number' as const;
 
-/** 导航入口与默认首页的路径：设置入口指向 /settings（进入后落到第一个设置页 P18） */
+/** 导航入口与默认首页的路径（顶栏顺序）：设置入口指向 /settings（进入后落到第一个设置页 P18） */
 export const sectionPaths: Record<NavSection, string> = {
+  inbox: pages.inbox.path,
   tickets: pages.tickets.path,
   aftersales: pages.aftersalesLedger.path,
+  approvals: pages.approvals.path,
+  knowledge: pages.knowledge.path,
   reports: pages.reports.path,
   settings: '/settings',
 };

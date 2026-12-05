@@ -1,11 +1,10 @@
-import { costShares, emptyRegistrationInput, type AftersalesDetail } from '@forcome/contracts';
+import { costShares, type AftersalesDetail } from '@forcome/contracts';
 import { describe, expect, it } from 'vitest';
 import { amountOfCents, centsOf } from '@/lib/cents';
 import {
   amountText,
   changedFieldLabels,
   conversionOf,
-  emptyRegistrationForm,
   factoryPercents,
   feeTotalCents,
   fieldLabel,
@@ -17,7 +16,6 @@ import {
   percentText,
   ratioFormOf,
   rateText,
-  registrationInputOf,
   shareCents,
   shareTotalCents,
   withRatioSide,
@@ -31,15 +29,7 @@ const DEMO_RATES = {
   CAD: { rate: '1.360000', date: '2026-09-10', source: 'ecb' as const },
 };
 
-describe('新建登记的表单（S14）', () => {
-  it('空表单交上去是空白的登记，只多了默认的费用发生日与数量', () => {
-    expect(registrationInputOf(emptyRegistrationForm('2026-09-11'))).toEqual({
-      ...emptyRegistrationInput(),
-      feeDate: '2026-09-11',
-      partQuantity: 1,
-    });
-  });
-
+describe('登记表单的换算（S14）', () => {
   it('改一侧比例另一侧自动补足 100；填错时另一侧清空（显示「—」）', () => {
     const side = { fsh: '', factory: '' };
     expect(withRatioSide(side, 'factory', '50')).toEqual({ fsh: '50', factory: '50' });

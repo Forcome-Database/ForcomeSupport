@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import {
   capabilities,
   disableMessages,
-  isLive,
   memberStatusLabels,
   roleLabels,
   roles,
@@ -35,7 +34,8 @@ import { applyEdit, changeLines } from './team-edits';
 
 /*
  * P20 的界面文案与原型逐字一致（CLAUDE.md「文案逐字照原型」，ADR 0007 修订）：直接读原型生成物——第一期参照页
- * P20_SettingsTeam、状态板 StatesAdmin（K17 第一阶段小图与 P20 补充小样，待办 06、10-06 用户确认）、全局状态 GlobalStates（G8）。
+ * P20_SettingsTeam、状态板 StatesAdmin（K17 全部能力行与 P20 补充小样，待办 06、10-06 用户确认；K17 合并期待办 01 改为不分阶段）、
+ * 全局状态 GlobalStates（G8）。
  * 原型改了文案而代码没跟上、或反过来，都会失败。原型由 design/spec 下的脚本生成（README「修改与重建」），改原型后要重新生成再跑这里。
  * 示例数据：6 位已分配角色的成员、刘洋（我）、钉钉 10:00 同步；待添加的新同事吴桐（DINGTALK_NEWCOMERS）。
  */
@@ -107,15 +107,15 @@ describe('P20 第一期参照页', () => {
   });
 });
 
-describe('K17 角色权限页签（第一阶段小图）', () => {
-  it('小标题、说明、图例、表头与第一期已上线的每一项能力逐字一致', () => {
+describe('K17 角色权限页签', () => {
+  it('小标题、说明、图例、表头与每一项能力（10.1 的 32 行）逐字一致', () => {
     expectText(STATES_ADMIN, PERMISSIONS.label);
     expectText(STATES_ADMIN, PERMISSIONS.note);
     for (const text of Object.values(PERMISSIONS.legend)) expectText(STATES_ADMIN, text);
     expectText(STATES_ADMIN, PERMISSIONS.columns.group);
     expectText(STATES_ADMIN, PERMISSIONS.columns.capability);
     for (const role of roles) expectText(STATES_ADMIN, roleLabels[role]);
-    for (const capability of capabilities.filter((c) => isLive(c.key))) {
+    for (const capability of capabilities) {
       expectText(STATES_ADMIN, capability.label);
     }
   });

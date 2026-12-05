@@ -59,7 +59,11 @@ const unauthenticated = json(apiErrorSchema, '未登录或会话已失效');
 const forbidden = json(apiErrorSchema, '没有这项权限，或数据不在店铺范围内（E-24，记审计）');
 const cannotRegister = json(
   apiErrorSchema,
-  '不能新建登记（PRD 10.1：新建登记只有客服主管与售后负责人），或选了范围外的店铺、工单（E-24，记审计）',
+  '没有「手工新建售后单」的能力（PRD 10.1：客服主管与售后负责人），或选了范围外的店铺、工单（E-24，记审计）',
+);
+const cannotUseDrawer = json(
+  apiErrorSchema,
+  '没有编辑登记、补登或改派负责人的能力（PRD 10.1），或数据不在店铺范围内（E-24，记审计）',
 );
 const notFound = json(apiErrorSchema, '没有这张售后单');
 const conflict = json(apiErrorSchema, '数据已被他人修改（G7）');
@@ -123,7 +127,8 @@ const detailRoute = createRoute({
 const registerRoute = createRoute({
   method: 'post',
   path: '/api/aftersales/registrations',
-  summary: '新建登记（S14：状态「进行中」、创建路径「手工登记」，记审计）',
+  summary:
+    '造数：新建一张手工登记的售后单（状态「进行中」、创建路径「手工登记」，记审计）。台账上没有新建登记的入口（D-36），本接口只在非生产环境挂载（与开发登录同一个开关），给 Playwright 与演示造数',
   request: body(registrationInputSchema),
   responses: {
     201: json(ledgerItemSchema, '已登记'),
@@ -146,7 +151,7 @@ const updateRoute = createRoute({
     200: json(aftersalesDetailSchema, '已保存'),
     400: json(
       apiErrorSchema,
-      '填错：fields 同新建登记；补登改了已填的字段；汇率的错误在 rates.<费用项>',
+      '填错：fields 列出每个字段的错误（必填项、比例、额外赔偿、理由、生产厂、负责人、来源工单等）；补登改了已填的字段；汇率的错误在 rates.<费用项>',
     ),
     401: unauthenticated,
     403: json(
@@ -230,23 +235,23 @@ const optionsRoute = createRoute({
   method: 'get',
   path: '/api/aftersales/registration-options',
   summary:
-    '新建登记与编辑登记抽屉的选项：可选负责人（只露出查看者店铺范围内的部分）、责任类型的默认比例、生产厂、配件与所属生产厂',
+    '编辑登记抽屉与改派弹窗的选项：可选负责人（只露出查看者店铺范围内的部分）、责任类型的默认比例、生产厂、配件与所属生产厂',
   responses: {
     200: json(registrationOptionsSchema, '选项'),
     401: unauthenticated,
-    403: cannotRegister,
+    403: cannotUseDrawer,
   },
 });
 
 const sourceTicketRoute = createRoute({
   method: 'get',
   path: '/api/aftersales/source-tickets/{number}',
-  summary: '按工单号取来源工单（新建登记带入店铺、站点、订单号、客户）',
+  summary: '按工单号取来源工单（编辑登记与补登带入站点、订单号、客户）',
   request: { params: z.object({ number: z.string().min(1).max(40) }) },
   responses: {
     200: json(sourceTicketSchema, '来源工单'),
     401: unauthenticated,
-    403: cannotRegister,
+    403: cannotUseDrawer,
     404: json(apiErrorSchema, '没有这张工单'),
   },
 });
@@ -255,7 +260,7 @@ const exchangeRatesRoute = createRoute({
   method: 'get',
   path: '/api/aftersales/exchange-rates',
   summary:
-    '某个费用发生日可用的汇率（新建登记与编辑登记抽屉即时折算；每个币种取当天，缺失时取此前最近一个有汇率的日期，E-20）',
+    '某个费用发生日可用的汇率（编辑登记抽屉即时折算；每个币种取当天，缺失时取此前最近一个有汇率的日期，E-20）',
   request: { query: z.object({ date: z.iso.date() }) },
   responses: {
     200: json(
@@ -264,7 +269,7 @@ const exchangeRatesRoute = createRoute({
     ),
     400: json(apiErrorSchema, '日期格式不对'),
     401: unauthenticated,
-    403: cannotRegister,
+    403: cannotUseDrawer,
   },
 });
 
@@ -287,33 +292,40 @@ const rateChangeRoute = createRoute({
   },
 });
 
-/** aftersales 的接口：P13 登记台账、新建登记、编辑登记与补登、设为已完成、取消与汇率（第一期） */
-export function createAftersalesRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
+/**
+ * aftersales 的接口：P13 登记台账、编辑登记与补登、设为已完成、取消、改派与汇率。
+ * devRegistrations 为真时另挂造数用的新建登记（POST /api/aftersales/registrations）：台账上没有新建登记的入口（D-36），
+ * 这个接口只在非生产环境、与开发登录同一个开关挂载（ADR 0010 修订：第 1 片落地），把关用「手工新建售后单」（aftersales.process）
+ */
+export function createAftersalesRoutes(deps: {
+  runtime: Runtime;
+  appEnv: AppEnv;
+  devRegistrations: boolean;
+}) {
   const { runtime, appEnv } = deps;
   const routes = new OpenAPIHono<{ Variables: AccessVariables }>();
   routes.use('/api/aftersales/*', requireSession(runtime, appEnv));
   routes.use('/api/aftersales/*', requireCapability('aftersales.view'));
-  for (const path of ['/api/aftersales/registrations', '/api/aftersales/source-tickets/*']) {
-    routes.use(path, requireCapability('aftersales.register'));
+  if (deps.devRegistrations) {
+    routes.use('/api/aftersales/registrations', requireCapability('aftersales.process'));
   }
-  // 抽屉的选项与即时折算：新建登记、编辑进行中的单、补登与改汇率的人都要用
+  // 编辑登记抽屉的来源工单、选项与即时折算：编辑进行中的单、补登与改汇率的人都要用（来源工单补登时带入空着的字段）
   // 改派负责人的弹窗也取可选负责人（10.1「改派售后单负责人」：客服主管、售后负责人）
   routes.use(
+    '/api/aftersales/source-tickets/*',
+    requireCapability('aftersales.edit_open', 'aftersales.backfill'),
+  );
+  routes.use(
     '/api/aftersales/registration-options',
-    requireCapability(
-      'aftersales.register',
-      'aftersales.edit_open',
-      'aftersales.backfill',
-      'aftersales.reassign_owner',
-    ),
+    requireCapability('aftersales.edit_open', 'aftersales.backfill', 'aftersales.reassign_owner'),
   );
   routes.use(
     '/api/aftersales/exchange-rates',
-    requireCapability('aftersales.register', 'aftersales.edit_open', 'aftersales.backfill'),
+    requireCapability('aftersales.edit_open', 'aftersales.backfill'),
   );
   // 修改汇率与补登同一项能力（10.1「登记台账补登（已完成的单）、修改汇率」，只有售后负责人）
   routes.use('/api/aftersales/:number/rates', requireCapability('aftersales.backfill'));
-  // 设为已完成与撤销：10.1「编辑进行中的手工登记单、设为已完成」（○ 登记人或负责人，归属由 aftersalesActions 再判断）
+  // 设为已完成与撤销：10.1「编辑历史导入的进行中单、设为已完成」（○ 自己登记的 / 登记或负责的，归属由 aftersalesActions 再判断）
   routes.use('/api/aftersales/:number/complete', requireCapability('aftersales.edit_open'));
   routes.use('/api/aftersales/:number/undo-complete', requireCapability('aftersales.edit_open'));
   routes.use('/api/aftersales/:number/cancel', requireCapability('aftersales.cancel'));
@@ -381,11 +393,13 @@ export function createAftersalesRoutes(deps: { runtime: Runtime; appEnv: AppEnv 
     c.json(await ledgerOptions(runtime.db, c.get('access').stores), 200),
   );
 
-  routes.openapi(registerRoute, async (c) => {
-    const access = c.get('access');
-    const row = await createRegistration(runtime, access, c.req.valid('json'));
-    return c.json(await itemOf(access, row), 201);
-  });
+  if (deps.devRegistrations) {
+    routes.openapi(registerRoute, async (c) => {
+      const access = c.get('access');
+      const row = await createRegistration(runtime, access, c.req.valid('json'));
+      return c.json(await itemOf(access, row), 201);
+    });
+  }
 
   routes.openapi(optionsRoute, async (c) =>
     c.json(await registrationOptions(runtime.db, c.get('access').stores), 200),

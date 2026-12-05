@@ -887,7 +887,7 @@ def _segnav(items, active, badges=None):
 
 def _topbar(items, active, user, badges=None, scope='全部店铺', show_scope=True, right_extra='', search_ph='搜索工单、订单号、客户邮箱', brand_sub='Support', scope_label='店铺', scope_fixed=False, show_search=True, bell_n=None, show_bell=True, search_value=None):
     """56px 白色顶栏：品牌 · 分段导航 · 店铺范围 · 搜索（Ctrl K 命令面板）· 密度（舒适 / 紧凑）· 通知 · 当前用户。第一期只有浅色，不放主题切换。
-    第一阶段（PRD 17.1）不显示店铺范围与搜索：show_scope=False、show_search=False。bell_n 为铃铛未读数（None 只显示红点）。
+    第一阶段（原 PRD 17.1，v2.56 删）不显示店铺范围与搜索：show_scope=False、show_search=False。bell_n 为铃铛未读数（None 只显示红点）。
     search_value：搜索框里已输入的词（GlobalStates G10 ⑦ 全局搜索）。"""
     scope_html = '<div style="height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; border: 1px solid %s; border-radius: 8px; padding: 0px 10px; background: #ffffff; white-space: nowrap;">%s<div style="font-size: 12px; color: %s;">%s：<span style="font-weight: 600; color: %s;">%s</span></div>%s</div>' % (
         T['line'], icon('lock' if scope_fixed else 'store', 14, T['ink4']), T['ink3'], scope_label, T['ink'], scope, '' if scope_fixed else icon('chev_d', 12, T['ink4'])) if show_scope else ''

@@ -64,10 +64,11 @@ export const preferencesSchema = z.object({ density: densitySchema });
 export type Preferences = z.infer<typeof preferencesSchema>;
 
 /**
- * 登录被拒的原因（G12）：未分配角色、账号已停用；第一期另有「只有生产厂对接人角色」（工厂工作台第二期上线，AC-P1-21）。
- * 会话过期不是登录被拒，受保护接口返回 401 session_expired。
+ * 登录被拒的原因（G12）：未分配角色、账号已停用，以及只有生产厂对接人角色的成员在内网扫码登录（G12 第四种，PRD 4.1 v2.52、
+ * 合并期规格 2.1）——生产厂对接人只用工厂工作台，从钉钉手机端的工作台经公网入口免登进入，内网扫码不发 Cookie。
+ * 兼有客服系统角色的照常进入。会话过期不是登录被拒，受保护接口返回 401 session_expired。
  */
-export const loginDenialReasons = ['no_role', 'disabled', 'factory_phase1'] as const;
+export const loginDenialReasons = ['no_role', 'disabled', 'factory_portal_only'] as const;
 export const loginDenialReasonSchema = z.enum(loginDenialReasons);
 export type LoginDenialReason = z.infer<typeof loginDenialReasonSchema>;
 
@@ -75,7 +76,7 @@ export type LoginDenialReason = z.infer<typeof loginDenialReasonSchema>;
 export const loginDenialTitles: Record<LoginDenialReason, string> = {
   no_role: '还没有分配角色',
   disabled: '账号已停用',
-  factory_phase1: '暂时无法进入',
+  factory_portal_only: '请在钉钉手机端打开',
 };
 
 export function loginDenialMessage(
@@ -87,8 +88,8 @@ export function loginDenialMessage(
       return `你的钉钉账号还没有在本系统分配角色，请${contactAdmins(adminNames)}。`;
     case 'disabled':
       return '你的账号已停用（钉钉离职或管理员停用）。';
-    case 'factory_phase1':
-      return '工厂工作台第二阶段上线，目前无法进入。';
+    case 'factory_portal_only':
+      return '你的角色是生产厂对接人，请在钉钉手机端从「工作台」打开「工厂工作台」。';
   }
 }
 
@@ -96,7 +97,7 @@ export function loginDenialMessage(
 export const loginDeniedSchema = apiErrorSchema.extend({
   error: z.literal('login_denied'),
   reason: loginDenialReasonSchema,
-  /** 被拒的是谁（第一期的生产厂对接人在卡片上方写「陈工 · FQD / 品质部 · 生产厂对接人」）；扫码登录时给出 */
+  /** 被拒的是谁（姓名、部门、角色；画面上不显示，记录与排查用）；扫码登录时给出 */
   member: z.object({ name: z.string(), dept: z.string(), roles: z.array(roleSchema) }).optional(),
 });
 export type LoginDenied = z.infer<typeof loginDeniedSchema>;
@@ -178,7 +179,7 @@ export const adminContactsSchema = z.object({
 });
 export type AdminContacts = z.infer<typeof adminContactsSchema>;
 
-/** 开发登录可选的成员（只在非生产环境、开启开发登录时提供；含第一期登录被拒的生产厂对接人） */
+/** 开发登录可选的成员（只在非生产环境、开启开发登录时提供；含内网登录被拒的生产厂对接人） */
 export const devMemberSchema = z.object({
   id: z.uuid(),
   name: z.string(),

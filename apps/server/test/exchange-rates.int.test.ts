@@ -148,7 +148,7 @@ describe('同步：主源失败走备用源（R-FL-06）', () => {
     expect((await ratesOn(c.owner, '2026-09-10')).rates.MXN?.source).toBe('frankfurter');
   });
 
-  it('查询汇率只给能新建登记的角色（坐席 403）', async () => {
+  it('查询汇率只给能编辑登记或补登的角色（坐席 403）', async () => {
     expect((await c.agent.get('/api/aftersales/exchange-rates?date=2026-09-11')).status).toBe(403);
     expect((await c.supervisor.get('/api/aftersales/exchange-rates?date=2026-09-11')).status).toBe(
       200,

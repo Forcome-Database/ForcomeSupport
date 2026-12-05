@@ -1,4 +1,3 @@
-import { businessDate } from '@forcome/calendar';
 import {
   aftersalesActions,
   applicableFields,
@@ -91,7 +90,6 @@ import {
   DRAWER,
   EDIT,
   EMPTY_VALUE,
-  LEAVE,
   LOOKUP,
   SAVE_RESULT,
   storeSite,
@@ -100,7 +98,6 @@ import { FormSection, MoneyInput, RateInput, RateLine, RatioTable } from './regi
 import {
   changedFieldLabels,
   conversionOf,
-  emptyRegistrationForm,
   factoryPercents,
   feeTotalCents,
   fieldLabel,
@@ -123,7 +120,9 @@ import {
 } from './registration-form';
 
 /*
- * 新建登记与编辑登记的右侧抽屉（PRD P13「第一阶段」、S14 及补充小样；原型 build_ledger.reg_drawer()、edit_drawer()，宽 640）：
+ * 编辑登记的右侧抽屉（PRD P13、S14 及补充小样；原型 build_ledger.edit_drawer()，宽 640）。台账上已没有新建登记的入口（D-36，
+ * 合并期待办 01 删了新建模式）：售后单由历史导入、工单「转售后确认」与 P07 手工新建产生，这里只编辑、补登与修改汇率。
+ * 字段的分节：
  * 1 处理方式（三张卡片）→ 2 基本信息（店铺、站点、订单号、客户、来源工单、费用发生日、负责人）→ 3 责任与承担比例
  * （责任类型、生产厂、物流问题的索赔对象与状态、「其他」的理由、三组比例）→ 4 寄件（只有寄配件）→ 费用（原币）。
  * 按 R-AS-08 只列适用字段（contracts 的 applicableFields），不适用的不显示，保存时也不交（接口同样清空）。
@@ -140,9 +139,10 @@ import {
  * 有未保存的输入时关闭抽屉先确认（G8）。成功后浮层提示并刷新台账。
  */
 
-/** 抽屉打开的是新建登记，还是某张单的编辑登记 */
-export type DrawerTarget =
-  { readonly mode: 'create' } | { readonly mode: 'edit'; readonly number: string };
+/** 抽屉打开的是哪张单的编辑登记 */
+export interface DrawerTarget {
+  readonly number: string;
+}
 
 /** 编辑登记：打开时的这张单，与查看者能否看到财务字段（坐席看不到比例表与费用） */
 interface Editing {
@@ -237,24 +237,21 @@ export function RegistrationDrawer({
   target: DrawerTarget;
   onClose: () => void;
 }) {
-  const editingNumber = target.mode === 'edit' ? target.number : null;
+  const editingNumber = target.number;
+  // 选项接口只给能编辑进行中的单、补登的角色（坐席只读，不取）
   const usesOptions =
-    can(registrar.roles, 'aftersales.register') ||
-    can(registrar.roles, 'aftersales.edit_open') ||
-    can(registrar.roles, 'aftersales.backfill');
+    can(registrar.roles, 'aftersales.edit_open') || can(registrar.roles, 'aftersales.backfill');
   const stores = useQuery(storeOptionsQuery);
   const options = useQuery({ ...registrationOptionsQuery, enabled: usesOptions });
-  const detail = useQuery({ ...aftersalesQuery(editingNumber ?? ''), enabled: !!editingNumber });
+  const detail = useQuery(aftersalesQuery(editingNumber));
   const failed = stores.isError || options.isError || detail.isError;
-  const ready = stores.data && (!usesOptions || options.data) && (!editingNumber || detail.data);
+  const ready = stores.data && (!usesOptions || options.data) && detail.data;
   if (ready && !failed) {
-    const editing: Editing | undefined = detail.data
-      ? { detail: detail.data, finance: canViewFinance(registrar.roles) }
-      : undefined;
+    const editing: Editing = { detail: detail.data, finance: canViewFinance(registrar.roles) };
     return (
       <RegistrationForm
         // 换一张单时整个表单重来；同一张单保存或「查看最新」后的新版本由表单自己接上
-        key={editing?.detail.id ?? 'create'}
+        key={editing.detail.id}
         registrar={registrar}
         stores={stores.data}
         options={optionsFor(options.data, detail.data)}
@@ -272,17 +269,14 @@ export function RegistrationDrawer({
       }}
     >
       <SheetContent className="w-160">
-        <SheetHeader
-          title={editingNumber ? EDIT.title(editingNumber) : DRAWER.createTitle}
-          description={editingNumber ? EDIT.description : DRAWER.description}
-        />
+        <SheetHeader title={EDIT.title(editingNumber)} description={EDIT.description} />
         <SheetBody aria-busy={!failed}>
           {failed ? (
             <LoadError
               onRetry={() => {
                 void stores.refetch();
                 if (usesOptions) void options.refetch();
-                if (editingNumber) void detail.refetch();
+                void detail.refetch();
               }}
             />
           ) : (
@@ -406,7 +400,7 @@ function RegistrationForm({
   registrar: CurrentMember;
   stores: readonly StoreOption[];
   options: RegistrationOptions;
-  editing?: Editing;
+  editing: Editing;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -414,10 +408,10 @@ function RegistrationForm({
   const fieldId = (name: string) => `${ids}-${name.replaceAll('.', '-')}`;
   /** G8：要确认离开时弹窗（编辑时记下当时有几项未保存的修改） */
   const [leaving, setLeaving] = useState<{ readonly count: number } | null>(null);
-  const [lookedUpTicket, setLookedUpTicket] = useState(editing?.detail.sourceTicket ?? '');
+  const [lookedUpTicket, setLookedUpTicket] = useState(editing.detail.sourceTicket ?? '');
   /** 编辑登记依据的那一版（「查看最新」后换成最新的） */
-  const [base, setBase] = useState<AftersalesDetail | null>(editing?.detail ?? null);
-  const baseValues = base ? formValuesOf(base) : null;
+  const [base, setBase] = useState<AftersalesDetail>(editing.detail);
+  const baseValues = formValuesOf(base);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   /** 修改汇率：没点开为 null；点开后每个非美元费用项一个输入（初值是点开时的汇率） */
@@ -425,17 +419,14 @@ function RegistrationForm({
   const [rateStart, setRateStart] = useState<RateDrafts>({});
   const [rateErrors, setRateErrors] = useState<ApiFieldErrors>({});
   // 形态按依据的那一版算（「查看最新」后这张单可能已被别人设为已完成）
-  const access: DrawerAccess | 'create' = base ? accessOf(registrar, base) : 'create';
-  const changeRate = base ? actionsOn(registrar, base).changeRate : false;
-  const finance = editing?.finance ?? true;
-  const locked =
-    base && baseValues && access !== 'create'
-      ? lockedFields(access, baseValues, base.missing)
-      : () => false;
+  const access: DrawerAccess = accessOf(registrar, base);
+  const changeRate = actionsOn(registrar, base).changeRate;
+  const finance = editing.finance;
+  const locked = lockedFields(access, baseValues, base.missing);
   const isLocked = (item: FormItem) => locked(item);
 
   const form = useForm<RegistrationFormValues>({
-    defaultValues: baseValues ?? emptyRegistrationForm(businessDate(new Date())),
+    defaultValues: baseValues,
     shouldFocusError: false,
   });
   const {
@@ -450,7 +441,7 @@ function RegistrationForm({
     reset,
   } = form;
   // formState 是按读取订阅的代理：要在渲染时读
-  const { isDirty, errors, submitCount } = formState;
+  const { errors, submitCount } = formState;
   const [method, storeId, responsibility, ratios, fees, partSku, factory, site, reason, feeDate] =
     useWatch({
       control,
@@ -493,7 +484,7 @@ function RegistrationForm({
   const ratesOn = needsRates ? rates.data?.rates : undefined;
   // 编辑登记：费用发生日没改时，原币金额与币种都没改的项沿用原来冻结的汇率与美元值；正在修改的汇率填对了就按它算
   const overrides: FeeOverrides = {
-    frozen: base && baseValues?.feeDate === feeDate ? (base.fees ?? undefined) : undefined,
+    frozen: baseValues.feeDate === feeDate ? (base.fees ?? undefined) : undefined,
     manual: rateDrafts ?? undefined,
     feeDate,
   };
@@ -542,7 +533,6 @@ function RegistrationForm({
       values: RegistrationFormValues;
       version?: number;
     }): Promise<{ number: string; customerName: string | null }> => {
-      if (!base) return api.register(registrationInputOf(values));
       return api.updateAftersales(base.number, {
         version: version ?? base.version,
         changes: access === 'readonly' ? undefined : registrationInputOf(values),
@@ -554,12 +544,7 @@ function RegistrationForm({
   async function saved(result: { number: string; customerName: string | null }) {
     dismissToast(SAVE_TOAST);
     await queryClient.invalidateQueries({ queryKey: AFTERSALES_QUERY_KEY });
-    if (!base) {
-      showSuccess({
-        title: SAVE_RESULT.savedTitle,
-        description: SAVE_RESULT.savedDescription(result.number, result.customerName ?? ''),
-      });
-    } else if (access === 'backfill' && baseValues) {
+    if (access === 'backfill') {
       const filled = changedFieldLabels(baseValues, getValues());
       showSuccess({
         title: BACKFILL_RESULT.title,
@@ -579,7 +564,6 @@ function RegistrationForm({
 
   /** 编辑冲突：取最新的一版，比较对方改了哪些项（G7） */
   async function showConflict() {
-    if (!base || !baseValues) return;
     const latest = await queryClient.fetchQuery({ ...aftersalesQuery(base.number), staleTime: 0 });
     setConflict({
       latest,
@@ -597,7 +581,7 @@ function RegistrationForm({
   function handledInDrawer(error: unknown): boolean {
     if (endSessionIfUnauthenticated(queryClient, error)) return true;
     if (!(error instanceof ApiRequestError)) return false;
-    if (error.status === 409 && base) {
+    if (error.status === 409) {
       void showConflict();
       return true;
     }
@@ -639,12 +623,10 @@ function RegistrationForm({
 
   const onSave = handleSubmit((values) => submit(values));
 
-  /** Esc、点遮罩、×、「取消」：有未保存的输入先确认（G8；编辑时数一数有几项改了，新建看有没有输入） */
+  /** Esc、点遮罩、×、「取消」：有未保存的修改先确认（G8；数一数有几项改了） */
   function requestClose() {
-    const count = baseValues
-      ? changedFieldLabels(baseValues, getValues()).length + rateChangeCount
-      : 0;
-    if (baseValues ? count > 0 : isDirty) setLeaving({ count });
+    const count = changedFieldLabels(baseValues, getValues()).length + rateChangeCount;
+    if (count > 0) setLeaving({ count });
     else onClose();
   }
 
@@ -802,12 +784,8 @@ function RegistrationForm({
     (id) => DRAWER.ownerOption(owners.find((o) => o.id === id)?.name ?? ''),
     { disabled: !storeId },
   );
-  // 负责人旁的灰字：新建时写怎么默认的；编辑登记不再默认，只在有几位可选时说明范围
-  const ownerHint = base
-    ? note === 'choose' || note === 'none'
-      ? DRAWER.ownerNotes[note]
-      : undefined
-    : DRAWER.ownerNotes[note] || undefined;
+  // 负责人旁的灰字：编辑登记不再默认，只在有几位可选时说明范围
+  const ownerHint = note === 'choose' || note === 'none' ? DRAWER.ownerNotes[note] : undefined;
   const factoryNote =
     method === 'send_parts' && part && factory === part.factory
       ? DRAWER.factoryFromPart(part.sku)
@@ -833,10 +811,7 @@ function RegistrationForm({
       }}
     >
       <SheetContent className="w-160">
-        <SheetHeader
-          title={base ? EDIT.title(base.number) : DRAWER.createTitle}
-          description={base ? EDIT.description : DRAWER.description}
-        />
+        <SheetHeader title={EDIT.title(base.number)} description={EDIT.description} />
         <form
           noValidate
           className="flex min-h-0 flex-1 flex-col"
@@ -847,9 +822,7 @@ function RegistrationForm({
               <Alert
                 tone="danger"
                 title={DRAWER.errorsTitle(errorCount)}
-                description={
-                  base ? EDIT.errorsDescription(firstError) : DRAWER.errorsDescription(firstError)
-                }
+                description={EDIT.errorsDescription(firstError)}
               />
             </div>
           )}
@@ -867,30 +840,27 @@ function RegistrationForm({
                 onOverwrite={() => setConfirmOverwrite(true)}
               />
             )}
-            {base && (
-              // 顶部状态行（原型 edit_drawer）：状态徽标 · 客户 · 店铺与站点 · 处理方式 · 负责人
-              <div className="flex items-center gap-2">
-                <AftersalesStatusBadge status={base.status} />
-                <span className="text-12 text-ink-2">
-                  {EDIT.summary(
-                    base.customerName ?? EMPTY_VALUE,
-                    storeSite(base.store.name, base.site),
-                    base.method ? handlingMethodLabels[base.method] : EMPTY_VALUE,
-                  )}
-                </span>
-                {base.owner && (
-                  <span className="text-12 text-subtle-foreground">
-                    {EDIT.owner(base.owner.name)}
-                  </span>
+            {/* 顶部状态行（原型 edit_drawer）：状态徽标 · 客户 · 店铺与站点 · 处理方式 · 负责人 */}
+            <div className="flex items-center gap-2">
+              <AftersalesStatusBadge status={base.status} />
+              <span className="text-12 text-ink-2">
+                {EDIT.summary(
+                  base.customerName ?? EMPTY_VALUE,
+                  storeSite(base.store.name, base.site),
+                  base.method ? handlingMethodLabels[base.method] : EMPTY_VALUE,
                 )}
-              </div>
-            )}
+              </span>
+              {base.owner && (
+                <span className="text-12 text-subtle-foreground">
+                  {EDIT.owner(base.owner.name)}
+                </span>
+              )}
+            </div>
             <FormSection
               n={1}
               title={DRAWER.sections.method}
               required
               note={DRAWER.sections.methodNote}
-              first={!base}
             >
               <Controller
                 control={control}
@@ -1325,29 +1295,21 @@ function RegistrationForm({
                     );
                   })}
                 </div>
-                {base ? (
-                  foreignItems.length > 0 && <RateLine state={rateLineState} onStart={startRates} />
-                ) : (
-                  <p className="text-12 leading-normal text-muted-foreground">{DRAWER.feesHint}</p>
-                )}
+                {foreignItems.length > 0 && <RateLine state={rateLineState} onStart={startRates} />}
               </FormSection>
             )}
           </SheetBody>
           {savable ? (
             <SheetFooter className="items-center">
               <span className="mr-auto text-12 text-subtle-foreground">
-                {errorCount > 0
-                  ? DRAWER.footerNoteWithErrors
-                  : base
-                    ? EDIT.footerNote
-                    : DRAWER.footerNote}
+                {errorCount > 0 ? DRAWER.footerNoteWithErrors : EDIT.footerNote}
               </span>
               <Button type="button" variant="outline" onClick={requestClose}>
                 {DRAWER.cancel}
               </Button>
               <Button type="submit" loading={save.isPending}>
                 <Check />
-                {base ? EDIT.save : DRAWER.save}
+                {EDIT.save}
               </Button>
             </SheetFooter>
           ) : (
@@ -1365,7 +1327,7 @@ function RegistrationForm({
         onOpenChange={(open) => {
           if (!open) setLeaving(null);
         }}
-        description={base ? EDIT.leave(leaving?.count ?? 0) : LEAVE}
+        description={EDIT.leave(leaving?.count ?? 0)}
         onDiscard={() => {
           setLeaving(null);
           onClose();

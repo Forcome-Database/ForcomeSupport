@@ -13,7 +13,7 @@ import { createApiClient } from './api-client';
 import { startTestHarness, TEST_CLIENT_IP, type TestHarness } from './harness';
 
 /*
- * 钉钉扫码登录（待办 05；G11、G12、AC-ST-06、AC-P1-21；ADR 0010）：开一次登录（state 记在 Cookie）→ 扫码确认（Fake 钉钉发授权码）
+ * 钉钉扫码登录（待办 05；G11、G12、AC-ST-06；ADR 0010）：开一次登录（state 记在 Cookie）→ 扫码确认（Fake 钉钉发授权码）
  * → 授权码与 state 换会话。扫码登录换出的是与开发登录同一种会话；被拒按 G12 的三种原因写明；失败（授权码失效、state 对不上、
  * 连不上钉钉）分别报出。
  */
@@ -77,8 +77,8 @@ describe('扫码登录换出与开发登录同一种会话', () => {
     expect(currentMemberSchema.parse(await response.json())).toMatchObject({
       id: memberId,
       name: '赵磊',
-      home: 'tickets',
-      nav: ['tickets', 'aftersales'],
+      home: 'inbox',
+      nav: ['inbox', 'tickets', 'aftersales', 'approvals', 'knowledge'],
       stores: { all: false, storeIds: [DIRECT] },
     });
     expect(client.cookie('forcome_session')).toBeDefined();
@@ -106,11 +106,11 @@ describe('扫码登录换出与开发登录同一种会话', () => {
     );
   });
 
-  it('示例成员（钉钉用户 ID 是夹具的 key）扫码登录：客服主管进入 P04', async () => {
+  it('示例成员（钉钉用户 ID 是夹具的 key）扫码登录：客服主管进入收件箱（PRD 4.1）', async () => {
     const { response } = await t.scanLogin('zhoumin');
     expect(currentMemberSchema.parse(await response.json())).toMatchObject({
       name: '周敏',
-      home: 'tickets',
+      home: 'inbox',
     });
   });
 });
@@ -221,13 +221,13 @@ describe('登录被拒（G12）', () => {
     });
   });
 
-  it('只有生产厂对接人角色（第一期，AC-P1-21）：「工厂工作台第二阶段上线，目前无法进入」，带上是谁', async () => {
+  it('只有生产厂对接人角色（G12 第四种）：「请在钉钉手机端打开」，带上是谁（只记录与排查用）', async () => {
     const { response } = await t.scanLogin('chengong');
     expect(response.status).toBe(403);
     expect(loginDeniedSchema.parse(await response.json())).toEqual({
       error: 'login_denied',
-      reason: 'factory_phase1',
-      message: '工厂工作台第二阶段上线，目前无法进入。',
+      reason: 'factory_portal_only',
+      message: '你的角色是生产厂对接人，请在钉钉手机端从「工作台」打开「工厂工作台」。',
       member: { name: '陈工', dept: 'FQD / 品质部', roles: ['factory_contact'] },
     });
   });

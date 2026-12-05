@@ -1,7 +1,6 @@
 import {
   capabilities,
   capabilityGroups,
-  isLive,
   roleLabels,
   roles,
   type CapabilityDefinition,
@@ -13,8 +12,8 @@ import { cn } from '@/lib/utils';
 import { A11Y, PERMISSIONS } from './p20-copy';
 
 /*
- * 「角色权限」页签（K17 第一阶段小图；PRD 10.1，原型 build_settings.perm_matrix(phase1=True)）：只读，直接由 contracts 的
- * 能力矩阵渲染（同一个数据源，前端据此显示入口、后端据此强制），只列当前阶段已上线的能力行（一起、仅一）。
+ * 「角色权限」页签（K17；PRD 10.1，原型 build_settings.perm_matrix()）：只读，直接由 contracts 的能力矩阵渲染
+ * （同一个数据源，前端据此显示入口、后端据此强制），10.1 的全部 32 行（不分阶段，D-36）。
  * 一张表全部展开：左侧分组小标题（每组第一行写组名，组与组之间实线、组内浅线），6 个角色列（含生产厂对接人）；
  * ● 有权限、○ 只能看自己发起或负责的（带范围的写在圆圈右边）、文字为部分能力、「—」无权限。表头上方写说明与图例。
  */
@@ -22,14 +21,12 @@ import { A11Y, PERMISSIONS } from './p20-copy';
 /** 列宽照原型 grid-template-columns「72px minmax(0, 1fr) repeat(6, 120px)」，列间距 12、左右 16 */
 const GRID = 'grid grid-cols-[72px_minmax(0,1fr)_repeat(6,120px)] items-center gap-x-3 px-4';
 
-/** 当前阶段已上线的能力，按 K17 的分组；没有能力的组不出现 */
-function liveGroups() {
-  return capabilityGroups
-    .map((group) => ({
-      ...group,
-      rows: capabilities.filter((c) => c.group === group.key && isLive(c.key)),
-    }))
-    .filter((group) => group.rows.length > 0);
+/** 全部能力，按 K17 的分组与顺序 */
+function capabilityRowsByGroup() {
+  return capabilityGroups.map((group) => ({
+    ...group,
+    rows: capabilities.filter((c) => c.group === group.key),
+  }));
 }
 
 const dot = 'size-2.25 shrink-0 rounded-full';
@@ -115,7 +112,7 @@ function CapabilityRow({
 }
 
 export function PermissionMatrix() {
-  const groups = liveGroups();
+  const groups = capabilityRowsByGroup();
   return (
     <section aria-label={A11Y.permissionsRegion} className="flex flex-col gap-2.5">
       <div className="flex items-center justify-between gap-4">

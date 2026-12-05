@@ -38,7 +38,7 @@ import { amountOfCents, centsOf } from '@/lib/cents';
 import { DRAWER } from './p13-copy';
 
 /*
- * 新建登记与编辑登记抽屉的表单（S14）：表单值与接口输入的互换、两侧互补的比例、只收数字的输入、接口字段错误的落位与「第一个错误」、
+ * 编辑登记抽屉的表单（S14）：表单值与接口输入的互换、两侧互补的比例、只收数字的输入、接口字段错误的落位与「第一个错误」、
  * 比例表里实时算出的两方金额；编辑登记的表单值、补登时锁定已填的项、改动了哪些项、原来冻结的汇率与正在修改的汇率参与折算。
  * 都是纯函数，单元测试见 registration-form.test.ts。
  */
@@ -80,35 +80,6 @@ export interface RegistrationFormValues {
 }
 
 export type RegistrationFormPath = FieldPath<RegistrationFormValues>;
-
-/** 打开抽屉时的表单：费用发生日默认今天（北京时间）、寄配件的数量默认 1、币种默认美元 */
-export function emptyRegistrationForm(today: string): RegistrationFormValues {
-  const side = (): RatioSideForm => ({ fsh: '', factory: '' });
-  const fee = (): FeeForm => ({ amount: '', currency: 'USD' });
-  return {
-    method: '',
-    storeId: '',
-    site: '',
-    orderNumber: '',
-    customerName: '',
-    sourceTicket: '',
-    feeDate: today,
-    ownerId: '',
-    responsibility: '',
-    factory: '',
-    claimTarget: '',
-    claimStatus: '',
-    responsibilityReason: '',
-    ratios: { product: side(), freight: side(), other: side() },
-    partSku: '',
-    partQuantity: '1',
-    shipper: '',
-    carrier: '',
-    shipDate: '',
-    trackingNumber: '',
-    fees: { productCost: fee(), freight: fee(), compensation: fee(), otherCost: fee() },
-  };
-}
 
 const orNull = <T extends string>(value: T | ''): T | null => (value === '' ? null : value);
 const numberOrNull = (text: string): number | null => (text.trim() === '' ? null : Number(text));

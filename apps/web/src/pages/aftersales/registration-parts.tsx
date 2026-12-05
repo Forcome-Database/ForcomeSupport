@@ -33,31 +33,29 @@ import {
 } from './registration-form';
 
 /*
- * 新建登记与编辑登记抽屉的部件（S14，原型 build_ledger.py 的 fsec()、money_field()、ratio_rows()、edit_drawer()）：分节标题、
+ * 编辑登记抽屉的部件（S14，原型 build_ledger.py 的 fsec()、money_field()、ratio_rows()、edit_drawer()）：分节标题、
  * 金额 + 币种、三组承担比例表，编辑登记的「修改汇率」与「1 USD = [输入框] 币种」。
  */
 
-/** 分节（原型 fsec()）：20 的浅主色圆标写序号 + 14 / 700 标题（必填带星号），右侧 12 的灰字；节与节之间细线分隔 */
+/**
+ * 分节（原型 fsec()）：20 的浅主色圆标写序号 + 14 / 700 标题（必填带星号），右侧 12 的灰字；节与节之间细线分隔
+ * （第 1 节上方是顶部状态行，同样细线分隔）
+ */
 export function FormSection({
   n,
   title,
   required = false,
   note,
-  first = false,
   children,
 }: {
   n: number;
   title: string;
   required?: boolean;
   note?: string;
-  first?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <section
-      className={cn('flex flex-col gap-2.5', !first && 'border-t border-border-soft pt-3')}
-      aria-label={title}
-    >
+    <section className="flex flex-col gap-2.5 border-t border-border-soft pt-3" aria-label={title}>
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary-soft text-11 font-bold text-primary-text">
