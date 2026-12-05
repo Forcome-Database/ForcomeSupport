@@ -70,7 +70,8 @@ def k27_store():
 
 def k27_confirm_open():
     """③ 打开自动发送（关 → 试运行 50%）的二次确认：写明放开条件与回归结果（17-6），记审计。"""
-    body = (col(kv_ok('采纳率', '近 30 天 91%，要求 > 90%') + kv_ok('样本', '57 封，要求 ≥ 50') + kv_ok('回归', '处理说明 v3 · 连续 5 次全部通过（最近 09-10 22:00 · 24 / 24）') +
+    body = (col(kv_ok('采纳率', '近 30 天 91%，要求 > 90%') + kv_ok('样本', '57 封，要求 ≥ 50') + kv_ok('回归', '处理说明 v2 · 硬规则层连续 5 次全部通过（最近 09-10 22:00 · 24 / 24）') +
+                kv_ok('质量层', '意图、审批项、发送方式准确率与 judge 质量分不低于基线、不低于上一版 v1') +
                 kv_ok('上线满 14 天', '08-17 上线，已 25 天'), 6) +
             card(col(text('打开后：', 12, T['ink'], 600) + muted('合格来信按工单号分两半，一半排队 %d 分钟后以店铺签名自动发送，另一半仍为待审草稿；自动发送的回复每天抽检。'
                                                              '满 7 天、已发 ≥ 20 封、抽检需修改 ≤ 10%% 且未熔断时提示可升全量。' % AUTO_GUARD['queue_min'], 12), 4), pad='8px 12px', gap=4))
@@ -96,8 +97,9 @@ def k27_fuse():
     r[4] = '<div title="24 小时内（随机抽检与人工审阅合计）需修改 4 / 11 = 36%%，超过 30%%">%s</div>' % row(icon('x_c', 14, T['bad'], 2) + nowrap('已熔断 · 10:05 · 需修改 36%', 12, T['bad'], 600), 5)
     r[5] = BS.mode_seg('关')
     t = mini_table([r], {0: 'danger'})
-    body = (col(kv_ok('采纳率与样本', '近 30 天（含熔断前）94% · 205 封') + kv_ok('回归', '熔断后改了处理说明 v5，回归 2 / 5 连过', False), 6) +
-            field('熔断原因的处置说明', textarea_box('抽检发现预计送达写成订单日期 + 5 天；已在处理说明 v5 改为取承运商预计送达。', h=56), required=True,
+    body = (col(kv_ok('采纳率与样本', '近 30 天（含熔断前）94% · 205 封') + kv_ok('回归', '熔断后改了处理说明 v3，硬规则层 2 / 5 连过', False) +
+                kv_ok('质量层', '连过 5 次后一并判定：准确率与 judge 质量分不低于基线、不低于上一版 v2', False), 6) +
+            field('熔断原因的处置说明', textarea_box('抽检发现预计送达写成订单日期 + 5 天；已在处理说明 v3 改为取承运商预计送达。', h=56), required=True,
                   hint='写清原因和改了什么，记入审计日志') +
             muted('恢复后从「试运行 50%」重来，不直接回到全量。', 12))
     dlg = dialog('恢复「订单查询」的自动发送', body, btn('取消', 'secondary') + btn('从试运行 50% 重来', 'primary', disabled=True, reason='回归还差 3 次连过'), 460)
@@ -122,7 +124,7 @@ def k27_day1():
         r[2] = row(chip('样本不足', 'muted', 10) + nowrap('—', 13, T['ink4']), 6, justify='flex-end')
         r[3] = nowrap('0', 13, T['ink2'])
         if it[5][0] != 'hard':
-            r[4] = row(icon('clock', 14, T['ink4']) + nowrap('满 14 天后可放开', 12, T['ink3']), 5)
+            r[4] = row(icon('clock', 14, T['ink4']) + nowrap('上线满 14 天后可放开', 12, T['ink3']), 5)
             r[5] = BS.mode_seg('关', '上线满 14 天、样本与采纳率满足后才可打开')
         rows.append(r)
     return mini_table(rows)
@@ -275,6 +277,9 @@ def tier_cell(c):
         return col(row(tier_seg(level) + chip('可升为一步确认', 'success', 11, 'check'), 8) + line, 4)
     if cd[0] == 'on':
         return col(row(tier_seg(level) + link('降回', 12), 8) + row(icon('check_c', 14, T['accent_ink'], 2) + nowrap(cd[1], 12, T['accent_ink'], 600), 5), 4)
+    if cd[0] == 'pause':  # ⑤ 发布新版处理说明后暂停（v2.50）：已升档的格暂按主管审批，回归连过 5 次后自动恢复
+        why = '发布新版处理说明后暂停；「方案与审批项」连过 5 次后自动恢复一步确认，不用重新升档'
+        return col(tier_seg(level, why) + '<div title="%s">%s</div>' % (why, row(icon('clock', 14, T['warn'], 2) + nowrap(cd[1], 12, T['warn'], 600) + BS.mini_bar(40, 40), 6)), 4)
     if cd[0] == 'fuse':
         return col(tier_seg(level) + '<div title="%s">%s</div>' % (TIER_FUSE['why'], row(icon('x_c', 14, T['bad'], 2) + nowrap(cd[1], 12, T['bad'], 600), 5)), 4)
     items = ''.join(row(nowrap('%s %s / %s' % (k, cur, need), 12, T['warn'], 600) + BS.mini_bar(p, 40), 6) for k, cur, need, p in cd[1])
@@ -296,10 +301,11 @@ def k30_main():
                    row(row(icon('lock', 12, T['ink4']) + nowrap('始终主管审批', 12, T['ink3']), 4) + row(icon('alert', 12, T['warn'], 2) + nowrap('暂不满足', 12, T['ink3']), 4) +
                        row(icon('check_c', 12, T['ok'], 2) + nowrap('可升为一步确认', 12, T['ink3']), 4), 14))
     t = tier_table([tier_row(r) for r in ACTION_TIERS])
-    rule_ = row(icon('info', 14, T['ink4']) + muted('升档：该格近 30 天 ≥ 50 单，驳回与撤回合计 ≤ 5%，改动作 ≤ 10%，该意图回归通过；满足时格内提示，由你手动升档（二次确认），系统不自动升档。'
+    rule_ = row(icon('info', 14, T['ink4']) + muted('升档：该格近 30 天 ≥ 50 单，驳回与撤回合计 ≤ 5%，改动作 ≤ 10%，该意图回归的「方案与审批项」连过 5 次；满足时格内提示，由你手动升档（二次确认），系统不自动升档。'
                                                     '熔断：24 小时内待执行期间确认人撤销的超过 30%（客户又来信、降回而取消的不算），或随机抽检需更正的超过 30%（样本不足 5 单按滚动 7 天累计），'
                                                     '或执行后 7 天内客户因该动作再次来信并命中平台风险，自动降回主管审批并通知你。'
-                                                    '任一格可一键降回；降回或熔断时待执行中的单转主管审批。金额档按订单金额折算美元；超过 $300 已命中「高价值」转人工。升档与降回即时生效，不进保存栏，都记入审计日志。', 12), 6, 'flex-start')
+                                                    '暂停：该意图发布新版处理说明或改了会暂停自动发送的模型设置后，已升档的格暂按主管审批，「方案与审批项」连过 5 次后自动恢复，不用重新升档。'
+                                                    '任一格可一键降回；降回、熔断或暂停时待执行中的单转主管审批。金额档按订单金额折算美元；超过 $300 的审批项一律主管审批，不随风险信号「高价值」的开关与阈值变。升档与降回即时生效，不进保存栏，都记入审计日志。', 12), 6, 'flex-start')
     always = card(row(icon('lock', 14, T['ink3'], 2) + text('永远留在主管审批，不能升档', 13, T['ink'], 600), 6) +
                   grid(''.join(col(nowrap(k, 12, T['ink2'], 700) + muted(v, 12), 2) for k, v in TIER_ALWAYS), 3, 16), pad='10px 16px', gap=8)
     return col(head + t + rule_ + always, 10)
@@ -332,9 +338,17 @@ def k30_fuse():
     return col(note + t, 10)
 
 
+def k30_pause():
+    """⑤ 暂停（v2.50）：09-12 周敏发布「修改订单」处理说明 v5 后，已升档的格暂按主管审批，回归连过 5 次后自动恢复一步确认。"""
+    r = ACTION_TIERS[0]
+    cells = [('一步确认', ('pause', '暂按主管审批 · 回归 %s' % TIER_PAUSE['reg'])), None, None]
+    return tier_table([tier_row(r, cells)], {0: 'warning'}, TIER_TPL_S)
+
+
 def k30():
     main = frame(BS.rule_tabs('动作分级') + k30_main(), w=W * 2 + 32, gap=14)
     left = col(cap('② 格内提示「可升为一步确认」，点「一步确认」后二次确认') + '<div style="display: flex; justify-content: center;">%s</div>' % k30_confirm_up(), 10)
-    right = col(cap('③ 升档后：格内写升档人、时刻与近 24 小时的单量，「降回」一键生效，5 秒内可撤销') + k30_on() +
-                cap('④ 熔断：自动降回主管审批，行首红条，通知客服主管') + k30_fuse(), 10)
+    right = col(cap('③ 升档后：格内写升档人、时刻、近 24 小时单量、撤销数与抽检需更正（没有抽检时写「—」），「降回」一键生效，5 秒内可撤销') + k30_on() +
+                cap('④ 熔断：自动降回主管审批，行首红条，通知客服主管') + k30_fuse() +
+                cap('⑤ 暂停：%s %s 发布「修改订单」处理说明 %s 后，已升档的格暂按主管审批（悬停看恢复条件）' % (TIER_PAUSE['at'], TIER_PAUSE['by'], TIER_PAUSE['ver'])) + k30_pause(), 10)
     return col(main + grid(frame(left, W) + frame(right, W), 2, 32, extra='align-items: start;'), 32)

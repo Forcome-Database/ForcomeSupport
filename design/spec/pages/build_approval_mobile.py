@@ -2,7 +2,7 @@
 """ApprovalMobile.dc.html —— 主管手机审批 AM1–AM8（票 17 提案二，PRD v2.48，D-39；接入方式见 ADR 0003 修订 2026-12-04）。
 只做「待我审批」列表（按截止时间排序）与单张审批单，从钉钉工作通知的「在钉钉中打开」进入；不做「我发起的」「人工操作清单」「已处理」、
 执行日志与主应用其他页面，要看工单全文或修改审批项时写「请在电脑上打开」并附链接。可点控件不小于 44px；底部吸底「驳回」「批准」，
-主操作只有一个主按钮；批准会执行不可逆动作的照 D-20 ① 保留二次确认（AM3）。手机框与顶栏同工厂工作台 F9（build_states_factory.m_bar）。
+主操作只有一个主按钮；批准都弹底部确认层（同电脑端 A2），含不可逆动作的写明哪一步执行后不可撤回（AM3，D-20 ①）。手机框与顶栏同工厂工作台 F9（build_states_factory.m_bar）。
 示例沿用 P15 的 AP-20260911-001（Mateo Rivas，报备额外赔偿 + SP-API 退款），时刻与 StatesApproval 的 A2、A10 对得上（data.MOBILE_AP）。"""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -109,6 +109,7 @@ def detail_box(view='中文译文'):
             sec('发起人', '%s · %s' % (A['by'], A['at'])) +
             sec('关联', '工单 %s · 售后单 %s' % (A['ticket'], A['aftersales'])) +
             sec('理由', '签收后不到一周故障；09-03 答应补发的电池一周多未到；客户要求退款并威胁差评。') +
+            sec('责任 · 比例', row(cat('产品质量问题'), 0) + muted('建议三组均 FSH 0 / 工厂 100，报备通过后另行协商', 12)) +
             sec('报备', '额外赔偿 <b>MX$889.00</b>（≈ $49.39）' + muted('免退货全额退款 · 与下方退款为同一笔', 12)) +
             sec('动作', row('亚马逊退款 MX$889.00' + cat('SP-API'), 6) + muted('批准后自动执行；失败自动重试 3 次，仍失败可转人工操作清单', 12)) +
             sec('绑定回复', col(between(nowrap('西班牙语 · 退款成功后自动发出', 12, T['ink3']), seg(['中文译文', '原文'], view, 'sm')) +
@@ -127,15 +128,36 @@ def page(head, banner='', sticky_html='', view='中文译文', full=False):
 
 
 # ---------------------------------------------------------------- AM1 待我审批列表
-def list_card(a, first=False):
+def list_card(a, first=False, left=None):
+    """left：另一时刻的剩余时间（补充小样用）。"""
     no = a['no']
     amt = P.AP_AMOUNT.get(no)
-    lt = '剩 ' + a['left']
+    lt = '剩 ' + (left or a['left'])
     am = nowrap(amt.split('（')[0], 15, T['ink'], 700) if amt else nowrap('不涉及金额', 12, T['ink4'])
     return box(between(nowrap(no, 14, T['ink'], 700), row(sla(lt, P.left_level_of(lt)) + nowrap(a['deadline'], 12, T['ink3']), 6)) +
                row(''.join(cat(c) for c in CHIPS[no]), 6, wrap=True) +
                between(col(nowrap(a['customer'], 14, T['ink'], 600) + channel_of(a), 4), am, 'flex-end') +
                nowrap('发起人 %s %s' % (a['by'], a['at']), 12, T['ink3']), 6)
+
+
+MANUAL_DIFF_AT = '11:25'  # AM1 补充小样：周敏再打开列表；AP-20260911-001 陈晨 11:20 回填（同 A7），002 已于 11:13 前批准
+
+
+def left_at(deadline, now):
+    m = (int(deadline[:2]) * 60 + int(deadline[3:])) - (int(now[:2]) * 60 + int(now[3:]))
+    return '%dh %02dm' % (m // 60, m % 60)
+
+
+def am1_diff():
+    """定-03：回填差异待确认不上手机。列表标题的数量不含它们（电脑端角标照旧含），列表下另写一行请在电脑上处理。"""
+    rest = [a for a in APPROVALS if a['no'] in ('AP-20260911-003', 'AP-20260911-004')]
+    cards = ''.join(list_card(a, left=left_at(a['deadline'], MANUAL_DIFF_AT)) for a in rest)
+    diff = box(row(icon('panel', 16, T['ink3']) + nowrap('另有 1 张回填差异待确认，请在电脑上处理', 13, T['ink2'], 600), 6), 6, '10px 14px')
+    foot = row(icon('info', 14, T['ink4']) + muted('手机上只处理待我审批。我发起的、人工操作清单与已处理请在电脑上打开。', 12), 6, 'flex-start')
+    ph = mphone(SF.m_bar(col(row(text('待我审批', 16, T['ink'], 700) + chip(str(len(rest)), 'accent', 11), 6) + nowrap('周敏 · 客服主管 · 按截止时间', 12, T['ink3']), 2)) +
+                '<div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 10px;">%s%s%s</div>' % (cards, diff, foot), 490)
+    cap_ = '<div style="font-size: 12px; font-weight: 600; color: %s;">补充小样：%s 再打开列表，有 1 张回填差异待确认（AP-20260911-001，陈晨 11:20 回填，同 A7）</div>' % (T['ink2'], MANUAL_DIFF_AT)
+    return cap_ + ph
 
 
 def am1():
@@ -144,18 +166,44 @@ def am1():
     ph = mphone(SF.m_bar(col(row(text('待我审批', 16, T['ink'], 700) + chip(str(len(APPROVALS)), 'accent', 11), 6) + nowrap('周敏 · 客服主管 · 按截止时间', 12, T['ink3']), 2)) +
                 '<div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 10px;">%s%s</div>' % (cards, foot))
     return variant('AM1 待我审批列表', '按截止时间升序，每张卡写单号、剩余时间与截止时刻、类型标签、客户与渠道店铺、本单金额（原币）、发起人；整张卡可点（高度远大于 44px），进单张审批单。'
-                   '只有这一个列表，没有页签与底部导航；剩余时间着色同 P15（> 1 小时灰、≤ 1 小时黄、已超时红）。',
-                   ph, VW, trigger='周敏在钉钉工作通知「新审批单」上点「在钉钉中打开」后返回列表（%s）；钉钉内免登，无需另外登录。' % M['open_at'])
+                   '只有这一个列表，没有页签与底部导航；剩余时间着色同 P15（> 1 小时灰、≤ 1 小时黄、已超时红）。'
+                   '有回填差异待确认时，列表下另写「另有 N 张回填差异待确认，请在电脑上处理」：手机上不处理它们，列表标题的数量不含它们，电脑端角标照旧含（v2.50，D-41 ②）。',
+                   col(ph + am1_diff(), 10), VW, trigger='周敏在钉钉工作通知「新审批单」上点「在钉钉中打开」后返回列表（%s）；钉钉内免登，无需另外登录。' % M['open_at'])
 
 
 # ---------------------------------------------------------------- AM2 单张审批单
+def m_addr(diff):
+    """手机上的原新地址逐项对比：一项一行，改动项原值删除线、新值高亮（写法同 P15 AP-004 的地址对比，竖排适配 375 宽）。"""
+    out = ''
+    for k, old, new in diff:
+        if old != new:
+            v = ('<span style="color: %s; text-decoration: line-through;">%s</span>' % (T['ink4'], old) + icon('arrow_r', 12, T['ink4'], 2) +
+                 '<span style="background: %s; color: %s; font-weight: 600; border-radius: 4px; padding: 0px 4px;">%s</span>' % (T['accent_bg'], T['accent_ink'], new))
+        else:
+            v = '<span style="color: %s;">%s</span>' % (T['ink3'], new)
+        out += row(nowrap(k, 12, T['ink4']).replace('white-space: nowrap;', 'white-space: nowrap; width: 32px; flex-shrink: 0;', 1) +
+                   '<div style="display: flex; align-items: center; gap: 4px; font-size: 13px; flex-wrap: wrap;">%s</div>' % v, 8)
+    return col(out, 4)
+
+
+def am2_addr():
+    """AM2 补充小样（定-02）：改地址单 AP-20260911-004 的动作行写原新地址逐项对比与积加发货状态。"""
+    a = [x for x in APPROVALS if x['no'] == 'AP-20260911-004'][0]
+    act = (row('Shopify 订单 #1057 改收货地址' + cat('Shopify Admin API'), 6, wrap=True) + m_addr(PRIYA_ADDRESS_DIFF) +
+           row(chip('积加发货状态：未发货', 'success', 11, 'check_c'), 0) + muted('批准后自动执行；成功后发出英语绑定回复', 12))
+    body = box(sec('客户 · 渠道 · 店铺', row(nowrap(a['customer'], 14, T['ink'], 600) + channel_of(a), 8, wrap=True)) + sec('动作', col(act, 6), last=True), 0, '2px 14px')
+    ph = mphone('<div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 10px;">%s</div>' % body, None)
+    cap_ = '<div style="font-size: 12px; font-weight: 600; color: %s;">补充小样：改地址单 AP-20260911-004（Shopify #1057）的动作行</div>' % T['ink2']
+    return cap_ + ph
+
+
 def am2():
     ph = page(head_box(extra=row(chip('你正在处理 · 其他审批人只读', 'muted', 11, 'lock'), 6)), sticky_html=sticky(acts()), full=True)
     return variant('AM2 单张审批单',
-                   '自上而下：单号与类型标签；剩余时间与截止时刻；本单金额（原币 + 折算美元）；客户 · 渠道 · 店铺；发起人与时刻；关联工单与售后单号；理由；报备行；动作行（每项写执行方式）；'
+                   '自上而下：单号与类型标签；剩余时间与截止时刻；本单金额（原币 + 折算美元）；客户 · 渠道 · 店铺；发起人与时刻；关联工单与售后单号；理由；责任 · 比例（例「产品质量问题 · 建议三组均 FSH 0 / 工厂 100，报备通过后另行协商」，v2.50）；报备行；动作行（每项写执行方式；改地址写原新地址逐项对比与积加发货状态，AM2 补充小样，v2.50）；'
                    '绑定回复（默认中文译文，可切原文）；「批准后会发生什么」。底部吸底「驳回」「批准」，可点区域不小于 44px，主按钮只有「批准」。'
                    '打开即加处理锁（R-AP-03），同电脑端。要看工单全文或修改审批项时写「%s」并给「复制电脑端链接」。本页为整页长图。' % PC_LINK,
-                   ph, VW, trigger='周敏在钉钉工作通知「新审批单 · AP-20260911-001」上点「在钉钉中打开」（%s）。' % M['open_at'])
+                   col(ph + am2_addr(), 10), VW, trigger='周敏在钉钉工作通知「新审批单 · AP-20260911-001」上点「在钉钉中打开」（%s）。' % M['open_at'])
 
 
 # ---------------------------------------------------------------- AM3 批准确认 · AM4 驳回原因（底部弹层）
@@ -175,8 +223,8 @@ def am3():
              col(mbtn('批准并退款', 'primary', 'check', '0 0 auto') + mbtn('取消', 'secondary', None, '0 0 auto'), 8))
     ph = page(head_box(), sticky_html=sticky(acts()))
     ph = ph[:-len('</div>')] + sheet(inner) + '</div>'
-    return variant('AM3 批准确认', '批准会执行不可逆动作（退款、取消等）的，手机上照 D-20 ① 保留二次确认：底部弹层按执行顺序列出批准后会发生的事，主按钮写清结果「批准并退款」；'
-                   '只含可撤回动作的单同电脑端（A2）。确认后进批准结果（AM8）。', ph, VW, trigger='在 AM2 点「批准」（%s）。' % M['approve_at'])
+    return variant('AM3 批准确认', '批准都弹底部确认层（同电脑端 A2），按执行顺序列出批准后会发生的事；含不可逆动作（退款、取消等）的写明哪一步执行后不可撤回，主按钮写清结果「批准并退款」（D-20 ①）。'
+                   '确认后进批准结果（AM8）。', ph, VW, trigger='在 AM2 点「批准」（%s）。' % M['approve_at'])
 
 
 def am4():

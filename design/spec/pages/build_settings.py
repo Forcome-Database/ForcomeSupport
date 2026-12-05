@@ -425,7 +425,7 @@ def unsupported(t, why):
         why, T['ink4'], T['track'], t)
 
 
-EXEC_BY_LEVEL = {'只读': '直接查询，不需审批', '低风险': '直接执行，记入工单日志', '高风险': '提交审批，批准后执行', '按发送方式': '自动发送或待审草稿（见处理规则）'}
+EXEC_BY_LEVEL = {'只读': '直接查询，不需审批', '低风险': '直接执行，记入工单日志', '高风险': '主管审批或一步确认（按 P19「动作分级」），通过后执行', '按发送方式': '自动发送或待审草稿（见处理规则）'}
 
 
 def p22_explain():
@@ -433,7 +433,7 @@ def p22_explain():
     lv = row(nowrap('只读', 12, T['ink3']) + chip('低风险', 'muted', 11) + chip('高风险', 'warning', 11) + nowrap('按发送方式', 12, T['ink3']), 8)
     cells = (item('link', '%d 个统一动作 × 两类店铺' % len(ACTION_MAP), muted('亚马逊店铺 / Shopify 店铺。AI 与坐席只调用统一动作，按工单所属店铺的平台落到对应接口。', 12)) +
              item('box', '易仓经积加对接', muted('库存与售后出库单都经积加读写，本系统不直连易仓接口。', 12)) +
-             item('shield', '分级标签', col(lv + muted('高风险动作默认提交主管审批，批准后执行；可按 P19「动作分级」降为一步确认。', 12), 4)) +
+             item('shield', '风险等级', col(lv + muted('高风险动作默认提交主管审批，批准后执行；可按 P19「动作分级」降为一步确认。', 12), 4)) +
              item('x_c', '平台不支持', col(row(unsupported('平台不支持', ACTION_UNSUPPORTED['改地址']) + nowrap('灰色删除线，悬停看原因', 12, T['ink3']), 8) +
                                        muted('亚马逊订单不允许卖家改地址：草稿引导买家取消后重新下单（R-IN 修改订单）。', 12), 4)))
     return card(grid(cells, 4, 20), pad='14px 16px')
@@ -444,7 +444,7 @@ def p22_table():
     for n, lv, a, b in ACTION_MAP:
         amz = chip(a[0], a[1], 11) if a else unsupported('平台不支持', ACTION_UNSUPPORTED[n])
         rows.append([nowrap(n, 13, T['ink'], 600), risk_tag(lv), amz, chip(b[0], b[1], 11), nowrap(ACTION_EXEC_NOTE.get(n, EXEC_BY_LEVEL[lv]), 13, T['ink2'])])
-    t = table([('统一动作', 'left'), ('分级', 'left'), ('亚马逊店铺', 'left'), ('Shopify 店铺', 'left'), ('执行方式', 'left')], rows,
+    t = table([('统一动作', 'left'), ('风险等级', 'left'), ('亚马逊店铺', 'left'), ('Shopify 店铺', 'left'), ('执行方式', 'left')], rows,
               '200px 140px minmax(0, 1fr) minmax(0, 1fr) 280px', py=10)
     head = between(row(label('接口映射') + nowrap('%d 个统一动作 · 2 类店铺' % len(ACTION_MAP), 12, T['ink3']), 8), nowrap('易仓经积加对接', 12, T['ink4']))
     return col(head + t, 10)
@@ -452,7 +452,7 @@ def p22_table():
 
 def p22():
     # 页头说明与 PRD 统一（票 13 D24）；说明卡四项见 p22_explain
-    return spage('liuyang', '动作映射', '动作映射', '%d 个统一动作按店铺平台映射到适配器；高风险动作默认主管审批，可按 P19「动作分级」降为一步确认（R-AP-01）。分级只能全局配置；改映射后在底部统一保存，并记入审计日志。' % len(ACTION_MAP),
+    return spage('liuyang', '动作映射', '动作映射', '%d 个统一动作按店铺平台映射到适配器；高风险动作默认主管审批，可按 P19「动作分级」降为一步确认（R-AP-01）。风险等级只能全局配置；改映射后在底部统一保存，并记入审计日志。' % len(ACTION_MAP),
                  btn('查看审计日志', 'secondary', 'md', 'history'),
                  p22_explain() + p22_table(), save_bar(0, '修改接口映射后在这里统一保存，并记入审计日志'))
 
@@ -462,7 +462,7 @@ def p22():
 INTENTS = SEND_RULES
 EDITED = SEND_RULE_EDITS
 RULE_TABS = [('发送方式与阈值', None), ('风险信号', len(RISK_SIGNALS)), ('渠道内容能力', None), ('处理说明', None), ('动作分级', None)]  # 动作分级 v2.48（17-10）
-P19_DESC = '所有修改在底部统一保存；修改阈值、打开或升档自动发送、升档动作分级、关闭护栏与风险信号都需二次确认，并记入审计日志。'
+P19_DESC = '前三个页签的修改在底部统一保存，处理说明另行发布，动作分级即时生效；修改阈值、打开或升档自动发送、升档动作分级、关闭护栏与风险信号都需二次确认，并记入审计日志。'
 
 
 def dirty_dot():
@@ -494,6 +494,11 @@ def cond(c):
 
 SEND_MODES = ('关', '试运行 50%', '全量')
 MODE_WHY = {'wait': '暂不满足放开条件，不能打开；满足后可选「试运行 50%」', 'hard': '硬规则，不可放开'}
+
+
+def wait_why(c):
+    """暂不满足时的悬停：逐项写出全部未满足的条件（当前 / 要求），R-SD-02、K9（v2.50）。"""
+    return '暂不满足放开条件：%s。满足后可选「试运行 50%%」。' % '、'.join('%s %s / %s' % (k, cur, need) for k, cur, need, _ in c[1])
 
 
 def mode_seg(active='关', disabled=None, hard=False):
@@ -528,7 +533,7 @@ def intent_row(it, k9=False, with_mode=True, edited=False):
     if c[0] == 'hard':
         tg = mode_seg('关', MODE_WHY['hard'], hard=True)
     elif c[0] == 'wait':
-        tg = mode_seg('关', MODE_WHY['wait'])
+        tg = mode_seg('关', wait_why(c))
     else:
         tg = mode_seg(m)
     if edited and n in EDITED:
@@ -703,7 +708,8 @@ def guide_suggest():
         items += col(row(nowrap('改「%s」' % sec, 12, T['ink'], 700) + chip(why, 'neutral', 10), 6) + text(txt, 12, T['ink2']) +
                      between(ellipsis('依据 ' + '、'.join(tks), 11, T['accent']), row(btn('忽略', 'ghost', 'sm') + btn('采纳', 'secondary', 'sm', 'check'), 4, extra='flex-shrink: 0;')), 4,
                      'padding: 8px 0px;%s' % (' border-top: 1px solid %s;' % T['line2'] if i else ''))
-    head = row(ai_badge('本周修改建议') + nowrap('%s 生成 · 依据 %s' % (S_['at'], S_['basis']), 11, T['ink4']), 6, wrap=True)
+    head = col(row(ai_badge('本周修改建议') + nowrap('采纳写进草稿 v5，发布后生效', 12, T['ink2'], 600), 6) +
+               nowrap('%s 生成 · 依据 %s' % (S_['at'], S_['basis']), 11, T['ink4']), 2)  # 卡头（v2.50）
     return card(head + col(items, 0), pad='12px 14px', gap=6, tone='accent')
 
 
@@ -748,7 +754,7 @@ def p23_filing():
                     for i, (k, v, ed) in enumerate(FILING_RULES))
     box = '<div style="display: grid; grid-template-columns: 1.1fr 0.8fr 0.7fr 0.8fr 0.6fr 1.5fr; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s;">%s</div>' % (T['line'], SHADOW_XS, cells)
     # 报备始终由客服主管审批，不随 P19「动作分级」降档（17-10，v2.48）
-    head = between(row(label('报备规则') + nowrap('快递费用、额外赔偿先报备、审批通过后才能支付；报备始终由客服主管审批，不随「动作分级」降档', 12, T['ink3']), 8),
+    head = between(row(label('报备规则') + nowrap('快递费用、额外赔偿先报备、审批通过后才能支付；报备始终走主管审批，不随「动作分级」降档', 12, T['ink3']), 8),
                    row(icon('edit', 13, T['ink4']) + nowrap('可改：时限、提醒与超额阈值', 12, T['ink4']), 4))
     return col(head + box, 10)
 
