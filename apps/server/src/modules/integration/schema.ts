@@ -1,12 +1,24 @@
-import { callOutcomes, connectionPlatforms } from '@forcome/contracts';
+import {
+  callOutcomes,
+  connectionPlatforms,
+  fallbackHardRuleResults,
+  modelBreakerStates,
+  modelCallOutcomes,
+  modelCallTiers,
+  modelThinkings,
+  modelUses,
+} from '@forcome/contracts';
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   customType,
   index,
   integer,
   jsonb,
+  numeric,
   pgSchema,
+  primaryKey,
   text,
   unique,
   uuid,
@@ -212,3 +224,207 @@ export const connectionHealth = integrationSchema.table(
     check('connection_health_platform_check', sql`${t.platform} IN ('jijia', 'track17')`),
   ],
 );
+
+// ---------------------------------------------------------------- 模型网关（合并期第 6 片，规格 3.2、4.6，待办 07）
+
+/** 一个模型的单价（美元 / 百万 token）：输入（没命中缓存）、缓存命中的输入、输出（含推理） */
+export interface ModelPrice {
+  readonly input: number;
+  readonly cachedInput: number;
+  readonly output: number;
+}
+
+/**
+ * 用途配置（规格 3.2，P25）：每个用途一行——主模型、备用模型（留空为 null）、思考开关、输出上限、后台一档的单次时限、提示词版本、
+ * 模式版本（embed、rerank 没有的为 null）；单价按模型名记（换模型不丢价，算成本用）；triage、draft、check 另有备用的硬规则层结果
+ * （由 ai 跑完写回，第 48 张；记跑的是哪个备用，改了备用就不算数）。改动经 P25 保存栏，带行版本做乐观并发
+ */
+export const modelUse = integrationSchema.table(
+  'model_use',
+  {
+    id: primaryId(),
+    use: text('use', { enum: modelUses }).notNull(),
+    primaryModel: text('primary_model').notNull(),
+    fallbackModel: text('fallback_model'),
+    thinking: text('thinking', { enum: modelThinkings }),
+    maxOutputTokens: integer('max_output_tokens'),
+    timeoutSeconds: integer('timeout_seconds').notNull(),
+    promptVersion: text('prompt_version'),
+    schemaVersion: text('schema_version'),
+    /** 提示词版本最近一次切换的时刻与成员（K28「v9 · 09-08 刘洋」）；种子写入时为空 */
+    promptVersionSetAt: timestamptz('prompt_version_set_at'),
+    promptVersionSetBy: uuid('prompt_version_set_by'),
+    /** 切换人的姓名快照（integration 不读成员表） */
+    promptVersionSetByName: text('prompt_version_set_by_name'),
+    /** 单价：{ 模型名: { input, cachedInput, output } }（美元 / 百万 token）；没有单价的模型不算成本 */
+    prices: jsonb('prices').$type<Record<string, ModelPrice>>().notNull(),
+    enabled: boolean('enabled').notNull().default(true),
+    fallbackHardRule: text('fallback_hard_rule', { enum: fallbackHardRuleResults }),
+    fallbackHardRuleAt: timestamptz('fallback_hard_rule_at'),
+    fallbackHardRuleModel: text('fallback_hard_rule_model'),
+    version: integer('version').notNull().default(1),
+    updatedAt: timestamptz('updated_at').notNull(),
+    updatedBy: uuid('updated_by'),
+  },
+  (t) => [
+    unique('model_use_use_key').on(t.use),
+    check('model_use_timeout_check', sql`${t.timeoutSeconds} > 0`),
+    check(
+      'model_use_hard_rule_check',
+      sql`${t.fallbackHardRule} IS NULL OR ${t.fallbackHardRule} IN ('passed', 'failed')`,
+    ),
+  ],
+);
+
+/**
+ * 熔断（规格 4.6）：「用途 × 模型」一行，api 与 worker 共用。closed →（最近 5 分钟熔断样本失败 ≥ 5 且失败率 ≥ 50%）→ open（记打开时刻、
+ * 打开原因与试探时刻 = 打开 + 30 分钟）→ 到点后第一个调用条件更新抢到 half_open 去试探（probe_started_at）→ 成功 closed、失败重新 open。
+ * 试探调用超过时限没回写的，过了时限 + 1 分钟可以再抢。行在第一次需要时插入
+ */
+export const modelBreaker = integrationSchema.table(
+  'model_breaker',
+  {
+    id: primaryId(),
+    use: text('use', { enum: modelUses }).notNull(),
+    model: text('model').notNull(),
+    state: text('state', { enum: modelBreakerStates }).notNull(),
+    openedAt: timestamptz('opened_at'),
+    probeAt: timestamptz('probe_at'),
+    probeStartedAt: timestamptz('probe_started_at'),
+    /** 打开时最近 5 分钟的样本：失败次数、总数、各种失败的次数（P25 横幅「5 分钟内超时 6 次」） */
+    openReason: jsonb('open_reason').$type<{
+      failures: number;
+      total: number;
+      byOutcome: Record<string, number>;
+    }>(),
+    updatedAt: timestamptz('updated_at').notNull(),
+  },
+  (t) => [
+    unique('model_breaker_use_model_key').on(t.use, t.model),
+    check('model_breaker_state_check', sql`${t.state} IN ('closed', 'open', 'half_open')`),
+  ],
+);
+
+/** 熔断状态的变化（P26「近 24h 切换」按打开的次数算；排错用） */
+export const modelBreakerChange = integrationSchema.table(
+  'model_breaker_change',
+  {
+    id: primaryId(),
+    use: text('use', { enum: modelUses }).notNull(),
+    model: text('model').notNull(),
+    fromState: text('from_state', { enum: modelBreakerStates }).notNull(),
+    toState: text('to_state', { enum: modelBreakerStates }).notNull(),
+    at: timestamptz('at').notNull(),
+  },
+  (t) => [index('model_breaker_change_at_idx').on(t.at)],
+);
+
+/**
+ * 模型调用的元数据（规格 3.2，ADR 0012 修订 2026-12-04 第二批；长期保留）：每次 HTTP 调用一行。熔断样本只取「这次尝试在这个模型上的
+ * 最终结果」（breaker_sample；校验不合格带错误重试的第一次、关思考重试前那次不算），请求错误与调用方停止不算
+ */
+export const modelCall = integrationSchema.table(
+  'model_call',
+  {
+    id: primaryId(),
+    use: text('use', { enum: modelUses }).notNull(),
+    tier: text('tier', { enum: modelCallTiers }).notNull(),
+    /** 请求的模型（配置名）与响应返回的实际型号（没有响应为空） */
+    requestedModel: text('requested_model').notNull(),
+    actualModel: text('actual_model'),
+    /** 是否打的备用模型 */
+    fallback: boolean('fallback').notNull(),
+    /** 本封第几次尝试（E-03 时间线，调用方传）；界面一档与批量为空 */
+    attempt: integer('attempt'),
+    /** 一次尝试里的重试：校验不合格带错误重试、输出被截断关思考重试；第一次调用为空 */
+    retryKind: text('retry_kind', { enum: ['validation', 'length'] }),
+    promptVersion: text('prompt_version'),
+    schemaVersion: text('schema_version'),
+    /** 这次请求的思考开关（界面一档固定关） */
+    thinking: text('thinking', { enum: modelThinkings }),
+    startedAt: timestamptz('started_at').notNull(),
+    /** 首字耗时（流式调用）与总耗时 */
+    firstTokenMs: integer('first_token_ms'),
+    durationMs: integer('duration_ms').notNull(),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    reasoningTokens: integer('reasoning_tokens'),
+    cachedInputTokens: integer('cached_input_tokens'),
+    /** 成本（美元）；没有单价为空 */
+    costUsd: numeric('cost_usd', { precision: 14, scale: 8 }),
+    /** 停止原因（finish_reason，如 stop、tool-calls、length） */
+    finishReason: text('finish_reason'),
+    outcome: text('outcome', { enum: modelCallOutcomes }).notNull(),
+    httpStatus: integer('http_status'),
+    /** 失败的说明（不含令牌） */
+    error: text('error'),
+    /** 结构化校验：通过 / 不合格；不是结构化输出为空 */
+    validation: text('validation', { enum: ['passed', 'failed'] }),
+    breakerSample: boolean('breaker_sample').notNull(),
+    /** 上下文清单：知识条目与版本、订单快照哈希（ai 给） */
+    manifest: jsonb('manifest').$type<Record<string, unknown>>(),
+    /** 事后补的标记：代码改判、补查、改写（ai 经 markModelCalls 写） */
+    flags: text('flags')
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
+    /** 试运行分在哪一侧 */
+    trialSide: text('trial_side'),
+    ticketId: uuid('ticket_id'),
+    messageId: uuid('message_id'),
+    draftId: uuid('draft_id'),
+    aftersalesId: uuid('aftersales_id'),
+    pipelineRunId: uuid('pipeline_run_id'),
+  },
+  (t) => [
+    // K26 按时间倒序翻页
+    index('model_call_started_idx').on(t.startedAt),
+    // P25 近 24 小时按用途统计、熔断按「用途 × 模型」取最近 5 分钟的样本
+    index('model_call_use_model_started_idx').on(t.use, t.requestedModel, t.startedAt),
+    index('model_call_message_idx').on(t.messageId),
+  ],
+);
+
+/** 模型调用的正文（提示词与响应全文；30 天，每天 integration.purge_call_records 清理，规格 1.6） */
+export const modelCallBody = integrationSchema.table(
+  'model_call_body',
+  {
+    callId: uuid('call_id')
+      .primaryKey()
+      .references(() => modelCall.id, { onDelete: 'cascade' }),
+    /** 冗余调用开始时刻：按它清理 */
+    startedAt: timestamptz('started_at').notNull(),
+    request: jsonb('request').notNull(),
+    response: jsonb('response'),
+  },
+  (t) => [index('model_call_body_started_idx').on(t.startedAt)],
+);
+
+/** 「用途 × 请求模型」最近一次看到的实际型号与首次看到的时刻（规格 3.2、4.6；变了发 integration.model_drift_detected） */
+export const modelObserved = integrationSchema.table(
+  'model_observed',
+  {
+    use: text('use', { enum: modelUses }).notNull(),
+    requestedModel: text('requested_model').notNull(),
+    actualModel: text('actual_model').notNull(),
+    firstSeenAt: timestamptz('first_seen_at').notNull(),
+    lastSeenAt: timestamptz('last_seen_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.use, t.requestedModel] })],
+);
+
+/**
+ * AI 起草的可用（规格 4.6、PRD E-03）：一行。triage 或 draft 任一用途主备都不可用时记起始时刻；满 10 分钟发
+ * integration.model_availability_changed{ available: false } 并记发出时刻，恢复时发 { available: true }，同一次故障只发一次
+ */
+export const modelAvailability = integrationSchema.table('model_availability', {
+  id: text('id').primaryKey(),
+  unavailableSince: timestamptz('unavailable_since'),
+  announcedAt: timestamptz('announced_at'),
+  /** 不可用的用途（triage、draft） */
+  uses: text('uses')
+    .array()
+    .notNull()
+    .default(sql`ARRAY[]::text[]`),
+  updatedAt: timestamptz('updated_at').notNull(),
+});

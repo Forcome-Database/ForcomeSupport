@@ -17,6 +17,7 @@ import {
   type ShopifyCredentials,
   type AmazonSqsConfig,
   type SpApiCredentials,
+  type NewApiCredentials,
 } from '../core';
 import { noCallRecords, type CallRecorder } from './call-records';
 import type { CredentialVault } from './credential-vault';
@@ -27,6 +28,12 @@ import type {
   RealClientContext,
 } from './definition';
 import { MailRecipientGuard } from './mail-recipient-guard';
+import {
+  createModelRateLimiter,
+  unlimitedModelRate,
+  type ModelRateLimiter,
+  type ModelRateProcess,
+} from './model-rate-limit';
 import { clientDefinitions } from './registry';
 import { WriteGuard } from './write-guard';
 
@@ -84,6 +91,10 @@ export interface IntegrationClientsOptions {
   readonly clock?: Clock;
   /** 运维群的钉钉机器人（AppConfig.dingtalkRobot），交给群机器人的真实现；不传为 null */
   readonly dingtalkRobot?: DingtalkRobotConfig | null;
+  /** 模型网关 NewAPI（AppConfig.newApi），交给模型客户端的真实现；不传为 null */
+  readonly newApi?: NewApiCredentials | null;
+  /** 本进程的模型渠道限速（按进程份额，model-rate-limit.ts）；不传不限（测试） */
+  readonly modelRateLimiter?: ModelRateLimiter;
 }
 
 export class IntegrationClients {
@@ -103,6 +114,9 @@ export class IntegrationClients {
   readonly #credentialVault: CredentialVault | null;
   readonly #clock: Clock;
   readonly #dingtalkRobot: DingtalkRobotConfig | null;
+  readonly #newApi: NewApiCredentials | null;
+  /** 本进程的模型渠道限速（网关每次调用前取额度）；没配置为不限 */
+  readonly modelRateLimiter: ModelRateLimiter;
   /** 发信白名单守卫，经 RealClientContext 交给真实现 */
   readonly mailRecipientGuard: MailRecipientGuard;
   /** 写操作守卫，经 RealClientContext 交给真实现（出站 HTTP 工厂执行） */
@@ -133,6 +147,8 @@ export class IntegrationClients {
     this.#credentialVault = options.credentialVault ?? null;
     this.#clock = options.clock ?? systemClock;
     this.#dingtalkRobot = options.dingtalkRobot ?? null;
+    this.#newApi = options.newApi ?? null;
+    this.modelRateLimiter = options.modelRateLimiter ?? unlimitedModelRate;
     for (const [system, mode] of Object.entries(this.#modes)) {
       const definition = [...this.#definitions].find((d) => d.system === system);
       const variable = clientModeVariable(system);
@@ -181,6 +197,7 @@ export class IntegrationClients {
       credentialVault: this.#credentialVault,
       clock: this.#clock,
       dingtalkRobot: this.#dingtalkRobot,
+      newApi: this.#newApi,
     };
   }
 
@@ -269,13 +286,16 @@ export function createIntegrationClients(
     | 'spApi'
     | 'amazonSqs'
     | 'dingtalkRobot'
-  >,
+  > &
+    Partial<Pick<AppConfig, 'newApi' | 'modelRate'>>,
   options: {
     definitions?: readonly AnyClientDefinition[];
     fixture?: () => DemoFixture;
     callRecorder?: CallRecorder;
     credentialVault?: CredentialVault | null;
     clock?: Clock;
+    /** 本进程是 api 还是 worker：模型渠道限速按进程份额（不传不限，脚本与测试） */
+    process?: ModelRateProcess;
   } = {},
 ): IntegrationClients {
   const clients = new IntegrationClients({
@@ -289,6 +309,10 @@ export function createIntegrationClients(
     spApi: config.spApi,
     amazonSqs: config.amazonSqs,
     dingtalkRobot: config.dingtalkRobot,
+    newApi: config.newApi ?? null,
+    ...(options.process && config.modelRate
+      ? { modelRateLimiter: createModelRateLimiter(config.modelRate, options.process) }
+      : {}),
     definitions: options.definitions,
     callRecorder: options.callRecorder,
     credentialVault: options.credentialVault,

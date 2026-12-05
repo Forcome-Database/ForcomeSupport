@@ -75,8 +75,6 @@ const SUBSCRIPTIONS_NOT_YET_WIRED: readonly string[] = [
   // integration.action_settled 已定义（第 7 片），订阅由第 26 张（approval）、第 34 张（aftersales）接上
   'integration.action_settled → approval',
   'integration.action_settled → aftersales',
-  'integration.model_drift_detected → ai',
-  'integration.model_availability_changed → ai',
   'integration.connection_changed → approval',
   'order.tracking_updated → ticket',
   'channel.outbound_sent → ticket',
@@ -167,9 +165,12 @@ const SPEC_QUEUES: Readonly<Record<string, SpecQueue>> = {
     businessDate: { unit: 'month', offset: 1, lookback: 3 },
   },
   'integration.purge_call_records': { kind: 'periodic', cron: '30 3 * * *', expireInSeconds: 3600 },
+  'integration.model_availability_watch': { kind: 'scan', cron: '* * * * *' },
   'approval.execute': { kind: 'object' },
   'channel.send_outbound': { kind: 'object' },
   'ai.pipeline': { kind: 'object' },
+  'ai.translate': { kind: 'object' },
+  'ai.summarize': { kind: 'object' },
 };
 
 /** 规格点名、还没接上的队列：负责的待办接上时从这里划掉 */

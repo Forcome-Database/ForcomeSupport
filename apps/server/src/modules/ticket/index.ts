@@ -5,6 +5,14 @@ export {
   ticketNoReplyMarkedEvent,
   ticketStatusChangedEvent,
 } from './events';
+export {
+  conversationForAi,
+  messageForAi,
+  recordSummary,
+  recordTranslation,
+  recordTranslationFailed,
+  type AiMessage,
+} from './ai-records';
 export { applyFixtureMark } from './fixture-marks';
 export { createTicketJobHandlers, onInboundReceived, onOutboundSynced } from './jobs';
 export { IllegalTransitionError } from './lifecycle';

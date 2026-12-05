@@ -1,0 +1,54 @@
+import type { ChatModelUse } from '@forcome/contracts';
+import type { OutputSchema, Prompt } from './registry';
+import { summarizePromptV1, summarizeSchemaV1 } from './summarize';
+import { translatePromptV1, translateSchemaV1 } from './translate';
+
+/*
+ * 已登记的提示词与输出模式（规格 4.4，只增不改）：新版本加在这里，跑 `pnpm ai:register-prompts` 登记哈希。
+ * P25 / K28 的版本下拉由 promptCatalog 给（经 integration 的端口 ModelPromptCatalog）。
+ */
+
+export const PROMPTS: readonly Prompt<string>[] = [translatePromptV1, summarizePromptV1];
+export const OUTPUT_SCHEMAS: readonly OutputSchema<unknown>[] = [
+  translateSchemaV1,
+  summarizeSchemaV1,
+];
+
+const byVersion = (a: { version: string }, b: { version: string }) =>
+  Number(a.version.slice(1)) - Number(b.version.slice(1));
+
+/** P25 / K28 的版本下拉：某个用途已登记的提示词版本（带加入日期）与输出模式版本（带说明） */
+export const promptCatalog = {
+  versions(use: ChatModelUse) {
+    return {
+      prompts: PROMPTS.filter((p) => p.use === use)
+        .sort(byVersion)
+        .map((p) => ({ version: p.version, addedAt: p.addedAt })),
+      schemas: OUTPUT_SCHEMAS.filter((s) => s.use === use)
+        .sort(byVersion)
+        .map((s) => ({ version: s.version, label: s.label })),
+    };
+  },
+};
+
+/** 在用的版本（integration.model_use 里记的）对应的提示词；没登记的版本是配置错了，报错 */
+export function promptOf<P extends string>(
+  candidates: readonly Prompt<P>[],
+  use: ChatModelUse,
+  version: string | null,
+): Prompt<P> {
+  const prompt = candidates.find((p) => p.use === use && p.version === version);
+  if (!prompt) throw new Error(`没有登记 ${use} 的提示词版本 ${version ?? '（空）'}`);
+  return prompt;
+}
+
+/** 在用的输出模式版本对应的模式 */
+export function outputSchemaOf<T>(
+  candidates: readonly OutputSchema<T>[],
+  use: ChatModelUse,
+  version: string | null,
+): OutputSchema<T> {
+  const schema = candidates.find((s) => s.use === use && s.version === version);
+  if (!schema) throw new Error(`没有登记 ${use} 的输出模式版本 ${version ?? '（空）'}`);
+  return schema;
+}

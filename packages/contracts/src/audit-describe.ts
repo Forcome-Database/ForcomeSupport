@@ -43,6 +43,7 @@ import { connectionStatusLabels, mailProviderLabels, platformLabels } from './ch
 import { formatRate, formatRateDate } from './exchange-rate';
 import { FINANCE_HIDDEN, maskFinanceFields } from './finance';
 import { adapterModeLabels } from './integration';
+import { modelThinkingLabels } from './models';
 import { formatMoney } from './money';
 import { roleLabels, roles } from './roles';
 import { storeScopeWords } from './team';
@@ -222,6 +223,16 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
     field('message', '来信', 'whoAt'),
     field('status', '工单状态', 'text', ticketStatusLabels),
     field('noReply', '无需回复', 'whoAt'),
+  ],
+  // 模型配置（待办 07）：按 K28 抽屉自上而下
+  modelUse: [
+    field('primaryModel', '主模型'),
+    field('fallbackModel', '备用模型'),
+    field('thinking', '思考（后台）', 'text', modelThinkingLabels),
+    field('maxOutputTokens', '输出上限'),
+    field('timeoutSeconds', '时限（秒）'),
+    field('promptVersion', '提示词版本'),
+    field('schemaVersion', '模式版本'),
   ],
   accessDenied: [
     field('reason', '原因', 'text', { store_scope: '店铺不在授权范围内' }),

@@ -15,6 +15,7 @@ import { memberStatusSchema, storeScopeSchema } from './auth';
 import { connectionStatusSchema, mailProviderSchema, platformSchema, siteSchema } from './channel';
 import { financeField } from './finance';
 import { adapterModeSchema } from './integration';
+import { modelThinkingSchema } from './models';
 import { reportPeriodSchema } from './report';
 import { roleSchema } from './roles';
 import { ticketChannelSchema, ticketStatusSchema } from './ticket';
@@ -218,6 +219,20 @@ export const memberAuditSnapshotSchema = z.object({
   stores: storeScopeSchema.optional(),
 });
 
+/**
+ * 模型配置（P25「模型」的保存栏，合并期第 6 片，ADR 0012 修订 2026-12-04）：一个用途一条，前后值为 K28 抽屉里可改的字段——
+ * 主模型、备用模型（留空为 null）、思考开关、输出上限、时限（秒）、提示词版本、模式版本；embed、rerank 没有的字段为 null
+ */
+export const modelUseAuditSnapshotSchema = z.object({
+  primaryModel: z.string(),
+  fallbackModel: z.string().nullable(),
+  thinking: modelThinkingSchema.nullable(),
+  maxOutputTokens: z.number().int().nullable(),
+  timeoutSeconds: z.number().int(),
+  promptVersion: z.string().nullable(),
+  schemaVersion: z.string().nullable(),
+});
+
 /** 越权访问（E-24）：原因、越权的店铺、请求 */
 export const accessDeniedAuditSnapshotSchema = z.object({
   reason: z.literal('store_scope'),
@@ -285,6 +300,7 @@ export const auditSnapshotSchemas = {
   reportExport: reportExportAuditSnapshotSchema,
   login: loginAuditSnapshotSchema,
   member: memberAuditSnapshotSchema,
+  modelUse: modelUseAuditSnapshotSchema,
   accessDenied: accessDeniedAuditSnapshotSchema,
   channel: channelAuditSnapshotSchema,
   messageStore: messageStoreAuditSnapshotSchema,
@@ -385,6 +401,8 @@ export const auditActions = {
     objectType: 'ticket',
     snapshot: 'ticketNoReply',
   },
+  // P25 模型（合并期第 6 片，待办 07）：保存栏一次保存几个用途，每个用途一条，对象为「设置」，对象名「模型 · 草稿 draft」
+  'setting.update_model': { label: '修改模型配置', objectType: 'setting', snapshot: 'modelUse' },
   'ticket.undo_no_reply': {
     label: '撤销标记无需回复',
     objectType: 'ticket',

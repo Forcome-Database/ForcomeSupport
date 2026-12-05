@@ -67,6 +67,7 @@ export const notificationTypes = [
   'targeted_sampling_alert',
   'ai_unavailable',
   'ai_recovered',
+  'model_drift',
   // 知识库
   'knowledge_review_digest',
   'knowledge_gap_weekly',
@@ -457,6 +458,13 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
     ...inAppOnly,
     storeScoped: false,
   },
+  model_drift: {
+    event:
+      '模型实际型号变了（响应返回的实际型号与 P25 的配置名不一致，同一用途的同一模型每变一次发一次，规-10；triage、draft、check 的变化按改模型暂停并跑回归、备用重跑硬规则层，由那两类通知告知，不发这一条；v2.60）',
+    recipients: [admin],
+    ...inAppOnly,
+    storeScoped: false,
+  },
   knowledge_review_digest: {
     event: '知识库待审核汇总（每天 09:30，没有新增不发，19-13，v2.46）',
     recipients: [by('knowledge_reviewer')],
@@ -486,7 +494,8 @@ export function recipientRoles(type: NotificationType): Role[] {
 
 /**
  * 关联对象的类型（PRD 11.1 Notification「关联对象」；与审计的对象类型同一套叫法）：渠道（id 为渠道，如 gmail、dingtalk）、
- * 来信、工单（id 为工单号）、售后单（id 为售后单号）、成员、店铺、审批单（id 为审批单号，待办 05 随备用审批人的通知加入）
+ * 来信、工单（id 为工单号）、售后单（id 为售后单号）、成员、店铺、审批单（id 为审批单号，待办 05 随备用审批人的通知加入）、
+ * 设置页（id 为页面，models 为 P25、health 为 P26；待办 07 随模型的通知加入）
  */
 export const notificationObjectTypes = [
   'channel',
@@ -496,6 +505,7 @@ export const notificationObjectTypes = [
   'member',
   'store',
   'approval',
+  'setting',
 ] as const satisfies readonly AuditObjectType[];
 export const notificationObjectTypeSchema = z.enum(notificationObjectTypes);
 export type NotificationObjectType = z.infer<typeof notificationObjectTypeSchema>;

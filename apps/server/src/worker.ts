@@ -33,6 +33,8 @@ const clients = createIntegrationClients(config, {
   callRecorder: databaseCallRecorder(runtime, logger),
   credentialVault: databaseCredentialVault(runtime, config.credentialMasterKey),
   clock: runtime.clock,
+  // 模型渠道限速按进程分份额（第 6 片，ADR 0012 修订）：后台与批量在 worker
+  process: 'worker',
 });
 const deps: ServerDeps = { runtime, logger, config, clients };
 const handlers = createJobHandlers(deps);
