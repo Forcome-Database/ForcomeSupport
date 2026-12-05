@@ -18,13 +18,15 @@ import {
   type FakeGmail,
   type FakeMailInput,
 } from '../src/modules/integration';
-import { attributeReplyJob } from '../src/modules/ticket';
+import { transaction, type Actor } from '../src/modules/core';
+import { applyTransition, attributeReplyJob } from '../src/modules/ticket';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
 
 /*
  * 回复识别、SLA 与自动关闭（待办 16；规格「首次回复与 SLA」故事 50–54、「工单生命周期」故事 43–47，
- * PRD R-SL-01–R-SL-08、6.1 第一阶段迁移表，验收 AC-P1-02、03、04、AC-TK-07、13）：
+ * PRD R-SL-01–R-SL-08、6.1，验收 AC-TK-18（原 AC-P1-02）、AC-TK-19（原 AC-P1-03）、AC-P1-04 的 SLA 部分、AC-TK-07；
+ * 待办 02 起新来信进分诊中、流水线桩随即转人工，第一期「待回复」与它的 14 天关闭已去掉，7 天关闭从进入等客户、已解决的时刻起算）：
  * Fake Gmail 放来信、在店铺邮箱的「已发送」里放我方回信 → 跑完任务（入库、「来信已接收」归并、「我方发信已同步」回复识别）→
  * 推进时钟、排一次每分钟的时限扫描 → 以坐席身份调 P04 / 工单详情接口断言状态、首次回复时间与 SLA 结果。
  * 时限扫描影响库里全部工单：各用例用不同的客户，只断言自己的工单。
@@ -98,6 +100,15 @@ const inbound = (detail: TicketDetail) => detail.messages.filter((m) => m.direct
 const outbound = (detail: TicketDetail) =>
   detail.messages.filter((m) => m.direction === 'outbound');
 const iso = (at: string) => new Date(at).toISOString();
+const liTing = getDemoFixture().members.find((m) => m.name === '李婷')!;
+/** 坐席李婷（示例数据）：手动关闭还没有接口（第 55 张），直接经迁移表的写入口做 */
+const LI_TING: Actor = {
+  kind: 'member',
+  memberId: liTing.id,
+  name: liTing.name,
+  roles: ['agent'],
+  ip: null,
+};
 
 /** 一封来信的首次回复与 SLA 结果，按断言的写法 */
 function slaOf(message: TicketMessage) {
@@ -145,12 +156,12 @@ describe('回复识别与 SLA（R-SL-08）', () => {
     await t.close();
   });
 
-  it('AC-P1-02：待回复的工单，「已发送」同步到一封 In-Reply-To 指向该来信的回信 → 等客户；首次回复时间 = 回信 internalDate', async () => {
+  it('AC-TK-18（原 AC-P1-02）：转人工的工单，「已发送」同步到一封 In-Reply-To 指向该来信的回信 → 等客户；首次回复时间 = 回信 internalDate', async () => {
     t.clock.set('2026-09-10T10:13:00+08:00');
     gmail.deliver(amazonLetter('Nora Hale', '<p102@buyer.example>', '2026-09-10T10:12:00+08:00'));
     await t.runJobs();
     const before = await onlyTicketOf(agent, 'Nora Hale');
-    expect(before.ticket.status).toBe('awaiting_reply');
+    expect(before.ticket.status).toBe('handoff');
     expect(inbound(before)[0]!.sla).toEqual({
       target: 'platform',
       dueAt: iso('2026-09-11T10:12:00+08:00'),
@@ -183,12 +194,13 @@ describe('回复识别与 SLA（R-SL-08）', () => {
       }),
     ]);
     expect(await statusChanges(t, after.ticket.number)).toEqual([
-      ['inbound', 'awaiting_reply', 'system', null],
+      ['inbound', 'triage', 'system', null],
+      ['triage_handoff', 'handoff', 'system', null],
       ['reply_detected', 'awaiting_customer', 'system', null],
     ]);
   });
 
-  it('AC-P1-03：我方发出带 Auto-Submitted: auto-replied 的邮件 → 不算回复，工单保持待回复，消息照常入库并标「自动回复」', async () => {
+  it('AC-TK-19（原 AC-P1-03）：我方发出带 Auto-Submitted: auto-replied 的邮件 → 不算回复，工单状态不变（转人工），消息照常入库并标「自动回复」', async () => {
     t.clock.set('2026-09-10T11:01:00+08:00');
     gmail.deliver(amazonLetter('Owen Park', '<p103@buyer.example>', '2026-09-10T11:00:00+08:00'));
     await t.runJobs();
@@ -201,15 +213,16 @@ describe('回复识别与 SLA（R-SL-08）', () => {
     await t.runJobs();
 
     const detail = await onlyTicketOf(agent, 'Owen Park');
-    expect(detail.ticket.status).toBe('awaiting_reply');
+    expect(detail.ticket.status).toBe('handoff');
     expect(outbound(detail)).toEqual([expect.objectContaining({ autoReply: true })]);
     expect(slaOf(inbound(detail)[0]!)).toEqual({ firstReplyAt: null, result: 'pending' });
     expect(await statusChanges(t, detail.ticket.number)).toEqual([
-      ['inbound', 'awaiting_reply', 'system', null],
+      ['inbound', 'triage', 'system', null],
+      ['triage_handoff', 'handoff', 'system', null],
     ]);
   });
 
-  it('一封回复结束它之前该工单内所有未回复来信的计时：两封都记首次回复，之后的新来信重新计时并回到待回复', async () => {
+  it('一封回复结束它之前该工单内所有未回复来信的计时：两封都记首次回复，之后的新来信重新计时并回到分诊中（流水线桩随即转人工）', async () => {
     t.clock.set('2026-09-10T12:00:00+08:00');
     gmail.deliver(
       amazonLetter('Ruth Gale', '<multi-1@buyer.example>', '2026-09-09T09:00:00+08:00'),
@@ -238,13 +251,16 @@ describe('回复识别与 SLA（R-SL-08）', () => {
     t.clock.set('2026-09-10T15:01:00+08:00');
     await t.runJobs();
     const again = await onlyTicketOf(agent, 'Ruth Gale');
-    expect(again.ticket.status).toBe('awaiting_reply');
+    expect(again.ticket.status).toBe('handoff');
     expect(slaOf(inbound(again)[2]!)).toEqual({ firstReplyAt: null, result: 'pending' });
+    // 前两封同一批同步：第二封是分诊中的追加，不记迁移
     expect((await statusChanges(t, again.ticket.number)).map(([event, to]) => [event, to])).toEqual(
       [
-        ['inbound', 'awaiting_reply'],
+        ['inbound', 'triage'],
+        ['triage_handoff', 'handoff'],
         ['reply_detected', 'awaiting_customer'],
-        ['inbound', 'awaiting_reply'],
+        ['inbound', 'triage'],
+        ['triage_handoff', 'handoff'],
       ],
     );
   });
@@ -261,7 +277,7 @@ describe('回复识别与 SLA（R-SL-08）', () => {
     await t.runJobs();
 
     const detail = await onlyTicketOf(agent, 'Ivy Moss');
-    expect(detail.ticket.status).toBe('awaiting_reply');
+    expect(detail.ticket.status).toBe('handoff');
     expect(inbound(detail).map(slaOf)).toEqual([
       { firstReplyAt: iso('2026-09-10T10:00:00+08:00'), result: 'met' },
       { firstReplyAt: null, result: 'pending' },
@@ -330,7 +346,7 @@ describe('回复识别与 SLA（R-SL-08）', () => {
     );
     await t.runJobs();
     const detail = await onlyTicketOf(agent, 'Kit Shaw');
-    expect(detail.ticket.status).toBe('awaiting_reply');
+    expect(detail.ticket.status).toBe('handoff');
     expect(outbound(detail)).toEqual([]);
   });
 
@@ -362,7 +378,7 @@ describe('回复识别与 SLA（R-SL-08）', () => {
     await t.runJobs();
     const tickets = await ticketsOf(agent, 'Lyn Cho');
     expect(tickets.map((ticket) => [ticket.store.name, ticket.status]).sort()).toEqual([
-      ['Forcome Auto', 'awaiting_reply'],
+      ['Forcome Auto', 'handoff'],
       ['forcome.com', 'awaiting_customer'],
     ]);
   });
@@ -384,7 +400,8 @@ describe('回复识别与 SLA（R-SL-08）', () => {
 
     const detail = await onlyTicketOf(agent, 'Lou Fenn');
     expect(outbound(detail)).toHaveLength(1);
-    expect(await statusChanges(t, detail.ticket.number)).toHaveLength(2);
+    // 新建、流水线桩转人工、识别到回复各一条
+    expect(await statusChanges(t, detail.ticket.number)).toHaveLength(3);
   });
 });
 
@@ -479,7 +496,7 @@ describe('乱序：回复先于它所回复的来信入库（R-SL-08）', () => 
     }
   });
 
-  it('回信最多等 24 小时：过了 24 小时对应的来信才到，不再归属（工单是待回复）', async () => {
+  it('回信最多等 24 小时：过了 24 小时对应的来信才到，不再归属（工单是转人工）', async () => {
     t.clock.set('2026-09-11T08:00:00+08:00');
     gmail.send(
       reply('Cal Hart', '2026-09-11T07:50:00+08:00', { 'In-Reply-To': '<gone@buyer.example>' }),
@@ -500,7 +517,7 @@ describe('乱序：回复先于它所回复的来信入库（R-SL-08）', () => 
     gmail.deliver(amazonLetter('Cal Hart', '<gone@buyer.example>', '2026-09-11T07:40:00+08:00'));
     await t.runJobs();
     const detail = await onlyTicketOf(agent, 'Cal Hart');
-    expect(detail.ticket.status).toBe('awaiting_reply');
+    expect(detail.ticket.status).toBe('handoff');
     expect(outbound(detail)).toEqual([]);
   });
 
@@ -520,7 +537,7 @@ describe('乱序：回复先于它所回复的来信入库（R-SL-08）', () => 
       ),
     );
     await t.runJobs();
-    expect((await onlyTicketOf(agent, 'Ira Bell')).ticket.status).toBe('awaiting_reply');
+    expect((await onlyTicketOf(agent, 'Ira Bell')).ticket.status).toBe('handoff');
 
     gmail.deliver(amazonLetter('Jo Pike', '<thread-b@buyer.example>', '2026-09-15T09:30:00+08:00'));
     await t.runJobs();
@@ -543,7 +560,7 @@ describe('乱序：回复先于它所回复的来信入库（R-SL-08）', () => 
       ),
     );
     await t.runJobs();
-    expect((await onlyTicketOf(agent, 'Kim Rowe')).ticket.status).toBe('awaiting_reply');
+    expect((await onlyTicketOf(agent, 'Kim Rowe')).ticket.status).toBe('handoff');
 
     t.clock.set('2026-09-17T10:00:00+08:00');
     agent = await t.loginAs('坐席');
@@ -571,7 +588,7 @@ describe('乱序：回复先于它所回复的来信入库（R-SL-08）', () => 
   });
 });
 
-describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07、AC-TK-13，6.1 的 7 天与 14 天）', () => {
+describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07、R-TK-05、6.1 的 7 天）', () => {
   let t: TestHarness;
   let gmail: FakeGmail;
   let amazon: FakeAmazonOrders;
@@ -613,7 +630,7 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     at,
   });
 
-  it('AC-P1-04：生产厂来信建工单（待回复）但不计 SLA；之后 24 小时、14 天的扫描都不给它记未达标', async () => {
+  it('AC-P1-04：生产厂来信建工单（流水线桩转人工）但不计 SLA；之后 24 小时、14 天的扫描都不给它记未达标，转人工也不按时关闭', async () => {
     await travel('2026-08-01T10:01:00+08:00');
     amazon.put(AUTO.id, {
       orderId: '113-2000001-0000001',
@@ -625,24 +642,20 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     const [ticket] = (await ticketList(agent)).filter(
       (x) => x.orderNumber === '113-2000001-0000001',
     );
-    expect(ticket).toEqual(
-      expect.objectContaining({ source: 'producer', status: 'awaiting_reply' }),
-    );
+    expect(ticket).toEqual(expect.objectContaining({ source: 'producer', status: 'handoff' }));
     const letter = inbound(await ticketDetail(agent, ticket!.number))[0]!;
     expect(letter).toEqual(
       expect.objectContaining({ source: 'producer', sla: null, firstReplyAt: null }),
     );
 
     await scanAt('2026-08-15T10:00:00+08:00');
-    const closed = await ticketDetail(agent, ticket!.number);
-    // 14 天无新来信照样关闭（未识别到回复），但生产厂来信不是应回复来信，不计未达标
-    expect(closed.ticket).toEqual(
-      expect.objectContaining({ status: 'closed', closeReason: 'reply_not_detected' }),
-    );
-    expect(inbound(closed)[0]!.sla).toBeNull();
+    const later = await ticketDetail(agent, ticket!.number);
+    // 第一期「待回复」14 天关闭的规则已去掉（待办 02）：转人工在人手上，不按时关闭；生产厂来信不是应回复来信，不计未达标
+    expect(later.ticket).toEqual(expect.objectContaining({ status: 'handoff', closeReason: null }));
+    expect(inbound(later)[0]!.sla).toBeNull();
   });
 
-  it('AC-P1-04：等客户的工单收到同一订单的生产厂来信 → 回到待回复（状态迁移看未回复来信，不论来源）', async () => {
+  it('AC-P1-04：等客户的工单收到同一订单的生产厂来信 → 回到分诊中、流水线桩转人工（客户又来信那一行，不论来源）', async () => {
     await travel('2026-09-01T10:01:00+08:00');
     amazon.put(AUTO.id, {
       orderId: '113-2000002-0000002',
@@ -669,20 +682,25 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     await t.runJobs();
 
     const detail = await onlyTicketOf(agent, 'Fay Stone');
-    expect(detail.ticket.status).toBe('awaiting_reply');
+    expect(detail.ticket.status).toBe('handoff');
     expect(inbound(detail).map((m) => [m.source, m.sla?.result ?? null])).toEqual([
       ['customer', 'met'],
       ['producer', null],
     ]);
-    // 7 天、14 天从最近一封来信（不论来源）起算：生产厂来信 14 天后关闭，客户来信已达标，不受影响
-    await scanAt('2026-09-16T08:59:00+08:00');
-    expect((await onlyTicketOf(agent, 'Fay Stone')).ticket.status).toBe('awaiting_reply');
+    expect(
+      (await statusChanges(t, detail.ticket.number)).map(([event, to]) => [event, to]),
+    ).toEqual([
+      ['inbound', 'triage'],
+      ['triage_handoff', 'handoff'],
+      ['reply_detected', 'awaiting_customer'],
+      ['inbound', 'triage'],
+      ['triage_handoff', 'handoff'],
+    ]);
+    // 离开等客户，7 天计时取消；转人工不按时关闭，客户来信已达标，不受影响
     await scanAt('2026-09-16T09:00:00+08:00');
-    const closed = await onlyTicketOf(agent, 'Fay Stone');
-    expect(closed.ticket).toEqual(
-      expect.objectContaining({ status: 'closed', closeReason: 'reply_not_detected' }),
-    );
-    expect(inbound(closed).map((m) => m.sla?.result ?? null)).toEqual(['met', null]);
+    const later = await onlyTicketOf(agent, 'Fay Stone');
+    expect(later.ticket.status).toBe('handoff');
+    expect(inbound(later).map((m) => m.sla?.result ?? null)).toEqual(['met', null]);
   });
 
   it('SLA 到期仍未回复：扫描把未到期改为未达标（截止那一刻仍未到期）', async () => {
@@ -728,7 +746,7 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     });
   });
 
-  it('AC-TK-07：等客户 7 天无来信 → 已关闭，原因「客户未回复」（从最近一封来信的到达时间起算）', async () => {
+  it('AC-TK-07：等客户 7 天无来信 → 已关闭，原因「客户未回复」（R-TK-05：从进入等客户的时刻，即识别到的回复的发出时间起算）', async () => {
     await travel('2026-09-07T10:01:00+08:00');
     gmail.deliver(amazonLetter('Ian Webb', '<idle7@buyer.example>', '2026-09-07T10:00:00+08:00'));
     await t.runJobs();
@@ -737,9 +755,10 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     );
     await t.runJobs();
 
-    await scanAt('2026-09-14T09:59:00+08:00');
+    // 最近来信 09-07 10:00 + 7 天不关（第一期的起算点），回复 11:00 + 7 天才关
+    await scanAt('2026-09-14T10:59:00+08:00');
     expect((await onlyTicketOf(agent, 'Ian Webb')).ticket.status).toBe('awaiting_customer');
-    await scanAt('2026-09-14T10:00:00+08:00');
+    await scanAt('2026-09-14T11:00:00+08:00');
     const detail = await onlyTicketOf(agent, 'Ian Webb');
     expect(detail.ticket).toEqual(
       expect.objectContaining({ status: 'closed', closeReason: 'customer_no_reply' }),
@@ -754,10 +773,10 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     const { rows } = await t.runtime.db.execute<{ occurred_at: Date }>(sql`
       SELECT c.occurred_at FROM ticket.status_change c JOIN ticket.ticket k ON k.id = c.ticket_id
        WHERE k.number = ${detail.ticket.number} ORDER BY c.id DESC LIMIT 1`);
-    expect(new Date(rows[0]!.occurred_at).toISOString()).toBe(iso('2026-09-14T10:00:00+08:00'));
+    expect(new Date(rows[0]!.occurred_at).toISOString()).toBe(iso('2026-09-14T11:00:00+08:00'));
   });
 
-  it('已解决 7 天无来信 → 已关闭，原因「已解决后无来信」', async () => {
+  it('已解决 7 天无来信 → 已关闭，原因「已解决后无来信」（从进入已解决、即标记的时刻起算）', async () => {
     await travel('2026-09-08T10:01:00+08:00');
     gmail.deliver(
       amazonLetter('Joy Kerr', '<resolved@buyer.example>', '2026-09-08T10:00:00+08:00'),
@@ -767,15 +786,15 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     await markAllNoReply(t, agent, ticket!.number, '2026-09-08T10:05:00+08:00');
     expect((await onlyTicketOf(agent, 'Joy Kerr')).ticket.status).toBe('resolved');
 
-    await scanAt('2026-09-15T09:59:00+08:00');
+    await scanAt('2026-09-15T10:04:00+08:00');
     expect((await onlyTicketOf(agent, 'Joy Kerr')).ticket.status).toBe('resolved');
-    await scanAt('2026-09-15T10:00:00+08:00');
+    await scanAt('2026-09-15T10:05:00+08:00');
     expect((await onlyTicketOf(agent, 'Joy Kerr')).ticket).toEqual(
       expect.objectContaining({ status: 'closed', closeReason: 'resolved_no_inbound' }),
     );
   });
 
-  it('已解决的工单收到新来信 → 回到待回复', async () => {
+  it('已解决的工单收到新来信 → 回到分诊中（流水线桩随即转人工），7 天计时取消', async () => {
     await travel('2026-09-09T10:01:00+08:00');
     gmail.deliver(amazonLetter('Kai Lund', '<back-1@buyer.example>', '2026-09-09T10:00:00+08:00'));
     await t.runJobs();
@@ -784,10 +803,16 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     gmail.deliver(amazonLetter('Kai Lund', '<back-2@buyer.example>', '2026-09-09T12:00:00+08:00'));
     await travel('2026-09-09T12:01:00+08:00');
     await t.runJobs();
-    expect((await onlyTicketOf(agent, 'Kai Lund')).ticket.status).toBe('awaiting_reply');
+    const detail = await onlyTicketOf(agent, 'Kai Lund');
+    expect(detail.ticket.status).toBe('handoff');
+    expect(detail.autoClose).toBeNull();
+    expect((await statusChanges(t, detail.ticket.number)).slice(-2)).toEqual([
+      ['inbound', 'triage', 'system', null],
+      ['triage_handoff', 'handoff', 'system', null],
+    ]);
   });
 
-  it('AC-TK-13 与 14 天规则：待回复 14 天无新来信 → 已关闭（未识别到回复），未回复的应回复来信计未达标；期间有新来信则重新起算', async () => {
+  it('转人工不按时关闭（第一期「待回复」14 天关闭的规则已去掉，待办 02）：过了 SLA 截止的未回复来信照样计未达标，坐席手动关闭', async () => {
     await travel('2026-09-10T10:01:00+08:00');
     gmail.deliver(
       amazonLetter('Lea Voss', '<idle14-1@buyer.example>', '2026-09-10T10:00:00+08:00'),
@@ -800,25 +825,28 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     );
     await t.runJobs();
 
-    await scanAt('2026-09-24T10:00:00+08:00');
-    expect((await onlyTicketOf(agent, 'Lea Voss')).ticket.status).toBe('awaiting_reply');
-    await scanAt('2026-10-04T09:59:00+08:00');
-    expect((await onlyTicketOf(agent, 'Lea Voss')).ticket.status).toBe('awaiting_reply');
     await scanAt('2026-10-04T10:00:00+08:00');
-
-    const detail = await onlyTicketOf(agent, 'Lea Voss');
-    expect(detail.ticket).toEqual(
-      expect.objectContaining({ status: 'closed', closeReason: 'reply_not_detected' }),
-    );
-    expect(inbound(detail).map(slaOf)).toEqual([
+    const open = await onlyTicketOf(agent, 'Lea Voss');
+    expect(open.ticket.status).toBe('handoff');
+    expect(open.autoClose).toBeNull();
+    expect(inbound(open).map(slaOf)).toEqual([
       { firstReplyAt: null, result: 'missed' },
       { firstReplyAt: null, result: 'missed' },
     ]);
+
+    // 坐席手动关闭（关闭接口归第 55 张）：给下一个用例一张关着的、来信都没回复的工单
+    await transaction(t.runtime, (tx) =>
+      applyTransition(tx, open.ticket.id, 'close', { actor: LI_TING }),
+    );
+    const detail = await onlyTicketOf(agent, 'Lea Voss');
+    expect(detail.ticket).toEqual(
+      expect.objectContaining({ status: 'closed', closeReason: 'manual' }),
+    );
     expect((await statusChanges(t, detail.ticket.number)).at(-1)).toEqual([
-      'idle_14_days',
+      'close',
       'closed',
-      'system',
-      'reply_not_detected',
+      'member',
+      'manual',
     ]);
   });
 
@@ -859,7 +887,8 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
       }),
     );
     await t.runJobs();
-    await scanAt('2026-10-17T10:00:00+08:00');
+    // 回复 10-10 11:00 转等客户，满 7 天关闭
+    await scanAt('2026-10-17T11:00:00+08:00');
     expect((await onlyTicketOf(agent, 'Max Lind')).ticket.status).toBe('closed');
 
     // 回信之前的一封（10-10 09:00）这时才同步进来
@@ -882,6 +911,7 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     });
     expect((await statusChanges(t, detail.ticket.number)).map(([event]) => event)).toEqual([
       'inbound',
+      'triage_handoff',
       'reply_detected',
       'idle_7_days',
     ]);

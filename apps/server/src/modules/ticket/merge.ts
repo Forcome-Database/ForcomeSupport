@@ -1,11 +1,13 @@
 import { addDays, businessDate } from '@forcome/calendar';
 import {
+  isOpenStatus,
   isTicketSource,
   siteSchema,
+  ticketTerminalStatuses,
   unassignedNotificationCopy,
   type Site,
 } from '@forcome/contracts';
-import { and, desc, eq, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, isNull, notInArray } from 'drizzle-orm';
 import { findInboundMessage, findOrderStore, type InboundMessage } from '../channel';
 import {
   advisoryLock,
@@ -16,6 +18,7 @@ import {
   transaction,
   updateWithVersion,
   type JobContext,
+  type Logger,
   type Runtime,
   type StoreScope,
   type Tx,
@@ -30,24 +33,30 @@ import {
   type OrderStore,
 } from '../order';
 import { ticketsChanged } from './changes';
+import { ticketInboundReadyEvent } from './events';
 import { lockReplyLinks, retryWaitingReplies } from './replies';
 import { customer, customerIdentity, ticket, ticketMessage } from './schema';
 import { firstReplyAfter, inboundSlaColumns } from './sla';
 import { applyTransition, closedTimes, createTicket } from './ticket-status';
 
 /*
- * 归并（规格 ticket「归并」，PRD R-TK-01、R-TK-02、R-ST-02、6.1 第一阶段迁移表；处理 channel 的「来信已接收」）：
+ * 归并（规格 ticket「归并」，PRD R-TK-01、R-TK-02、R-ST-02、6.1；合并期规格 2.5；处理 channel 的「来信已接收」）：
  * 1. 关联订单（事务外，可能要去平台补拉）：channel 按店铺平台从主题与正文抽出候选订单号（亚马逊 3-7-7、Shopify 订单名），
  *    逐个交 order 在该店铺内校验，镜像没有时按需补拉；第一个查得到的即这封信的订单。查不到的候选不算，按抽不到处理
  *    （协调者 2026-10-07 决定）。抽不到时 Shopify 店铺按客户渠道身份（邮箱）在该店铺反查镜像，唯一命中才关联；亚马逊读不到买家邮箱，不反查。
- * 2. 有订单（R-TK-01）：同店铺同订单有未关闭工单则追加；有 30 天内关闭的则重开为待回复（取最近关闭的那张）；否则新建。
- *    无订单（R-TK-02）：同店铺同客户渠道身份有未关闭的无订单工单则追加，否则新建。
+ * 2. 有订单（R-TK-01）：同店铺同订单有开着的工单（isOpenStatus：不是已关闭、已合并）则追加；有 30 天内关闭的则重开（取最近关闭的那张）；
+ *    否则新建。无订单（R-TK-02）：同店铺同客户渠道身份有开着的无订单工单则追加，否则新建。
+ *    命中的是已合并的工单（M-08）时改投它的合并目标：沿合并链找到第一张没合并的（链最长 10 层，再长记错误日志、按没找到新建）；
+ *    目标开着就追加，已关闭照 R-TK-01 的关闭规则重开或新建。
  * 3. 新建的工单站点：Shopify 店铺关联到订单时按订单收件国家（不是 US / CA / MX 时取识别出的站点，即店铺默认站点）；
  *    其余取 channel 识别出的站点（亚马逊按发件域）。工单的来源取首封来信，追加与重开都不改（11.1 Ticket）。
  * 4. 回复与 SLA（R-SL-08，16）：来信记来源、渠道与首次回复，应回复来信（来源为客户）另记 SLA 截止与结果（sla.ts）。
  *    晚到的来信若早于工单里已归属的我方回复，按 internalDate 判为已被该回复结束计时：它不是未回复来信，追加时状态不变；
- *    其余追加按迁移表（等客户、已解决 → 待回复）。状态变更记下触发的来信（工单量只计客户来信触发的新建与重开）。
+ *    其余新建、追加与重开按迁移表进分诊中。状态变更记下触发的来信（工单量只计客户来信触发的新建与重开）。
  *    归并后找等着这封来信的我方回复（回复先于来信入库），排任务重新识别（replies.ts）。
+ * 5. 历史回放（tx.replay，D-36、14 节）：新建、追加与重开都按回放的显式行进「转人工 · 上线前来信」（replay_inbound、replay_reopen），
+ *    回放期间不跑 AI、不发 ticket.inbound_ready。实时归并进分诊中后在同一事务里发 ticket.inbound_ready（ai 订阅启动流水线；
+ *    流水线接上之前由 ai 的流水线桩直接转人工，原因 pipeline_stub）。
  * 在事务内先取客户身份锁（建客户），再按「店铺 + 订单号」或「店铺 + 客户渠道身份」取 pg_advisory_xact_lock，再取回复识别的
  * 咨询锁（这封信的 Message-ID 与线程，与回复识别互斥），最后锁工单行，加锁后再查再写；顺序固定、不会互相等死；
  * 同一订单或同一客户的几封信同时归并只建一张工单。
@@ -146,19 +155,77 @@ async function linkedOrder(
   return byEmail.length === 1 ? byEmail[0]! : null;
 }
 
-/** 归并到哪：追加到未关闭的工单、重开 30 天内关闭的工单，或新建 */
+/** 归并到哪：追加到开着的工单、重开 30 天内关闭的工单，或新建 */
 type Target =
   | { readonly kind: 'append'; readonly ticket: TicketRow }
   | { readonly kind: 'reopen'; readonly ticket: TicketRow }
   | { readonly kind: 'create' };
 
-/** R-TK-01：同店铺同订单的工单（锁住）→ 追加、重开或新建 */
+/** 合并链最长几层（M-08）：再长说明数据有环或异常，记错误日志、按没找到处理 */
+const MERGE_CHAIN_LIMIT = 10;
+
+/** 沿合并链找到第一张没合并的工单（锁住）；链过长为 null */
+async function mergeTargetOf(tx: Tx, merged: TicketRow, logger: Logger): Promise<TicketRow | null> {
+  let current = merged;
+  for (let depth = 0; depth < MERGE_CHAIN_LIMIT; depth += 1) {
+    if (!current.mergedIntoId) break;
+    const [next] = await tx.db
+      .select()
+      .from(ticket)
+      .where(eq(ticket.id, current.mergedIntoId))
+      .for('update');
+    if (!next) break;
+    if (next.status !== 'merged') return next;
+    current = next;
+  }
+  logger.error(
+    { ticket: merged.number, last: current.number },
+    `合并链超过 ${MERGE_CHAIN_LIMIT} 层或断了，来信按没找到工单处理`,
+  );
+  return null;
+}
+
+/** R-TK-01 的关闭规则：最近关闭的那张在 30 天内（按北京时间的日期）就重开，否则新建 */
+async function reopenOrCreate(
+  tx: Tx,
+  closed: readonly TicketRow[],
+  receivedAt: Date,
+): Promise<Target> {
+  const closedAt = await closedTimes(tx, closed);
+  let latest: { row: TicketRow; at: Date } | null = null;
+  for (const row of closed) {
+    const at = closedAt.get(row.id)!;
+    if (!latest || at > latest.at) latest = { row, at };
+  }
+  // 按到达日期与关闭日期（北京时间，规格「日界按 Asia/Shanghai」）比：关闭日之后第 30 天当天任何时刻到的都重开。
+  // 来信也可能在关闭前到达、晚于关闭才同步进来，同样重开
+  if (latest && businessDate(receivedAt) <= addDays(businessDate(latest.at), REOPEN_WITHIN_DAYS)) {
+    return { kind: 'reopen', ticket: latest.row };
+  }
+  return { kind: 'create' };
+}
+
+/** 命中已合并的工单：改投合并目标（开着追加，已关闭照关闭规则重开或新建） */
+async function redirectMerged(
+  tx: Tx,
+  merged: TicketRow,
+  receivedAt: Date,
+  logger: Logger,
+): Promise<Target> {
+  const target = await mergeTargetOf(tx, merged, logger);
+  if (!target) return { kind: 'create' };
+  if (isOpenStatus(target.status)) return { kind: 'append', ticket: target };
+  return reopenOrCreate(tx, [target], receivedAt);
+}
+
+/** R-TK-01：同店铺同订单的工单（锁住）→ 追加、重开、改投合并目标或新建 */
 async function targetForOrder(
   tx: Tx,
   scope: StoreScope,
   storeId: string,
   orderNumber: string,
   receivedAt: Date,
+  logger: Logger,
 ): Promise<Target> {
   const rows = await tx.db
     .select()
@@ -172,45 +239,50 @@ async function targetForOrder(
     )
     .orderBy(desc(ticket.lastInboundAt), desc(ticket.number))
     .for('update');
-  const open = rows.find((row) => row.status !== 'closed');
+  const open = rows.find((row) => isOpenStatus(row.status));
   if (open) return { kind: 'append', ticket: open };
-  const closedAt = await closedTimes(tx, rows);
-  let latest: { row: TicketRow; at: Date } | null = null;
-  for (const row of rows) {
-    const at = closedAt.get(row.id)!;
-    if (!latest || at > latest.at) latest = { row, at };
-  }
-  // 按到达日期与关闭日期（北京时间，规格「日界按 Asia/Shanghai」）比：关闭日之后第 30 天当天任何时刻到的都重开。
-  // 来信也可能在关闭前到达、晚于关闭才同步进来，同样重开
-  if (latest && businessDate(receivedAt) <= addDays(businessDate(latest.at), REOPEN_WITHIN_DAYS)) {
-    return { kind: 'reopen', ticket: latest.row };
-  }
-  return { kind: 'create' };
+  // 没有开着的：最近来信的一张是已合并的就改投合并目标，否则按关闭的几张走 30 天规则
+  const [latest] = rows;
+  if (latest?.status === 'merged') return redirectMerged(tx, latest, receivedAt, logger);
+  return reopenOrCreate(
+    tx,
+    rows.filter((row) => row.status === 'closed'),
+    receivedAt,
+  );
 }
 
-/** R-TK-02：同店铺同客户的未关闭无订单工单（取最近来信的一张，锁住）→ 追加或新建 */
+/** R-TK-02：同店铺同客户的开着的无订单工单（取最近来信的一张，锁住）→ 追加、改投合并目标或新建 */
 async function targetForCustomer(
   tx: Tx,
   scope: StoreScope,
   storeId: string,
   customerId: string,
+  receivedAt: Date,
+  logger: Logger,
 ): Promise<Target> {
+  const sameCustomer = and(
+    storeScopeCondition(scope, ticket.storeId),
+    eq(ticket.storeId, storeId),
+    eq(ticket.customerId, customerId),
+    isNull(ticket.orderNumber),
+  );
   const [open] = await tx.db
     .select()
     .from(ticket)
-    .where(
-      and(
-        storeScopeCondition(scope, ticket.storeId),
-        eq(ticket.storeId, storeId),
-        eq(ticket.customerId, customerId),
-        isNull(ticket.orderNumber),
-        ne(ticket.status, 'closed'),
-      ),
-    )
+    .where(and(sameCustomer, notInArray(ticket.status, [...ticketTerminalStatuses])))
     .orderBy(desc(ticket.lastInboundAt))
     .limit(1)
     .for('update');
-  return open ? { kind: 'append', ticket: open } : { kind: 'create' };
+  if (open) return { kind: 'append', ticket: open };
+  const [latest] = await tx.db
+    .select()
+    .from(ticket)
+    .where(sameCustomer)
+    .orderBy(desc(ticket.lastInboundAt), desc(ticket.number))
+    .limit(1)
+    .for('update');
+  if (latest?.status === 'merged') return redirectMerged(tx, latest, receivedAt, logger);
+  return { kind: 'create' };
 }
 
 const MERGED_LOG: Record<Target['kind'], string> = {
@@ -277,9 +349,16 @@ export async function mergeInbound(
     });
 
     const target = orderNumber
-      ? await targetForOrder(tx, SYSTEM_STORE_SCOPE, storeId, orderNumber, mail.receivedAt)
-      : await targetForCustomer(tx, SYSTEM_STORE_SCOPE, storeId, customerId);
-    const cause = { messageId };
+      ? await targetForOrder(tx, SYSTEM_STORE_SCOPE, storeId, orderNumber, mail.receivedAt, logger)
+      : await targetForCustomer(
+          tx,
+          SYSTEM_STORE_SCOPE,
+          storeId,
+          customerId,
+          mail.receivedAt,
+          logger,
+        );
+    const options = { actor: systemActor, cause: { messageId } };
     let merged: { id: string; number: string };
     // 工单里已有、晚于这封信的第一封我方回复（乱序时才有）：有就说明它已被回复，不是未回复来信
     let firstReplyAt: Date | null = null;
@@ -298,24 +377,25 @@ export async function mergeInbound(
           firstInboundAt: mail.receivedAt,
           lastInboundAt: mail.receivedAt,
         },
-        'inbound',
-        systemActor,
-        cause,
+        tx.replay ? 'replay_inbound' : 'inbound',
+        options,
       );
     } else {
-      // 追加（待回复保持待回复，等客户、已解决回到待回复）或重开（已关闭 → 待回复）：状态按迁移表变化；
-      // 已被回复的晚到来信不是未回复来信（1.4），状态不变——追加不迁移，已关闭的也不重开、只归进这张工单。
+      // 追加（开着的工单进分诊中，分诊中的为追加、状态不变）或重开（已关闭 → 分诊中）：状态按迁移表变化；回放里按回放的显式行
+      // 进「转人工 · 上线前来信」。已被回复的晚到来信不是未回复来信（1.4），状态不变——追加不迁移，已关闭的也不重开、只归进这张工单。
       // 最近来信取较晚的一封（来信可能乱序到达）
       firstReplyAt = await firstReplyAfter(tx, target.ticket.id, mail.receivedAt);
+      const reopen = target.kind === 'reopen';
+      const event = tx.replay
+        ? reopen
+          ? 'replay_reopen'
+          : 'replay_inbound'
+        : reopen
+          ? 'inbound_reopen'
+          : 'inbound';
       const current = firstReplyAt
         ? target.ticket
-        : await applyTransition(
-            tx,
-            target.ticket,
-            target.kind === 'reopen' ? 'inbound_reopen' : 'inbound',
-            systemActor,
-            cause,
-          );
+        : await applyTransition(tx, target.ticket.id, event, options);
       const latest =
         mail.receivedAt > current.lastInboundAt ? mail.receivedAt : current.lastInboundAt;
       merged = await updateWithVersion(tx, ticket, current, {
@@ -337,10 +417,15 @@ export async function mergeInbound(
         firstReplyAt,
         now: tx.now,
       }),
+      attachedAt: tx.now,
       createdAt: tx.now,
     });
     await ticketsChanged(tx);
     await retryWaitingReplies(tx, mail);
+    // 来信已归并到工单（新建、重开或追加）：ai 订阅启动流水线；回放期间不发，已被回复的晚到来信不用处理
+    if (!tx.replay && !firstReplyAt) {
+      await tx.publish(ticketInboundReadyEvent, { ticketId: merged.id, messageId });
+    }
     if (autoPlaced) {
       const copy = unassignedNotificationCopy.placed;
       await notifyMembers(tx, {

@@ -92,7 +92,6 @@ const SUBSCRIPTIONS_NOT_YET_WIRED: readonly string[] = [
   'channel.outbound_held → approval',
   'channel.mailbox_synced → ai',
   'channel.mailbox_synced → approval',
-  'ticket.inbound_ready → ai',
   'ticket.merged → ai',
   'ticket.merged → aftersales',
   'ticket.inbound_appended → ai',

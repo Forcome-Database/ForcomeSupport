@@ -76,7 +76,21 @@ export const fixtureTicketSchema = z.object({
   channel: z.enum(['亚马逊', 'Shopify', '邮件']),
   site: z.enum(['US', 'CA', 'MX']),
   source: z.enum(['客户', '生产厂', '其他供应商']),
-  status: z.enum(['待回复', '等客户', '已解决', '已关闭']),
+  /** 6.1 的 10 个状态（中文名）；第一期示例工单按第一期数据迁移映射表换过（待回复 → 转人工，待办 02） */
+  status: z.enum([
+    '分诊中',
+    '待审草稿',
+    '待审批',
+    '转人工',
+    '等客户',
+    '等内部',
+    '等外部',
+    '已解决',
+    '已关闭',
+    '已合并',
+  ]),
+  /** 转人工的原因（中文名）；其余状态为空 */
+  handoffReason: z.string().nullable(),
   closeReason: z.string().nullable(),
   lastInboundAt: instant,
   order: z.string().nullable(),

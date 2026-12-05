@@ -33,6 +33,8 @@ const DIRECT = stores.find((s) => s.name === 'Forcome Direct')!;
 const RELAY_US = amazonDomains.US.relay;
 const relayOf = (buyer: string) => `${buyer.toLowerCase().replace(/\W+/g, '.')}@${RELAY_US}`;
 const iso = (at: string) => new Date(at).toISOString();
+/** Leo Grant 的关闭时刻：到期 07-17 12:00:30，实时 worker 每分钟整扫描，扫到的是下一分钟 */
+const LEO_CLOSED_AT = iso('2026-07-17T12:01:00+08:00');
 
 /** 亚马逊买家消息（经中转地址发到店铺邮箱） */
 function amazonLetter(buyer: string, at: string, text: string, messageId?: string): FakeMailInput {
@@ -178,7 +180,7 @@ describe('AC-P1-13：近 90 天邮件回放（编号日期取首封来信日期�
       text: 'Hello',
       at: '2026-08-15T09:00:00+08:00',
     });
-    // 最近来信 9 天后才回复：转等客户时 7 天已过，实时 worker 在处理完回复后的那一分钟就关单
+    // 最近来信 9 天后才回复：7 天从转等客户（回复）的时刻起算（R-TK-05，待办 02），回复 7 天后关单
     gmail.deliver({
       ...directLetter('Leo Grant', '2026-07-01T10:00:00+08:00'),
       messageId: '<leo-1@example.com>',
@@ -220,26 +222,32 @@ describe('AC-P1-13：近 90 天邮件回放（编号日期取首封来信日期�
     expect(await ticketsOf(agent, 'Old Timer')).toEqual([]);
   });
 
-  it('归并、关闭、重开按邮件时间：回复转等客户，7 天无来信关闭，同一订单来信重开，14 天无新来信关闭', async () => {
+  it('归并、关闭、重开按邮件时间：来信落转人工 · 上线前来信，回复转等客户，7 天无来信关闭，同一订单来信重开回转人工（PRD 14、6.1 回放行）', async () => {
     expect(await statusChanges(t, 'T-20260720-0001')).toEqual([
-      ['inbound', 'awaiting_reply', iso('2026-07-20T10:00:00+08:00')],
-      ['reply_detected', 'awaiting_customer', iso('2026-07-20T12:00:00+08:00')],
-      // 最近来信 07-20 10:00 + 7 天，实时 worker 在那一分钟扫到
-      ['idle_7_days', 'closed', iso('2026-07-27T10:00:00+08:00')],
-      // 关闭 14 天后同一订单来信：重开（R-TK-01 的 30 天按关闭时刻比）
-      ['inbound_reopen', 'awaiting_reply', iso('2026-08-10T10:00:00+08:00')],
-      ['idle_14_days', 'closed', iso('2026-08-24T10:00:00+08:00')],
+      ['replay_inbound', 'handoff', iso('2026-07-20T10:00:00+08:00')],
+      ['replay_reply_detected', 'awaiting_customer', iso('2026-07-20T12:00:00+08:00')],
+      // 转等客户（回复 07-20 12:00）+ 7 天，实时 worker 在那一分钟扫到
+      ['idle_7_days', 'closed', iso('2026-07-27T12:00:00+08:00')],
+      // 关闭 14 天后同一订单来信：重开（R-TK-01 的 30 天按关闭时刻比），回放里落转人工 · 上线前来信；转人工不按时关闭
+      ['replay_reopen', 'handoff', iso('2026-08-10T10:00:00+08:00')],
     ]);
-    // 回复让早已到点的 7 天时限生效：关在回复之后的下一分钟，不早于回复（时钟只往前走）
     const [leo] = await ticketsOf(agent, 'Leo Grant');
     expect(await statusChanges(t, leo!.number)).toEqual([
-      ['inbound', 'awaiting_reply', iso('2026-07-01T10:00:00+08:00')],
-      ['reply_detected', 'awaiting_customer', iso('2026-07-10T12:00:30+08:00')],
-      ['idle_7_days', 'closed', iso('2026-07-10T12:01:00+08:00')],
+      ['replay_inbound', 'handoff', iso('2026-07-01T10:00:00+08:00')],
+      ['replay_reply_detected', 'awaiting_customer', iso('2026-07-10T12:00:30+08:00')],
+      ['idle_7_days', 'closed', LEO_CLOSED_AT],
     ]);
+    // 没回复的：留在转人工 · 上线前来信（第一期「待回复」14 天关闭的规则已去掉）
     expect(await statusChanges(t, 'T-20260805-0001')).toEqual([
-      ['inbound', 'awaiting_reply', iso('2026-08-05T23:30:00+08:00')],
-      ['idle_14_days', 'closed', iso('2026-08-19T23:30:00+08:00')],
+      ['replay_inbound', 'handoff', iso('2026-08-05T23:30:00+08:00')],
+    ]);
+    const { rows } = await t.runtime.db.execute<{ number: string; handoff_reason: string | null }>(
+      sql`SELECT number, handoff_reason FROM ticket.ticket WHERE status = 'handoff' ORDER BY number`,
+    );
+    expect(rows).toEqual([
+      { number: 'T-20260720-0001', handoff_reason: 'pre_launch' },
+      { number: 'T-20260805-0001', handoff_reason: 'pre_launch' },
+      { number: 'T-20260905-0001', handoff_reason: 'pre_launch' },
     ]);
   });
 
@@ -251,29 +259,26 @@ describe('AC-P1-13：近 90 天邮件回放（编号日期取首封来信日期�
       return rows.map((r) => new Date(r.due_at).toISOString());
     };
     // 回放在到期那一分钟扫描：到期时刻与关闭时刻相同
-    expect(await dueOf('T-20260720-0001')).toEqual([
-      iso('2026-07-27T10:00:00+08:00'),
-      iso('2026-08-24T10:00:00+08:00'),
-    ]);
-    // 回复让早已到点的时限生效：07-10 12:01 关闭，到期时刻是最近来信 07-01 10:00 + 7 天
+    expect(await dueOf('T-20260720-0001')).toEqual([iso('2026-07-27T12:00:00+08:00')]);
+    // 到期时刻是转等客户（回复 07-10 12:00:30）+ 7 天；回放把扫描放在实时 worker 扫到的那一分钟
     const [leo] = await ticketsOf(agent, 'Leo Grant');
-    expect(await dueOf(leo!.number)).toEqual([iso('2026-07-08T10:00:00+08:00')]);
+    expect(await dueOf(leo!.number)).toEqual([iso('2026-07-17T12:00:30+08:00')]);
     const res = await agent.get(`/api/tickets/${leo!.number}`);
     expect(res.status).toBe(200);
     const detail = ticketDetailSchema.parse(await res.json());
     expect(detail.statusFlow.map((s) => [s.event, s.at])).toEqual([
-      ['inbound', iso('2026-07-01T10:00:00+08:00')],
-      ['reply_detected', iso('2026-07-10T12:00:30+08:00')],
-      ['idle_7_days', iso('2026-07-08T10:00:00+08:00')],
+      ['replay_inbound', iso('2026-07-01T10:00:00+08:00')],
+      ['replay_reply_detected', iso('2026-07-10T12:00:30+08:00')],
+      ['idle_7_days', iso('2026-07-17T12:00:30+08:00')],
     ]);
   });
 
   it('历史来信照常计算首次回复与 SLA（R-SL-08）：2 小时回复达标，没回复的过了截止计未达标', async () => {
     expect(await slaResults(t, 'Ava Chen')).toEqual(['met', 'missed']);
     expect(await slaResults(t, 'Ben Ortiz')).toEqual(['missed']);
-    // T0 时仍未回复：截止 09-06 09:00 已过，回放补扫到 T0 时计未达标，工单留在待回复
+    // T0 时仍未回复：截止 09-06 09:00 已过，回放补扫到 T0 时计未达标，工单留在转人工 · 上线前来信
     expect(await slaResults(t, 'Cara Diaz')).toEqual(['missed']);
-    expect((await ticketsOf(agent, 'Cara Diaz'))[0]!.status).toBe('awaiting_reply');
+    expect((await ticketsOf(agent, 'Cara Diaz'))[0]!.status).toBe('handoff');
   });
 
   it('回放模式下没有产生任何提醒或通知：未归属店铺来信照常进队列，但站内通知与钉钉工作通知都没有新增', async () => {
@@ -285,23 +290,16 @@ describe('AC-P1-13：近 90 天邮件回放（编号日期取首封来信日期�
     expect(rows[0]!.n).toBe(1);
   });
 
-  it('T0 时仍未回复的来信所在工单受 14 天规则约束：最近一封来信 + 14 天后由实时扫描关闭（未识别到回复）', async () => {
-    const scanAt = async (at: string) => {
-      t.clock.set(at);
-      await t.scanTimeLimits();
-    };
-    await scanAt('2026-09-19T08:59:00+08:00');
-    expect((await statusChanges(t, 'T-20260905-0001')).map(([event]) => event)).toEqual([
-      'inbound',
-    ]);
-    await scanAt('2026-09-19T09:00:00+08:00');
+  it('T0 时仍未回复的来信所在工单留在转人工 · 上线前来信，实时扫描不关它（第一期「待回复」14 天规则已去掉，待办 02）', async () => {
+    t.clock.set('2026-09-19T09:00:00+08:00');
+    await t.scanTimeLimits();
     expect(await statusChanges(t, 'T-20260905-0001')).toEqual([
-      ['inbound', 'awaiting_reply', iso('2026-09-05T09:00:00+08:00')],
-      ['idle_14_days', 'closed', iso('2026-09-19T09:00:00+08:00')],
+      ['replay_inbound', 'handoff', iso('2026-09-05T09:00:00+08:00')],
     ]);
-    const { rows } = await t.runtime.db.execute<{ close_reason: string }>(sql`
-      SELECT close_reason FROM ticket.ticket WHERE number = 'T-20260905-0001'`);
-    expect(rows).toEqual([{ close_reason: 'reply_not_detected' }]);
+    const { rows } = await t.runtime.db.execute<{ status: string; close_reason: string | null }>(
+      sql`SELECT status, close_reason FROM ticket.ticket WHERE number = 'T-20260905-0001'`,
+    );
+    expect(rows).toEqual([{ status: 'handoff', close_reason: null }]);
   });
 
   it('重跑幂等：已完成的再执行只报告；中断在任意处后再执行，已入库的邮件跳过，不产生重复的工单、消息与状态变更', async () => {
@@ -378,9 +376,12 @@ describe('T0 交界：回放与 T0 之后的实时来信不丢不重', () => {
     const [eli] = await ticketsOf(agent, 'Eli Ross');
     expect(await ticketsOf(agent, 'Eli Ross')).toHaveLength(1);
     expect(await storedMailOf(t, 'eli.ross@example.com')).toBe(2);
-    // 回放的这封按邮件时间新建；T0 之后的这封由实时同步追加（已在待回复，状态不变、不记状态变更）
+    // 回放的这封按邮件时间新建、落转人工 · 上线前来信；T0 之后的这封由实时同步收取，按「客户又来信」回到分诊中，
+    // 流水线（桩）随后转人工（6.1；上线补跑不在这里，归第 13、61 张）
     expect(await statusChanges(t, eli!.number)).toEqual([
-      ['inbound', 'awaiting_reply', iso('2026-09-11T09:30:00+08:00')],
+      ['replay_inbound', 'handoff', iso('2026-09-11T09:30:00+08:00')],
+      ['inbound', 'triage', iso('2026-09-11T10:20:00+08:00')],
+      ['triage_handoff', 'handoff', iso('2026-09-11T10:20:00+08:00')],
     ]);
     expect(eli!.lastInboundAt).toBe(iso('2026-09-11T10:15:00+08:00'));
   });

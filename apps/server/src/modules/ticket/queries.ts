@@ -18,6 +18,7 @@ import {
   count,
   desc,
   eq,
+  getTableColumns,
   gte,
   inArray,
   isNotNull,
@@ -39,30 +40,22 @@ import { customerTriggerEvents } from './ticket-status';
 export type TicketRow = typeof ticket.$inferSelect & { customerName: string };
 
 const ticketColumns = {
-  id: ticket.id,
-  number: ticket.number,
-  storeId: ticket.storeId,
-  channel: ticket.channel,
-  site: ticket.site,
-  source: ticket.source,
-  customerId: ticket.customerId,
-  subject: ticket.subject,
-  orderNumber: ticket.orderNumber,
-  status: ticket.status,
-  closeReason: ticket.closeReason,
-  firstInboundAt: ticket.firstInboundAt,
-  lastInboundAt: ticket.lastInboundAt,
-  createdAt: ticket.createdAt,
-  updatedAt: ticket.updatedAt,
-  version: ticket.version,
+  ...getTableColumns(ticket),
   customerName: customer.name,
 };
 
-/** 默认排序中不看 SLA 的部分（P04「第一阶段」）：待回复 → 等客户 → 已解决 → 已关闭 */
-const statusRank = sql`CASE ${ticket.status}
-  WHEN 'awaiting_reply' THEN 0 WHEN 'awaiting_customer' THEN 1 WHEN 'resolved' THEN 2 ELSE 3 END`;
+/**
+ * 默认排序中不看 SLA 的部分（P04「排序」，D-31 ②、v2.32）：没有计时中 SLA 的未关闭工单 → 已解决 → 已关闭（已合并同已关闭）
+ */
+const statusRank = sql`CASE WHEN ${ticket.status} IN ('closed', 'merged') THEN 2
+  WHEN ${ticket.status} = 'resolved' THEN 1 ELSE 0 END`;
 
-/** P04 的 SLA 剩余：最早一封未回复的应回复来信的截止与目标（工单不是待回复、或没有这样的来信为空） */
+/** 列 SLA 剩余的状态：开着、且不是已解决（已解决、已关闭、已合并不计时） */
+function slaShownFor(status: TicketRow['status']): boolean {
+  return status !== 'resolved' && status !== 'closed' && status !== 'merged';
+}
+
+/** P04 的 SLA 剩余：最早一封未回复的应回复来信的截止与目标（工单已解决、已关闭、已合并，或没有这样的来信为空） */
 export type PendingSla = TicketListItem['sla'];
 
 export function toListItem(
@@ -89,7 +82,7 @@ export function toListItem(
 
 /**
  * 每张工单最早一封未回复的应回复来信（P04「第一阶段」SLA 列）：来源为客户、没有首次回复、没被标记无需回复的来信里到达最早的
- * （截止都是到达 + 24 小时，最早到达即最早截止）。按工单汇总成子查询（ticketId、dueAt、channel），只在工单待回复时用它
+ * （截止都是到达 + 24 小时，最早到达即最早截止）。按工单汇总成子查询（ticketId、dueAt、channel），只在工单还计时时用它（slaShownFor）
  */
 function earliestPendingLetters(db: DbExecutor) {
   return db
@@ -117,13 +110,13 @@ function pendingSlaOf(
   dueAt: Date | string | null,
   channel: TicketListItem['channel'] | null,
 ): PendingSla {
-  if (status !== 'awaiting_reply' || dueAt === null || channel === null) return null;
+  if (!slaShownFor(status) || dueAt === null || channel === null) return null;
   return { target: slaTargetOf(channel), dueAt: new Date(dueAt).toISOString() };
 }
 
 /** 一张工单的 SLA 剩余（P05 详情的工单头与列表同一口径）；row 已按店铺范围取出 */
 export async function pendingSla(db: DbExecutor, row: TicketRow): Promise<PendingSla> {
-  if (row.status !== 'awaiting_reply') return null;
+  if (!slaShownFor(row.status)) return null;
   const pending = earliestPendingLetters(db);
   const [found] = await db
     .select({ dueAt: pending.dueAt, channel: pending.channel })
@@ -171,9 +164,9 @@ function drillSubquery(db: DbExecutor, drill: TicketDrill) {
 }
 
 /**
- * P04 工单列表（PRD P04「第一阶段」v2.32）：店铺范围内按筛选（状态、渠道、店铺、站点、来源、最近来信）与报表下钻条件筛出，
- * 排好序取一页。默认排序（SLA 剩余 ↑）：有 SLA 剩余的在前、按截止升序（已超时的截止最早，自然在最前），其后按 待回复 → 等客户 →
- * 已解决 → 已关闭，组内最近来信倒序；SLA 剩余 ↓ 整体反过来。最近来信 ↓ 最新在前。店铺筛选在范围外由接口先把关（E-24）。
+ * P04 工单列表（PRD P04 v2.32）：店铺范围内按筛选（状态、渠道、店铺、站点、来源、最近来信）与报表下钻条件筛出，
+ * 排好序取一页。默认排序（SLA 剩余 ↑）：有 SLA 剩余的在前、按截止升序（已超时的截止最早，自然在最前），其后按 没有计时中 SLA 的
+ * 未关闭工单 → 已解决 → 已关闭（已合并同已关闭），组内最近来信倒序；SLA 剩余 ↓ 整体反过来。最近来信 ↓ 最新在前。店铺筛选在范围外由接口先把关（E-24）。
  */
 export async function listTickets(
   db: DbExecutor,
@@ -211,8 +204,8 @@ export async function listTickets(
   const [counted] = await totals.where(where);
   const total = counted?.total ?? 0;
 
-  // SLA 剩余只看待回复的工单
-  const dueAt = sql`CASE WHEN ${ticket.status} = 'awaiting_reply' THEN ${pending.dueAt} END`;
+  // SLA 剩余只看还计时的工单（开着、不是已解决）
+  const dueAt = sql`CASE WHEN ${ticket.status} NOT IN ('resolved', 'closed', 'merged') THEN ${pending.dueAt} END`;
   const sort = query.sort ?? 'sla';
   const dir = query.dir ?? ticketListSortDefaults[sort];
   const orders: Record<typeof sort, Record<typeof dir, SQL[]>> = {

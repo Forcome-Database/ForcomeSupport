@@ -8,13 +8,13 @@ import type {
 import { describe, expect, it } from 'vitest';
 import {
   autoCloseWords,
-  closeRuleWords,
   dayLabel,
   durationWords,
   eventWords,
+  flowHeadWords,
+  flowSteps,
   orderWords,
   slaLine,
-  stepWords,
 } from './p05-words';
 
 const iso = (at: string) => new Date(at).toISOString();
@@ -23,7 +23,7 @@ const step = (overrides: Partial<TicketStatusStep>): TicketStatusStep => ({
   at: iso('2026-09-04T10:12:00+08:00'),
   event: 'inbound',
   from: null,
-  to: 'awaiting_reply',
+  to: 'triage',
   trigger: 'system',
   actorName: '系统',
   closeReason: null,
@@ -46,7 +46,7 @@ describe('时间的写法（北京时间）', () => {
   });
 });
 
-describe('元信息与状态流转卡头的自动关闭（Q6 d）', () => {
+describe('元信息与状态流转卡头的自动关闭（PRD P05 例句，待办 02）', () => {
   const detail = (status: TicketDetail['ticket']['status'], extra: Partial<TicketDetail> = {}) =>
     ({
       ticket: { status },
@@ -54,59 +54,67 @@ describe('元信息与状态流转卡头的自动关闭（Q6 d）', () => {
       statusFlow: [],
       ...extra,
     }) as unknown as TicketDetail;
+  const entered = (to: TicketStatusStep['to'], at: string) =>
+    step({ at: iso(at), event: 'reply_detected', from: 'handoff', to });
 
-  it('已解决、等客户写状态前缀；待回复照 PRD 例句不写', () => {
+  it('等客户、已解决写「进入时刻 状态，7 天无来信将于 日期 自动关闭」（原型 Oliver）', () => {
     expect(
       autoCloseWords(
         detail('resolved', {
+          statusFlow: [step({}), entered('resolved', '2026-09-10T09:00:00+08:00')],
           autoClose: { at: iso('2026-09-17T09:00:00+08:00'), reason: 'resolved_no_inbound' },
         }),
       ),
-    ).toBe('已解决 · 7 天无来信将于 09-17 09:00 自动关闭（已解决后无来信）');
+    ).toBe('09-10 09:00 已解决，7 天无来信将于 09-17 自动关闭');
     expect(
       autoCloseWords(
         detail('awaiting_customer', {
+          statusFlow: [step({}), entered('awaiting_customer', '2026-09-10T10:05:00+08:00')],
           autoClose: { at: iso('2026-09-17T10:05:00+08:00'), reason: 'customer_no_reply' },
         }),
       ),
-    ).toBe('等客户 · 7 天无来信将于 09-17 10:05 自动关闭（客户未回复）');
-    expect(
-      autoCloseWords(
-        detail('awaiting_reply', {
-          autoClose: { at: iso('2026-09-24T16:00:00+08:00'), reason: 'reply_not_detected' },
-        }),
-      ),
-    ).toBe('14 天无新来信将于 09-24 16:00 自动关闭（未识别到回复）');
+    ).toBe('09-10 10:05 等客户，7 天无来信将于 09-17 自动关闭');
   });
 
-  it('已关闭写实际关闭时刻与原因', () => {
-    expect(
-      autoCloseWords(
-        detail('closed', {
-          statusFlow: [
-            step({}),
-            step({
-              at: iso('2026-09-09T10:30:00+08:00'),
-              event: 'idle_7_days',
-              from: 'awaiting_customer',
-              to: 'closed',
-              closeReason: 'customer_no_reply',
-            }),
-          ],
-        }),
-      ),
-    ).toBe('已关闭 · 09-09 10:30 自动关闭（客户未回复）');
+  it('不自动关闭的状态不写', () => {
+    expect(autoCloseWords(detail('handoff', { statusFlow: [step({ to: 'handoff' })] }))).toBeNull();
+    expect(autoCloseWords(detail('triage', { statusFlow: [step({})] }))).toBeNull();
   });
 
-  it('状态流转卡头：未关闭写规则，已关闭不写', () => {
-    expect(closeRuleWords('resolved')).toBe('已解决 7 天无来信自动关闭');
-    expect(closeRuleWords('awaiting_reply')).toBe('待回复 14 天无新来信自动关闭');
-    expect(closeRuleWords('awaiting_customer')).toBe('等客户 7 天无来信自动关闭');
-    expect(closeRuleWords('closed')).toBeNull();
+  it('自动关闭的写实际关闭时刻与原因，手动关闭不写（关闭说明随待办 55）', () => {
+    const closedBy = (
+      event: TicketStatusStep['event'],
+      closeReason: TicketStatusStep['closeReason'],
+    ) =>
+      detail('closed', {
+        statusFlow: [
+          step({}),
+          step({
+            at: iso('2026-09-09T10:30:00+08:00'),
+            event,
+            from: 'awaiting_customer',
+            to: 'closed',
+            closeReason,
+          }),
+        ],
+      });
+    expect(autoCloseWords(closedBy('idle_7_days', 'customer_no_reply'))).toBe(
+      '已关闭 · 09-09 10:30 自动关闭（客户未回复）',
+    );
+    expect(autoCloseWords(closedBy('close', 'manual'))).toBeNull();
+  });
+
+  it('状态流转卡头：有预计关闭写「预计 09-17 自动关闭」，没有不写', () => {
+    expect(
+      flowHeadWords({
+        autoClose: { at: iso('2026-09-17T09:00:00+08:00'), reason: 'resolved_no_inbound' },
+      }),
+    ).toBe('预计 09-17 自动关闭');
+    expect(flowHeadWords({ autoClose: null })).toBeNull();
   });
 });
 
-describe('事件行与状态流转的写法（Q6 e）', () => {
+describe('事件行的写法（Q6 e，6.1 的事件）', () => {
   const status = (s: Partial<TicketStatusStep>): TicketTimelineEvent => ({
     kind: 'status',
     ...step(s),
@@ -123,25 +131,62 @@ describe('事件行与状态流转的写法（Q6 e）', () => {
     to,
   });
 
-  it('系统事件', () => {
-    expect(eventWords(status({}))).toEqual({ actor: '系统', text: '新建工单，状态「待回复」' });
-    expect(eventWords(status({ from: 'awaiting_customer' })).text).toBe('新来信，回到「待回复」');
+  it('系统事件：新建与新来信进分诊中，识别到回复、7 天关闭；其余写「工单转「状态」」', () => {
+    expect(eventWords(status({}))).toEqual({ actor: '系统', text: '新建工单，状态「分诊中」' });
+    expect(eventWords(status({ from: 'awaiting_customer' })).text).toBe('新来信，回到「分诊中」');
     expect(eventWords(status({ event: 'inbound_reopen', from: 'closed' })).text).toBe(
-      '同一订单来信，重开为「待回复」',
+      '同一订单来信，重开为「分诊中」',
     );
     expect(
-      eventWords(
-        status({ event: 'reply_detected', from: 'awaiting_reply', to: 'awaiting_customer' }),
-      ).text,
+      eventWords(status({ event: 'reply_detected', from: 'handoff', to: 'awaiting_customer' }))
+        .text,
     ).toBe('识别到我方回复，转「等客户」');
     expect(
       eventWords(status({ event: 'idle_7_days', to: 'closed', closeReason: 'customer_no_reply' }))
         .text,
     ).toBe('7 天无来信，关闭（客户未回复）');
+    expect(eventWords(status({ event: 'triage_handoff', from: 'triage', to: 'handoff' }))).toEqual({
+      actor: '系统',
+      text: '工单转「转人工」',
+    });
+  });
+
+  it('回放的来信（14 节）：新建、改投与重开都落转人工', () => {
+    expect(eventWords(status({ event: 'replay_inbound', to: 'handoff' })).text).toBe(
+      '新建工单，状态「转人工」',
+    );
     expect(
-      eventWords(status({ event: 'idle_14_days', to: 'closed', closeReason: 'reply_not_detected' }))
+      eventWords(status({ event: 'replay_inbound', from: 'awaiting_customer', to: 'handoff' }))
         .text,
-    ).toBe('14 天无新来信，关闭（未识别到回复）');
+    ).toBe('新来信，转「转人工」');
+    expect(eventWords(status({ event: 'replay_reopen', from: 'closed', to: 'handoff' })).text).toBe(
+      '同一订单来信，重开为「转人工」',
+    );
+    expect(
+      eventWords(
+        status({ event: 'replay_reply_detected', from: 'handoff', to: 'awaiting_customer' }),
+      ).text,
+    ).toBe('识别到我方回复，转「等客户」');
+  });
+
+  it('成员的操作：标记解决、关闭与撤销写操作人', () => {
+    const member = { trigger: 'member', actorName: '李婷' } as const;
+    expect(
+      eventWords(status({ ...member, event: 'mark_resolved', from: 'handoff', to: 'resolved' })),
+    ).toEqual({ actor: '人工', text: '李婷标记解决，转「已解决」' });
+    expect(
+      eventWords(
+        status({ ...member, event: 'undo_mark_resolved', from: 'resolved', to: 'handoff' }),
+      ).text,
+    ).toBe('李婷撤销标记解决，回到「转人工」');
+    expect(
+      eventWords(
+        status({ ...member, event: 'close', from: 'handoff', to: 'closed', closeReason: 'manual' }),
+      ).text,
+    ).toBe('李婷关闭工单（手动关闭）');
+    expect(
+      eventWords(status({ ...member, event: 'undo_close', from: 'closed', to: 'handoff' })).text,
+    ).toBe('李婷撤销关闭，回到「转人工」');
   });
 
   it('标记与撤销：引起状态变化的写目标状态，没有的只写动作', () => {
@@ -150,31 +195,64 @@ describe('事件行与状态流转的写法（Q6 e）', () => {
       text: '李婷标记无需回复，转「已解决」',
     });
     expect(eventWords(noReply('mark', null)).text).toBe('李婷标记无需回复');
-    expect(eventWords(noReply('undo', 'awaiting_reply')).text).toBe(
-      '李婷撤销标记无需回复，回到「待回复」',
+    expect(eventWords(noReply('undo', 'handoff')).text).toBe(
+      '李婷撤销标记无需回复，回到「转人工」',
     );
     expect(eventWords(noReply('undo', null)).text).toBe('李婷撤销标记无需回复');
   });
+});
 
-  it('状态流转每步写「触发方 · 事件」，实际关闭的那步后面写关闭原因', () => {
-    expect(stepWords(step({}))).toBe('系统 · 新建');
-    expect(stepWords(step({ from: 'awaiting_customer' }))).toBe('系统 · 新来信');
-    expect(stepWords(step({ event: 'reply_detected', to: 'awaiting_customer' }))).toBe(
-      '系统 · 识别到我方回复',
+describe('状态流转的各步（原型 TicketDetail，D-32 ④）', () => {
+  const at = (clock: string, day = '09-04') => iso(`2026-${day}T${clock}:00+08:00`);
+
+  it('正常分诊（不到 1 分钟）不单列，它的触发记到下一步的旁注上', () => {
+    expect(
+      flowSteps([
+        step({ at: at('10:12') }),
+        step({ at: at('10:12'), event: 'triage_handoff', from: 'triage', to: 'handoff' }),
+        step({
+          at: at('10:40'),
+          event: 'reply_detected',
+          from: 'handoff',
+          to: 'awaiting_customer',
+        }),
+        step({ at: at('08:58', '09-05'), from: 'awaiting_customer', to: 'triage' }),
+        step({ at: at('08:58', '09-05'), event: 'triage_handoff', from: 'triage', to: 'handoff' }),
+      ]),
+    ).toEqual([
+      { to: 'handoff', note: '新建', at: at('10:12') },
+      { to: 'awaiting_customer', note: '识别到我方回复', at: at('10:40') },
+      { to: 'handoff', note: '新来信', at: at('08:58', '09-05') },
+    ]);
+  });
+
+  it('还停在分诊中、或停留满 1 分钟的照常单列', () => {
+    expect(flowSteps([step({ at: at('10:12') })])).toEqual([
+      { to: 'triage', note: '新建', at: at('10:12') },
+    ]);
+    expect(
+      flowSteps([
+        step({ at: at('10:12') }),
+        step({ at: at('10:13'), event: 'triage_handoff', from: 'triage', to: 'handoff' }),
+      ]),
+    ).toEqual([
+      { to: 'triage', note: '新建', at: at('10:12') },
+      { to: 'handoff', note: null, at: at('10:13') },
+    ]);
+  });
+
+  it('旁注：标记与撤销、重开、7 天关闭（带关闭原因）、回放', () => {
+    const one = (s: Partial<TicketStatusStep>) => flowSteps([step(s)])[0]!.note;
+    expect(one({ event: 'all_marked_no_reply', to: 'resolved' })).toBe('标记无需回复');
+    expect(one({ event: 'undo_mark_no_reply', to: 'handoff' })).toBe('撤销标记无需回复');
+    expect(one({ event: 'mark_resolved', to: 'resolved' })).toBe('标记解决');
+    expect(one({ event: 'undo_mark_resolved', to: 'handoff' })).toBe('撤销标记解决');
+    expect(one({ event: 'idle_7_days', to: 'closed', closeReason: 'customer_no_reply' })).toBe(
+      '7 天无来信 · 客户未回复',
     );
-    expect(
-      stepWords(step({ event: 'all_marked_no_reply', actorName: '李婷', trigger: 'member' })),
-    ).toBe('李婷 · 标记无需回复');
-    expect(
-      stepWords(step({ event: 'undo_mark_no_reply', actorName: '李婷', trigger: 'member' })),
-    ).toBe('李婷 · 撤销标记无需回复');
-    expect(stepWords(step({ event: 'inbound_reopen' }))).toBe('系统 · 重开');
-    expect(
-      stepWords(step({ event: 'idle_7_days', to: 'closed', closeReason: 'customer_no_reply' })),
-    ).toBe('系统 · 7 天无来信（客户未回复）');
-    expect(
-      stepWords(step({ event: 'idle_14_days', to: 'closed', closeReason: 'reply_not_detected' })),
-    ).toBe('系统 · 14 天无新来信（未识别到回复）');
+    expect(one({ event: 'replay_inbound', to: 'handoff' })).toBe('新建');
+    expect(one({ event: 'replay_reopen', from: 'closed', to: 'handoff' })).toBe('重开');
+    expect(one({ event: 'reply_sent', from: 'draft_review', to: 'awaiting_customer' })).toBeNull();
   });
 });
 

@@ -1,4 +1,4 @@
-import type { TicketListItem, TicketListSort } from '@forcome/contracts';
+import type { TicketListItem, TicketListSort, TicketStatus } from '@forcome/contracts';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -32,14 +32,23 @@ import { A11Y, COLUMNS, EMPTY_TITLE, EMPTY_VALUE, SLA_REPLIED, SORT_ARROWS } fro
 
 const LOADING_ROWS = 8;
 
-/** SLA 剩余（P04「第一阶段」）：待回复写剩余或「已超时」（带「· 内部」与颜色），等客户写「已回复」，其余写「—」 */
+/** 已回复、在等客户或内部的状态：SLA 列写「已回复」（PRD P04 表格列；原型 Tickets 的等内部行） */
+const REPLIED_STATUSES: ReadonlySet<TicketStatus> = new Set([
+  'awaiting_customer',
+  'awaiting_internal',
+]);
+
+/**
+ * SLA 剩余（PRD P04 表格列）：有计时中的 SLA 写剩余或「已超时」（带「· 内部」与颜色），不看状态；没有的，等客户、等内部写
+ * 「已回复」，其余写「—」
+ */
 function SlaCell({ ticket, now }: { ticket: TicketListItem; now: Date }) {
-  if (ticket.status === 'awaiting_reply' && ticket.sla) {
+  if (ticket.sla) {
     return <SlaBadge dueAt={ticket.sla.dueAt} now={now} target={ticket.sla.target} />;
   }
   return (
     <span className="text-11 whitespace-nowrap text-subtle-foreground" data-testid="sla-text">
-      {ticket.status === 'awaiting_customer' ? SLA_REPLIED : EMPTY_VALUE}
+      {REPLIED_STATUSES.has(ticket.status) ? SLA_REPLIED : EMPTY_VALUE}
     </span>
   );
 }

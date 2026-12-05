@@ -3,6 +3,7 @@ import {
   ticketListSchema,
   type TicketDetail,
   type TicketListItem,
+  type TicketStatus,
 } from '@forcome/contracts';
 import { getDemoFixture } from '@forcome/fixtures';
 import { sql } from 'drizzle-orm';
@@ -19,9 +20,9 @@ import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
 
 /*
- * 曳光弹：来信到工单（待办 08；规格「收取与归并」、R-TK-02、R-TK-07、E-15，PRD 6.1 第一阶段迁移表）。
- * Fake Gmail 里放一封客户来信 → 跑完任务（Pub/Sub 拉取、history.list 同步、入库去重、「来信已接收」→ 归并）→
- * 以坐席身份调 P04 接口，看到「待回复」工单。
+ * 曳光弹：来信到工单（待办 08；规格「收取与归并」、R-TK-02、R-TK-07、E-15，PRD 6.1）。
+ * Fake Gmail 里放一封客户来信 → 跑完任务（Pub/Sub 拉取、history.list 同步、入库去重、「来信已接收」→ 归并进分诊中 →
+ * 流水线桩转人工 · 流水线未接入，待办 02）→ 以坐席身份调 P04 接口，看到「转人工」工单。
  */
 
 const stores = getDemoFixture().stores;
@@ -78,7 +79,7 @@ describe('来信到工单', () => {
     await t.close();
   });
 
-  it('Fake 来信 → 跑完任务 → 坐席在 P04 看到「待回复」工单，编号为 T-首封来信日期-当日序号', async () => {
+  it('Fake 来信 → 跑完任务 → 坐席在 P04 看到「转人工」工单，编号为 T-首封来信日期-当日序号', async () => {
     gmail.deliver(letter());
     await t.runJobs();
 
@@ -95,7 +96,7 @@ describe('来信到工单', () => {
         customer: { name: 'James Walker' },
         // 来信没有订单号、直邮的店铺是亚马逊店铺（不按邮箱反查）：无订单工单（R-TK-02）
         orderNumber: null,
-        status: 'awaiting_reply',
+        status: 'handoff',
         closeReason: null,
         lastInboundAt: '2026-09-10T00:15:00.000Z',
         // P04 的 SLA 剩余（18）：直邮是内部目标，截止为到达 + 24 小时
@@ -193,7 +194,7 @@ describe('来信到工单', () => {
     ]);
   });
 
-  it('同一客户第二封无订单来信追加到原工单（R-TK-02）：仍是一张待回复工单，最近来信更新，编号日期仍取首封', async () => {
+  it('同一客户第二封无订单来信追加到原工单（R-TK-02）：仍是一张转人工工单，最近来信更新，编号日期仍取首封', async () => {
     const customer = { name: 'Ana Souza', address: 'ana.souza@example.com' };
     gmail.deliver(
       letter({
@@ -217,7 +218,7 @@ describe('来信到工单', () => {
       expect.objectContaining({
         number: 'T-20260905-0001',
         subject: 'Wholesale pricing for 200 units?',
-        status: 'awaiting_reply',
+        status: 'handoff',
         lastInboundAt: '2026-09-09T01:30:00.000Z',
       }),
     ]);
@@ -485,14 +486,15 @@ describe('工单状态只能经迁移表改变（ADR 0008）', () => {
     await t.close();
   });
 
-  // 模拟一段绕过迁移表、直接改状态列的代码：数据库在提交时拒绝，工单状态不变
+  // 模拟一段绕过迁移表、直接改状态列的代码：数据库在提交时拒绝，工单状态不变。改到等内部：已解决、等客户还要有到期时刻，
+  // 会先被那条检查约束拒绝（待办 02），这里看的是状态与状态变更记录的守卫
   it('绕过迁移表直接改工单状态的写入被数据库拒绝', async () => {
     await expect(
       t.runtime.db.execute(
-        sql`UPDATE ticket.ticket SET status = 'resolved' WHERE number = ${number}`,
+        sql`UPDATE ticket.ticket SET status = 'awaiting_internal' WHERE number = ${number}`,
       ),
     ).rejects.toMatchObject({ cause: { message: expect.stringContaining(GUARD) as string } });
-    expect((await ticketList(agent)).map((ticket) => ticket.status)).toEqual(['awaiting_reply']);
+    expect((await ticketList(agent)).map((ticket) => ticket.status)).toEqual(['handoff']);
   });
 
   it('绕过迁移表直接写关闭原因也被拒绝（关闭原因只随迁移到已关闭写入）', async () => {
@@ -513,7 +515,7 @@ describe('工单状态只能经迁移表改变（ADR 0008）', () => {
       t.runtime.db.execute(sql`
         INSERT INTO ticket.ticket (number, store_id, channel, site, source, customer_id, subject, status,
           first_inbound_at, last_inbound_at, created_at, updated_at)
-        VALUES ('T-20260910-0999', ${existing!.store_id}, 'email', 'US', 'customer', ${existing!.customer_id}, '绕过', 'awaiting_reply',
+        VALUES ('T-20260910-0999', ${existing!.store_id}, 'email', 'US', 'customer', ${existing!.customer_id}, '绕过', 'triage',
           now(), now(), now(), now())`),
     ).rejects.toMatchObject({ cause: { message: expect.stringContaining(GUARD) as string } });
     expect(await ticketList(agent)).toHaveLength(1);
@@ -544,9 +546,10 @@ describe('开发测试环境的示例来信回放（ADR 0009 修订）', () => {
     // Priya Raman 在 forcome.com 有两张示例工单（#1057、#1049 两笔订单），按订单归并成两张（14）
     expect(tickets).toHaveLength(fixture.tickets.length);
     expect(new Set(tickets.map((ticket) => ticket.customer.name))).toEqual(customers);
-    // 等客户的示例工单回放了我方回复（16）；「客户未回复」关闭的那张按时关闭；已解决的两张由示例数据的标记人标记了无需回复（17）
-    const expected = {
-      待回复: 'awaiting_reply',
+    // 没回复的示例工单由流水线桩转人工（02）；等客户的示例工单回放了我方回复（16）；「客户未回复」关闭的那张按时关闭；
+    // 已解决的两张由示例数据的标记人在桩之后标记了无需回复（17）
+    const expected: Partial<Record<string, TicketStatus>> = {
+      转人工: 'handoff',
       等客户: 'awaiting_customer',
       已解决: 'resolved',
       已关闭: 'closed',
@@ -637,10 +640,10 @@ describe('开发测试环境的示例来信回放（ADR 0009 修订）', () => {
     ]);
   });
 
-  it('生产厂工单的来信 1 分钟后有一封自动回复（I18）：进全程记录、标「自动回复」，工单仍是待回复', async () => {
+  it('生产厂工单的来信 1 分钟后有一封自动回复（I18）：进全程记录、标「自动回复」，工单仍是转人工', async () => {
     const agent = await t.loginAs('坐席');
     const fqd = (await ticketList(agent)).find((ticket) => ticket.customer.name === 'FQD 品质部')!;
-    expect(fqd.status).toBe('awaiting_reply');
+    expect(fqd.status).toBe('handoff');
     const detail = await ticketDetail(agent, fqd.number);
     expect(detail.messages.map((m) => [m.direction, m.autoReply, m.sla])).toEqual([
       ['inbound', false, null],
@@ -677,19 +680,19 @@ describe('示例邮件回放到当前日期（开发测试环境与 Playwright �
     await t.close();
   });
 
-  it('来信与回复按整天平移（时分不变），工单编号日期跟着平移；状态与演示时刻一样，没有一上来就按 7 天、14 天关闭', async () => {
+  it('来信与回复按整天平移（时分不变），工单编号日期跟着平移；状态与演示时刻一样，没有一上来就按 7 天关闭', async () => {
     const tickets = await ticketList(await t.loginAs('坐席'));
     const james = tickets.find((ticket) => ticket.customer.name === 'James Walker')!;
     expect(james.number).toMatch(/^T-20261006-\d{4}$/);
     expect(james).toMatchObject({
-      status: 'awaiting_reply',
+      status: 'handoff',
       lastInboundAt: '2026-10-06T00:15:00.000Z',
     });
     const statuses = tickets.reduce<Record<string, number>>((count, ticket) => {
       count[ticket.status] = (count[ticket.status] ?? 0) + 1;
       return count;
     }, {});
-    // 与演示时刻相同：7 张待回复、2 张已解决（标记无需回复的时刻跟着平移，17）、6 张等客户、1 张客户未回复关闭
-    expect(statuses).toEqual({ awaiting_reply: 7, resolved: 2, awaiting_customer: 6, closed: 1 });
+    // 与演示时刻相同：7 张转人工、2 张已解决（标记无需回复的时刻跟着平移，17）、6 张等客户、1 张客户未回复关闭
+    expect(statuses).toEqual({ handoff: 7, resolved: 2, awaiting_customer: 6, closed: 1 });
   });
 });

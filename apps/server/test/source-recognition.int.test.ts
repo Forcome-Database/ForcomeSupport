@@ -196,7 +196,7 @@ describe('来源识别与亚马逊站点', () => {
     });
   });
 
-  it('已登记生产厂邮箱的来信建工单，来源标「生产厂」，状态待回复（AC-P1-04 的建单部分）', async () => {
+  it('已登记生产厂邮箱的来信建工单，来源标「生产厂」，状态转人工（AC-P1-04 的建单部分；流水线桩转的，待办 02）', async () => {
     gmail.deliver({
       to: SHOP_COM.mailbox,
       from: { name: 'FQD 品质部', address: 'qc@fqd-forcome.com' },
@@ -214,7 +214,7 @@ describe('来源识别与亚马逊站点', () => {
       channel: 'email',
       site: 'US',
       store: { name: 'forcome.com' },
-      status: 'awaiting_reply',
+      status: 'handoff',
     });
     const detail = await ticketDetail(agent, ticket!.number);
     expect(detail.messages).toEqual([
@@ -276,7 +276,7 @@ describe('来源识别与亚马逊站点', () => {
     expect(ticket).toMatchObject({
       source: 'other_supplier',
       channel: 'email',
-      status: 'awaiting_reply',
+      status: 'handoff',
     });
     expect((await ticketDetail(agent, ticket!.number)).messages.map((m) => m.source)).toEqual([
       'other_supplier',
@@ -301,7 +301,7 @@ describe('来源识别与亚马逊站点', () => {
         site: 'MX',
         channel: 'amazon',
         source: 'customer',
-        status: 'awaiting_reply',
+        status: 'handoff',
       }),
     ]);
     // 开始 SLA 计时：亚马逊按平台目标，从到达时刻起 24 小时，演示时刻（09-11 10:20）尚未到期

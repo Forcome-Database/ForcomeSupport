@@ -1,4 +1,5 @@
 import {
+  isOpenStatus,
   NO_REPLY_UNDO_SECONDS,
   noReplyMessages,
   slaResultOf,
@@ -20,14 +21,16 @@ import {
 import { ticketsChanged } from './changes';
 import { noReplyEvent, ticket, ticketMessage } from './schema';
 import { hasUnrepliedInbound } from './sla';
-import { applyTransition } from './ticket-status';
+import { applyTransition, transitionIfAllowed } from './ticket-status';
 
 /*
- * 「标记无需回复」与撤销（PRD P05「第一阶段」、6.1 第一阶段迁移表、AC-P1-01，待办 17；P05 唯一的写操作）：
- * - 坐席、客服主管（能力 ticket.mark_no_reply，由接口把关）对未关闭工单中的未回复来信立即标记：记操作人与时刻，应回复来信的 SLA 结果
- *   改为无需回复（不计入 SLA）；标记后工单里没有未回复来信了、且工单是待回复，按迁移表转已解决（all_marked_no_reply）。
+ * 「标记无需回复」与撤销（PRD P05、6.1、AC-P1-01、AC-TK-17，待办 17；待办 02 换成 6.1 完整表）：
+ * - 坐席、客服主管（能力 ticket.mark_no_reply，由接口把关）对开着的工单（isOpenStatus）中的未回复来信立即标记：记操作人与时刻，
+ *   应回复来信的 SLA 结果改为无需回复（不计入 SLA）；标记后工单里没有未回复来信了、且工单是转人工或等内部，按迁移表转已解决
+ *   （有进行中的关联售后单时为等内部，挂着未结束的审批单时保持转人工；all_marked_no_reply）。
  * - 5 秒内由标记的人撤销（界面倒计时从收到结果才开始数，撤销请求还要一段网络时间，服务端多留 5 秒，同台账「设为已完成」的撤销）：
- *   清掉标记，SLA 结果按 slaResultOf 恢复；工单是已解决、撤销后又有未回复来信时按迁移表回到待回复（undo_mark_no_reply）。
+ *   清掉标记，SLA 结果按 slaResultOf 恢复；工单最近一次迁移就是「全部标记无需回复」、撤销后又有未回复来信时按迁移表回到标记前的状态
+ *   （undo_mark_no_reply）；工单之后又有别的迁移的，状态不变。
  * - 每次标记、撤销记一行经过（no_reply_event，P05 的事件行；撤销不删原来那行），记审计（工单对象，前后值为来信、无需回复与工单状态）。
  * 一张工单的标记与撤销串行：事务里先锁工单行再锁这封来信。
  */
@@ -123,7 +126,7 @@ async function record(
   });
 }
 
-/** 标记一封来信无需回复；工单里没有未回复来信了时待回复 → 已解决 */
+/** 标记一封来信无需回复；工单里没有未回复来信了时转人工、等内部 → 已解决（或等内部、保持转人工） */
 export function markNoReply(
   runtime: Runtime,
   actor: MemberActor,
@@ -135,7 +138,9 @@ export function markNoReply(
     if (letter.noReplyByName) {
       throw new NoReplyRefusedError(409, noReplyMessages.marked(letter.noReplyByName));
     }
-    if (current.status === 'closed') throw new NoReplyRefusedError(400, noReplyMessages.closed);
+    if (!isOpenStatus(current.status)) {
+      throw new NoReplyRefusedError(400, noReplyMessages.closed);
+    }
     if (letter.firstReplyAt) throw new NoReplyRefusedError(400, noReplyMessages.replied);
 
     const [marked] = await tx.db
@@ -150,20 +155,21 @@ export function markNoReply(
       .where(eq(ticketMessage.id, letter.id))
       .returning();
     const after =
-      current.status === 'awaiting_reply' && !(await hasUnrepliedInbound(tx, current.id))
-        ? await applyTransition(tx, current, 'all_marked_no_reply', actor)
+      (current.status === 'handoff' || current.status === 'awaiting_internal') &&
+      !(await hasUnrepliedInbound(tx, current.id))
+        ? await applyTransition(tx, current.id, 'all_marked_no_reply', { actor })
         : current;
     await record(tx, actor, target, {
       action: 'mark',
       messageId,
       before: snapshotOf(target, letter, current.status),
       after: snapshotOf(target, marked!, after.status),
-      transitioned: after !== current,
+      transitioned: after.status !== current.status,
     });
   });
 }
 
-/** 撤销标记（5 秒内、标记的人）；工单已解决、撤销后又有未回复来信时回到待回复 */
+/** 撤销标记（5 秒内、标记的人）；标记引起的迁移按迁移表撤回到标记前的状态 */
 export function undoNoReply(
   runtime: Runtime,
   actor: MemberActor,
@@ -195,15 +201,15 @@ export function undoNoReply(
       .where(eq(ticketMessage.id, letter.id))
       .returning();
     const after =
-      current.status === 'resolved' && (await hasUnrepliedInbound(tx, current.id))
-        ? await applyTransition(tx, current, 'undo_mark_no_reply', actor)
-        : current;
+      ((await hasUnrepliedInbound(tx, current.id)) &&
+        (await transitionIfAllowed(tx, current.id, 'undo_mark_no_reply', { actor }))) ||
+      current;
     await record(tx, actor, target, {
       action: 'undo',
       messageId,
       before: snapshotOf(target, letter, current.status),
       after: snapshotOf(target, unmarked!, after.status),
-      transitioned: after !== current,
+      transitioned: after.status !== current.status,
     });
   });
 }

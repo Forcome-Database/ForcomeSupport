@@ -1,5 +1,6 @@
 import {
   amazonDomains,
+  isUnrepliedInbound,
   SHOPIFY_CONTACT_FORM_SENDER,
   ticketDetailSchema,
   ticketListSchema,
@@ -23,8 +24,8 @@ import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
 
 /*
- * 订单关联与按订单归并（待办 14；规格「收取与归并」故事 30–33、ticket「归并」，PRD R-TK-01、R-TK-02、R-ST-02、6.1 第一阶段迁移表，
- * 验收 AC-TK-01–04）：Fake Gmail 放来信、Fake SP-API / Fake Shopify 放订单 → 跑完任务（入库、抽订单号、在该店铺内校验与补拉、
+ * 订单关联与按订单归并（待办 14；规格「收取与归并」故事 30–33、ticket「归并」，PRD R-TK-01、R-TK-02、R-ST-02、6.1，
+ * 验收 AC-TK-01–04；待办 02 起新建与重开进分诊中，流水线桩随即转人工）：Fake Gmail 放来信、Fake SP-API / Fake Shopify 放订单 → 跑完任务（入库、抽订单号、在该店铺内校验与补拉、
  * 加锁归并）→ 以坐席身份调 P04 / 工单详情接口断言。
  * 订单都只放在 Fake 平台上、不先同步进镜像：归并时镜像没有，按订单号 / 订单名补拉（order 的 findOrder）。
  */
@@ -104,14 +105,23 @@ async function ticketsOf(client: ApiClient, customer: string): Promise<TicketLis
 }
 
 /**
- * 把工单关在某个时刻（测试的准备步骤）：把时钟拨到那一刻跑一次每分钟的时限扫描（待回复 14 天无新来信 → 已关闭，待办 16），
- * 关闭时刻就是扫描时的「当前时间」；扫完拨回原来的时刻（会话按 7 天无操作过期，时钟不留在过去）。
- * 扫描影响库里全部工单：给的时刻要满足「这张工单最近来信 + 14 天 ≤ 关闭时刻」，且不会顺带关掉别的用例还要用的工单
+ * 把工单关在某个时刻（测试的准备步骤；待办 02 起没有 14 天规则）：关闭前 7 天以坐席身份把它的未回复来信都「标记无需回复」
+ * （转人工 → 已解决，P05 的接口），再把时钟拨到关闭时刻跑一次每分钟的时限扫描（已解决 7 天无来信 → 已关闭），关闭时刻就是扫描时的
+ * 「当前时间」；扫完拨回原来的时刻（标记用临时登录的会话，外面的会话不受拨钟影响）。
+ * 扫描影响库里全部工单：给的时刻不能顺带关掉别的用例还要用的工单（本文件别的工单都停在转人工，不按时关闭）
  */
 async function closeTicket(t: TestHarness, number: string, closedAt: string): Promise<void> {
   const before = t.clock.now();
-  t.clock.set(closedAt);
+  t.clock.set(new Date(new Date(closedAt).getTime() - 7 * 24 * 60 * 60 * 1000));
   try {
+    const marker = await t.loginAs('坐席');
+    for (const message of (await ticketDetail(marker, number)).messages.filter(
+      isUnrepliedInbound,
+    )) {
+      const res = await marker.post(`/api/tickets/${number}/messages/${message.id}/no-reply`, {});
+      expect(res.status, await res.clone().text()).toBe(200);
+    }
+    t.clock.set(closedAt);
     await t.scanTimeLimits();
   } finally {
     t.clock.set(before);
@@ -168,7 +178,7 @@ describe('按订单归并（R-TK-01）', () => {
     await t.runJobs();
 
     expect(await ticketsOf(agent, 'Noah Hill')).toEqual([
-      expect.objectContaining({ orderNumber: '113-1000001-0000001', status: 'awaiting_reply' }),
+      expect.objectContaining({ orderNumber: '113-1000001-0000001', status: 'handoff' }),
     ]);
     // 补拉的订单已进镜像
     expect(await t.findOrder(AUTO.id, { platformOrderId: '113-1000001-0000001' })).not.toBeNull();
@@ -197,13 +207,18 @@ describe('按订单归并（R-TK-01）', () => {
       expect.objectContaining({
         number: 'T-20260909-0001',
         orderNumber: '113-1000002-0000002',
-        status: 'awaiting_reply',
+        status: 'handoff',
         lastInboundAt: '2026-09-10T01:30:00.000Z',
       }),
     ]);
     expect((await ticketDetail(agent, tickets[0]!.number)).messages).toHaveLength(2);
-    // 追加不产生状态变更（待回复保持待回复）
-    expect(await statusChanges(t, tickets[0]!.number)).toEqual([['inbound', 'awaiting_reply']]);
+    // 追加：转人工的工单客户又来信 → 分诊中（6.1），流水线桩再转人工；不新建
+    expect(await statusChanges(t, tickets[0]!.number)).toEqual([
+      ['inbound', 'triage'],
+      ['triage_handoff', 'handoff'],
+      ['inbound', 'triage'],
+      ['triage_handoff', 'handoff'],
+    ]);
   });
 
   it('同一订单的来信不论谁写（生产厂先来信建单、客户再来信）都归到一张工单；工单来源仍取首封来信（生产厂），追加不改', async () => {
@@ -261,7 +276,7 @@ describe('按订单归并（R-TK-01）', () => {
     ]);
   });
 
-  it('AC-TK-03（第一期改写）：工单关闭 20 天，同一订单来信 → 原工单重开为待回复，关闭原因清空，记一条重开的状态变更', async () => {
+  it('AC-TK-03：工单关闭 20 天，同一订单来信 → 原工单重开、进分诊中（流水线桩随即转人工），关闭原因清空，记一条重开的状态变更', async () => {
     placed('113-1000006-0000006', '2026-07-20T10:00:00+08:00');
     gmail.deliver(
       amazonLetter('Zoe Adams', {
@@ -286,15 +301,18 @@ describe('按订单归并（R-TK-01）', () => {
       expect.objectContaining({
         number: ticket!.number,
         orderNumber: '113-1000006-0000006',
-        status: 'awaiting_reply',
+        status: 'handoff',
         lastInboundAt: '2026-09-10T02:00:00.000Z',
       }),
     ]);
     expect((await ticketDetail(agent, ticket!.number)).messages).toHaveLength(2);
     expect(await statusChanges(t, ticket!.number)).toEqual([
-      ['inbound', 'awaiting_reply'],
-      ['idle_14_days', 'closed'],
-      ['inbound_reopen', 'awaiting_reply'],
+      ['inbound', 'triage'],
+      ['triage_handoff', 'handoff'],
+      ['all_marked_no_reply', 'resolved'],
+      ['idle_7_days', 'closed'],
+      ['inbound_reopen', 'triage'],
+      ['triage_handoff', 'handoff'],
     ]);
     const { rows } = await t.runtime.db.execute<{ close_reason: string | null }>(
       sql`SELECT close_reason FROM ticket.ticket WHERE number = ${ticket!.number}`,
@@ -322,7 +340,7 @@ describe('按订单归并（R-TK-01）', () => {
     await t.runJobs();
 
     expect(await ticketsOf(agent, 'Ella Ward')).toEqual([
-      expect.objectContaining({ number: ticket!.number, status: 'awaiting_reply' }),
+      expect.objectContaining({ number: ticket!.number, status: 'handoff' }),
     ]);
   });
 
@@ -351,7 +369,7 @@ describe('按订单归并（R-TK-01）', () => {
         ticket.status,
       ]),
     ).toEqual([
-      [false, 'awaiting_reply'],
+      [false, 'handoff'],
       [true, 'closed'],
     ]);
   });
@@ -377,11 +395,7 @@ describe('按订单归并（R-TK-01）', () => {
 
     const tickets = await ticketsOf(agent, 'Owen Reed');
     expect(tickets.map((ticket) => [ticket.number, ticket.status, ticket.orderNumber])).toEqual([
-      [
-        expect.stringMatching(/^T-20260910-\d{4}$/) as string,
-        'awaiting_reply',
-        '113-1000008-0000008',
-      ],
+      [expect.stringMatching(/^T-20260910-\d{4}$/) as string, 'handoff', '113-1000008-0000008'],
       [old!.number, 'closed', '113-1000008-0000008'],
     ]);
   });
@@ -417,7 +431,7 @@ describe('按订单归并（R-TK-01）', () => {
 
     const tickets = await ticketsOf(agent, 'Ivy Cole');
     expect(tickets.map((tk) => [tk.number, tk.status])).toEqual([
-      [second.number, 'awaiting_reply'],
+      [second.number, 'handoff'],
       [first!.number, 'closed'],
     ]);
   });

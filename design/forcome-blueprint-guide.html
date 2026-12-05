@@ -123,7 +123,7 @@ figure.flow figcaption { font-size: 12px; font-weight: 700; letter-spacing: 0.04
 <tbody>
 <tr>
 <td>版本</td>
-<td>v2.56 定稿评审稿 · 2026-12-05</td>
+<td>v2.57 定稿评审稿 · 2026-12-05</td>
 </tr>
 <tr>
 <td>状态</td>
@@ -261,6 +261,11 @@ figure.flow figcaption { font-size: 12px; font-weight: 700; letter-spacing: 0.04
 <td><strong>v2.15</strong></td>
 <td>10-05</td>
 <td>第一期实现回写（待办 10，协调者决定的字面澄清，不改业务含义）：R-ST-02、5.1、AC-TK-14 里「亚马逊按发件域 amazon.com / .ca / .com.mx 识别站点」改准为按买家消息中转域 marketplace.amazon.com / .ca / .com.mx 识别站点（买家来信实际从中转域发出）；从平台域 amazon.com / .ca / .com.mx 直发的是平台通知，按发件人规则归档、不建工单（1.4「来源」）</td>
+</tr>
+<tr>
+<td><strong>v2.57</strong></td>
+<td>12-05</td>
+<td>第 2 片落地（合并期待办 02「工单状态机换代」，协调者定的字面澄清，不改业务含义）：6.1 迁移表补「任一未关闭状态 · 关闭工单 → 已关闭」与「5 秒内撤销关闭 → 回到关闭前的状态」两行——状态表「已关闭」一行（坐席手动关闭）、P01「工单『更多』菜单」的「关闭工单」与 I23 ② 早已写明，迁移表原来漏了；界面随待办 55</td>
 </tr>
 <tr>
 <td><strong>v2.56</strong></td>
@@ -2504,6 +2509,18 @@ figure.flow figcaption { font-size: 12px; font-weight: 700; letter-spacing: 0.04
 <td>进入该状态起 7 天无来信（R-TK-05）</td>
 <td>已关闭</td>
 <td>系统</td>
+</tr>
+<tr>
+<td>任一未关闭状态</td>
+<td>关闭工单（选关闭原因，I23 ②；v2.57）</td>
+<td>已关闭</td>
+<td>坐席 / 客服主管</td>
+</tr>
+<tr>
+<td>（上一行之后 5 秒内）</td>
+<td>撤销关闭（v2.57）</td>
+<td>回到关闭前的状态</td>
+<td>坐席 / 客服主管</td>
 </tr>
 <tr>
 <td>任一未关闭状态（没有未结束的审批单，R-TK-04）</td>

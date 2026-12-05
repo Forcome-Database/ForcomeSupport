@@ -10,12 +10,14 @@ import {
 } from '@forcome/contracts';
 import { getDemoFixture } from '@forcome/fixtures';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { transaction, type Actor } from '../src/modules/core';
 import {
   amazonOrdersClient,
   gmailClient,
   type FakeGmail,
   type FakeMailInput,
 } from '../src/modules/integration';
+import { applyTransition } from '../src/modules/ticket';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
 
@@ -32,6 +34,15 @@ const AUTO = store('amz-auto');
 const COM = store('shop-com');
 const MX = store('shop-mx');
 type Sample = (typeof fixture.tickets)[number];
+const liTing = fixture.members.find((m) => m.name === '李婷')!;
+/** 坐席李婷（示例数据）：手动关闭还没有接口（第 55 张），直接经迁移表的写入口做 */
+const LI_TING: Actor = {
+  kind: 'member',
+  memberId: liTing.id,
+  name: liTing.name,
+  roles: ['agent'],
+  ip: null,
+};
 
 async function list(
   client: ApiClient,
@@ -59,9 +70,12 @@ const keys = (tickets: readonly TicketListItem[]) => tickets.map(keyOf);
 const samples = (match: (sample: Sample) => boolean) =>
   fixture.tickets.filter(match).map(sampleKey);
 
-/** P04 的 SLA 列怎么写（与前端 tickets-table 同一写法；原型的 slaDisplay 没有「· 内部」前的空格以外的差别） */
+/**
+ * P04 的 SLA 列怎么写（与前端 tickets-table 同一写法；原型的 slaDisplay 没有「· 内部」前的空格以外的差别）：有未回复的应回复来信
+ * 写剩余（已解决、已关闭、已合并没有，待办 02），等客户写「已回复」，其余「—」
+ */
 function slaWords(ticket: TicketListItem, now: Date): string {
-  if (ticket.status === 'awaiting_reply' && ticket.sla) {
+  if (ticket.sla) {
     return slaRemainingWords({ dueAt: new Date(ticket.sla.dueAt), now, target: ticket.sla.target })
       .text;
   }
@@ -86,14 +100,14 @@ describe('P04 工单列表：示例数据（16 张，演示时刻 09-11 10:20）
     await t.close();
   });
 
-  it('默认排序与 SLA 列：已超时在前，其后按剩余升序，再按 待回复 → 等客户 → 已解决 → 已关闭，组内最近来信倒序（同原型 16 行）', async () => {
+  it('默认排序与 SLA 列：已超时在前，其后按剩余升序，再按 没有计时中 SLA 的未关闭工单 → 已解决 → 已关闭，组内最近来信倒序（PRD P04，16 行示例）', async () => {
     const page = await list(supervisor);
     expect(page).toMatchObject({ total: 16, page: 1, pageSize: 20, drill: null });
     expect(page.now).toBe('2026-09-11T02:20:00.000Z');
     // 没写最近来信为近 30 天（含今天）
     expect(page.inbound).toEqual({ period: '30d', from: '2026-08-13', to: '2026-09-11' });
     expect(keys(page.tickets)).toEqual(fixture.tickets.map(sampleKey));
-    // 待回复写剩余或已超时（Shopify 与邮件加「· 内部」），生产厂的待回复与已解决、已关闭写「—」，等客户写「已回复」
+    // 有计时中 SLA 的写剩余或已超时（Shopify 与邮件加「· 内部」），生产厂的转人工与已解决、已关闭写「—」，等客户写「已回复」
     const now = new Date(page.now);
     expect(page.tickets.map((ticket) => [keyOf(ticket), slaWords(ticket, now)])).toEqual(
       fixture.tickets.map((sample) => [
@@ -129,8 +143,8 @@ describe('P04 工单列表：示例数据（16 张，演示时刻 09-11 10:20）
         (s) => s.channel === '亚马逊' && s.site === 'MX' && s.status === '等客户',
       ],
       [
-        { store: DIRECT.id, status: 'awaiting_reply' },
-        (s) => s.storeKey === 'amz-direct' && s.status === '待回复',
+        { store: DIRECT.id, status: 'handoff' },
+        (s) => s.storeKey === 'amz-direct' && s.status === '转人工',
       ],
     ];
     for (const [params, match] of cases) {
@@ -415,10 +429,16 @@ describe('P04 工单列表：分页与重开的事件数', () => {
       buyer('Reopen Buyer', { text: 'Order 113-2000001-0000001', at: '2026-09-01T10:00:00+08:00' }),
     );
     await t.runJobs();
-    // 待回复 14 天无新来信关闭（拨到 09-16 跑一次时限扫描，扫完拨回）
+    // 坐席 09-16 手动关闭（关闭接口归第 55 张，这里直接经迁移表的写入口；第一期是「待回复」14 天无新来信关闭，待办 02 已去掉）
     const back = t.clock.now();
     t.clock.set('2026-09-16T10:00:00+08:00');
-    await t.scanTimeLimits();
+    // 前一个用例新建了 21 张：只看 09-01 那天来信的，免得它落到第 2 页
+    const [opened] = (
+      await list(agent, { inbound: 'custom', from: '2026-09-01', to: '2026-09-01' })
+    ).tickets.filter((x) => x.customer.name === 'Reopen Buyer');
+    await transaction(t.runtime, (tx) =>
+      applyTransition(tx, opened!.id, 'close', { actor: LI_TING }),
+    );
     t.clock.set(back);
     gmail.deliver(
       buyer('Reopen Buyer', {

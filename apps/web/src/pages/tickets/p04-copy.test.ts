@@ -33,7 +33,8 @@ import { drillChipWords, drillCountWords, drillNoteWords } from './p04-words';
 /*
  * P04 的界面文案与原型逐字一致（CLAUDE.md「文案逐字照原型」，ADR 0007 修订）：直接读原型生成物——第一期参照页
  * P04_Tickets、P04_Tickets_drill 与状态板 StatesInbox（I10、I16）；原型没画的下钻写法核对 PRD P04「第一阶段」v2.32。
- * 原型改了而代码没跟上、或反过来，都会失败。
+ * 待办 02 起状态换成 10 个：状态徽标、SLA 列与分页改核对原型画板 Tickets 与设计规范板 DesignSystem（第一期参照页只作追溯，
+ * 其余各块随待办 04 改核对 Tickets）。原型改了而代码没跟上、或反过来，都会失败。
  */
 
 const read = (path: string) =>
@@ -42,6 +43,8 @@ const P04 = read('design/spec/phase1/P04_Tickets.dc.html');
 const STATES_INBOX = read('design/StatesInbox.dc.html');
 const DRILL_PAGE = read('design/spec/phase1/P04_Tickets_drill.dc.html');
 const PRD_C = read('design/spec/prd_c.md');
+const TICKETS = read('design/Tickets.dc.html');
+const DESIGN_SYSTEM = read('design/DesignSystem.dc.html');
 
 /** 原型里有这段界面文字，且是一个元素的完整文本 */
 function expectText(html: string, text: string) {
@@ -72,7 +75,7 @@ describe('P04 第一期参照页', () => {
     );
   });
 
-  it('筛选行：六枚芯片，最近来信默认「近 30 天」；SLA 列等客户写「已回复」', () => {
+  it('筛选行：六枚芯片，最近来信默认「近 30 天」', () => {
     for (const label of [
       FILTERS.status,
       FILTERS.channel,
@@ -84,16 +87,6 @@ describe('P04 第一期参照页', () => {
     }
     expect(P04).toContain(`>${FILTERS.inbound}：<span`);
     expectText(P04, ticketInboundPeriodLabels['30d']);
-    expectText(P04, SLA_REPLIED);
-  });
-
-  it('分页：条数、每页条数与默认排序的说明，上一页 · 页码 · 下一页，禁用时悬停写原因', () => {
-    expectText(P04, `${PAGER.summary(16, 20)} · ${PAGER.defaultOrder}`);
-    expectText(P04, PAGER.prev);
-    expectText(P04, PAGER.next);
-    expectText(P04, PAGER.position(1, 1));
-    expect(P04).toContain(`title="${PAGER.first}"`);
-    expect(P04).toContain(`title="${PAGER.last(16, 20)}"`);
   });
 
   it('来源列：客户只写「客户」，生产厂是带图标的徽标（文字紧跟在图标之后）', () => {
@@ -106,15 +99,38 @@ describe('P04 第一期参照页', () => {
     });
   });
 
-  it('渠道与站点徽标、状态徽标照原型的写法', () => {
+  it('渠道与站点徽标照原型的写法', () => {
     expectText(P04, channelLabel('amazon', 'US'));
     expectText(P04, channelLabel('shopify', 'MX'));
     expectText(P04, channelLabel('email', 'US'));
     expect(ticketChannelLabels).toEqual({ amazon: '亚马逊', shopify: 'Shopify', email: '邮件' });
-    // 状态徽标带一个圆点：文字紧跟在圆点之后
+  });
+});
+
+describe('P04 状态换成 10 个（原型 Tickets、DesignSystem；待办 02）', () => {
+  it('10 个状态徽标都在设计规范板上（带一个圆点：文字紧跟在圆点之后），列表画板上的状态都在其中', () => {
     for (const status of ticketStatuses) {
-      expect(P04).toContain(`</div>${ticketStatusLabels[status satisfies TicketStatus]}</div>`);
+      expect(DESIGN_SYSTEM).toContain(
+        `</div>${ticketStatusLabels[status satisfies TicketStatus]}</div>`,
+      );
     }
+    for (const label of ['转人工', '待审草稿', '待审批', '等内部', '等客户', '已解决']) {
+      expect(Object.values(ticketStatusLabels)).toContain(label);
+      expect(TICKETS).toContain(`</div>${label}</div>`);
+    }
+  });
+
+  it('SLA 列已回复的写「已回复」', () => {
+    expectText(TICKETS, SLA_REPLIED);
+  });
+
+  it('分页：条数与每页条数（不写排序说明），上一页 · 页码 · 下一页，禁用时悬停写原因', () => {
+    expectText(TICKETS, PAGER.summary(13, 20));
+    expectText(TICKETS, PAGER.prev);
+    expectText(TICKETS, PAGER.next);
+    expectText(TICKETS, PAGER.position(1, 1));
+    expect(TICKETS).toContain(`title="${PAGER.first}"`);
+    expect(TICKETS).toContain(`title="${PAGER.last(13, 20)}"`);
   });
 });
 

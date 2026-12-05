@@ -16,15 +16,21 @@ import { cn } from '@/lib/utils';
 
 /*
  * 工单的状态、渠道与来源徽标（原型 state()、channel() 与 source_badge()，P04、P05 共用）：状态一律带点，颜色由原型
- * STATE_TONE 的唯一映射决定（待回复 浅靛蓝、等客户 描边、已解决 绿、已关闭 灰）；渠道徽标写「渠道 站点」，后面跟店铺名；
- * 来源只给非客户标徽标。
+ * STATE_TONE 的唯一映射决定（design/spec/ui.py：分诊中 灰、待审草稿 浅靛蓝、待审批 黄、转人工 红、等客户 / 等内部 / 等外部 描边、
+ * 已解决 绿、已关闭 / 已合并 淡灰）；渠道徽标写「渠道 站点」，后面跟店铺名；来源只给非客户标徽标。
  */
 
 const STATUS_TONE: Record<TicketStatus, BadgeTone> = {
-  awaiting_reply: 'accent',
+  triage: 'neutral',
+  draft_review: 'accent',
+  approval: 'warning',
+  handoff: 'danger',
   awaiting_customer: 'outline',
+  awaiting_internal: 'outline',
+  awaiting_external: 'outline',
   resolved: 'success',
   closed: 'muted',
+  merged: 'muted',
 };
 
 export function TicketStatusBadge({ status }: { status: TicketStatus }) {
