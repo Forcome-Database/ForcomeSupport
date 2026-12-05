@@ -20,6 +20,7 @@ import { databaseCredentialVault, openSecret } from './credential-vault';
 import { ClientNotConfiguredError, ExternalCallFailedError } from './faults';
 import { createHttpClient } from './http';
 import { MailRecipientGuard } from './mail-recipient-guard';
+import { WriteGuard } from './write-guard';
 import { credential } from './schema';
 import { SpApiQuota } from './sp-api-quota';
 
@@ -291,6 +292,7 @@ describe('SP-API 卖家授权与访问令牌', () => {
       storeId: STORE_ID,
       storePlatformId: SELLER,
       mailRecipientGuard: new MailRecipientGuard({ allowlistOnly: true, allowlist: [] }),
+      writeGuard: new WriteGuard({ allowlistOnly: true, allowlist: [] }),
       dingtalk: null,
       google: null,
       shopify: null,

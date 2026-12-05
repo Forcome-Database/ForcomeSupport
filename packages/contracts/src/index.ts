@@ -429,7 +429,20 @@ export {
   adapterModeLabels,
   adapterModeSchema,
   adapterModes,
+  CALL_RECORD_DEFAULT_WINDOW_MS,
+  CALL_RECORD_PAGE_MAX,
+  callOutcomes,
+  callOutcomeSchema,
+  callRecordListSchema,
+  callRecordQuerySchema,
+  callRecordSchema,
+  connectionPlatforms,
   type AdapterMode,
+  type CallOutcome,
+  type CallRecord,
+  type CallRecordList,
+  type CallRecordQuery,
+  type ConnectionPlatform,
 } from './integration';
 export { currencies, currencySchema, formatMoney, type Currency } from './money';
 export {

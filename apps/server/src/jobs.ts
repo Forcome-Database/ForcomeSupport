@@ -41,17 +41,21 @@ import {
   type Feed,
 } from './modules/core';
 import {
+  createIntegrationJobHandlers,
   dingtalkClient,
   dingtalkRobotClient,
   exchangeRateClient,
   fixtureNoReplyMarks,
   integrationSelfCheckProbe,
+  purgeCallRecordsJob,
 } from './modules/integration';
 import {
+  createConnectionNoticeHandlers,
   createOrgFeeds,
   createOrgJobHandlers,
   dingtalkEventJob,
   dingtalkReconcileJob,
+  onConnectionChanged,
   orgSelfCheckProbe,
 } from './modules/org';
 import {
@@ -88,6 +92,8 @@ export const eventRegistry = createEventRegistry([
   onMemberDisabled,
   // ticket「来信已归并到工单」→ 流水线（待办 02 是流水线桩；第 13 张换成真正的流水线）
   onInboundReady,
+  // integration「积加、17TRACK 连接异常 / 恢复」→ org 按 11.4 选人通知（合并期第 7 片；approval 的订阅随第 26 张）
+  onConnectionChanged,
 ]);
 
 export const jobDefinitions: readonly AnyJobDefinition[] = [
@@ -116,6 +122,7 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   orderSweepPageJob,
   orderSweepResumeJob,
   orderReconcileJob,
+  purgeCallRecordsJob,
 ];
 
 export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
@@ -142,6 +149,10 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
       },
     }),
     ...createOrgJobHandlers({ dingtalk: () => deps.clients.global(dingtalkClient) }),
+    // 积加、17TRACK 连接异常与恢复 → 通知管理员与客服主管（第 7 片）
+    ...createConnectionNoticeHandlers(),
+    // 每天 03:30 清理 90 天前的调用记录（第 7 片）
+    ...createIntegrationJobHandlers(),
     ...createChannelJobHandlers(deps),
     // 「成员已停用」→ 售后单进入改派队列（待办 23）
     ...createAftersalesJobHandlers(),

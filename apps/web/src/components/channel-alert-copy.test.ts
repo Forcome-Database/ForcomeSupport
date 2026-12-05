@@ -11,6 +11,12 @@ const read = (path: string) =>
   readFileSync(new URL(`../../../../${path}`, import.meta.url), 'utf8');
 const GLOBAL_STATES = read('design/GlobalStates.dc.html');
 const STATES_ADMIN = read('design/StatesAdmin.dc.html');
+/** PRD 正文（原型没画的写法以它为准：Shopify 横幅完整版） */
+const PRD = read('design/spec/prd_c.md');
+
+function expectIn(text: string, part: string) {
+  expect(text.includes(part), `没有「${part}」`).toBe(true);
+}
 
 function expectText(html: string, text: string | undefined) {
   expect(text, '要核对的文案为空').toBeTruthy();
@@ -32,16 +38,22 @@ describe('G4 集成中断横幅（K7 同一写法）', () => {
     expectText(STATES_ADMIN, qiye.description('09-11 10:05'));
   });
 
-  it('Shopify：标题与说明（K20 补充小样，协调者 2026-10-06 决定）', () => {
-    const shopify = CHANNEL_ALERT_COPY.shopify;
-    expectText(STATES_ADMIN, shopify.title);
-    expectText(STATES_ADMIN, shopify.description('09-11 10:05'));
-  });
-
-  it('亚马逊：标题与说明（K20 补充小样，待办 12 Q3 协调者 2026-10-06 决定）', () => {
+  it('亚马逊：标题与说明（完整版照 K7，合并期第 7 片：已批准的退款、取消排队）', () => {
     const amazon = CHANNEL_ALERT_COPY.amazon;
     expectText(STATES_ADMIN, amazon.title);
     expectText(STATES_ADMIN, amazon.description('09-11 10:05'));
+  });
+
+  it('Shopify：标题照 K20 补充小样；说明的完整版原型没画，照 PRD G4 正文接「；已批准的退款、改地址、取消排队，恢复后按顺序执行」', () => {
+    const shopify = CHANNEL_ALERT_COPY.shopify;
+    expectText(STATES_ADMIN, shopify.title);
+    const clause = '；已批准的退款、改地址、取消排队，恢复后按顺序执行';
+    expectIn(PRD, `Shopify 同样接「${clause}」`);
+    expect(shopify.description('09-11 10:05')).toBe(
+      CHANNEL_ALERT_COPY.amazon
+        .description('09-11 10:05')
+        .replace('；已批准的退款、取消排队，恢复后按顺序执行', clause),
+    );
   });
 
   it('管理员看到的「查看渠道状态」', () => {

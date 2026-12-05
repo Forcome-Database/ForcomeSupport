@@ -65,6 +65,8 @@ const STATES_ADMIN = read('design/StatesAdmin.dc.html');
 const GLOBAL_STATES = read('design/GlobalStates.dc.html');
 const SETTINGS = read('design/Settings.dc.html');
 const SETTINGS_RULES = read('design/SettingsRules.dc.html');
+/** PRD 正文（原型没画的写法以它为准：Shopify 卡与横幅完整版的去向句） */
+const PRD = read('design/spec/prd_c.md');
 
 /** 原型里有这段文字；先确认要核对的文字不是空的（空串处处都「包含」，会让核对空过） */
 function expectIn(html: string, text: string | null | undefined) {
@@ -103,15 +105,18 @@ describe('P18 第一期参照页', () => {
     expectIn(P18, STORE_SECTION.create);
   });
 
-  it('ⓘ 的全文：「卡片状态按店铺计算」与第一阶段的「进线识别」（10-05 确认，与 D-26 一致）', () => {
-    expectIn(P18, `title="${RULE_CARD_STATE}"`);
+  it('ⓘ 的全文：「卡片状态按店铺计算」（完整版，含积加、17TRACK 的阈值）与第一阶段的「进线识别」（10-05 确认，与 D-26 一致）', () => {
+    expectIn(SETTINGS, `title="${RULE_CARD_STATE}"`);
+    expectIn(STATES_ADMIN, `title="${RULE_CARD_STATE}"`);
     expectIn(P18, `title="${RULE_ROUTE}"`);
   });
 
-  it('渠道卡：卡名、按示例数据写的说明行（Gmail 3 个、163 企业邮箱 1 个邮箱，D-28）、最近同步、已连接', () => {
+  it('渠道卡：卡名、按示例数据写的说明行（亚马逊、Shopify 为完整版；Gmail 3 个、163 企业邮箱 1 个邮箱，D-28）、最近同步、已连接', () => {
     for (const card of Object.values(CHANNEL_CARDS)) expectText(P18, card.name);
-    expectIn(P18, CHANNEL_CARDS.amazon.stores(2));
-    expectIn(P18, CHANNEL_CARDS.shopify.stores(2));
+    for (const kind of ['amazon', 'shopify'] as const) {
+      expectText(SETTINGS, CHANNEL_CARDS[kind].stores(2));
+      expectText(SETTINGS, CHANNEL_CARDS[kind].sync);
+    }
     expectText(P18, CHANNEL_CARDS.gmail.mailboxes(1, 2));
     expectText(P18, CHANNEL_CARDS.qiye163.mailboxes(1, 0));
     expectText(P18, CARD_LINES.mailSent);
@@ -335,12 +340,19 @@ describe('K20 补充小样：163 企业邮箱卡（D-28，待办 34，写法同 
   });
 });
 
-describe('K20 补充小样：Shopify 卡（待办 11，协调者 2026-10-06 决定，套用 Gmail 的写法、按店铺）', () => {
-  it('同步延迟与连接异常：每个店铺一行、订单暂停同步、「重新检测」', () => {
+describe('Shopify 卡（待办 11 套用 Gmail 的写法、按店铺；完整版合并期第 7 片）', () => {
+  it('同步延迟与连接异常：每个店铺一行、去向、「重新检测」', () => {
     expectText(STATES_ADMIN, SHOPIFY_ISSUE_LINES.delayed('forcome.mx', '10:05'));
     expectText(STATES_ADMIN, SHOPIFY_ISSUE_LINES.failed('forcome.mx', '10:05', 3));
-    expectText(STATES_ADMIN, SHOPIFY_ISSUE_LINES.held);
     expectText(STATES_ADMIN, CHANNEL_CARDS.shopify.stores(2));
+    expectText(STATES_ADMIN, CHANNEL_CARDS.shopify.sync);
+  });
+
+  it('去向（原型没画 Shopify）：照 PRD P18 正文「Shopify 同亚马逊，排队的动作写『已批准的退款、改地址、取消排队』」', () => {
+    expectIn(PRD, 'Shopify 同亚马逊，排队的动作写「已批准的退款、改地址、取消排队」');
+    expect(SHOPIFY_ISSUE_LINES.held).toBe(
+      AMAZON_ISSUE_LINES.held.replace('已批准的退款、取消排队', '已批准的退款、改地址、取消排队'),
+    );
   });
 
   it('「测试连接」的结果浮层', () => {
@@ -350,12 +362,13 @@ describe('K20 补充小样：Shopify 卡（待办 11，协调者 2026-10-06 决�
   });
 });
 
-describe('K20 补充小样：亚马逊卡（待办 12，协调者 2026-10-06 决定 Q1、Q2、Q6、Q7，套用 Shopify 的写法、按店铺）', () => {
-  it('同步延迟与连接异常：每个店铺一行、订单暂停同步、「重新检测」', () => {
+describe('亚马逊卡（待办 12 Q1、Q2、Q6、Q7 套用 Shopify 的写法、按店铺；完整版照 K7，合并期第 7 片）', () => {
+  it('同步延迟与连接异常：每个店铺一行、去向（已批准的退款、取消排队）、「重新检测」', () => {
     expectText(STATES_ADMIN, AMAZON_ISSUE_LINES.delayed('Forcome Auto', '10:05'));
     expectText(STATES_ADMIN, AMAZON_ISSUE_LINES.failed('Forcome Auto', '10:05', 3));
     expectText(STATES_ADMIN, AMAZON_ISSUE_LINES.held);
     expectText(STATES_ADMIN, CHANNEL_CARDS.amazon.stores(2));
+    expectText(STATES_ADMIN, CHANNEL_CARDS.amazon.sync);
   });
 
   it('订单通知队列（SQS）一行的四种写法（第一期参照页为「正常 · 积压 0」）', () => {

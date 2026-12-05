@@ -15,6 +15,7 @@ import {
   type Runtime,
   type Tx,
 } from '../core';
+import { connectionLevelOf, type ConnectionLevel } from '../integration';
 import { notifyByRule } from '../org';
 import type { MirrorWrites } from './mirror';
 import { AMAZON_CONNECTION_NOTICES, amazonAuditObject } from './amazon-copy';
@@ -99,6 +100,29 @@ export async function orderStoreStatuses(
       ];
     }),
   );
+}
+
+/**
+ * 亚马逊、Shopify 店铺的连接状态（规格 3.4 orderConnectionStatus、3.2 第五轮）：读第一期订单同步的健康——连续 3 次失败为连接异常、
+ * 超过 10 分钟没同步成功为延迟、同步成功清零。approval 执行前与 approval.time_limits 判断 E-01 排队的项能不能继续用它（第 26 张）。
+ * 还没同步过、没接通（从没成功也没连续失败 3 次）的店铺算正常：E-01 只在连接异常时排队，没接通的店铺写动作自己以「未配置」失败
+ */
+export async function orderConnectionStatus(
+  db: DbExecutor,
+  storeId: string,
+  now: Date,
+): Promise<ConnectionLevel> {
+  const rows = await db
+    .select({
+      lastSuccessAt: orderSync.lastSuccessAt,
+      consecutiveFailures: orderSync.consecutiveFailures,
+    })
+    .from(orderSync)
+    .where(eq(orderSync.storeId, storeId));
+  const levels = rows.map((row) => connectionLevelOf(orderSyncStatus(row, now)));
+  if (levels.includes('abnormal')) return 'abnormal';
+  if (levels.includes('delayed')) return 'delayed';
+  return 'ok';
 }
 
 /** 失败的原因（排错用；只留前一段） */

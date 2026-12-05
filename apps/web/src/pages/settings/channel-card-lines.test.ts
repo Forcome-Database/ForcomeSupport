@@ -203,15 +203,22 @@ describe('钉钉卡', () => {
   });
 });
 
-describe('订单卡', () => {
-  it('店铺数与同步方式', () => {
+describe('订单卡（完整版，合并期第 7 片）', () => {
+  it('店铺数与能执行的写动作、同步方式（店铺数按实际接入的算）', () => {
     expect(channelCardLines(card({ kind: 'amazon' }), STORES)).toEqual([
-      '2 个店铺 · 订单经 SP-API 准实时同步',
+      '2 个店铺 · 退款、取消（审批后执行）',
+      '订单经 SP-API 准实时同步',
     ]);
     expect(channelCardLines(card({ kind: 'shopify' }), STORES)).toEqual([
-      '2 个店铺 · 订单经 Admin API 准实时同步',
+      '2 个店铺 · 退款、改地址、取消、订单备注',
+      '订单经 Admin API 准实时同步',
     ]);
     expect(needsRecheck(card({ kind: 'shopify' }))).toBe(false);
+    // 没有接入的店铺：照数（卡头为「尚未授权 · 未连接」，K20 卡头小样）
+    expect(channelCardLines(card({ kind: 'amazon', status: 'not_connected' }), [])).toEqual([
+      '0 个店铺 · 退款、取消（审批后执行）',
+      '订单经 SP-API 准实时同步',
+    ]);
   });
 });
 
@@ -233,12 +240,13 @@ describe('Shopify 卡（待办 11，套用 Gmail 的写法、按店铺）', () =
     });
     expect(channelCardLines(delayed, STORES)).toEqual([
       'forcome.mx 10:05 后未同步成功，超过 10 分钟',
-      '2 个店铺 · 订单经 Admin API 准实时同步',
+      '2 个店铺 · 退款、改地址、取消、订单备注',
+      '订单经 Admin API 准实时同步',
     ]);
     expect(needsRecheck(delayed)).toBe(false);
   });
 
-  it('连接异常：每个异常的店铺一行（实际次数）、订单暂停同步写一次、延迟的店铺在后，卡底「重新检测」', () => {
+  it('连接异常：每个异常的店铺一行（实际次数）、去向写一次、延迟的店铺在后，卡底「重新检测」', () => {
     const failed = shopify({
       status: 'error',
       issues: [
@@ -249,7 +257,7 @@ describe('Shopify 卡（待办 11，套用 Gmail 的写法、按店铺）', () =
     expect(channelCardLines(failed, STORES)).toEqual([
       'forcome.com 访问失败（10:05 起连续 5 次）：请检查 Admin API 应用凭据与授权范围',
       'forcome.mx 访问失败（10:12 起连续 3 次）：请检查 Admin API 应用凭据与授权范围',
-      '该店铺订单暂停同步，恢复后自动补拉；来信照常收取',
+      '该店铺订单暂停同步，恢复后自动补拉；已批准的退款、改地址、取消排队，恢复后按顺序执行；来信照常收取',
     ]);
     expect(needsRecheck(failed)).toBe(true);
     const mixed = shopify({
@@ -261,7 +269,7 @@ describe('Shopify 卡（待办 11，套用 Gmail 的写法、按店铺）', () =
     });
     expect(channelCardLines(mixed, STORES)).toEqual([
       'forcome.mx 访问失败（10:05 起连续 3 次）：请检查 Admin API 应用凭据与授权范围',
-      '该店铺订单暂停同步，恢复后自动补拉；来信照常收取',
+      '该店铺订单暂停同步，恢复后自动补拉；已批准的退款、改地址、取消排队，恢复后按顺序执行；来信照常收取',
       'forcome.com 10:04 后未同步成功，超过 10 分钟',
     ]);
   });
@@ -286,12 +294,13 @@ describe('亚马逊卡（待办 12 Q1、Q2，套用 Shopify 的写法、按店�
     });
     expect(channelCardLines(delayed, STORES)).toEqual([
       'Forcome Auto 10:05 后未同步成功，超过 10 分钟',
-      '2 个店铺 · 订单经 SP-API 准实时同步',
+      '2 个店铺 · 退款、取消（审批后执行）',
+      '订单经 SP-API 准实时同步',
     ]);
     expect(needsRecheck(delayed)).toBe(false);
   });
 
-  it('连接异常：每个异常的店铺一行、订单暂停同步写一次、延迟的店铺在后，卡底「重新检测」；只是 SQS 拉取失败不给「重新检测」', () => {
+  it('连接异常：每个异常的店铺一行、去向写一次、延迟的店铺在后，卡底「重新检测」；只是 SQS 拉取失败不给「重新检测」', () => {
     const failed = amazon({
       status: 'error',
       issues: [
@@ -301,7 +310,7 @@ describe('亚马逊卡（待办 12 Q1、Q2，套用 Shopify 的写法、按店�
     });
     expect(channelCardLines(failed, STORES)).toEqual([
       'Forcome Auto 访问失败（10:05 起连续 3 次）：请检查 SP-API 应用凭据与卖家授权',
-      '该店铺订单暂停同步，恢复后自动补拉；来信照常收取',
+      '该店铺订单暂停同步，恢复后自动补拉；已批准的退款、取消排队，恢复后按顺序执行；来信照常收取',
       'Forcome Direct 10:04 后未同步成功，超过 10 分钟',
     ]);
     expect(needsRecheck(failed)).toBe(true);

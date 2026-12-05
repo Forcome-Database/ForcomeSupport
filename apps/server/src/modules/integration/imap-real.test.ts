@@ -123,6 +123,7 @@ function context(overrides: Partial<RealClientContext> = {}) {
   const ctx = {
     storeId: '0199a0c0-0000-7000-8000-000000000002',
     mailRecipientGuard: {} as RealClientContext['mailRecipientGuard'],
+    writeGuard: {} as RealClientContext['writeGuard'],
     dingtalk: null,
     google: null,
     callRecorder: {

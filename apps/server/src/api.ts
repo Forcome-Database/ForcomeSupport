@@ -44,6 +44,7 @@ const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
       appEnv: config.appEnv,
       devLogin: config.devLoginEnabled,
       mailSendAllowlistOnly: config.mailSend.allowlistOnly,
+      writeAllowlistOnly: config.writeGuard.allowlistOnly,
     },
     'api 已启动',
   );
