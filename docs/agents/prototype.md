@@ -14,7 +14,7 @@
 
 | 页面 | 画板 | 上线 | 第一阶段与补充小样 | 当期（第一期） |
 |---|---|---|---|---|
-| P01 收件箱 · 亚马逊工单 | `Main` | 二起 | 人工提交审批 I20、转售后确认 I21（底图为完整版收件箱，v2.46；I19 已删去，D-36）；拒绝与转人工的原因 I25，草稿审阅、提交审批（赶不上 SLA 时一并发出进展回复，D-38）、排队与抽检、转人工原因、草稿特殊情形、回复检查、用中文修改、单号回传与已归档来信 I26–I33（D-37；在 `StatesInboxAI`） | 只参考顶栏外壳 |
+| P01 收件箱 · 亚马逊工单 | `Main` | 二起 | 人工提交审批 I20、转售后确认 I21（底图为完整版收件箱，v2.46；I19 已删去，D-36）；拒绝与转人工的原因 I25，草稿审阅、提交审批（赶不上 SLA 时一并发出进展回复，D-38）、排队与抽检、转人工原因、草稿特殊情形、回复检查、用中文修改、单号回传与已归档来信 I26–I33（D-37；在 `StatesInboxAI`）；一步确认 I34（动作分级，D-39；在 `StatesInboxAI`） | 只参考顶栏外壳 |
 | P02 收件箱 · 邮件工单 | `TicketEmail` | 二起 | 同 P01 | |
 | P03 收件箱 · 转人工工单 | `TicketEscalated` | 二起 | 同 P01 | |
 | P04 工单列表 | `Tickets` | 一起 | 第一阶段 I16、I17（PRD 17.5、17.6）；待抽检、等外部「已等 N 天」看 I24、I28（`StatesInboxAI`），已归档来信看 I33（`StatesInboxAI`） | ✓ `P04_Tickets`、`P04_Tickets_drill`、`P04_Tickets_unassigned`、`P04_Tickets_unassigned_empty`（未归属店铺队列与空队列，I17 补充小样③④）；下钻的芯片与计数行看 I16 ②，列表为空看 I10 与 I16 的说明（PRD 17.5 的 P04，v2.36），指定与撤销看 I17 其余补充小样 |
@@ -28,11 +28,11 @@
 | P12 承担比例协商 | `AfterSalesNegotiation` | 二起 | | |
 | P13 登记台账 | `AfterSalesLog` | 一起 | 第一阶段 S13–S15（PRD 17.5、17.6）；历史导入的进行中单 S16 | ✓ `P13_AfterSalesLog`、`P13_AfterSalesLog_agent`；筛选行、列表为空、列设置、合计行与导出看 S13 补充小样；抽屉与弹窗看 S14、S15 及 S14 补充小样（之二 · 汇率、之三 · 编辑登记）、S15 补充小样（含「改派负责人与待分配」） |
 | P14 内部结算 | `AfterSalesSettlement` | 二起 | 结算异议与冲销 S9 补充小样 | |
-| P15 审批 | `Actions` | 二起 | A1–A11（回填差异待确认看 A7 补充小样，店铺范围内无人可审看 A9 补充小样） | |
+| P15 审批 | `Actions` | 二起 | A1–A12（回填差异待确认看 A7 补充小样，店铺范围内无人可审看 A9 补充小样；已处理里的一步确认与事后抽检看 A12，D-39）；手机审批 AM1–AM8 在 `ApprovalMobile`（D-39） | |
 | P16 知识库 | `KnowledgeBase` | 三 | K2、K11–K14，补充 K29（D-37，`StatesAdminAI`） | |
 | P17 报表 | `Reports` | 一起 | 第一阶段 K19（PRD 17.5、17.6） | ✓ `P17_Reports`；指标对比、下钻、K3 与 K4、售后成本卡与导出看 K19 补充小样①–⑧ |
 | P18 设置 · 渠道与店铺 | `Settings` | 一起 | 第一阶段 K20（PRD 17.5、17.6） | ✓ `P18_Settings`；店铺抽屉看 K8（进线邮箱逐行登记与 163 企业邮箱的行看 K8 补充小样，D-28），渠道卡的连接状态与回补行看 K20（163 企业邮箱卡看 K20 补充小样） |
-| P19 设置 · 处理规则 | `SettingsRules` | 三 | K9、K15、K16、K21，补充 K27（D-37，`StatesAdminAI`） | |
+| P19 设置 · 处理规则 | `SettingsRules` | 三 | K9、K15、K16、K21，补充 K27（D-37，`StatesAdminAI`）；动作分级页签 K30（D-39，`StatesAdminAI`） | |
 | P20 设置 · 团队与权限 | `SettingsTeam` | 一起 | 第一阶段见 PRD 17.5 的 P20、K10 第一阶段补充小样与 K17 补充小样 | ✓ `P20_SettingsTeam`；角色权限页签看 K17，格内修改与保存栏看 K17 补充小样，停用成员看 K10 第一阶段补充小样 |
 | P21 工厂工作台 | `FactoryPortal` | 二起 | F1–F9（无法供货看 F2、F3 补充小样，已退回看 F3 补充小样） | |
 | P22 设置 · 动作映射 | `SettingsActions` | 二起 | | |
@@ -55,10 +55,11 @@
 | 设计规范：颜色、字体、间距、组件，以及与 shadcn/ui 的对应 | `DesignSystem` |
 | 全局状态（G1–G12）：整页加载、无权限、找不到、断网、浮层提示、二次确认、并发、未保存离开、密度、站内通知（补充小样含顶栏店铺切换与全局搜索）、登录、登录被拒 | `GlobalStates` |
 | 收件箱与工单的状态（I1–I24，I19 已删去；I16–I18 为第一期开发记录；I22–I24 为完整版补齐的「更多」菜单与负责人，标记解决、关闭、重开与新建，状态标记与我方回复卡，D-31） | `StatesInbox` |
-| 收件箱与工单的状态 · AI 部分（I25–I33，D-37；v2.47 从 `StatesInbox` 拆出，编号不变，D-38） | `StatesInboxAI` |
-| 审批（A1–A11）、售后（S1–S16；S13 与 S14 的新建登记为第一期开发记录，S16 为历史导入的进行中单）、工厂工作台（F1–F9）；A7、A9、S1、S3、S5、S9、S10、S12、S15、F2、F3 下方为完整版补齐的补充小样（D-34） | `StatesApproval`、`StatesAfterSales`、`StatesFactory` |
+| 收件箱与工单的状态 · AI 部分（I25–I34，D-37；v2.47 从 `StatesInbox` 拆出，编号不变，D-38；I34 一步确认，D-39） | `StatesInboxAI` |
+| 审批 · 手机端（AM1–AM8：主管在钉钉手机上审批，375 宽，D-39） | `ApprovalMobile` |
+| 审批（A1–A12）、售后（S1–S16；S13 与 S14 的新建登记为第一期开发记录，S16 为历史导入的进行中单）、工厂工作台（F1–F9）；A7、A9、S1、S3、S5、S9、S10、S12、S15、F2、F3 下方为完整版补齐的补充小样（D-34） | `StatesApproval`、`StatesAfterSales`、`StatesFactory` |
 | 知识库、报表、设置的状态（K2–K26，K1 已删去；K22–K24 为 SLA、标签库、模板整页，K25 工厂账号的抽屉，K26 外部调用记录，D-33） | `StatesAdmin` |
-| 知识库、报表、设置的状态 · AI 部分（K27–K29：处理规则、模型抽屉与知识库的补充，D-37；v2.47 从 `StatesAdmin` 拆出，编号不变，D-38） | `StatesAdminAI` |
+| 知识库、报表、设置的状态 · AI 部分（K27–K30：处理规则、模型抽屉与知识库的补充，D-37；v2.47 从 `StatesAdmin` 拆出，编号不变，D-38；K30 动作分级页签，D-39） | `StatesAdminAI` |
 | 页面之间的跳转（卡片标「第一阶段」的为第一期页面） | `PageMap` |
 | 流程图：架构、生命周期、售后流程、决策逻辑、邮件流转 | `Architecture`、`LifeCycle`、`AfterSales`、`DecisionTree`、`EmailFlow` |
 

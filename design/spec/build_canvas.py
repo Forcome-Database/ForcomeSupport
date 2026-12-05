@@ -30,7 +30,7 @@ ROWS_HIFI = [
                    ('SettingsAfterSales', 'P23 设置 · 售后规则'), ('SettingsTeam', 'P20 设置 · 团队与权限'), ('SettingsFactory', 'P24 设置 · 工厂账号'),
                    ('SettingsModels', 'P25 设置 · 模型'), ('SettingsHealth', 'P26 设置 · 系统状态'), ('FactoryPortal', 'P21 工厂工作台')]),
 ]
-STATES = [('StatesInbox', '状态板 · 收件箱与工单'), ('StatesInboxAI', '状态板 · 收件箱与工单 · AI 部分'), ('StatesApproval', '状态板 · 审批'), ('StatesAfterSales', '状态板 · 售后'),
+STATES = [('StatesInbox', '状态板 · 收件箱与工单'), ('StatesInboxAI', '状态板 · 收件箱与工单 · AI 部分'), ('StatesApproval', '状态板 · 审批'), ('ApprovalMobile', '审批 · 手机端'), ('StatesAfterSales', '状态板 · 售后'),
           ('StatesFactory', '状态板 · 工厂工作台'), ('StatesAdmin', '状态板 · 知识库、报表、设置'), ('StatesAdminAI', '状态板 · 知识库、报表、设置 · AI 部分')]
 SPEC = [('DesignSystem', '设计规范'), ('GlobalStates', '全局状态与反馈'), ('PageMap', '页面地图')]
 FLOWS = [('Architecture', '系统架构'), ('LifeCycle', '产品全生命周期'), ('AfterSales', '售后流程'), ('DecisionTree', 'AI Agent 决策逻辑')]
@@ -93,7 +93,7 @@ def main(seed=False):
     for n, t in STATES:
         w, _ = add(n, x, 0, t, 'page-6')
         x += w + GAP_X
-    notes.append({'id': 'note-states', 'x': 0, 'y': -260, 'w': 720, 'page': 'page-6', 'text': '状态与异常\n\n每个变体都有编号（I、A、S、F、K），与 PRD 第 8A 节表格一一对应，并写明触发条件与规格。全局状态（G1–G12）在「设计规范」页。测试用例按编号覆盖。\n\n第一阶段（报表与台账）的过渡界面也在这里：I16–I18（工单列表、未归属来信队列、工单详情）、S13–S15（登记台账、新建与编辑登记、完成取消与补登）、K19（报表）、K20（渠道卡）。'})
+    notes.append({'id': 'note-states', 'x': 0, 'y': -260, 'w': 720, 'page': 'page-6', 'text': '状态与异常\n\n每个变体都有编号（I、A、AM、S、F、K），与 PRD 第 8A 节表格一一对应，并写明触发条件与规格。全局状态（G1–G12）在「设计规范」页。测试用例按编号覆盖。\n\n第一阶段（报表与台账）的过渡界面也在这里：I16–I18（工单列表、未归属来信队列、工单详情）、S13–S15（登记台账、新建与编辑登记、完成取消与补登）、K19（报表）、K20（渠道卡）。'})
 
     # 流程与架构（纵向）
     y = 0

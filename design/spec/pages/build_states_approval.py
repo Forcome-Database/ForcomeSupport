@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""StatesApproval.dc.html —— 审批状态 A1–A11。"""
+"""StatesApproval.dc.html —— 审批状态 A1–A12（A12 一步确认与事后抽检，v2.48，D-39）。手机审批另见 build_approval_mobile.py（ApprovalMobile）。"""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -298,13 +298,49 @@ def a9_scope():
         mini(c, VW, 196, pad='20px')
 
 
+# ---------------------------------------------------------------- A12 已处理 · 按「一步确认」筛选（17-10，v2.48，D-39）
+# 演示时刻之后（09-13）：周敏事后抽检 09-12 的一步确认单（data.ONE_STEP_DONE）；抽检量同 R-SD-03
+def os_diff():
+    import states_inbox_ai as SIA
+    return SIA.addr_cmp(ONE_STEP['diff'])
+
+
+def a12():
+    D = ONE_STEP_DAY
+    tabs_html = tabs([('待我审批', 4), ('我发起的', None), ('人工操作清单', 0), ('已处理', None)], '已处理')
+    head = '<div style="background: #ffffff; padding: 14px 20px 0px 20px; border-bottom: 1px solid %s; display: flex; flex-direction: column; gap: 6px;">%s%s</div>' % (
+        T['line'], between(text('审批', 18, T['ink'], 700), row(avatar('敏', 'accent', 20) + nowrap('周敏 · 客服主管', 12, T['ink3']), 6)),
+        '<div style="margin-bottom: -1px;">%s</div>' % tabs_html.replace('border-bottom: 1px solid %s;">' % T['line'], 'border-bottom: 0px;">', 1))
+    flt = between(row(nowrap('确认方式', 12, T['ink3']) + seg(['全部', '主管审批', '一步确认'], '一步确认', 'sm') + filter_chip('日期', D['day']) + filter_chip('店铺', '全部'), 8),
+                  row(nowrap('%s 一步确认 %d 单 · 抽检 %d 单 · 已抽 %d / %d' % (D['day'], D['count'], D['sample'], D['done'], D['sample']), 12, T['ink3']), 6))
+    rows = []
+    for no, cu, what, by, at, res, ex, smp in ONE_STEP_DONE:
+        rs = state(res) if res != '已撤销' else chip('已撤销', 'muted', 11, dot=True)
+        sc = {'todo': chip('待抽检', 'warning', 11), 'ok': chip('合格 · 周敏', 'success', 11, 'check')}.get(smp) or nowrap('未抽中', 12, T['ink4'])
+        rows.append([nowrap(no, 13, T['accent'], 600), col(text(cu, 13, T['ink'], 600) + ellipsis(what, 12, T['ink3']), 1),
+                     chip('一步确认 · %s' % by, 'accent', 11), nowrap(at, 12, T['ink2']), col(row(rs, 0) + ellipsis(ex, 11, T['ink3']), 2), sc])
+    tbl = mtable([('审批单', 'left'), ('客户与内容', 'left'), ('确认方式', 'left'), ('确认', 'left'), ('结果', 'left'), ('抽检', 'left')], rows,
+                 '128px minmax(0, 1fr) 112px 48px 176px 96px', py=8, bars={0: 'accent'})
+    sm = card(between(row(nowrap(ONE_STEP['no'], 13, T['ink'], 700) + chip('一步确认 · %s' % ONE_STEP['by'], 'accent', 11) + chip('待抽检', 'warning', 11), 8),
+                      nowrap('%s %s 确认 · %s 经 Shopify Admin API 执行成功 · 回复已发出' % (ONE_STEP['by'], ONE_STEP['confirm_at'], ONE_STEP['exec_at']), 12, T['ink3'])) +
+              row(nowrap('Shopify %s 改收货地址' % ONE_STEP['order'], 12, T['ink2'], 600) + os_diff(), 16) +
+              between(muted('需更正：选原因、可填说明，计入这一格的熔断统计；要补救的另起审批单。', 12), row(btn('需更正', 'secondary', 'sm', 'x') + btn('合格', 'secondary', 'sm', 'check'), 6)),
+              pad='10px 14px', gap=8, tone='accent')
+    frame = mini(head + '<div style="padding: 14px 20px; display: flex; flex-direction: column; gap: 10px;">%s%s%s</div>' % (flt, tbl, sm), VW, 720)
+    return variant('A12 已处理 · 一步确认与事后抽检（v2.48，D-39）',
+                   '「待我审批」只剩主管审批档；一步确认的单不进「待我审批」，执行后进「已处理」，标「一步确认 · 确认人」（确认人记为审批人，R-AP-02 的例外）。'
+                   '「已处理」筛选行加「确认方式：全部 · 主管审批 · 一步确认」，作为事后抽检入口：客服主管次日按 R-SD-03 同样的抽检量（min(当日单数, max(10%, 5 单))）抽检前一天的一步确认单，'
+                   '待抽检的行标「待抽检」，点开看执行所需的事实与执行结果，标「合格」或「需更正」；需更正计入这一格的熔断统计。待执行期间撤销的单记「已撤销」，同样计入熔断统计。',
+                   frame, VW, trigger='演示时刻之后（09-13 09:15）：客服主管周敏在 P15「已处理」选「一步确认」，抽检 09-12 的一步确认单（修改订单 × 改地址 × 不涉及金额 09-11 已升档）。')
+
+
 def build():
-    vs = [a1(), a2(), a3(), a4(), a5(), a6(), a7(), a8(), a9(), a10(), a11()]
+    vs = [a1(), a2(), a3(), a4(), a5(), a6(), a7(), a8(), a9(), a10(), a11(), a12()]
     rows_ = ''
     for k in range(0, len(vs), 2):
         rows_ += grid(''.join(vs[k:k + 2]), template='%dpx %dpx' % (VW, VW), gap=32, extra='align-items: start;')
     leg = row(state('待审批') + state('执行中') + chip('暂停待确认', 'warning', 11, dot=True) + state('已执行') + state('执行失败') + state('已驳回') + state('已撤回') + state('待执行') + state('已回填') + sla('剩 3h 10m', 'normal') + sla('剩 48m', 'warning') + sla('已超时 20m', 'danger'), 6)
-    return board('审批状态', 'P15 审批页的空、批准确认、驳回、超时、执行失败、人工操作清单回填、坐席撤回、备用审批人、剩 1 小时提醒与处理锁、绑定回复暂停待确认（A1–A11）。审批单把动作、报备、绑定回复合成一张。演示时刻 %s（A4、A5、A10、A11 为当天稍后的画面）。' % NOW_LABEL,
+    return board('审批状态', 'P15 审批页的空、批准确认、驳回、超时、执行失败、人工操作清单回填、坐席撤回、备用审批人、剩 1 小时提醒与处理锁、绑定回复暂停待确认（A1–A11），已处理里的一步确认与事后抽检（A12，v2.48）。审批单把动作、报备、绑定回复合成一张。演示时刻 %s（A4、A5、A10、A11 为当天稍后的画面）。' % NOW_LABEL,
                  col(rows_, 36), 1920, 800, leg)
 
 

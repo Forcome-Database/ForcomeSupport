@@ -242,3 +242,98 @@ def k29():
     right = col(cap('② 新建或编辑条目') + '<div style="height: 680px; display: flex; justify-content: flex-end;">%s</div>' % k29_edit() +
                 cap('⑥ 上传素材（K11「上传素材」）') + '<div style="height: 510px; display: flex; justify-content: flex-end;">%s</div>' % k29_asset(), 12)
     return grid(frame(left, W) + frame(right, W), 2, 32, extra='align-items: start;')
+
+
+# ================================================================ K30 处理规则 · 动作分级页签（票 17 的 17-10，v2.48，D-39）
+# 意图 × 动作 × 金额档逐格设档位（data.ACTION_TIERS）。本期两档：主管审批 · 一步确认；配置表与审批单状态机按三档设计，「自动执行」只留位置，界面不出现。
+TIER_WHY = {'wait': '暂不满足升档条件，不能升为一步确认', 'lock': '永远留在主管审批，不能升档'}
+TIER_TPL = '112px minmax(0, 1fr) 300px 300px 300px'
+TIER_TPL_S = '84px 132px minmax(0, 1fr) 56px 72px'  # 小样里只有第一格有内容，后两档收窄
+
+
+def tier_seg(active='主管审批', disabled=None, lock=False):
+    """两档分段（写法同「发送方式与阈值」的自动发送三态）：主管审批 · 一步确认。disabled：置灰原因（悬停说明）；lock：永远主管审批，加锁。"""
+    out = ''
+    for m in TIER_LEVELS:
+        on = m == active
+        fg = T['ink5'] if disabled else (T['accent_ink'] if on else T['ink3'])
+        box = ' background: #ffffff; border-radius: 6px; box-shadow: %s;' % SHADOW_XS if on else ''
+        out += '<div style="font-size: 12px; line-height: 18px; font-weight: %d; color: %s; padding: 0px 8px; white-space: nowrap;%s">%s</div>' % (600 if on and not disabled else 500, fg, box, m)
+    lk = icon('lock', 12, T['ink4'], 2) if lock else ''
+    return '<div%s style="display: inline-flex; align-items: center; gap: 4px;%s"><div style="display: inline-flex; align-items: center; gap: 2px; background: %s; border-radius: 8px; padding: 2px;">%s</div>%s</div>' % (
+        ' title="%s"' % disabled if disabled else '', ' cursor: not-allowed;' if disabled else '', T['subtle'] if disabled else T['track'], out, lk)
+
+
+def tier_cell(c):
+    if c is None:
+        return na()
+    if c[0] == 'lock':
+        return col(tier_seg('主管审批', TIER_WHY['lock'], lock=True) + row(icon('lock', 12, T['ink4']) + nowrap('%s · 始终主管审批' % c[1], 12, T['ink3']), 4), 4)
+    level, cd = c
+    if cd[0] == 'up':
+        line = row(icon('check_c', 14, T['ok'], 2) + nowrap(cd[1], 12, T['ok'], 600), 5)
+        return col(row(tier_seg(level) + chip('可升为一步确认', 'success', 11, 'check'), 8) + line, 4)
+    if cd[0] == 'on':
+        return col(row(tier_seg(level) + link('降回', 12), 8) + row(icon('check_c', 14, T['accent_ink'], 2) + nowrap(cd[1], 12, T['accent_ink'], 600), 5), 4)
+    if cd[0] == 'fuse':
+        return col(tier_seg(level) + '<div title="%s">%s</div>' % (TIER_FUSE['why'], row(icon('x_c', 14, T['bad'], 2) + nowrap(cd[1], 12, T['bad'], 600), 5)), 4)
+    items = ''.join(row(nowrap('%s %s / %s' % (k, cur, need), 12, T['warn'], 600) + BS.mini_bar(p, 40), 6) for k, cur, need, p in cd[1])
+    return col(tier_seg(level, TIER_WHY['wait']) + row(icon('alert', 14, T['warn'], 2) + items, 6), 4)
+
+
+def tier_row(r, cells=None):
+    n, act, how, cs = r
+    return [nowrap(n, 13, T['ink'], 600), col(nowrap(act, 13, T['ink'], 600) + ellipsis(how, 12, T['ink3']), 2)] + [tier_cell(x) for x in (cells or cs)]
+
+
+def tier_table(rows, tones=None, tpl=TIER_TPL):
+    cols = [('意图', 'left'), ('动作', 'left')] + [(a, 'left') for a in TIER_AMOUNTS]
+    return table(cols, rows, tpl, dense=True, py=8, row_tones=tones)
+
+
+def k30_main():
+    head = between(row(label('动作分级') + nowrap('意图 × 动作 × 金额档 · 两档：主管审批 · 一步确认（坐席确认即执行，不再经主管）', 12, T['ink3']), 8),
+                   row(row(icon('lock', 12, T['ink4']) + nowrap('始终主管审批', 12, T['ink3']), 4) + row(icon('alert', 12, T['warn'], 2) + nowrap('暂不满足', 12, T['ink3']), 4) +
+                       row(icon('check_c', 12, T['ok'], 2) + nowrap('可升为一步确认', 12, T['ink3']), 4), 14))
+    t = tier_table([tier_row(r) for r in ACTION_TIERS])
+    rule_ = row(icon('info', 14, T['ink4']) + muted('升档：该格近 30 天 ≥ 50 单，驳回与撤回合计 ≤ 5%，改动作 ≤ 10%，该意图回归通过；满足时格内提示，由你手动升档（二次确认），系统不自动升档。'
+                                                    '熔断：24 小时内驳回、撤销或抽检需更正超过 30%，或执行后 7 天内客户因该动作再次来信并命中平台风险，自动降回主管审批并通知你。'
+                                                    '任一格可一键降回。金额档按订单金额折算美元；超过 $300 已命中「高价值」转人工。升档与降回即时生效，不进保存栏，都记入审计日志。', 12), 6, 'flex-start')
+    always = card(row(icon('lock', 14, T['ink3'], 2) + text('永远留在主管审批，不能升档', 13, T['ink'], 600), 6) +
+                  grid(''.join(col(nowrap(k, 12, T['ink2'], 700) + muted(v, 12), 2) for k, v in TIER_ALWAYS), 3, 16), pad='10px 16px', gap=8)
+    return col(head + t + rule_ + always, 10)
+
+
+def k30_confirm_up():
+    """② 升档二次确认：写明升档条件逐项（当前 / 要求），记审计。"""
+    body = (col(''.join(kv_ok(k, '%s，要求 %s' % (cur, need) if need else cur) for k, cur, need in TIER_UP), 6) +
+            card(col(text('升档后：', 12, T['ink'], 600) + muted('这一格的审批项由坐席在草稿卡上一步确认：确认后 5 分钟待执行、可撤销，到时执行并发出回复，不再经主管。'
+                                                             '你次日在「审批 · 已处理」按「一步确认」筛选，抽检量同自动发送的抽检。', 12), 4), pad='8px 12px', gap=4))
+    return dialog('把「修改订单 × 改地址 × 不涉及金额」升为一步确认？', body, btn('取消', 'secondary') + btn('升为一步确认', 'primary'), 500,
+                  desc='记入审计日志。任何时候可一键降回主管审批。')
+
+
+def k30_on():
+    """③ 升档后的格，与一键降回（5 秒撤销）。"""
+    r = ACTION_TIERS[0]
+    on = [('一步确认', ('on', '%s %s 升档 · %s' % (TIER_ON['by'], TIER_ON['at'], TIER_ON['day']))), None, None]
+    t = tier_table([tier_row(r, on)], tpl=TIER_TPL_S)
+    ts = toast('success', '已降回主管审批', '修改订单 × 改地址 × 不涉及金额：之后的审批项走主管审批', undo=5, remain=4)
+    return col(t + '<div style="display: flex; justify-content: flex-end;">%s</div>' % ts, 10)
+
+
+def k30_fuse():
+    """④ 熔断：自动降回主管审批并通知客服主管（行首红条）。"""
+    r = ACTION_TIERS[0]
+    cells = [('主管审批', ('fuse', '已熔断降回 · %s · 38%%' % TIER_FUSE['at'])), None, None]
+    t = tier_table([tier_row(r, cells)], {0: 'danger'}, TIER_TPL_S)
+    note = banner('danger', '「修改订单 × 改地址 × 不涉及金额」已熔断，降回主管审批', '%s：%s。已通知客服主管（站内与钉钉）；之后这一格的审批项走主管审批。' % (TIER_FUSE['at'], TIER_FUSE['why']))
+    return col(note + t, 10)
+
+
+def k30():
+    main = frame(BS.rule_tabs('动作分级') + k30_main(), w=W * 2 + 32, gap=14)
+    left = col(cap('② 格内提示「可升为一步确认」，点「一步确认」后二次确认') + '<div style="display: flex; justify-content: center;">%s</div>' % k30_confirm_up(), 10)
+    right = col(cap('③ 升档后：格内写升档人、时刻与近 24 小时的单量，「降回」一键生效，5 秒内可撤销') + k30_on() +
+                cap('④ 熔断：自动降回主管审批，行首红条，通知客服主管') + k30_fuse(), 10)
+    return col(main + grid(frame(left, W) + frame(right, W), 2, 32, extra='align-items: start;'), 32)

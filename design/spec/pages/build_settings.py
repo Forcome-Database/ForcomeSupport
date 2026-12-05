@@ -461,8 +461,8 @@ def p22():
 # 意图发送规则与放开进度取 data.SEND_RULES；未保存修改取 data.SEND_RULE_EDITS
 INTENTS = SEND_RULES
 EDITED = SEND_RULE_EDITS
-RULE_TABS = [('发送方式与阈值', None), ('风险信号', len(RISK_SIGNALS)), ('渠道内容能力', None), ('处理说明', None)]
-P19_DESC = '所有修改在底部统一保存；修改阈值、打开或升档自动发送、关闭护栏与风险信号都需二次确认，并记入审计日志。'
+RULE_TABS = [('发送方式与阈值', None), ('风险信号', len(RISK_SIGNALS)), ('渠道内容能力', None), ('处理说明', None), ('动作分级', None)]  # 动作分级 v2.48（17-10）
+P19_DESC = '所有修改在底部统一保存；修改阈值、打开或升档自动发送、升档动作分级、关闭护栏与风险信号都需二次确认，并记入审计日志。'
 
 
 def dirty_dot():
@@ -470,7 +470,7 @@ def dirty_dot():
 
 
 def rule_tabs(active, dirty=('发送方式与阈值',)):
-    """P19 四个页签；dirty 中的页签名旁加黄色圆点，表示该页签有未保存修改（切换页签不丢修改）。"""
+    """P19 五个页签（v2.48 加「动作分级」）；dirty 中的页签名旁加黄色圆点，表示该页签有未保存修改（切换页签不丢修改）。"""
     deco = lambda n: n + dirty_dot() if n in dirty else n
     return tabs([(deco(n), c) for n, c in RULE_TABS], deco(active))
 
@@ -640,7 +640,7 @@ def guide_intents():
     return card(col(out, 1), title=row(label('意图') + nowrap('%d 个' % len(INTENT_GUIDE_LIST), 12, T['ink4']), 6), pad='12px 8px', gap=8, style='width: 236px; flex-shrink: 0; box-sizing: border-box;')
 
 
-GUIDE_PUBLISH_WHY = '还有 %d 条回归样例未通过，全部通过后才能发布'
+GUIDE_PUBLISH_WHY = '还有 %d 条回归样例的代码判定项未通过，全部通过后才能发布'
 
 
 def guide_body():
@@ -680,10 +680,17 @@ def guide_body():
             detail = col(kvl('情形', case, 40) + kvl('期望', '<b>%s</b>' % want, 40) + kvl('实际', '<span style="color: %s; font-weight: 600;">%s</span>' % (T['bad'], got), 40), 3, 'padding: 4px 0px 0px 25px;')
         fails += '<div style="border-top: 1px solid %s; padding: 8px 0px; display: flex; flex-direction: column; gap: 2px;">%s%s</div>' % (T['line2'], head_, detail)
     pct = int(round(passed * 100.0 / total_))
-    reg = card(row(text('上次回归 %s 草稿：%d / %d 通过' % (dv, passed, total_), 13, T['ink'], 700) + nowrap('%d 条未通过' % (total_ - passed), 12, T['bad'], 600), 8) +
-               progress(pct, 'warning', 6) + '<div style="display: flex; flex-direction: column;">%s</div>' % fails,
+    # 发布门槛（两道门，v2.48）：代码逐条判定的四项全过才能发布；judge 质量分只显示与上一版的对比，低于上一版时提示，不拦发布
+    items = ''.join(col(nowrap(k, 11, T['ink3']) + nowrap('%d / %d' % (a, b), 13, T['ink'] if a == b else T['bad'], 600), 1) for k, a, b in G['regress_items'])
+    jv, jprev, jprev_v = G['judge']
+    judge = between(row(nowrap('judge 质量分', 12, T['ink3']) + nowrap(jv, 13, T['ink'], 600) + nowrap('上一版 %s %s' % (jprev, jprev_v), 12, T['ink3']), 6),
+                    chip('低于上一版 · 不拦发布', 'warning', 10, 'alert') if float(jv) < float(jprev_v) else chip('不低于上一版', 'success', 10))
+    reg = card(row(text('上次回归 %s 草稿 · 跑 1 次：%d / %d 通过' % (dv, passed, total_), 13, T['ink'], 700) + nowrap('%d 条未通过' % (total_ - passed), 12, T['bad'], 600), 8) +
+               progress(pct, 'warning', 6) + '<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;">%s</div>' % items + judge +
+               '<div style="display: flex; flex-direction: column;">%s</div>' % fails,
                title='回归样例', extra=btn('重新运行回归', 'secondary', 'sm', 'refresh'), pad='12px 14px', gap=8)
-    note = row(icon('info', 14, T['ink4']) + muted('发布前自动跑该意图的回归样例，未全部通过时「发布」置灰；每次发布记入审计，可查看历史版本与对比。', 12), 6, 'flex-start')
+    note = row(icon('info', 14, T['ink4']) + muted('发布：跑该意图的回归样例 1 次，意图、方案与审批项、发送方式、硬规则由代码逐条判定，全部通过才能发布；judge 质量分不拦发布，只显示与上一版的对比。'
+                                                 '放开或恢复自动发送另按 R-SD-06（硬规则连续 5 次全过，质量层不低于基线与上一版）。每次发布记入审计，可查看历史版本与对比。', 12), 6, 'flex-start')
     right = col(guide_suggest() + struct + reg + note, 12, 'width: 400px; flex-shrink: 0;')
     return col(head + '<div style="display: flex; gap: 16px; align-items: flex-start;">%s%s</div>' % (col(secs, 10, 'flex: 1; min-width: 0px;'), right), 14, 'flex: 1; min-width: 0px;')
 
@@ -740,7 +747,8 @@ def p23_filing():
                         'padding: 14px 16px; min-width: 0px;%s' % (' border-left: 1px solid %s;' % T['line2'] if i else ''))
                     for i, (k, v, ed) in enumerate(FILING_RULES))
     box = '<div style="display: grid; grid-template-columns: 1.1fr 0.8fr 0.7fr 0.8fr 0.6fr 1.5fr; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s;">%s</div>' % (T['line'], SHADOW_XS, cells)
-    head = between(row(label('报备规则') + nowrap('快递费用、额外赔偿先报备、审批通过后才能支付', 12, T['ink3']), 8),
+    # 报备始终由客服主管审批，不随 P19「动作分级」降档（17-10，v2.48）
+    head = between(row(label('报备规则') + nowrap('快递费用、额外赔偿先报备、审批通过后才能支付；报备始终由客服主管审批，不随「动作分级」降档', 12, T['ink3']), 8),
                    row(icon('edit', 13, T['ink4']) + nowrap('可改：时限、提醒与超额阈值', 12, T['ink4']), 4))
     return col(head + box, 10)
 
