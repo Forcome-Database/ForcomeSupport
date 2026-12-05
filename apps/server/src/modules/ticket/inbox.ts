@@ -3,6 +3,7 @@ import {
   inboxSegments,
   inboxSegmentStatuses,
   inboxStatuses,
+  orderAdminUrl,
   slaTargetOf,
   ticketPriorities,
   ticketUrgencies,
@@ -24,8 +25,9 @@ import {
   type AnyColumn,
   type SQL,
 } from 'drizzle-orm';
-import { storeNamesById } from '../channel';
+import { findOrderStore, storeNamesById } from '../channel';
 import { storeScopeCondition, type DbExecutor, type StoreScope } from '../core';
+import { findMirroredOrder } from '../order';
 import { memberNamesById } from '../org';
 import { earliestPendingLetters, type TicketRow } from './queries';
 import { customer, ticket, ticketMessage } from './schema';
@@ -160,6 +162,29 @@ async function ownersOf(
 /** 一张工单的负责人（中栏工单头） */
 export async function inboxOwnerOf(db: DbExecutor, row: TicketRow): Promise<InboxOwner | null> {
   return (await ownersOf(db, [row.ownerId]))(row.ownerId);
+}
+
+/**
+ * 右栏订单卡标题右侧的卖家后台外链（PRD P01、P02 右栏「订单」，协调者 2026-12-05）：亚马逊用工单站点与 AmazonOrderId，
+ * Shopify 用店铺平台标识（myshopify 域名）与订单全局 ID；拼法只在 contracts orderAdminUrl 一处。没有关联订单或拼不出来为空
+ */
+export async function inboxOrderAdminUrl(
+  db: DbExecutor,
+  scope: StoreScope,
+  row: TicketRow,
+): Promise<string | null> {
+  if (!row.orderNumber) return null;
+  const store = await findOrderStore(db, scope, row.storeId);
+  if (!store) return null;
+  const order = await findMirroredOrder(db, scope, store, { name: row.orderNumber });
+  if (!order) return null;
+  return store.platform === 'amazon'
+    ? orderAdminUrl({ platform: 'amazon', site: row.site, platformOrderId: order.platformOrderId })
+    : orderAdminUrl({
+        platform: 'shopify',
+        shopDomain: store.platformId,
+        platformOrderId: order.platformOrderId,
+      });
 }
 
 /** 左栏队列：当前分段的全部行（已排好）、各分段计数与服务端当前时刻 */

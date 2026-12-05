@@ -13,7 +13,7 @@ import {
 import { getDemoFixture } from '@forcome/fixtures';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { systemActor, transaction, type Actor } from '../src/modules/core';
+import { syncExchangeRatesJob, systemActor, transaction, type Actor } from '../src/modules/core';
 import { gmailClient, type FakeGmail } from '../src/modules/integration';
 import { applyTransition } from '../src/modules/ticket';
 import type { ApiClient } from './api-client';
@@ -401,5 +401,49 @@ describe('收件箱队列：分段、计数、排序与角标（R-SL-04）', () 
     const error = outOfScopeErrorSchema.parse(await out.json());
     expect(error.store).toEqual({ name: AUTO.name });
     expect((await agent.get('/api/inbox/tickets/T-20260910-9999')).status).toBe(404);
+  });
+});
+
+describe('收件箱工单：右栏订单卡的卖家后台外链（示例夹具的订单镜像）', () => {
+  let t: TestHarness;
+  let agent: ApiClient;
+
+  beforeAll(async () => {
+    t = await startTestHarness();
+    await t.loadFixtures();
+    await t.useGmailForFixtureMailboxes();
+    // 与 worker 启动时一样：Fake 从示例数据夹具回放来信与订单
+    t.clients.replayFixtures(fixture);
+    await t.enqueue(syncExchangeRatesJob, {});
+    await t.runJobs();
+    agent = await t.loginAs('坐席');
+  });
+
+  afterAll(async () => {
+    await t.close();
+  });
+
+  async function inboxTicketOf(customer: string) {
+    const { rows } = await t.runtime.db.execute<{ number: string }>(sql`
+      SELECT k.number FROM ticket.ticket k JOIN ticket.customer c ON c.id = k.customer_id
+       WHERE c.name = ${customer}`);
+    expect(rows).toHaveLength(1);
+    const res = await agent.get(`/api/inbox/tickets/${rows[0]!.number}`);
+    expect(res.status).toBe(200);
+    return inboxTicketSchema.parse(await res.json());
+  }
+
+  it('亚马逊（加拿大站）：Seller Central 的 CA 域名 + 订单号；Shopify：myshopify 域名前缀 + 订单全局 ID 的数字末段；没有关联订单为空', async () => {
+    const oliver = await inboxTicketOf('Oliver Grant');
+    expect(oliver.ticket.site).toBe('CA');
+    expect(oliver.orderAdminUrl).toBe(
+      'https://sellercentral.amazon.ca/orders-v3/order/204-5566778-9900112',
+    );
+    const olivia = await inboxTicketOf('Olivia Turner');
+    expect(olivia.order?.number).toBe('#1063');
+    expect(olivia.orderAdminUrl).toBe('https://admin.shopify.com/store/forcome-com/orders/1063');
+    const valeria = await inboxTicketOf('Valeria Ríos');
+    expect(valeria.order).toBeNull();
+    expect(valeria.orderAdminUrl).toBeNull();
   });
 });

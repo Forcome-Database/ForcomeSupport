@@ -520,6 +520,7 @@ export {
   type FulfillmentChannel,
   type OrderCard,
 } from './order-card';
+export { orderAdminUrl, type OrderAdminRef } from './order-admin-url';
 export { roleByLabel, roleLabels, roleNames, roles, roleSchema, type Role } from './roles';
 export {
   SLA_HOURS,
