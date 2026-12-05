@@ -41,10 +41,11 @@ D_FIVE = fbox('每封来信的五步处理', frow(n('来信', 'src'), a(), n('�
                     frow(n('待审草稿', 'acc', '标出审批项'), a('坐席审阅'), n('提交审批', 'src'), a(), n('待审批', 'warn', '转人工工单保持转人工'))))
 
 D_APPROVAL = fbox('审批单流程（动作与报备合一）', frow(n('坐席提交或系统发起', 'src'), a(), n('待审批', 'warn', '4 小时时限'), a('批准'), n('执行中', 'acc', 'SP-API · Shopify Admin API · 积加（易仓出库单）/ 工厂工作台（人工操作清单仅兜底）'), a('全部成功'), n('已执行', 'ok'), a(), n('发出绑定回复', 'ok')) +
-                    '<div class="fsplit"><div class="fbr">%s</div><div class="fbr">%s</div><div class="fbr">%s</div></div>' % (
+                    '<div class="fsplit"><div class="fbr">%s</div><div class="fbr">%s</div><div class="fbr">%s</div><div class="fbr">%s</div></div>' % (
                         frow(n('待审批', 'warn'), a('驳回 · 原因必填'), n('已驳回', 'bad', '回复不发出；工单回到提交前状态')),
                         frow(n('待审批', 'warn'), a('发起人撤回'), n('已撤回', 'mut', '与驳回同样处理（R-AP-07）')),
-                        frow(n('执行中', 'acc'), a('重试 3 次仍失败'), n('执行失败', 'bad', '重试或转人工操作清单'))))
+                        frow(n('执行中', 'acc'), a('重试 3 次仍失败'), n('执行失败', 'bad', '重试或转人工操作清单')),
+                        frow(n('坐席一步确认', 'src', '确认执行并发送（R-AP-09）'), a(), n('待执行', 'warn', '5 分钟内可撤销；撤销或客户又来信 → 已撤销；降回或熔断 → 待审批'), a('到时'), n('执行中', 'acc'))))
 
 D_NEGO = fbox('比例协商与内部结算', frow(n('报备通过', 'src'), a(), n('需要协商？', 'q', '质量或其他'), a('是'), n('待工厂答复', 'acc', '3 个工作日'), a('接受'), n('已确认', 'ok'), a(), n('结算批次', 'acc', '每厂每月月末，可提前'), a('双方确认'), n('已结算', 'ok')) +
                 '<div class="fsplit"><div class="fbr">%s</div><div class="fbr">%s</div><div class="fbr">%s</div></div>' % (
