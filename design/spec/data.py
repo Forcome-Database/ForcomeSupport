@@ -1502,6 +1502,23 @@ GUIDE_SUGGEST = {'at': '09-07 09:30', 'basis': '上周 6 封修改、2 封拒绝
     ('适用与不适用', '补一句：显示签收、客户附了破损照片的，归「到货问题」', '意图纠正 2 次', ['T-20260905-0087', 'T-20260906-0021']),
     ('语气与禁忌', '先致歉的句子不超过一句，不重复道歉', '改语气 2 封', ['T-20260902-0063', '另 1 张']),
 ]}
+# 回归样例列表与「待标注」（4.5，v2.53）：被拒草稿、知识缺口来源工单、意图判错来的样例先待标注；期望值按工单实际的最终处置预填，客服主管确认或改（K21 ④）
+# (样例 · 工单, 来源, 情形, 状态, 加入日期)；本意图可用 20 条，待标注 3 条
+REG_CASES = [
+    ('T-20260909-0132', '被拒草稿', '轨迹停滞 7 天，客户 09-14 搬家前要用', '待标注', '09-09'),
+    ('T-20260910-0166', '意图判错', '显示签收，客户说箱子是空的（判成了订单查询）', '待标注', '09-10'),
+    ('T-20260908-0149', '知识缺口来源工单', '问 MX 站补发一般几天到', '待标注', '09-08'),
+    ('T-20260905-0110', '回放样本', '客户写明 09-08 前要用，轨迹停滞 6 天', '可用', '08-28'),
+    ('T-20260902-0063', '回放样本', '签收但客户说没收到，未附投递证明', '可用', '08-28'),
+    ('T-20260903-0042', '正反例', "Tracking hasn't updated since Sep 5", '可用', '09-08'),
+]
+REG_LABEL = {'ticket': 'T-20260909-0132', 'customer': 'Nora Fischer', 'rejected': '李婷 09-09 10:12 拒绝 · 方案不对',
+             'mail': "Tracking has been stuck for 7 days and I move out on Sep 14. Can you just send another one?",
+             'draft': '先查件（AI 草稿 A 版）',
+             'final': '李婷改写后提交审批 AP-20260909-014，周敏批准，10:40 回复已发出',
+             'intent': '未收到与异常', 'items': ['补发 · 易仓 US · 整机黑色 ×1', '报备快递费用 $18.60'], 'mode': '待审草稿',
+             'reply': ("Hi Nora,\n\nI'm sorry the package has been stuck for a week. We're sending a replacement today via UPS 2nd Day Air at no cost to you, "
+                       "so it should reach you by Sep 12, before your move. We're also opening a trace with UPS on the original package.\n\nBest regards,\nForcome Support")}
 INTENT_GUIDE_LIST = [(i, 'v4' if i == '未收到与异常' else 'v%d' % (2 + n % 3), i == '未收到与异常') for n, i in enumerate(
     ['产品咨询', '购买咨询', '批发与合作', '订单查询', '未收到与异常', '修改订单', '到货问题', '产品故障与使用问题', '退货与退款', '保修与配件购买', '发票与收据', '评价与反馈'])]
 
@@ -1675,6 +1692,16 @@ OUTSIDE_REPLY_DEMO = {'from': 'support@forcome.mx', 'at': '09-09 09:30', 'ticket
 QUEUED_SEND_DEMO = {'ticket': 'T-20260911-0031', 'mailbox': 'support@forcome.com', 'since': '10:24', 'at': '10:31', 'pos': 2}
 # 发送失败用尽重试（E-04）：10:21 首次失败，按 1、5、15 分钟重试 3 次仍失败（最后一次 10:42），通知发送人手动重试
 SEND_EXHAUSTED_AT = '10:42'
+# 发送结果不明（E-35，v2.53）：Sarah 的 B 版 10:21 发出时 Gmail 接口超时，10:23 按邮件编号在「已发送」里没有查到；不自动重发，等发送人确认（I5 ④）
+SEND_UNKNOWN_DEMO = {'at': '10:21', 'mailbox': 'amz-direct@forcome.com', 'checked': '10:23'}
+# 未发出 · 客户又来信（6.1 补充说明 8，v2.53）：李婷 10:21 发 B 版，Gmail 返回错误、1 分钟后重试；Sarah 10:22 又来信，重试前核对到，这封不发出（I5 ⑤）
+HELD_SEND_DEMO = {'sent_at': '10:21', 'new_at': '10:22', 'by': '李婷',
+                  'new_mail': "Actually, could you just refund me instead? I'd rather not wait for a trace."}
+# 动作结果不明 · 核对后确认（E-35，v2.53）：陈晨发起、周敏批准的 Shopify 部分退款，10:03 提交时接口超时，10:04 对账没有查到；
+# 退款不自动重提，生成「核对后确认」清单指派给发起人，4 个工作小时（A6 补充小样）
+RECONCILE_DEMO = {'no': 'AP-20260911-007', 'ticket': 'T-20260911-0046', 'customer': 'Chloe Adams', 'store': 'forcome.com', 'site': 'US', 'order': '#1059',
+                  'action': 'Shopify 部分退款', 'amount': '$64.00', 'by': '陈晨', 'submit_at': '10:03', 'check_at': '10:04', 'due': '14:04', 'left': '3h 44m',
+                  'refund_no': '1029384756'}
 # G10 补充小样：第二期起的工单类通知（11.4，二起），画面为 13:15（同 I9）
 TICKET_NOTIFICATIONS = {
     'zhoumin': [

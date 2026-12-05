@@ -720,7 +720,44 @@ def k21():
                 btn('取消', 'secondary') + btn('发布 v5', 'primary'), 460, desc='发布记入审计日志，可查看历史版本与对比。')
     return frame(BS.rule_tabs('处理说明') + BS.p19_guide() +
                  cap('③ 发布的二次确认（v2.50）：已放开自动发送的「订单查询」发布 v3；有已升为一步确认的格的「修改订单」发布 v5（09-12，同 K30 ⑤）') +
-                 grid(dlg_box(d1) + dlg_box(d2), 2, 24, extra='align-items: start;'), w=WW, gap=14)
+                 grid(dlg_box(d1) + dlg_box(d2), 2, 24, extra='align-items: start;') + k21_label(), w=WW, gap=14)
+
+
+def k21_label():
+    """K21 补充小样（4.5，v2.53，D-43）：回归样例列表标出「待标注」（排在前面）；点待标注的行打开右侧抽屉标注期望意图、期望审批项、
+    期望发送方式与参考回复。期望值按工单实际的最终处置预填，客服主管只确认或改，不从空白填。"""
+    L = REG_LABEL
+    pend = sum(1 for c in REG_CASES if c[3] == '待标注')
+    active = INTENT_GUIDE['regress'][1]
+    rows = []
+    for no, src, case, st, at in REG_CASES:
+        p = st == '待标注'
+        rows.append([nowrap(no, 13, T['accent'], 600), nowrap(src, 12, T['ink2']), ellipsis(case, 13, T['ink'] if p else T['ink2']),
+                     chip('待标注', 'warning', 11, dot=True) if p else chip('可用', 'success', 11),
+                     nowrap(at, 12, T['ink3']), btn('标注', 'secondary', 'sm') if p else link('查看', 12)])
+    from common import mtable
+    tbl = mtable([('样例 · 工单', 'left'), ('来源', 'left'), ('情形', 'left'), ('状态', 'left'), ('加入', 'left'), ('', 'right')], rows,
+                    '150px 140px minmax(0, 1fr) 84px 60px 64px', selected=(0,), bars={1: 'warning', 2: 'warning'}, py=10)
+    head = between(row(text('回归样例 · %s' % INTENT_GUIDE['intent'], 16, T['ink'], 700) + nowrap('可用 %d · 待标注 %d' % (active, pend), 12, T['ink3']), 8),
+                   seg(['全部 %d' % (active + pend), '待标注 %d' % pend, '可用 %d' % active], '全部 %d' % (active + pend), 'sm'))
+    hint = row(icon('info', 14, T['ink4']) + muted('被拒草稿、知识缺口来源工单、意图判错来的样例先「待标注」，排在前面，补齐期望值才计入回归；回放样本与正反例导入时已带期望值，直接可用。'
+                                                 '只显示前 6 条。', 12), 6, 'flex-start')
+    page = '<div style="padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; width: 1100px;">%s%s%s</div>' % (head, tbl, hint)
+    kv = col(BS.kvl('来源', '被拒草稿 · %s' % L['rejected'], 72) + BS.kvl('AI 草稿', L['draft'], 72) + BS.kvl('实际处置', L['final'], 72), 4)
+    mail = '<div style="background: %s; border: 1px solid %s; border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.55; color: %s;">“%s”</div>' % (
+        T['subtle'], T['line'], T['ink'], L['mail'])
+    items = col(''.join(row(icon('check_c', 14, T['ok'], 2) + nowrap(t, 13, T['ink']) + spacer() + icon('x', 13, T['ink4']), 6) for t in L['items']) +
+                link('添加审批项', 12, 'plus'), 6)
+    body = (banner('info', '期望值已按工单的实际处置预填', '取自这张工单最终的意图、批准执行的审批项与实际发出的回复。请核对，不对的直接改；确认后计入回归。') +
+            kv + field('来信（已脱敏）', mail) +
+            field('期望意图', select_box(L['intent'], width='100%'), True, hint='预填：工单最终的意图') +
+            field('期望审批项', items, True, hint='预填：批准并执行的审批项') +
+            field('期望发送方式', seg(['待审草稿', '自动发送', '转人工'], L['mode']), True, hint='预填：坐席审后发出') +
+            field('参考回复', textarea_box(L['reply'].replace('\n\n', ' '), st='default', h=118), True, hint='预填：%s 实际发出的回复' % L['final'].split('，')[-1].replace('回复已发出', '').strip()))
+    drw = BS.drawer('标注回归样例', body, btn('取消', 'secondary') + btn('确认，计入回归', 'primary', 'md', 'check'), 520,
+                    '%s · %s · 被拒草稿 · 待标注' % (L['ticket'], L['customer']))
+    over = BS.drawer_over('<div style="width: %dpx; height: 100%%; background: %s;">%s</div>' % (WW - 32, T['canvas'], page), drw, WW - 32, 920)
+    return cap('④ 补充小样（v2.53）· 回归样例列表与「待标注」：回归样例卡的「全部样例」进列表，待标注的排在前面；点「标注」打开右侧抽屉，期望值按工单实际的最终处置预填，客服主管确认或改') + over
 
 
 def dlg_box(h):

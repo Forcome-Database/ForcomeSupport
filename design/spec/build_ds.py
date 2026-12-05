@@ -145,7 +145,7 @@ copy_rules = table([('场景', 'left'), ('写法', 'left'), ('示例', 'left')],
     ['时长', '小时与分钟，SLA 精确到分钟', '5h 40m · 剩 2 个工作日'],
     ['金额', '币种符号 + 两位小数；比索、加元订单同时显示折算（money_cur）；估算加 ≈', '$14.70 · MX$889.00（≈ $49.39）· ≈ $14.70'],
     ['单号', '固定前缀：T 工单、S 售后单、AP 审批单', 'T-20260910-0192 · S-20260911-0018 · AP-20260911-001'],
-    ['错误', '发生了什么 + 怎么处理，不道歉、不含糊', '发送失败：Gmail 接口超时。草稿已保留，1 分钟后自动重试。'],
+    ['错误', '发生了什么 + 怎么处理，不道歉、不含糊', '发送失败：Gmail 返回错误（503）。草稿已保留，1 分钟后自动重试。'],
     ['空状态', '说明为什么空 + 下一步', '没有待你处理的工单。新来信会自动出现在这里。'],
 ], '120px 320px minmax(0, 1fr)', dense=True)
 lock_chip = '<div style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: %s; background: %s; border-radius: 6px; padding: 0px 7px; line-height: 18px; white-space: nowrap;">%s硬规则 · 不可改</div>' % (T['ink3'], T['track'], icon('lock', 12, T['ink3'], 2))

@@ -136,8 +136,43 @@ def a6():
         label('操作步骤'), manual_steps(3), T['line2'], form)
     c = card(manual_head() + body + foot, pad='14px 18px', gap=12)
     frame = mini(c, VW, 504, pad='20px')
-    return variant('A6 人工操作清单回填', '人工操作清单只作兜底：接口执行失败或暂无接口时生成。左侧逐步勾选，右侧回填外部单号、金额、截图（均必填）；金额与审批一致时给出确认提示。指派给发起人陈晨，4 个工作小时内完成，头部同时显示剩余时长与截止时刻（R-CL-01）。',
-                   frame, VW, trigger='AP-20260911-001 批准后 SP-API 退款连续失败 3 次（亚马逊返回：订单已进入退货流程，不允许接口退款），陈晨点「转人工操作清单」，在卖家后台完成后回填。')
+    return variant('A6 人工操作清单回填', '人工操作清单只作兜底：接口执行失败或暂无接口时生成。左侧逐步勾选，右侧回填外部单号、金额、截图（均必填）；金额与审批一致时给出确认提示。指派给发起人陈晨，4 个工作小时内完成，头部同时显示剩余时长与截止时刻（R-CL-01）。'
+                   '下方为补充小样（v2.53，E-35）：动作结果不明的「核对后确认」——写明哪个动作、金额、提交时刻与对账没查到；「已生效」展开同样的回填，「确认未生效，重试」先二次确认。',
+                   col(frame + a6_reconcile(), 0), VW, trigger='AP-20260911-001 批准后 SP-API 退款连续失败 3 次（亚马逊返回：订单已进入退货流程，不允许接口退款），陈晨点「转人工操作清单」，在卖家后台完成后回填。')
+
+
+def a6_reconcile():
+    """A6 补充小样（E-35，v2.53，D-43）：动作结果不明——提交时接口超时、对账没查到。退款与建售后出库单重做会造成损失，不自动重提，
+    生成「核对后确认」清单指派给发起人：「已生效」展开回填（同 A6），「确认未生效，重试」先二次确认（会真的再执行一次）。"""
+    r = RECONCILE_DEMO
+    head = between(row(icon('handoff', 16, T['ink2'], 2) + text('%s %s' % (r['action'], r['amount']), 14, T['ink'], 700) + state('待操作') +
+                       chip('结果不明 · 请核对', 'warning', 11, 'alert'), 8),
+                   row(sla('剩 ' + r['left'], 'normal') + nowrap('4 个工作小时 · %s 生成 · %s 截止' % (r['check_at'], r['due']), 12, T['ink3']), 8)) + \
+        row(nowrap(r['no'], 12, T['accent'], 600) + nowrap(r['customer'], 12, T['ink2']) + channel('Shopify', r['site'], r['store']) + nowrap('订单 ' + r['order'], 12, T['ink3']), 8)
+    bn = banner('warning', '这笔退款可能已经生效，系统无法确认',
+                '%s 经 Shopify Admin API 提交，接口超时没有返回结果；%s 按幂等键与订单 %s 的退款记录核对，没有查到这笔。为防重复退款，系统不会自动重试。' % (r['submit_at'], r['check_at'], r['order']))
+    nums = grid(stat('动作', r['action']) + stat('金额', r['amount']) + stat('提交时刻', '09-11 ' + r['submit_at']) + stat('对账', '%s · 未查到' % r['check_at'], tone='warning'), 4, 12)
+    steps = col(''.join(checkbox('<span style="color: %s;">%d. %s</span>' % (T['ink'], i + 1, t), False) for i, t in enumerate([
+        '登录 Shopify 后台 %s，打开订单 %s' % (r['store'], r['order']),
+        '看「退款」记录里有没有 09-11 %s 前后的 %s' % (r['submit_at'], r['amount']),
+        '有：点「已生效」，回填退款编号与金额；没有：点「确认未生效，重试」'])), 10)
+    foot = P.draft_like_foot(btn('已生效', 'secondary', 'md', 'check') + btn('确认未生效，重试', 'secondary', 'md', 'refresh'),
+                             nowrap('已生效视为动作成功，后面的项继续执行、英语回复随后发出', 12, T['ink3']))
+    c = card(head + bn + nums + col(label('核对步骤') + steps, 10) + foot, pad='14px 18px', gap=12)
+    top = mini(c, VW, 444, pad='20px')
+    form = col(field('退款编号', input_box(r['refund_no'], st='focus', mono=True), True, hint='Shopify 订单 %s「退款」记录里的编号' % r['order']) +
+               field('退款金额', input_box(r['amount'].lstrip('$'), prefix='$', suffix='USD', mono=True), True, hint='与审批金额 %s 一致' % r['amount']) +
+               field('截图', upload_box(), True), 12)
+    filled = card(row(icon('check_c', 15, T['ok'], 2) + nowrap('点「已生效」：展开回填（同 A6）', 13, T['ink'], 600), 6) + form +
+                  P.draft_like_foot(btn('回填完成', 'primary', 'md', 'check') + btn('取消', 'ghost', 'md'), ''), pad='14px 16px', gap=12)
+    body = muted('重试会再向 Shopify 提交一次 %s 的退款（换新的幂等键），是真的再执行一次。如果原来那笔其实已经生效，客户会被退款两次。'
+                 '请确认已在 Shopify 后台订单 %s 的退款记录里核对过。' % (r['amount'], r['order']), 13)
+    dlg = dialog('确认这笔退款没有生效并重试？', body, btn('取消', 'secondary', st='focus') + btn('确认未生效，重试', 'danger', 'md', 'refresh'), 404, 'warning',
+                 '%s · %s %s' % (r['no'], r['action'], r['amount']))
+    pair = '<div style="display: flex; gap: 24px; align-items: flex-start; padding: 0px 20px 20px 20px; background: %s;"><div style="width: 392px; flex-shrink: 0;">%s</div><div style="flex-shrink: 0;">%s</div></div>' % (
+        T['canvas'], filled, dlg)
+    return cap('A6 补充小样（v2.53，E-35）· 动作结果不明：%s %s 提交时接口超时、对账未查到，生成「核对后确认」清单指派给发起人%s' % (r['action'], r['amount'], r['by'])) + top + \
+        cap('左：点「已生效」展开回填，回填完成视为动作成功；右：点「确认未生效，重试」，二次确认写明会真的再执行一次，默认焦点在「取消」') + pair
 
 
 def a7():

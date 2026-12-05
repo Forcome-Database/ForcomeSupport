@@ -159,8 +159,9 @@ def i4():
 
 # ---------------------------------------------------------------- I5 发送失败
 def send_status(kind, title, sub):
-    """草稿卡底栏的发送状态（行内，不弹浮层）：bad 发送失败（E-04）· warn 进了待发队列（E-02）。"""
-    bg, bd, fg, ic = {'bad': (T['bad_bg'], T['bad_line'], T['bad'], 'alert'), 'warn': (T['warn_bg'], T['warn_line'], T['warn'], 'clock')}[kind]
+    """草稿卡底栏的发送状态（行内，不弹浮层）：bad 发送失败（E-04）· warn 进了待发队列（E-02）· unknown 发送结果不明（E-35，v2.53）。"""
+    bg, bd, fg, ic = {'bad': (T['bad_bg'], T['bad_line'], T['bad'], 'alert'), 'warn': (T['warn_bg'], T['warn_line'], T['warn'], 'clock'),
+                      'unknown': (T['warn_bg'], T['warn_line'], T['warn'], 'alert')}[kind]
     return ('<div style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 8px; padding: 6px 10px;">%s'
             '<div style="display: flex; flex-direction: column; gap: 1px; min-width: 0px;"><div style="font-size: 12px; font-weight: 600; color: %s; white-space: nowrap;">%s</div>'
             '<div style="font-size: 11px; color: %s; white-space: nowrap;">%s</div></div></div>') % (bg, bd, icon(ic, 15, fg, 2), fg, title, T['ink3'], sub)
@@ -189,10 +190,47 @@ def i5_exhausted():
     return mini(dc, VW, 338, pad='20px')
 
 
+def i5_unknown():
+    """补充小样（E-35，v2.53，D-43）：发出时接口超时，按邮件编号在「已发送」里没查到——可能已经发出、系统无法确认，不自动重发；
+    发送人二选一：「已发出」按回复已发出处理，「重新发送」先二次确认（客户可能收到两封）。"""
+    u = SEND_UNKNOWN_DEMO
+    tabs_html = ver_tabs(SARAH_VERSIONS, 'B', '')
+    foot = draft_foot(btn('已发出', 'secondary', 'md', 'check') + btn('重新发送', 'secondary', 'md', 'send') + btn('复制草稿', 'ghost', 'md', 'copy'),
+                      send_status('unknown', '%s 发送结果不明：可能已经发出，系统无法确认' % u['at'],
+                                  'Gmail 接口超时 · %s 在「已发送」里没有查到这封 · 不会自动重发 · 已站内通知发送人' % u['checked']))
+    dc = draft_card('B 版无审批项 · 可直接发送', tabs_html, '', body_box(paras(DRAFTS['sarah_B'])), '', check_row(), '', foot)
+    note = row(icon('info', 13, T['ink4']) + text('请到 %s 的「已发送」按收件人与时间核对。「已发出」：按回复已发出处理，结束 SLA，工单转等客户；「重新发送」用新的邮件编号再发一次。'
+                                                 '选之前工单保持「待审草稿」，SLA 继续计时。' % u['mailbox'], 12, T['ink3']), 6, 'flex-start')
+    body = muted('这封回复可能已经发出。重新发送后，Sarah Mitchell 可能收到两封内容相同的邮件；原来那封如果其实已经发出，不会撤回。'
+                 '建议先到 %s 的「已发送」里按收件人与时间核对。' % u['mailbox'], 13)
+    dlg = dialog('重新发送这封回复？', body, btn('取消', 'secondary', st='focus') + btn('重新发送', 'primary', 'md', 'send'), 460, 'warning',
+                 'Sarah Mitchell · B 版 · %s 第一次发送，结果不明' % u['at'])
+    top = mini(col(dc + note, 10), VW, 384, pad='20px')
+    return top + cap('点「重新发送」：二次确认写明客户可能收到两封；默认焦点在「取消」') + \
+        '<div style="display: flex; justify-content: center; padding: 20px 0px; background: %s;">%s</div>' % (T['canvas'], dlg)
+
+
+def i5_held():
+    """补充小样（6.1 补充说明 8，v2.53，D-43）：坐席点了发送、真正发出前客户又来信——回复不发出，写明没发出与原因；
+    正文保留，可一键填回回复框；工单已按新来信回到分诊中重新处理，发送人收到站内通知。"""
+    h = HELD_SEND_DEMO
+    head = between(row(icon('alert', 16, T['warn'], 2) + text('你 %s 发送的回复没有发出' % h['sent_at'], 14, T['ink'], 700) + chip('未发出 · 客户又来信', 'warning', 11), 8),
+                   nowrap('B 版 · %s %s 点发送' % (h['by'], h['sent_at']), 12, T['ink3']))
+    why = text('Sarah Mitchell %s 又来了一封信。系统在发出前核对到新来信，这封回复没有发出。工单已回到「分诊中」，AI 正在按新来信重新起草；你写的正文保留在这里。' % h['new_at'], 13, T['ink2'])
+    foot = draft_foot(btn('填回回复框', 'primary', 'md', 'edit') + btn('查看新来信', 'secondary', 'md', 'inbox') + btn('复制', 'ghost', 'md', 'copy'),
+                      nowrap('填回后照常编辑、检查再发送；不需要时不用处理', 12, T['ink3']))
+    held = card(head + why + body_box(paras(DRAFTS['sarah_B']), st='readonly') + foot, pad='14px 16px', gap=10, tone='warning')
+    new_mail = card(row(icon('message', 14, T['ink3']) + nowrap('新来信 · Sarah Mitchell · %s' % h['new_at'], 12, T['ink2'], 600), 6) +
+                    text('“%s”' % h['new_mail'], 13, T['ink']), pad='10px 14px', gap=6)
+    drafting = card(row(spinner(16) + muted('正在按 %s 的新来信起草…' % h['new_at'], 12), 8), pad='10px 14px')
+    note = row(icon('info', 13, T['ink4']) + nowrap('发送人同时收到站内通知「回复未发出 · 客户又来信」，点开回到这张工单。', 12, T['ink3']), 6)
+    return mini(col(new_mail + held + drafting + note, 10), VW, 512, pad='20px')
+
+
 def i5():
     tabs_html = ver_tabs(SARAH_VERSIONS, 'B', '')
     body = body_box(paras(DRAFTS['sarah_B']), hint=EDIT_HINT)
-    status = send_status('bad', '10:21 发送失败：Gmail 接口超时 · 草稿已保留', '第 1 / 3 次自动重试 · 工单仍为「待审草稿」，SLA 继续计时')
+    status = send_status('bad', '10:21 发送失败：Gmail 返回错误（503）· 草稿已保留', '第 1 / 3 次自动重试 · 工单仍为「待审草稿」，SLA 继续计时')
     foot = draft_foot(btn('48 秒后自动重试', 'primary', 'md', 'refresh', disabled=True, reason='正在倒计时，48 秒后自动重试；想马上发送请点「立即重试」') +
                       btn('立即重试', 'secondary', 'md', 'send') + btn('复制草稿', 'ghost', 'md', 'copy'), status)
     dc = draft_card('B 版无审批项 · 可直接发送', tabs_html, '', body, '', check_row(), '', foot)
@@ -200,11 +238,17 @@ def i5():
     a = mini(col(dc + note, 10), VW, 380, pad='20px')
     frame = stack(('① 10:21 Sarah Mitchell 的 B 版发送失败，第 1 次自动重试倒计时', a),
                   ('② 补充小样 · %s：店铺邮箱连接中断（E-02）——Olivia Turner 的 A 版进待发队列' % QUEUED_SEND_DEMO['at'], i5_queued()),
-                  ('③ 补充小样 · %s（接 ①）：3 次自动重试均失败（E-04）——改为手动重试，站内通知发送人' % SEND_EXHAUSTED_AT, i5_exhausted()))
+                  ('③ 补充小样 · %s（接 ①）：3 次自动重试均失败（E-04）——改为手动重试，站内通知发送人' % SEND_EXHAUSTED_AT, i5_exhausted()),
+                  ('④ 补充小样（v2.53）· %s 发送结果不明（E-35）：接口超时，「已发送」里没有查到——不自动重发，由发送人选「已发出」或「重新发送」' % SEND_UNKNOWN_DEMO['at'], i5_unknown()),
+                  ('⑤ 补充小样（v2.53）· %s 未发出 · 客户又来信：重试前核对到 %s 的新来信，回复不发出，正文可填回回复框' % (HELD_SEND_DEMO['sent_at'], HELD_SEND_DEMO['new_at']), i5_held()))
     return variant('I5 发送失败', '失败状态只在底栏行内显示：原因 + 自动重试倒计时（1、5、15 分钟后，最多 3 次）+ 立即重试 + 复制草稿；草稿原样保留。坐席离开本页后才弹右上浮层。'
                    '② 店铺邮箱连接中断时（E-02），邮件回复进待发队列：底栏写「已进待发队列」、中断的邮箱与排队位置，邮箱恢复后按提交顺序自动发出；主按钮置灰并悬停说明，全站同时显示 G4 横幅。'
-                   '③ 3 次自动重试都失败：底栏写「3 次自动重试均失败」与重试时刻，主按钮改为「立即重试」，站内通知发送人（G10 补充小样）。三种情况工单都保持原状态，SLA 继续计时。',
-                   frame, VW, trigger='点「发送」后邮箱服务商返回错误或超时（E-04），或店铺邮箱连接中断（E-02）。')
+                   '③ 3 次自动重试都失败：底栏写「3 次自动重试均失败」与重试时刻，主按钮改为「立即重试」，站内通知发送人（G10 补充小样）。三种情况工单都保持原状态，SLA 继续计时。'
+                   '④ 发送结果不明（v2.53，E-35）：接口超时或连接在提交后断开，系统先在「已发送」里按邮件编号查，没查到时不自动重发；底栏写「发送结果不明」与已查过「已发送」，'
+                   '按钮「已发出」（按回复已发出处理）与「重新发送」（二次确认写明客户可能收到两封，换新的邮件编号），站内通知发送人（自动发送的通知工单负责人，没有负责人通知客服主管）；选之前工单保持原状态，SLA 继续计时。'
+                   '⑤ 未发出 · 客户又来信（v2.53，6.1 补充说明 8）：坐席点了发送、真正发出前（含重试与待发队列）客户又来信，回复不发出；卡片写明没发出与原因，正文保留，'
+                   '「填回回复框」一键填回、「查看新来信」定位到那封来信；工单已按新来信回到分诊中重新处理；站内通知发送人。',
+                   frame, VW, trigger='点「发送」后邮箱服务商返回错误（E-04）、接口超时或连接在提交后断开（E-35），或店铺邮箱连接中断（E-02）；真正发出前客户又来信（6.1 补充说明 8）。')
 
 
 # ---------------------------------------------------------------- I6 他人处理中
