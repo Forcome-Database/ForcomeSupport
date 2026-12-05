@@ -14,7 +14,7 @@ import { createApp, type AppDeps } from '../src/app';
 import type { ServerDeps } from '../src/deps';
 import { fixtureSteps } from '../src/fixture-steps';
 import { runImportAftersalesCommand } from '../src/import-aftersales-command';
-import { createFeeds, createJobHandlers, mailReplayPipelineJobs } from '../src/jobs';
+import { createFeeds, createJobHandlers, eventRegistry, mailReplayPipelineJobs } from '../src/jobs';
 import { runMailReplayCommand } from '../src/mail-replay-command';
 import {
   importAftersalesHistory,
@@ -46,6 +46,7 @@ import {
   transaction,
   type AnyJobHandler,
   type AppEnv,
+  type EventRegistry,
   type Feed,
   type FixtureLoadReport,
   type JobDefinition,
@@ -74,7 +75,15 @@ import { resetInboundData, type InboundResetReport } from '../src/reset-inbound-
 import { createApiClient, type ApiClient, type RequestHandler } from './api-client';
 import { createTestDatabase } from './database';
 import sampleMappingJson from './fixtures/history-import/mapping.json' with { type: 'json' };
-import { runQueuedJobs, type JobRunReport, type RunJobsOptions } from './run-jobs';
+import {
+  dropQueuedJobs,
+  exhaustQueuedJobs,
+  runQueuedJobs,
+  type ExhaustReport,
+  type JobRunReport,
+  type QueueRef,
+  type RunJobsOptions,
+} from './run-jobs';
 
 /*
  * 主接缝的测试工具（规格「测试接缝」，待办 02）：每个测试文件一个独立的库（从迁移好的模板复制），
@@ -135,6 +144,10 @@ export interface StartTestHarnessOptions {
   readonly jobHandlers?: (deps: ServerDeps) => readonly AnyJobHandler[];
   /** 常驻拉取（Gmail 推送等），默认 jobs.ts 组装的全部拉取源 */
   readonly feeds?: (deps: ServerDeps) => readonly Feed[];
+  /**
+   * 事件注册表，默认 jobs.ts 的 eventRegistry（同生产）；测试工具与事件扇出的测试换成自己的示范订阅（处理者随 jobHandlers 给）
+   */
+  readonly events?: EventRegistry;
   /** 外部客户端清单，默认 integration 登记的全部客户端 */
   readonly clientDefinitions?: readonly AnyClientDefinition[];
   /**
@@ -188,6 +201,16 @@ export interface TestHarness {
    * 再排每分钟的时限扫描并跑到空闲。按时关闭要店铺的邮箱已同步到到期时刻（待办 33），只排扫描不轮询时到期的工单不关
    */
   scanTimeLimits(options?: RunJobsOptions): Promise<JobRunReport>;
+  /**
+   * 「掐掉正常推进」之一：事件不发（规格 Testing「每个非终态的兜底」）——删掉这些队列里还没开始的任务，像事件从没送到；
+   * 返回删了几条。只删给出的队列（例：只掐掉某个订阅方，同一事件的别的订阅方照常）
+   */
+  dropJobs(...queues: QueueRef[]): Promise<number>;
+  /**
+   * 「掐掉正常推进」之二：处理者抛错直到重试用尽——这些队列里的任务不经处理者直接记失败，不管重试间隔，直到用尽进入 failed
+   * （订阅队列的同时进死信）。随后推时钟、排兜底扫描，断言对象被推进了或交给了人
+   */
+  exhaustJobs(...queues: QueueRef[]): Promise<ExhaustReport>;
   /** 直接排一个任务（例如模拟每分钟扫描的定时触发），随后用 runJobs 跑 */
   enqueue<T extends object>(
     job: JobDefinition<T>,
@@ -265,6 +288,7 @@ export async function startTestHarness(
   const started = await startRuntime(database.url, {
     role: 'api',
     logger: silentLogger,
+    events: options.events ?? eventRegistry,
     clock,
     poolMax: 5,
   }).catch(async (error: unknown) => {
@@ -412,6 +436,10 @@ export async function startTestHarness(
         failed: [...polled.failed, ...scanned.failed],
       };
     },
+
+    dropJobs: (...queues) => dropQueuedJobs(runtime, queues),
+
+    exhaustJobs: (...queues) => exhaustQueuedJobs(runtime, queues),
 
     enqueue: (job, payload, jobOptions) =>
       transaction(runtime, (tx) => tx.enqueue(job, payload, jobOptions)),

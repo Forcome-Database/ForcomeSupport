@@ -41,7 +41,7 @@ import {
 } from '../core';
 import { dingtalkSyncHealth } from './dingtalk-sync';
 import { lockDirectory } from './directory';
-import { memberDisabledJob } from './events';
+import { memberDisabledEvent } from './events';
 import {
   listAftersalesOwners,
   lockMembersForShare,
@@ -424,6 +424,6 @@ export async function disableTeamMember(
     after: memberAuditSnapshot(updated),
   });
   if (cases.length > 0) await handover.reassign(tx, actor, cases, input.assignments);
-  await tx.enqueue(memberDisabledJob, { memberId: row.id, reason: 'manual' });
+  await tx.publish(memberDisabledEvent, { memberId: row.id, reason: 'manual' });
   return toTeamMember(updated);
 }

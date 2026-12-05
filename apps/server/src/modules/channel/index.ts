@@ -2,7 +2,7 @@
 // 其他模块只能经本文件调用本模块，不能引用内部文件或读写本模块的表。
 export { createDevAcceptanceRoutes, reportAcceptanceJob } from './dev-acceptance';
 export { channelSenderRulesFixtureStep, channelStoresFixtureStep } from './fixtures';
-export { inboundReceivedJob, outboundSyncedJob } from './events';
+export { inboundReceivedEvent, outboundSyncedEvent } from './events';
 export { gmailPollJob, gmailRenewWatchJob, gmailSyncJob } from './gmail-sync';
 export { imapPollJob, imapSyncJob } from './imap-sync';
 export {

@@ -4,9 +4,15 @@
 // 执行时 worker 必须停着（命令检查）。命令本身在 mail-replay-command.ts，这里只组装运行时与外部客户端（同 worker）。
 // 部署脚本子命令：node deploy/deploy.mjs <环境> mail-replay [--t0 <时刻>] [--confirm]（docs/部署说明.md 第 16 节）
 import type { ServerDeps } from './deps';
-import { createJobHandlers, mailReplayPipelineJobs } from './jobs';
+import { createJobHandlers, eventRegistry, mailReplayPipelineJobs } from './jobs';
 import { runMailReplayCommand } from './mail-replay-command';
-import { createLogger, loadConfig, startingAt, startRuntime } from './modules/core';
+import {
+  createLogger,
+  loadConfig,
+  lockOrderViolationFor,
+  startingAt,
+  startRuntime,
+} from './modules/core';
 import {
   createIntegrationClients,
   databaseCallRecorder,
@@ -22,6 +28,8 @@ try {
       const { runtime, stop } = await startRuntime(config.databaseUrl, {
         role: 'api',
         logger,
+        events: eventRegistry,
+        lockOrderViolation: lockOrderViolationFor(config.appEnv),
         // 会话级咨询锁占一条，回放的查询与写入用其余的
         poolMax: 3,
         clock: config.clockStart ? startingAt(config.clockStart) : undefined,

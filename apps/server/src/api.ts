@@ -1,10 +1,12 @@
 // 入口：api（HTTP 服务）。只插入后台任务，不消费（ADR 0005、0008）。
 import { serve } from '@hono/node-server';
 import { createApp } from './app';
+import { eventRegistry } from './jobs';
 import {
   createChangeFeed,
   createLogger,
   loadConfig,
+  lockOrderViolationFor,
   startingAt,
   startRuntime,
 } from './modules/core';
@@ -20,6 +22,8 @@ const logger = createLogger({ level: config.logLevel, name: 'api' });
 const { runtime, stop } = await startRuntime(config.databaseUrl, {
   role: 'api',
   logger,
+  events: eventRegistry,
+  lockOrderViolation: lockOrderViolationFor(config.appEnv),
   // 非生产环境可设起始时刻（CLOCK_START），截图与演示对上原型的演示时刻
   clock: config.clockStart ? startingAt(config.clockStart) : undefined,
 });

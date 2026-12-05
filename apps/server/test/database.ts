@@ -3,8 +3,10 @@ import pg from 'pg';
 import { inject } from 'vitest';
 import {
   ManualClock,
+  NO_SUBSCRIPTIONS,
   silentLogger,
   startRuntime,
+  type EventRegistry,
   type JobQueueRole,
   type Runtime,
 } from '../src/modules/core';
@@ -46,15 +48,19 @@ export interface TestRuntime {
   close(): Promise<void>;
 }
 
-/** 连到测试库的运行时：手动时钟（默认停在原型演示时刻 2026-09-11 10:20 北京时间） */
+/**
+ * 连到测试库的运行时：手动时钟（默认停在原型演示时刻 2026-09-11 10:20 北京时间）。
+ * 事件注册表默认为空（core 自己的测试不发布业务事件）；测事件扇出的传自己的注册表，走业务流程的用 startTestHarness（应用的注册表）
+ */
 export async function createTestRuntime(
   url: string,
-  options: { role?: JobQueueRole; clock?: ManualClock } = {},
+  options: { role?: JobQueueRole; clock?: ManualClock; events?: EventRegistry } = {},
 ): Promise<TestRuntime> {
   const clock = options.clock ?? new ManualClock('2026-09-11T02:20:00Z');
   const { runtime, stop } = await startRuntime(url, {
     role: options.role ?? 'api',
     logger: silentLogger,
+    events: options.events ?? NO_SUBSCRIPTIONS,
     clock,
     poolMax: 5,
   });

@@ -5,7 +5,8 @@
 // 报告逐行写到标准输出；有未导入的行时退出码为 1（其余行照常导入，改好后重跑，已导入的行会跳过）。命令本身在
 // import-aftersales-command.ts，这里只组装运行时。
 import { runImportAftersalesCommand } from './import-aftersales-command';
-import { createLogger, loadConfig, startRuntime } from './modules/core';
+import { eventRegistry } from './jobs';
+import { createLogger, loadConfig, lockOrderViolationFor, startRuntime } from './modules/core';
 
 const config = loadConfig();
 const logger = createLogger({ level: config.logLevel, name: 'import-aftersales' });
@@ -17,6 +18,8 @@ try {
       const { runtime, stop } = await startRuntime(config.databaseUrl, {
         role: 'api',
         logger,
+        events: eventRegistry,
+        lockOrderViolation: lockOrderViolationFor(config.appEnv),
         poolMax: 1,
       });
       return { runtime, stop: () => stop({ graceful: false }) };

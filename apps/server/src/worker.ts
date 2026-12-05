@@ -1,9 +1,10 @@
 // 入口：worker（后台任务）。消费各模块注册的任务、运行常驻拉取（Gmail 推送等），做 pg-boss 维护与定时（ADR 0008）。
 import type { ServerDeps } from './deps';
-import { createFeeds, createJobHandlers } from './jobs';
+import { createFeeds, createJobHandlers, eventRegistry } from './jobs';
 import {
   createLogger,
   loadConfig,
+  lockOrderViolationFor,
   startFeeds,
   startingAt,
   startRuntime,
@@ -21,6 +22,8 @@ const logger = createLogger({ level: config.logLevel, name: 'worker' });
 const { runtime, stop } = await startRuntime(config.databaseUrl, {
   role: 'worker',
   logger,
+  events: eventRegistry,
+  lockOrderViolation: lockOrderViolationFor(config.appEnv),
   // 非生产环境可设起始时刻（CLOCK_START），截图与演示对上原型的演示时刻
   clock: config.clockStart ? startingAt(config.clockStart) : undefined,
 });

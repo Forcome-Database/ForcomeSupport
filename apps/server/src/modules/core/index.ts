@@ -1,5 +1,6 @@
-// core：基础设施层（ADR 0005）——时钟、配置、日志、数据库与事务、后台任务（发件箱、定时）与常驻拉取、审计、业务编号、数据约定、汇率、站内通知、钉钉工作通知、
-// 示例数据加载器（只用于非生产环境）、店铺数据范围与无权限错误。
+// core：基础设施层（ADR 0005）——时钟、配置、日志、数据库与事务、后台任务（发件箱、定时、队列策略预设、事件扇出、按业务日期幂等的周期任务、
+// 判死与抢占、加锁顺序）与常驻拉取、审计、业务编号、数据约定、汇率、站内通知、钉钉工作通知、示例数据加载器（只用于非生产环境）、
+// 店铺数据范围与无权限错误。
 // 其他模块只能经本文件使用 core；core 不依赖任何业务模块。
 export { AccessDeniedError } from './access-denied';
 export {
@@ -25,7 +26,32 @@ export {
   type ChangeFeedOptions,
   type ChangeSubscription,
 } from './changes';
+export {
+  claimEach,
+  claimRow,
+  isStale,
+  staleCondition,
+  type ClaimReport,
+  type Liveness,
+  type LivenessColumns,
+  type StaleAfter,
+} from './claim';
 export { xlsxDownloadHeaders } from './download';
+export {
+  createEventRegistry,
+  DEAD_LETTER_QUEUE,
+  DEAD_LETTER_RETENTION_SECONDS,
+  defineEvent,
+  NO_SUBSCRIPTIONS,
+  subscribe,
+  SUBSCRIPTION_RETRY,
+  type AnyEventDefinition,
+  type AnySubscription,
+  type EventDefinition,
+  type EventRegistry,
+  type Subscription,
+  type SubscriptionQueueSettings,
+} from './events';
 export { FieldValidationError } from './field-validation';
 export {
   queryAuditLog,
@@ -130,10 +156,45 @@ export {
   type JobContext,
   type JobDefinition,
   type JobHandler,
+  type JobKind,
   type JobQueueRole,
+  type JobQueueSettings,
   type JobSchedule,
   type WorkerOptions,
 } from './jobs';
+export {
+  LOCK_ORDER,
+  lockConfigRow,
+  lockForUpdate,
+  LockOrderError,
+  lockOrderViolationFor,
+  type LockedObject,
+} from './locks';
+export {
+  handleByBusinessDate,
+  periodicRunProbe,
+  periodStart,
+  periodWindow,
+  runByBusinessDate,
+  shiftPeriod,
+  type BusinessDateCadence,
+  type PeriodicRunReport,
+  type PeriodUnit,
+  type RunPeriod,
+} from './periodic';
+export {
+  defineObjectJob,
+  definePeriodicJob,
+  defineScan,
+  LONG_TASK_HEARTBEAT_SECONDS,
+  PERIODIC_RETRY,
+  SCHEDULE_TIME_ZONE,
+  type ObjectJobSettings,
+  type PeriodicJobDefinition,
+  type PeriodicJobOptions,
+  type ScanOptions,
+  type SchedulePayload,
+} from './queues';
 export { createLogger, silentLogger, type Logger } from './logger';
 export { selfCheckJob, type SelfCheckContext, type SelfCheckProbe } from './self-check';
 export {
@@ -163,6 +224,8 @@ export {
   advisoryLock,
   startRuntime,
   transaction,
+  type EventEnvelope,
+  type LockOrderViolation,
   type RunningRuntime,
   type Runtime,
   type RuntimeOptions,

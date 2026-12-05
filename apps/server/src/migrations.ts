@@ -1,6 +1,12 @@
 import { fileURLToPath } from 'node:url';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import { ensureQueues, startRuntime, type AnyJobDefinition, type Logger } from './modules/core';
+import {
+  ensureQueues,
+  NO_SUBSCRIPTIONS,
+  startRuntime,
+  type AnyJobDefinition,
+  type Logger,
+} from './modules/core';
 
 /** drizzle-kit 生成并提交进仓库的迁移（src 与打包后的 dist 都在它的下一级） */
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../drizzle', import.meta.url));
@@ -18,6 +24,8 @@ export async function runMigrations(
   const { runtime, stop } = await startRuntime(databaseUrl, {
     role: 'migrate',
     logger,
+    // 迁移不跑业务事务、不发布事件
+    events: NO_SUBSCRIPTIONS,
     poolMax: 1,
   });
   try {
