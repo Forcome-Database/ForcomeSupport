@@ -1,6 +1,6 @@
 # 19: pgvector 镜像与备份恢复
 
-Status: ready-for-agent
+Status: claimed
 Blocked by: 01
 
 规格：[首次上线：合并期规格](../spec.md) 实施切片第 13 片「pgvector 镜像与备份恢复」；开工顺序见 [delivery-plan.md](../delivery-plan.md)。
