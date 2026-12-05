@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Logger, Runtime } from '../core';
 import { callRecord } from './schema';
 
@@ -13,12 +14,42 @@ export interface CallRecordEntry {
   readonly storeId: string | null;
   readonly startedAt: Date;
   readonly durationMs: number;
-  readonly outcome: 'ok' | 'failed' | 'timeout' | 'network';
+  /** 成功 / 接口返回错误 / 超时 / 网络错误 / 写操作守卫拦下、没有发出（第 7 片） */
+  readonly outcome: CallOutcome;
   readonly status: number | null;
   /** 方法与地址；查询参数里像凭证的值换成 *** */
   readonly request: string;
   /** 响应体的前一段或错误说明 */
   readonly response: string | null;
+  /** 统一动作里发的调用：意图记录的幂等键、工单、审批项（规格 3.2，第 7 片）；别处的调用为空 */
+  readonly idempotencyKey?: string | null;
+  readonly ticketId?: string | null;
+  readonly approvalItemId?: string | null;
+}
+
+export const callOutcomes = ['ok', 'failed', 'timeout', 'network', 'blocked'] as const;
+export type CallOutcome = (typeof callOutcomes)[number];
+
+/**
+ * 调用上下文（第 7 片）：统一动作执行适配器时放进 AsyncLocalStorage，适配器里经出站 HTTP 工厂发的每次调用都带上，
+ * 写进调用记录的 idempotency_key、ticket_id、approval_item_id——P26 的 K26 按它们把一次写动作的几次调用串起来
+ */
+export interface CallContext {
+  readonly idempotencyKey: string;
+  readonly ticketId: string | null;
+  readonly approvalItemId: string | null;
+}
+
+const callContextStorage = new AsyncLocalStorage<CallContext>();
+
+/** 在调用上下文里执行（统一动作调适配器时用） */
+export function withCallContext<T>(context: CallContext, run: () => Promise<T>): Promise<T> {
+  return callContextStorage.run(context, run);
+}
+
+/** 当前的调用上下文；不在统一动作里为 undefined */
+export function currentCallContext(): CallContext | undefined {
+  return callContextStorage.getStore();
 }
 
 export interface CallRecorder {

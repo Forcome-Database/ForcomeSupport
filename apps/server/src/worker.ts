@@ -45,6 +45,7 @@ logger.info(
     feeds: feeds.map((f) => f.name),
     appEnv: config.appEnv,
     mailSendAllowlistOnly: config.mailSend.allowlistOnly,
+    writeAllowlistOnly: config.writeGuard.allowlistOnly,
   },
   'worker 已启动',
 );

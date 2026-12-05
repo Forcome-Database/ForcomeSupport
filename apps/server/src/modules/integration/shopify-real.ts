@@ -212,8 +212,8 @@ export function createShopifyTokens(
         client_id: credentials.clientId,
         client_secret: credentials.clientSecret,
       },
-      // 返回的是访问令牌：调用记录里不留响应体
-      { operation: 'oauth.access_token', secretResponse: true },
+      // 返回的是访问令牌：调用记录里不留响应体。换令牌不改店铺数据，不过写操作守卫
+      { operation: 'oauth.access_token', secretResponse: true, readOnly: true },
     );
     const parsed = tokenSchema.safeParse(body);
     if (!parsed.success) throw contractError('oauth.access_token');
@@ -259,9 +259,12 @@ export function createRealShopifyClient(
     priority: CallPriority,
   ): Promise<unknown> {
     await quota.acquire(shop, operation, priority);
+    // 目前的操作都是查询（GraphQL 也是 POST）：标 readOnly 不过写操作守卫。写操作（退款、改地址、取消、订单备注，第 23 张）
+    // 另走不带 readOnly、带订单号的请求，非生产环境由守卫按白名单放行
     return http.postJson(endpoint, body, {
       operation,
       headers: { 'X-Shopify-Access-Token': token },
+      readOnly: true,
     });
   }
 
@@ -414,6 +417,7 @@ export function createRealShopify(context: RealClientContext): ShopifyClient {
     recorder: context.callRecorder,
     storeId,
     rateLimits: RATE_LIMITS,
+    writeGuard: { guard: context.writeGuard, storePlatformId: shop },
   });
   const tokens = createShopifyTokens(http, {
     shop,

@@ -7,6 +7,7 @@ import { noCallRecords } from './call-records';
 import { ClientNotConfiguredError } from './faults';
 import { createHttpClient } from './http';
 import { MailRecipientGuard } from './mail-recipient-guard';
+import { WriteGuard } from './write-guard';
 
 /*
  * SQS 的真实现（待办 12；规格 order「ORDER_CHANGE → SQS 长轮询」、ADR 0011、0003）：JSON 协议 + AWS 签名 V4，经出站 HTTP 客户端工厂发出；
@@ -156,6 +157,7 @@ describe('SQS 真实现', () => {
     });
     const notConfigured = createRealAmazonSqs({
       mailRecipientGuard: new MailRecipientGuard({ allowlistOnly: true, allowlist: [] }),
+      writeGuard: new WriteGuard({ allowlistOnly: true, allowlist: [] }),
       dingtalk: null,
       google: null,
       shopify: null,
