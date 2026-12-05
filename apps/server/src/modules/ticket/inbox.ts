@@ -12,6 +12,8 @@ import {
   type InboxQueueItem,
   type InboxSegment,
   type InboxSegmentCounts,
+  type MailProvider,
+  type TicketDetail,
 } from '@forcome/contracts';
 import {
   and,
@@ -25,10 +27,11 @@ import {
   type AnyColumn,
   type SQL,
 } from 'drizzle-orm';
-import { findOrderStore, storeNamesById } from '../channel';
+import { findOrderStore, mailProvidersByAddress, storeNamesById } from '../channel';
 import { storeScopeCondition, type DbExecutor, type StoreScope } from '../core';
 import { findMirroredOrder } from '../order';
 import { memberNamesById } from '../org';
+import { ticketDetail } from './detail';
 import { earliestPendingLetters, type TicketRow } from './queries';
 import { customer, ticket, ticketMessage } from './schema';
 
@@ -185,6 +188,24 @@ export async function inboxOrderAdminUrl(
         shopDomain: store.platformId,
         platformOrderId: order.platformOrderId,
       });
+}
+
+/**
+ * 中栏工单：P05 的工单详情，另带来信卡头的邮件服务商（PRD P02「Gmail · support@forcome.com · 09-11 09:12」）——
+ * 消息涉及的进线邮箱 → 服务商（channel 的店铺邮箱）；不是店铺邮箱的（如亚马逊买家消息的中转地址）不在其中
+ */
+export async function inboxTicketDetail(
+  db: DbExecutor,
+  scope: StoreScope,
+  row: TicketRow,
+  now: Date,
+): Promise<TicketDetail & { mailboxProviders: Record<string, MailProvider> }> {
+  const detail = await ticketDetail(db, scope, row, now);
+  const providers = await mailProvidersByAddress(
+    db,
+    detail.messages.map((message) => message.mailbox),
+  );
+  return { ...detail, mailboxProviders: Object.fromEntries(providers) };
 }
 
 /** 左栏队列：当前分段的全部行（已排好）、各分段计数与服务端当前时刻 */

@@ -16,7 +16,7 @@ import { storeAccessTarget, storeNamesById } from '../channel';
 import { AccessDeniedError, narrowStoreScope, type AppEnv, type Runtime } from '../core';
 import { requireCapability, requireSession, type Access, type AccessVariables } from '../org';
 import { ticketDetail } from './detail';
-import { inboxOrderAdminUrl, inboxOwnerOf, inboxQueue } from './inbox';
+import { inboxOrderAdminUrl, inboxOwnerOf, inboxQueue, inboxTicketDetail } from './inbox';
 import { markNoReply, NoReplyRefusedError, undoNoReply } from './no-reply';
 import { findTicketByNumber, listTickets, type TicketRow } from './queries';
 
@@ -246,7 +246,7 @@ export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
    */
   routes.openapi(inboxTicketRoute, (c) =>
     ownedTicketResponse(c, c.req.valid('param').number, async (found) => ({
-      ...(await ticketDetail(runtime.db, c.get('access').stores, found, runtime.clock.now())),
+      ...(await inboxTicketDetail(runtime.db, c.get('access').stores, found, runtime.clock.now())),
       head: { owner: await inboxOwnerOf(runtime.db, found), priority: found.priority },
       orderAdminUrl: await inboxOrderAdminUrl(runtime.db, c.get('access').stores, found),
     })),

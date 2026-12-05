@@ -36,7 +36,8 @@ test('各角色登录后进入自己的默认首页（PRD 4.1），导航只有�
   for (const [name, home, nav] of table) {
     await loginAs(page, name);
     await expect(page).toHaveURL((url) => url.pathname === home);
-    await expect(navLinks(page)).toHaveText(nav);
+    // 入口名后可能跟着角标的数（收件箱的需处理，待办 06；角标的核对见 topbar.spec.ts、inbox.spec.ts）
+    await expect(navLinks(page)).toHaveText(nav.map((label) => new RegExp(`^${label}\\d*$`)));
     // 当前页面对应的入口标为当前项
     await expect(navLinks(page).and(page.locator('[aria-current="page"]'))).toHaveCount(1);
     // 顶栏的店铺范围与全局搜索（合并期待办 05，细节见 topbar.spec.ts）
@@ -63,13 +64,16 @@ test('坐席从链接打开设置页显示无权限，只能返回首页（AC-ST
   await expect(page.getByText('没有访问权限')).toHaveCount(0);
 });
 
-test('收件箱、审批、知识库三个入口先落到开发占位页，页面里只有一行「本页由待办 NN 实现」', async ({
+test('收件箱入口进 P01（待办 06）；审批、知识库两个入口先落到开发占位页，页面里只有一行「本页由待办 NN 实现」', async ({
   page,
 }) => {
   await loginAs(page, '李婷');
   const nav = page.getByRole('navigation', { name: '导航' });
+  await nav.getByRole('link', { name: '收件箱' }).click();
+  await expect(page).toHaveURL((url) => url.pathname === '/inbox');
+  await expect(page.getByRole('heading', { name: '待处理', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: '收件箱' })).toHaveAttribute('aria-current', 'page');
   for (const [entry, path, text] of [
-    ['收件箱', '/inbox', '本页由待办 06 实现'],
     ['审批', '/approvals', '本页由待办 23 实现'],
     ['知识库', '/knowledge', '本页由待办 20 实现'],
   ] as const) {

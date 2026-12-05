@@ -41,9 +41,9 @@ test('已登录时打开开发登录页以外的地址不会被带回登录页',
   await page.getByRole('button', { name: /周敏/ }).click();
   await expect(page.getByRole('banner').getByText('客服主管')).toBeVisible();
 
-  // 客服主管的默认首页是收件箱（PRD 4.1），页面做出来之前是开发占位页（待办 06 换成 P01）
+  // 客服主管的默认首页是收件箱 P01（PRD 4.1；待办 06 换掉了开发占位页）
   await page.goto('/');
   await expect(page).toHaveURL((url) => url.pathname === '/inbox');
-  await expect(page.getByText('本页由待办 06 实现', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '待处理', exact: true })).toBeVisible();
   await expect(page.getByRole('banner').getByText('周敏')).toBeVisible();
 });

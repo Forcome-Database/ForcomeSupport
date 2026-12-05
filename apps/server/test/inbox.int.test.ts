@@ -433,7 +433,7 @@ describe('收件箱工单：右栏订单卡的卖家后台外链（示例夹具�
     return inboxTicketSchema.parse(await res.json());
   }
 
-  it('亚马逊（加拿大站）：Seller Central 的 CA 域名 + 订单号；Shopify：myshopify 域名前缀 + 订单全局 ID 的数字末段；没有关联订单为空', async () => {
+  it('亚马逊（加拿大站）：Seller Central 的 CA 域名 + 订单号；Shopify：myshopify 域名前缀 + 订单全局 ID 的数字末段；没有关联订单为空；进线邮箱的服务商', async () => {
     const oliver = await inboxTicketOf('Oliver Grant');
     expect(oliver.ticket.site).toBe('CA');
     expect(oliver.orderAdminUrl).toBe(
@@ -441,6 +441,10 @@ describe('收件箱工单：右栏订单卡的卖家后台外链（示例夹具�
     );
     const olivia = await inboxTicketOf('Olivia Turner');
     expect(olivia.order?.number).toBe('#1063');
+    // 来信卡头「Gmail · 进线邮箱 · 时刻」：进线邮箱的服务商
+    const shopMailbox = fixture.stores.find((s) => s.key === 'shop-com')!.mailbox;
+    expect(olivia.messages[0]!.mailbox).toBe(shopMailbox);
+    expect(olivia.mailboxProviders).toEqual({ [shopMailbox]: 'gmail' });
     expect(olivia.orderAdminUrl).toBe('https://admin.shopify.com/store/forcome-com/orders/1063');
     const valeria = await inboxTicketOf('Valeria Ríos');
     expect(valeria.order).toBeNull();

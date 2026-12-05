@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { siteSchema } from './channel';
+import { mailProviderSchema, siteSchema } from './channel';
 import { slaTargetSchema } from './sla';
 import { ticketDetailSchema } from './ticket-detail';
 import {
@@ -149,11 +149,14 @@ export const inboxTicketHeadSchema = z.object({
 export type InboxTicketHead = z.infer<typeof inboxTicketHeadSchema>;
 
 /**
- * GET /api/inbox/tickets/{number}：P05 的工单详情（消息、订单卡等）+ 工单头字段，另带订单在卖家后台的详情页地址
- * （右栏订单卡标题右侧「卖家后台」「Shopify 后台」外链，contracts orderAdminUrl 拼；没有关联订单或拼不出来为空）
+ * GET /api/inbox/tickets/{number}：P05 的工单详情（消息、订单卡等）+ 工单头字段，另带：
+ * - orderAdminUrl：订单在卖家后台的详情页地址（右栏订单卡标题右侧「卖家后台」「Shopify 后台」外链，contracts orderAdminUrl 拼；
+ *   没有关联订单或拼不出来为空）；
+ * - mailboxProviders：消息里各进线邮箱的服务商（来信卡头「Gmail · support@forcome.com · 09-11 09:12」，PRD P02；没登记的地址不在其中）
  */
 export const inboxTicketSchema = ticketDetailSchema.extend({
   head: inboxTicketHeadSchema,
   orderAdminUrl: z.url().nullable(),
+  mailboxProviders: z.record(z.string(), mailProviderSchema),
 });
 export type InboxTicket = z.infer<typeof inboxTicketSchema>;

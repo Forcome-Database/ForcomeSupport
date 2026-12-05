@@ -75,8 +75,8 @@ function EventRow({ event }: { event: TicketTimelineEvent }) {
   );
 }
 
-/** 客户头像的字：名字前两个词的首字母（原型 customer_msg()） */
-function initialsOf(name: string): string {
+/** 客户头像的字：名字前两个词的首字母（原型 customer_msg()；收件箱的来信卡与客户卡同用，待办 06） */
+export function initialsOf(name: string): string {
   return name
     .split(/\s+/)
     .filter(Boolean)
@@ -86,7 +86,7 @@ function initialsOf(name: string): string {
     .toUpperCase();
 }
 
-function MessageAvatar({ tone, children }: { tone: AvatarTone; children: ReactNode }) {
+export function MessageAvatar({ tone, children }: { tone: AvatarTone; children: ReactNode }) {
   return (
     <Avatar size="md" tone={tone}>
       <AvatarFallback>{children}</AvatarFallback>
@@ -94,8 +94,8 @@ function MessageAvatar({ tone, children }: { tone: AvatarTone; children: ReactNo
   );
 }
 
-/** 消息卡（原型 ui.message()）：头像 + 卡头（名字、说明、右侧补充）+ 气泡 */
-function MessageCard({
+/** 消息卡（原型 ui.message()）：头像 + 卡头（名字、说明、右侧补充）+ 气泡；收件箱中栏的消息同用（待办 06） */
+export function MessageCard({
   avatar,
   name,
   meta,
@@ -125,11 +125,11 @@ function MessageCard({
   );
 }
 
-const bubbleClass =
+export const bubbleClass =
   'rounded-lg rounded-tl-bubble-tail border px-3.25 text-13 leading-[1.6] break-words whitespace-pre-wrap';
 
 /** 邮件头小字（原型 mail_hdr()：直邮的发件人与进线邮箱、自动回复的标记头） */
-function MailHeader({ children }: { children: ReactNode }) {
+export function MailHeader({ children }: { children: ReactNode }) {
   return (
     <div className="mb-0.5 text-11 leading-normal text-subtle-foreground tabular-nums">
       {children}

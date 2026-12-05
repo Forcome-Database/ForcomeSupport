@@ -57,6 +57,7 @@ export {
   listOrderStores,
   listStoreChoices,
   listStoreOptions,
+  mailProvidersByAddress,
   storeAccessTarget,
   storeNamesById,
 } from './stores';
