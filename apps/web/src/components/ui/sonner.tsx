@@ -44,3 +44,24 @@ export function UndoToaster() {
     />
   );
 }
+
+/**
+ * 公网入口（工厂工作台、手机审批，375 宽，待办 36）的浮层容器：顶部居中，左右与顶部各留 16（同手机端内容区的左右边距），
+ * 浮层收窄到 343（原型 AM4）；其余同 Toaster
+ */
+export function PortalToaster() {
+  return (
+    <Sonner
+      position="top-center"
+      visibleToasts={3}
+      expand
+      gap={10}
+      duration={3000}
+      offset={16}
+      mobileOffset={16}
+      hotkey={[]}
+      containerAriaLabel="浮层提示"
+      toastOptions={{ style: { pointerEvents: 'auto' } }}
+    />
+  );
+}

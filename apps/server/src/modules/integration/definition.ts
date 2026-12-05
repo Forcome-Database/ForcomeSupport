@@ -11,6 +11,7 @@ import type {
 import type { CallRecorder } from './call-records';
 import type { CredentialVault } from './credential-vault';
 import type { MailRecipientGuard } from './mail-recipient-guard';
+import type { WriteGuard } from './write-guard';
 
 /*
  * 外部客户端的定义（ADR 0009 修订）：接口 C、真实现与 Fake 的约定。单独成文件，客户端定义（如 gmail.ts）只依赖它，
@@ -26,6 +27,11 @@ export interface RealClientContext {
   readonly storePlatformId?: string;
   /** 发信白名单（ADR 0013 修订）：会发信的真实现在发出前对全部收件人调用 assertAllowed */
   readonly mailRecipientGuard: MailRecipientGuard;
+  /**
+   * 写操作守卫（规格 1.7，ADR 0013 修订第 7 片）：发往平台写接口主机的真实现把它与 storePlatformId 交给出站 HTTP 工厂
+   * （createHttpClient 的 writeGuard），非 GET 请求没标 readOnly 的一律过守卫
+   */
+  readonly writeGuard: WriteGuard;
   /** 钉钉企业内部应用的凭据（core 的 loadConfig 读环境变量）；钉钉用 Fake 时为 null */
   readonly dingtalk: DingtalkCredentials | null;
   /** Google 服务账号与 Pub/Sub（Gmail 的真实现，待办 09）；没配置为 null，真实现调用时以「未配置」失败 */

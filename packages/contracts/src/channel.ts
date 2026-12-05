@@ -310,12 +310,14 @@ export function worstConnectionStatus(statuses: readonly ConnectionStatus[]): Co
 }
 
 /**
- * 同步延迟的阈值（6.9）：最近一次同步成功超过这么久为同步延迟。Gmail、订单 10 分钟，钉钉 2 小时，汇率 1 天
- * （汇率没有渠道卡，只用于 worker 自检，待办 28）
+ * 同步延迟的阈值（6.9）：最近一次同步成功超过这么久为同步延迟。Gmail、订单、积加 10 分钟，17TRACK 5 小时，钉钉 2 小时，汇率 1 天
+ * （汇率没有渠道卡，只用于 worker 自检，待办 28；积加、17TRACK 按 integration.connection_health 算，合并期第 7 片）
  */
 export const SYNC_DELAY_MS = {
   gmail: 10 * 60_000,
   orders: 10 * 60_000,
+  jijia: 10 * 60_000,
+  track17: 5 * 60 * 60_000,
   dingtalk: 2 * 60 * 60_000,
   exchangeRate: 24 * 60 * 60_000,
 } as const;

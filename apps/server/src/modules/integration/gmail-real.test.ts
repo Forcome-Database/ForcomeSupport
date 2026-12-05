@@ -9,6 +9,7 @@ import { createRealGmail, createRealGmailClient, createRealGmailPushClient } fro
 import { createGoogleTokens } from './google-auth';
 import { createHttpClient } from './http';
 import { MailRecipientGuard } from './mail-recipient-guard';
+import { WriteGuard } from './write-guard';
 
 /*
  * Gmail 与 Pub/Sub 的真实现（待办 09）：服务账号令牌（全域委派的 sub、缓存、被拒后换新）、Gmail REST 各接口（watch 不按标签过滤、
@@ -281,6 +282,7 @@ describe('Gmail 接口', () => {
       dingtalk: null,
       callRecorder: recorder,
       mailRecipientGuard: new MailRecipientGuard({ allowlistOnly: true, allowlist: [] }),
+      writeGuard: new WriteGuard({ allowlistOnly: true, allowlist: [] }),
       shopify: null,
       spApi: null,
       amazonSqs: null,

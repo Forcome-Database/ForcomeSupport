@@ -41,6 +41,9 @@ x-app: &app
     # 发信白名单（不设时非生产环境只向白名单发信，白名单为空即一封也不发）
     MAIL_SEND_ALLOWLIST_ONLY: ${MAIL_SEND_ALLOWLIST_ONLY:-}
     MAIL_SEND_ALLOWLIST: ${MAIL_SEND_ALLOWLIST:-}
+    # 写操作守卫（不设时非生产环境只放行白名单里的店铺，白名单为空即一个写请求也不发）
+    WRITE_ALLOWLIST_ONLY: ${WRITE_ALLOWLIST_ONLY:-}
+    WRITE_ALLOWLIST: ${WRITE_ALLOWLIST:-}
     # 出站代理（ADR 0003）：境外经固定代理，境内与内部服务按 NO_PROXY 直连。大小写两种都显式给出：
     # undici 优先读小写，而 Docker 客户端配置了代理时会往容器里注入小写变量，不写就会盖过环境文件
     HTTPS_PROXY: ${HTTPS_PROXY:-}
@@ -280,6 +283,29 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # 公网站点（待办 36；ADR 0003 修订（第 26 片落地））：工厂工作台与手机审批唯一的公网入口。与 caddy 同一个镜像，换 Caddyfile.portal
+  # 运行：只放行 portal.html 的页面与静态资源、/api/factory/*、/api/mobile/*、/api/portal/auth/*，其余 404；单独的监听端口。
+  # 默认不起（profile portal）：环境文件 PORTAL_ENABLED=true（上线第 ⑥ 步「开放」）时部署脚本才起它，改回 false 时停掉并删除容器
+  portal:
+    image: forcome-web:${RELEASE:?由部署脚本给出}
+    pull_policy: never
+    profiles: [portal]
+    logging: *logging
+    command: ['caddy', 'run', '--config', '/etc/caddy/Caddyfile.portal', '--adapter', 'caddyfile']
+    environment:
+      PORTAL_HOST: ${PORTAL_HOST:-}
+      TLS_MODE: ${TLS_MODE:-internal}
+    ports:
+      - '${PORTAL_BIND:-127.0.0.1}:${PORTAL_PORT:-4515}:443'
+    volumes:
+      # 与内网站点共用内部 CA（同一张根证书；caddy 的存储有文件锁，两个实例可以共用）
+      - caddy_data:/data
+      - portal_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
   # 一次性：部署后对本环境跑 Playwright 冒烟（只信任本环境 caddy 的根证书）
   smoke:
     build:
@@ -302,6 +328,7 @@ volumes:
   pgdata:
   caddy_data:
   caddy_config:
+  portal_config:
   # 备份目录（没设 BACKUP_DIR 时；开发测试环境用它当 NAS 的替身）
   backup:
   # 恢复演练的临时数据目录：演练结束后由部署脚本删掉

@@ -42,6 +42,7 @@ describe('配置读取', () => {
       devLoginEnabled: false,
       clientModes: {},
       mailSend: { allowlistOnly: true, allowlist: [] },
+      writeGuard: { allowlistOnly: true, allowlist: [] },
       clockStart: null,
       dingtalk: null,
       google: null,
@@ -178,6 +179,59 @@ describe('发信白名单开关（ADR 0013：开发测试环境默认禁止向�
     ).toThrow(/MAIL_SEND_ALLOWLIST：「forcome.com」不是完整地址或 @域名/);
     expect(() => loadConfig({ DATABASE_URL, MAIL_SEND_ALLOWLIST_ONLY: 'yes' })).toThrow(
       /MAIL_SEND_ALLOWLIST_ONLY/,
+    );
+  });
+});
+
+describe('写操作守卫（规格 1.7、ADR 0013 修订：非生产环境挡住对真实订单的写）', () => {
+  it('非生产环境默认打开、白名单为空（一个写请求也不发）；生产环境默认不检查', () => {
+    for (const appEnv of ['staging', 'development', 'test']) {
+      expect(loadConfig({ DATABASE_URL, APP_ENV: appEnv }).writeGuard).toEqual({
+        allowlistOnly: true,
+        allowlist: [],
+      });
+    }
+    expect(loadConfig({ DATABASE_URL, ...REAL, APP_ENV: 'production' }).writeGuard).toEqual({
+      allowlistOnly: false,
+      allowlist: [],
+    });
+  });
+
+  it('白名单写店铺的平台标识或「平台标识/平台订单号」，逗号分隔，去空格；订单号可以带斜杠', () => {
+    expect(
+      loadConfig({
+        DATABASE_URL,
+        APP_ENV: 'staging',
+        WRITE_ALLOWLIST:
+          ' forcome-dev.myshopify.com , A1EXAMPLESELLER/114-0000000-0000000,forcome-dev.myshopify.com/gid://shopify/Order/1,',
+      }).writeGuard.allowlist,
+    ).toEqual([
+      'forcome-dev.myshopify.com',
+      'A1EXAMPLESELLER/114-0000000-0000000',
+      'forcome-dev.myshopify.com/gid://shopify/Order/1',
+    ]);
+  });
+
+  it('开关可以显式关闭或打开', () => {
+    expect(
+      loadConfig({ DATABASE_URL, APP_ENV: 'staging', WRITE_ALLOWLIST_ONLY: 'false' }).writeGuard
+        .allowlistOnly,
+    ).toBe(false);
+    expect(
+      loadConfig({ DATABASE_URL, ...REAL, APP_ENV: 'production', WRITE_ALLOWLIST_ONLY: 'true' })
+        .writeGuard.allowlistOnly,
+    ).toBe(true);
+  });
+
+  it('白名单条目格式不对、开关不是 true / false 时拒绝启动', () => {
+    expect(() => loadConfig({ DATABASE_URL, WRITE_ALLOWLIST: '/114-0000000-0000000' })).toThrow(
+      /WRITE_ALLOWLIST：「\/114-0000000-0000000」不是店铺的平台标识/,
+    );
+    expect(() => loadConfig({ DATABASE_URL, WRITE_ALLOWLIST: 'shop.myshopify.com/' })).toThrow(
+      /WRITE_ALLOWLIST：「shop.myshopify.com\/」/,
+    );
+    expect(() => loadConfig({ DATABASE_URL, WRITE_ALLOWLIST_ONLY: 'yes' })).toThrow(
+      /WRITE_ALLOWLIST_ONLY/,
     );
   });
 });

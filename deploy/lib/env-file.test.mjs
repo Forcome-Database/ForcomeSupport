@@ -45,6 +45,7 @@ describe('读取并校验部署环境文件', () => {
       siteUrl: 'https://support-dev.forcome.internal:4510/',
       connectHost: '127.0.0.1',
       backupDir: null,
+      portal: null,
       problems: [],
     });
   });
@@ -118,6 +119,64 @@ describe('读取并校验部署环境文件', () => {
         'SITE_IP：只填一个 IP 地址（如 10.0.8.21），不带协议与端口；不按 IP 访问时留空',
       ]);
     }
+  });
+});
+
+describe('公网站点（ADR 0003，待办 36）', () => {
+  const OPEN = VALID.concat(`PORTAL_ENABLED=true
+PORTAL_HOST=portal-dev.forcome.com
+PORTAL_BIND=0.0.0.0
+PORTAL_PORT=4515
+`);
+
+  it('默认不开放：没写或 PORTAL_ENABLED=false 时 portal 为 null，不要求公网域名', () => {
+    expect(readDeployEnv(VALID, staging)).toMatchObject({ portal: null, problems: [] });
+    expect(
+      readDeployEnv(VALID.concat('PORTAL_ENABLED=false\nPORTAL_HOST=\nPORTAL_PORT=\n'), staging),
+    ).toMatchObject({ portal: null, problems: [] });
+  });
+
+  it('开放时取出公网域名、监听地址与端口；本机核对连接的地址同内网', () => {
+    expect(readDeployEnv(OPEN, staging)).toMatchObject({
+      portal: {
+        host: 'portal-dev.forcome.com',
+        bind: '0.0.0.0',
+        port: 4515,
+        connectHost: '127.0.0.1',
+      },
+      problems: [],
+    });
+    // 监听地址不写时只开在 127.0.0.1（同 HTTPS_BIND）
+    expect(
+      readDeployEnv(OPEN.replace('PORTAL_BIND=0.0.0.0', 'PORTAL_BIND='), staging).portal,
+    ).toMatchObject({ bind: '127.0.0.1', connectHost: '127.0.0.1' });
+  });
+
+  it('开放时公网域名必填（只填域名，不与内网域名相同）、端口合法且不与内网 HTTPS、数据库端口相同', () => {
+    const problems = (text) => readDeployEnv(text, staging).problems;
+    expect(problems(OPEN.replace('PORTAL_HOST=portal-dev.forcome.com', 'PORTAL_HOST='))).toEqual([
+      'PORTAL_HOST：开放公网站点时必填，只填公网子域名（如 portal.forcome.com），不带协议与端口',
+    ]);
+    expect(
+      problems(
+        OPEN.replace(
+          'PORTAL_HOST=portal-dev.forcome.com',
+          'PORTAL_HOST=support-dev.forcome.internal',
+        ),
+      ),
+    ).toEqual(['PORTAL_HOST：不能与内网域名 SITE_HOST 相同（公网与内网的会话 Cookie 靠域名分开）']);
+    expect(problems(OPEN.replace('PORTAL_PORT=4515', 'PORTAL_PORT=99999'))).toEqual([
+      'PORTAL_PORT：必须是 1–65535 的整数',
+    ]);
+    expect(problems(OPEN.replace('PORTAL_PORT=4515', 'PORTAL_PORT=4510'))).toEqual([
+      'PORTAL_PORT：不能与 HTTPS_PORT、PG_PORT 相同',
+    ]);
+  });
+
+  it('PORTAL_ENABLED 只认 true、false（或不写）', () => {
+    expect(readDeployEnv(VALID.concat('PORTAL_ENABLED=yes\n'), staging).problems).toEqual([
+      'PORTAL_ENABLED：只填 true 或 false（默认 false，上线第 ⑥ 步「开放」时改为 true）',
+    ]);
   });
 });
 

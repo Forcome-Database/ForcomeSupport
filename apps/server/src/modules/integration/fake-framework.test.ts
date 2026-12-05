@@ -277,6 +277,20 @@ describe('故障注入：失败、超时、游标过期、断线恢复', () => {
     await expect(feed.listChanges(null)).resolves.toMatchObject({ cursor: '2' });
   });
 
+  it('调用已生效但响应前断开：check 照常放行，afterEffect 以断线结束；只对安排的次数生效', async () => {
+    const faults = new FaultInjector('example_write');
+    faults.failNext({ kind: 'lost_after_effect' }, { operation: 'addNote' });
+    // 写动作的 Fake：开头 check、做完效果后 afterEffect
+    await expect(faults.check('addNote')).resolves.toBeUndefined();
+    await expect(faults.afterEffect('addNote')).rejects.toBeInstanceOf(ConnectionLostError);
+    await expect(faults.check('addNote')).resolves.toBeUndefined();
+    await expect(faults.afterEffect('addNote')).resolves.toBeUndefined();
+    // 别的种类的故障不在 afterEffect 生效，「已生效后断开」不在 check 生效
+    faults.failNext({ kind: 'timeout' });
+    await expect(faults.afterEffect('addNote')).resolves.toBeUndefined();
+    await expect(faults.check('addNote')).rejects.toBeInstanceOf(ExternalTimeoutError);
+  });
+
   it('重置后数据、故障与调用记录都清空', async () => {
     const clients = new IntegrationClients({ appEnv: 'test', definitions });
     const fake = clients.fake(exampleFeed);
@@ -334,6 +348,7 @@ describe('Fake 从示例数据夹具回放（ADR 0009 修订）', () => {
           appEnv,
           clientModes: {},
           mailSend: { allowlistOnly: true, allowlist: [] },
+          writeGuard: { allowlistOnly: true, allowlist: [] },
           dingtalk: null,
           google: null,
           shopify: null,
@@ -354,6 +369,7 @@ describe('Fake 从示例数据夹具回放（ADR 0009 修订）', () => {
         appEnv: 'production',
         clientModes: {},
         mailSend: { allowlistOnly: false, allowlist: [] },
+        writeGuard: { allowlistOnly: false, allowlist: [] },
         dingtalk: null,
         google: null,
         shopify: null,

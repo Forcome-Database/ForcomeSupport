@@ -4,6 +4,7 @@ import {
   clientModeVariable,
   defaultClientMode,
   defaultMailSendPolicy,
+  defaultWriteGuardPolicy,
   systemClock,
   type AppConfig,
   type AppEnv,
@@ -12,6 +13,7 @@ import {
   type DingtalkRobotConfig,
   type GoogleCredentials,
   type MailSendPolicy,
+  type WriteGuardPolicy,
   type ShopifyCredentials,
   type AmazonSqsConfig,
   type SpApiCredentials,
@@ -26,6 +28,7 @@ import type {
 } from './definition';
 import { MailRecipientGuard } from './mail-recipient-guard';
 import { clientDefinitions } from './registry';
+import { WriteGuard } from './write-guard';
 
 /*
  * 外部客户端与 Fake（ADR 0009 修订，规格 integration 一节）：
@@ -61,6 +64,8 @@ export interface IntegrationClientsOptions {
   readonly definitions?: readonly AnyClientDefinition[];
   /** 发信白名单（AppConfig.mailSend）；不传时取 core 的 defaultMailSendPolicy（与没配置环境变量时一致） */
   readonly mailSend?: MailSendPolicy;
+  /** 写操作守卫（AppConfig.writeGuard）；不传时取 core 的 defaultWriteGuardPolicy（与没配置环境变量时一致） */
+  readonly writeGuard?: WriteGuardPolicy;
   /** 钉钉企业内部应用的凭据（AppConfig.dingtalk），交给钉钉的真实现；不传为 null */
   readonly dingtalk?: DingtalkCredentials | null;
   /** Google 服务账号与 Pub/Sub（AppConfig.google），交给 Gmail 的真实现；不传为 null */
@@ -100,6 +105,8 @@ export class IntegrationClients {
   readonly #dingtalkRobot: DingtalkRobotConfig | null;
   /** 发信白名单守卫，经 RealClientContext 交给真实现 */
   readonly mailRecipientGuard: MailRecipientGuard;
+  /** 写操作守卫，经 RealClientContext 交给真实现（出站 HTTP 工厂执行） */
+  readonly writeGuard: WriteGuard;
 
   /**
    * 动态凭据保管（没有主密钥为 null）：P18 保存店铺时经它加密存 163 企业邮箱的客户端授权码（待办 35，只写不读，明文只有 IMAP 的真实现读）
@@ -114,6 +121,7 @@ export class IntegrationClients {
     this.mailRecipientGuard = new MailRecipientGuard(
       options.mailSend ?? defaultMailSendPolicy(options.appEnv),
     );
+    this.writeGuard = new WriteGuard(options.writeGuard ?? defaultWriteGuardPolicy(options.appEnv));
     this.#definitions = new Set(options.definitions ?? clientDefinitions);
     this.#modes = options.clientModes ?? {};
     this.#dingtalk = options.dingtalk ?? null;
@@ -163,6 +171,7 @@ export class IntegrationClients {
       ...(store?.id ? { storeId: store.id } : {}),
       ...(store?.platformId === undefined ? {} : { storePlatformId: store.platformId }),
       mailRecipientGuard: this.mailRecipientGuard,
+      writeGuard: this.writeGuard,
       dingtalk: this.#dingtalk,
       google: this.#google,
       callRecorder: this.#callRecorder,
@@ -253,6 +262,7 @@ export function createIntegrationClients(
     | 'appEnv'
     | 'clientModes'
     | 'mailSend'
+    | 'writeGuard'
     | 'dingtalk'
     | 'google'
     | 'shopify'
@@ -272,6 +282,7 @@ export function createIntegrationClients(
     appEnv: config.appEnv,
     clientModes: config.clientModes,
     mailSend: config.mailSend,
+    writeGuard: config.writeGuard,
     dingtalk: config.dingtalk,
     google: config.google,
     shopify: config.shopify,

@@ -1,7 +1,8 @@
 import pThrottle from 'p-throttle';
 import { EnvHttpProxyAgent, fetch, type Dispatcher, type Headers } from 'undici';
-import { noCallRecords, summarize, type CallRecorder } from './call-records';
+import { currentCallContext, noCallRecords, summarize, type CallRecorder } from './call-records';
 import { ExternalCallFailedError, ExternalTimeoutError } from './faults';
+import type { WriteGuard } from './write-guard';
 
 /*
  * 出站 HTTP 客户端工厂（规格 integration 一节、ADR 0003、0009 修订）：所有外部 HTTP 调用经这里——
@@ -13,8 +14,26 @@ import { ExternalCallFailedError, ExternalTimeoutError } from './faults';
  * - 限流（待办 09）：按「系统 × 接口」，各系统在建客户端时给出每个接口（或 '*' 为每个接口各自）每秒最多几次，
  *   超出的调用排队等（p-throttle）；限流器整个进程共用，同一系统的几个客户端实例（如按店铺新建的 Gmail）一起算；
  * - 调用记录（待办 09）：每次调用（含失败、超时）交给 CallRecorder 一条：系统、动作、店铺、耗时、状态码、请求与响应摘要
- *   （请求写方法与地址，查询参数里像凭证的值换成 ***；换令牌这类 secretResponse 的响应体不记）。
+ *   （请求写方法与地址，查询参数里像凭证的值换成 ***；换令牌这类 secretResponse 的响应体不记）；在统一动作里发的调用
+ *   另带幂等键、工单与审批项（call-records.ts 的调用上下文，规格 3.2，第 7 片）；
+ * - 写操作守卫（规格 1.7，ADR 0013 修订第 7 片）：发往平台写接口所在主机（PLATFORM_WRITE_HOSTS）的非 GET 请求一律当写操作，
+ *   发出前过 WriteGuard；只有显式标了 readOnly 的放过。不放行的不发请求，记一条结果为 blocked 的调用记录，抛 WriteNotAllowedError。
+ *   这类请求的客户端没带守卫时直接拒绝（编程错误），不会因为忘了接守卫而放行。
  */
+
+/**
+ * 平台写接口所在的主机：Shopify Admin API（店铺域名 *.myshopify.com）、SP-API（含沙箱）。积加随第 23 张加。
+ * 发往这些主机的非 GET 请求没标 readOnly 的，一律按写操作过守卫
+ */
+export const PLATFORM_WRITE_HOSTS: readonly RegExp[] = [
+  /(^|\.)myshopify\.com$/i,
+  /^(sandbox\.)?sellingpartnerapi-(na|eu|fe)\.amazon\.com$/i,
+];
+
+function isPlatformWriteHost(url: string): boolean {
+  const host = new URL(url).hostname;
+  return PLATFORM_WRITE_HOSTS.some((pattern) => pattern.test(host));
+}
 
 let sharedDispatcher: Dispatcher | undefined;
 
@@ -39,6 +58,12 @@ export interface HttpRequestOptions {
    * 网络错误与超时没有响应，不调用
    */
   readonly onResponse?: (status: number, headers: Headers) => void;
+  /**
+   * 发往平台写接口主机的非 GET 请求其实只读（Shopify GraphQL 的查询、换令牌）：不过写操作守卫。只在确实不改平台数据时标
+   */
+  readonly readOnly?: boolean;
+  /** 写请求针对的平台订单号：写操作白名单可以细到订单（「平台标识/平台订单号」）；不带时只按店铺级白名单判断 */
+  readonly orderId?: string;
 }
 
 export interface HttpClient {
@@ -70,6 +95,11 @@ export interface HttpClientOptions {
   readonly storeId?: string;
   /** 按接口限流：键为操作名，'*' 为没单独写的每个接口各自的上限；不给不限 */
   readonly rateLimits?: Readonly<Record<string, RateLimit>>;
+  /**
+   * 写操作守卫与店铺的平台标识（RealClientContext.writeGuard、storePlatformId）：发往平台写接口主机的客户端必须给，
+   * 不给时这类非 GET 请求一律拒绝
+   */
+  readonly writeGuard?: { readonly guard: WriteGuard; readonly storePlatformId: string | null };
 }
 
 /** 进程共用的限流器：键为「系统 × 接口」 */
@@ -132,9 +162,49 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
     });
   }
 
+  /** 调用记录里随调用上下文带上的关联（统一动作里发的调用：幂等键、工单、审批项） */
+  function related() {
+    const context = currentCallContext();
+    return {
+      idempotencyKey: context?.idempotencyKey ?? null,
+      ticketId: context?.ticketId ?? null,
+      approvalItemId: context?.approvalItemId ?? null,
+    };
+  }
+
+  /** 写操作守卫：发往平台写接口主机、没标 readOnly 的非 GET 请求，不放行就记一条 blocked 的调用记录并抛错，不发请求 */
+  async function guardWrite(url: string, method: string, request: HttpRequestOptions) {
+    if (method === 'GET' || request.readOnly || !isPlatformWriteHost(url)) return;
+    if (!options.writeGuard) {
+      throw new Error(
+        `${system} ${request.operation}：发往平台写接口主机的写请求，客户端没有带写操作守卫（createHttpClient 的 writeGuard）`,
+      );
+    }
+    const target = {
+      storePlatformId: options.writeGuard.storePlatformId,
+      ...(request.orderId === undefined ? {} : { orderId: request.orderId }),
+    };
+    const error = options.writeGuard.guard.check(system, request.operation, target);
+    if (!error) return;
+    await recorder.record({
+      system,
+      operation: request.operation,
+      storeId: options.storeId ?? null,
+      startedAt: new Date(),
+      durationMs: 0,
+      outcome: 'blocked',
+      status: null,
+      request: requestSummary(method, url),
+      response: summarize(error.message),
+      ...related(),
+    });
+    throw error;
+  }
+
   /** 发一次请求并把响应体读成文本；非 2xx、超时、网络错误翻译成 faults.ts 的错误。每次都写一条调用记录 */
   async function exchange(url: string, request: HttpRequestOptions, body: Body): Promise<string> {
     const method = body.kind === 'none' ? 'GET' : 'POST';
+    await guardWrite(url, method, request);
     const startedAt = new Date();
     const began = performance.now();
     const signal = AbortSignal.timeout(request.timeoutMs ?? DEFAULT_TIMEOUT_MS);
@@ -202,6 +272,7 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
         status,
         request: requestSummary(method, url),
         response: summarize(response),
+        ...related(),
       });
     }
   }

@@ -354,7 +354,12 @@ export function createRealAmazonOrders(context: RealClientContext): AmazonOrders
     );
   }
   sharedQuota ??= new SpApiQuota(clock);
-  const http = createHttpClient(SYSTEM, { recorder: context.callRecorder, storeId });
+  // 订单接口都是 GET、换令牌在 api.amazon.com，都不过写操作守卫；守卫照样交给工厂，Feeds（第 23 张）的写请求由它拦
+  const http = createHttpClient(SYSTEM, {
+    recorder: context.callRecorder,
+    storeId,
+    writeGuard: { guard: context.writeGuard, storePlatformId: sellerId },
+  });
   const tokens = createSpApiTokens(http, {
     storeId,
     credentials: spApi,

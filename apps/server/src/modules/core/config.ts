@@ -12,6 +12,8 @@ import { z } from 'zod';
  *   店铺级客户端（Gmail、订单）按店铺配置选择，不在这里。
  * - `MAIL_SEND_ALLOWLIST_ONLY` / `MAIL_SEND_ALLOWLIST`：只向白名单发信（ADR 0013 修订）。不设时非生产环境
  *   打开、生产环境关闭；白名单为逗号分隔的完整地址或 `@域名`，空白名单表示一封也不发。
+ * - `WRITE_ALLOWLIST_ONLY` / `WRITE_ALLOWLIST`：写操作守卫（规格 1.7、ADR 0013 修订）。不设时非生产环境打开、生产环境关闭；
+ *   打开时只放行白名单里的店铺（平台标识：Shopify 店铺域名、亚马逊卖家 ID）或「平台标识/平台订单号」，空白名单表示一个写请求也不发。
  * - `HTTPS_PROXY` / `HTTP_PROXY`（大小写两种写法）：出站代理（ADR 0003），只校验是不是代理地址；`NO_PROXY` 不校验。
  * - `CLOCK_START`：起始时刻（带时区，如 2026-09-11T10:20:00+08:00），只在非生产环境可设：api 与 worker 的「当前时间」
  *   从它起走（core 的 startingAt），截图与演示时对上原型的演示时刻（待办 21，ADR 0008 修订）。
@@ -61,6 +63,11 @@ const envSchema = z.object({
     .optional()
     .transform((v) => (v === undefined ? undefined : v === 'true')),
   MAIL_SEND_ALLOWLIST: z.string().default(''),
+  WRITE_ALLOWLIST_ONLY: z
+    .enum(['true', 'false'], { error: '只能是 true 或 false' })
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === 'true')),
+  WRITE_ALLOWLIST: z.string().default(''),
   CLOCK_START: z.iso
     .datetime({ offset: true, error: '必须是带时区的时刻，如 2026-09-11T10:20:00+08:00' })
     .optional(),
@@ -209,6 +216,12 @@ const PROXY_VARIABLES = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy
 /** 发信白名单的一条：完整地址（qa@forcome.com）或整个域名（@forcome.com） */
 const ALLOWLIST_ENTRY = /^[^\s@,]*@[^\s@,]+\.[^\s@,]+$/;
 
+/**
+ * 写操作白名单的一条：店铺的平台标识（Shopify 店铺域名、亚马逊卖家 ID），或「平台标识/平台订单号」（只放行这一单）。
+ * 平台标识里没有斜杠，按第一个斜杠分开；订单号可以带斜杠（Shopify 的全局 ID gid://shopify/Order/…）
+ */
+const WRITE_ALLOWLIST_ENTRY = /^[^\s,/]+(\/[^\s,]+)?$/;
+
 function isProxyUrl(value: string): boolean {
   try {
     const url = new URL(value);
@@ -330,6 +343,8 @@ export interface AppConfig {
   clientModes: Readonly<Record<string, AdapterMode>>;
   /** 发信白名单开关：打开时只能向白名单里的地址发信（integration 的 MailRecipientGuard 执行） */
   mailSend: MailSendPolicy;
+  /** 写操作守卫：打开时只放行白名单里的店铺或订单（integration 的 WriteGuard 在出站 HTTP 工厂里执行） */
+  writeGuard: WriteGuardPolicy;
   /** 起始时刻（只在非生产环境）：设了时「当前时间」从它起走；没设为 null，用系统时钟 */
   clockStart: Date | null;
   /** 钉钉企业内部应用的凭据：钉钉用真实接口时必有；用 Fake 时为 null（不读） */
@@ -358,6 +373,17 @@ export interface MailSendPolicy {
 
 /** 没有显式配置时的发信策略：非生产环境只向白名单发信且白名单为空（一封也不发），生产环境不限制 */
 export function defaultMailSendPolicy(appEnv: AppEnv): MailSendPolicy {
+  return { allowlistOnly: appEnv !== 'production', allowlist: [] };
+}
+
+export interface WriteGuardPolicy {
+  readonly allowlistOnly: boolean;
+  /** 店铺的平台标识，或「平台标识/平台订单号」 */
+  readonly allowlist: readonly string[];
+}
+
+/** 没有显式配置时的写操作守卫：非生产环境打开且白名单为空（一个写请求也不发），生产环境不检查 */
+export function defaultWriteGuardPolicy(appEnv: AppEnv): WriteGuardPolicy {
   return { allowlistOnly: appEnv !== 'production', allowlist: [] };
 }
 
@@ -417,6 +443,16 @@ export function loadConfig(
   for (const entry of allowlist) {
     if (!ALLOWLIST_ENTRY.test(entry)) {
       problems.push(`MAIL_SEND_ALLOWLIST：「${entry}」不是完整地址或 @域名`);
+    }
+  }
+
+  const writeAllowlist = (result.data?.WRITE_ALLOWLIST ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '');
+  for (const entry of writeAllowlist) {
+    if (!WRITE_ALLOWLIST_ENTRY.test(entry)) {
+      problems.push(`WRITE_ALLOWLIST：「${entry}」不是店铺的平台标识或「平台标识/平台订单号」`);
     }
   }
 
@@ -580,6 +616,7 @@ export function loadConfig(
     LOG_LEVEL,
     DEV_LOGIN_ENABLED,
     MAIL_SEND_ALLOWLIST_ONLY,
+    WRITE_ALLOWLIST_ONLY,
     CLOCK_START,
     CREDENTIAL_MASTER_KEY,
   } = result.data;
@@ -593,6 +630,10 @@ export function loadConfig(
     mailSend: {
       allowlistOnly: MAIL_SEND_ALLOWLIST_ONLY ?? defaultMailSendPolicy(APP_ENV).allowlistOnly,
       allowlist,
+    },
+    writeGuard: {
+      allowlistOnly: WRITE_ALLOWLIST_ONLY ?? defaultWriteGuardPolicy(APP_ENV).allowlistOnly,
+      allowlist: writeAllowlist,
     },
     clockStart: CLOCK_START ? new Date(CLOCK_START) : null,
     dingtalk,

@@ -6,15 +6,29 @@ import { cn } from '@/lib/utils';
 /**
  * 登录卡片（原型 auth_card()，G11、G12）：整页浅灰底上居中，白底卡片（16 圆角、卡片阴影、内边距 24 / 24 / 20），
  * 顶上品牌标，内容竖排、间距 14。扫码登录宽 360；被拒说明宽 410（原型 deny()）。开发登录页、钉钉扫码登录页、
- * 扫码回调页共用。
+ * 扫码回调页共用。mobile 为公网入口（工厂工作台、手机审批，待办 36）：沿用同一张卡，375 宽时左右各留 16px、卡片占满其余宽度
+ * （协调者 2026-12-05），宽屏时最宽同被拒说明 410。
  */
-export function AuthCard({ wide = false, children }: { wide?: boolean; children: ReactNode }) {
+export function AuthCard({
+  wide = false,
+  mobile = false,
+  children,
+}: {
+  wide?: boolean;
+  mobile?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background p-6">
+    <main
+      className={cn(
+        'flex min-h-screen items-center justify-center bg-background',
+        mobile ? 'px-4 py-6' : 'p-6',
+      )}
+    >
       <Card
         className={cn(
           'items-center gap-3.5 rounded-xl px-6 pt-6 pb-5 shadow-card',
-          wide ? 'w-102.5' : 'w-90',
+          mobile ? 'w-full max-w-102.5' : wide ? 'w-102.5' : 'w-90',
         )}
       >
         <Brand />

@@ -1,4 +1,10 @@
-import { healthResponseSchema, undoErrorCodes, type HealthResponse } from '@forcome/contracts';
+import {
+  healthResponseSchema,
+  PORTAL_GROUPS,
+  portalGroups,
+  undoErrorCodes,
+  type HealthResponse,
+} from '@forcome/contracts';
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import { sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
@@ -20,6 +26,7 @@ import {
   type Logger,
   type Runtime,
 } from './modules/core';
+import { createSystemRoutes } from './modules/integration';
 import {
   createAuditLogRoutes,
   createDevDingtalkRoutes,
@@ -29,9 +36,14 @@ import {
   createLiveRoutes,
   createNotificationRoutes,
   createOrgRoutes,
+  createPortalLoginRoutes,
   createTeamRoutes,
   createTopbarRoutes,
   devDingtalkScanAvailable,
+  requireCapability,
+  requirePortalSession,
+  requireSession,
+  type AccessVariables,
   type NavBadgeCounters,
   devLoginAvailable,
 } from './modules/org';
@@ -119,6 +131,16 @@ export function createApp(deps: AppDeps) {
     },
   });
 
+  // 公网的两组接口（合并期规格 3.3，待办 36）：整组前缀先按会话来源把关——工厂工作台的会话只能调 /api/factory/*，
+  // 手机审批的只能调 /api/mobile/*，内网会话与另一组的会话来调都 403 并记越权审计（E-24）；前缀下还没有的接口也先把关。
+  // 挂在所有接口之前，两组的业务接口（待办 37、42）挂上来就在它之后
+  for (const group of portalGroups) {
+    const { apiPrefix } = PORTAL_GROUPS[group];
+    const guard = requirePortalSession(runtime, config.appEnv, group);
+    app.use(apiPrefix, guard);
+    app.use(`${apiPrefix}/*`, guard);
+  }
+
   app.openapi(healthRoute, async (c) => {
     const up = await databaseIsUp(runtime, logger);
     const body: HealthResponse = {
@@ -143,6 +165,8 @@ export function createApp(deps: AppDeps) {
   );
   // 钉钉扫码登录（G11、G12）：换出与开发登录同一种会话
   app.route('/', createDingtalkLoginRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
+  // 公网入口的钉钉内免登（工厂工作台、手机审批）：换出公网会话，按目标与角色定组
+  app.route('/', createPortalLoginRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
   // 站内通知（G10）的铃铛面板：只看自己的通知，在 org（会话与店铺范围）；写入与查询在 core
   app.route('/', createNotificationRoutes({ runtime, appEnv: config.appEnv }));
   // 实时推送（SSE）：数据变化时推「某类对象变了」，浏览器重新拉取（按会话与成员决定推什么，所以在 org）
@@ -190,6 +214,16 @@ export function createApp(deps: AppDeps) {
       ticketNumbersOfMessages,
     }),
   );
+  // P26 系统状态里外部调用记录的数据（K26，合并期第 7 片）在 integration；会话与「系统状态」权限（只有管理员）在这里加上
+  // （integration 不依赖 org）
+  const system = new OpenAPIHono<{ Variables: AccessVariables }>();
+  system.use(
+    '/api/system/*',
+    requireSession(runtime, config.appEnv),
+    requireCapability('settings.admin_system'),
+  );
+  system.route('/', createSystemRoutes({ runtime }));
+  app.route('/', system);
   if (devLoginAvailable(config)) {
     app.route('/', createDevLoginRoutes({ runtime, appEnv: config.appEnv }));
     // 示例通知与开发登录同一个开关（产生通知的业务上线前，演示与 Playwright 用）

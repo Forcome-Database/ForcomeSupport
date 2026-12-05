@@ -2,6 +2,7 @@
 // 其他模块只能经本文件调用本模块，不能引用内部文件或读写本模块的表。
 export {
   requireCapability,
+  requirePortalSession,
   requireSession,
   type Access,
   type AccessVariables,
@@ -45,7 +46,14 @@ export {
   type NotifyScope,
 } from './notifications';
 export { createOrgRoutes } from './routes';
+export { createPortalLoginRoutes } from './portal-login';
 export { memberDisabledEvent } from './events';
+export {
+  CONNECTION_NOTICES,
+  createConnectionNoticeHandlers,
+  notifyConnectionChanged,
+  onConnectionChanged,
+} from './connection-notices';
 export { orgSelfCheckProbe } from './self-check';
 export { type MemberHandover, type TeamStoreChoices } from './team';
 export { teamSettings, writeTeamSettings, type TeamSettings } from './team-settings';

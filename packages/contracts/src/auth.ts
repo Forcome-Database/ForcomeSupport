@@ -31,6 +31,12 @@ export type MemberDisabledReason = z.infer<typeof memberDisabledReasonSchema>;
 export const sessionOrigins = ['intranet', 'factory_portal', 'mobile_approval'] as const;
 export const sessionOriginSchema = z.enum(sessionOrigins);
 export type SessionOrigin = z.infer<typeof sessionOriginSchema>;
+/** 会话来源的叫法：入口的名字（PRD P27「来源」写「内网 · IP」「工厂工作台 · IP」「手机审批 · IP」） */
+export const sessionOriginLabels: Record<SessionOrigin, string> = {
+  intranet: '内网',
+  factory_portal: '工厂工作台',
+  mobile_approval: '手机审批',
+};
 
 /** 界面密度（G9、设计规范第 12 节）：舒适（默认）与紧凑两档，按成员保存在服务端 */
 export const densities = ['comfortable', 'compact'] as const;

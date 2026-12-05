@@ -1,7 +1,6 @@
 import {
   adminContactsSchema,
   aftersalesDetailSchema,
-  apiErrorSchema,
   assignStoreResultSchema,
   auditLogOptionsSchema,
   auditLogSchema,
@@ -21,12 +20,9 @@ import {
   ledgerOptionsSchema,
   ledgerSchema,
   mailboxTestResultSchema,
-  loginDeniedSchema,
-  loginFailedSchema,
   navBadgeCountsSchema,
   notificationListSchema,
   notificationUnreadSchema,
-  outOfScopeErrorSchema,
   preferencesSchema,
   registrationOptionsSchema,
   searchResultSchema,
@@ -66,13 +62,10 @@ import {
   type InboxQueue,
   type InboxQueueQuery,
   type InboxTicket,
-  type FieldErrors,
   type Ledger,
   type LedgerItem,
   type LedgerOptions,
   type LedgerQuery,
-  type LoginDenialReason,
-  type LoginFailureReason,
   type MailboxTestInput,
   type MailboxTestResult,
   type NavBadgeCounts,
@@ -103,77 +96,22 @@ import {
   type UnassignedMailList,
 } from '@forcome/contracts';
 import type { z } from 'zod';
+import { jsonBody, send } from './http';
+
+// 接口错误与发请求在 http.ts（公网入口共用，待办 36）；这里照旧导出，页面仍从 api.ts 取
+export {
+  ApiRequestError,
+  failureReason,
+  LoginDeniedError,
+  LoginFailedError,
+  NetworkError,
+  OutOfScopeError,
+} from './http';
 
 /*
  * 调后端接口（ADR 0007 修订）：fetch + contracts 的 zod 模式解析响应，前端不引用后端代码。
  * 会话在 httpOnly Cookie 里，同源请求自动带上。
  */
-
-/** 接口返回了错误（status 为 HTTP 状态码，code 为 contracts 约定的错误码） */
-export class ApiRequestError extends Error {
-  override name = 'ApiRequestError';
-  readonly status: number;
-  readonly code: string;
-  /** 表单字段填错时（400 invalid_request）每个字段的错误，键为字段路径（如 mailboxes.2） */
-  readonly fields: FieldErrors | undefined;
-
-  constructor(status: number, code: string, message: string, fields?: FieldErrors) {
-    super(message);
-    this.status = status;
-    this.code = code;
-    this.fields = fields;
-  }
-}
-
-/** 连不上服务器（断网、服务未启动）：fetch 本身失败，没有拿到响应；原始错误在 cause 里 */
-export class NetworkError extends ApiRequestError {
-  override name = 'NetworkError';
-
-  constructor(cause: unknown) {
-    super(0, 'network', '网络不可用');
-    this.cause = cause;
-  }
-}
-
-/** 失败的原因，接在「保存失败：」之类的标题后面：接口错误取后端的中文说明，连不上写「网络不可用」 */
-export function failureReason(error: unknown): string {
-  return error instanceof ApiRequestError ? error.message : '请稍后再试';
-}
-
-/** 登录被拒（G12）：reason 决定显示哪一种被拒画面（后端另给的「被拒的是谁」只记录与排查用，画面上不显示） */
-export class LoginDeniedError extends ApiRequestError {
-  override name = 'LoginDeniedError';
-  readonly reason: LoginDenialReason;
-
-  constructor(reason: LoginDenialReason, message: string) {
-    super(403, 'login_denied', message);
-    this.reason = reason;
-  }
-}
-
-/** 扫码登录失败（不是被拒）：授权码已失效、这次登录的 state 对不上、连不上钉钉；界面回到二维码并弹失败浮层 */
-export class LoginFailedError extends ApiRequestError {
-  override name = 'LoginFailedError';
-  readonly reason: LoginFailureReason;
-
-  constructor(status: number, reason: LoginFailureReason, message: string) {
-    super(status, 'login_failed', message);
-    this.reason = reason;
-  }
-}
-
-/**
- * 打开的对象不在店铺范围内（403，带对象所属店铺的名字）：界面出 G7 数据范围横幅「工单属于店铺 ……」，不当作错误页（合并期待办 05）
- */
-export class OutOfScopeError extends ApiRequestError {
-  override name = 'OutOfScopeError';
-  readonly storeName: string;
-
-  constructor(message: string, storeName: string) {
-    super(403, 'forbidden', message);
-    this.storeName = storeName;
-  }
-}
 
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -182,40 +120,6 @@ export interface ExportedFile {
   readonly blob: Blob;
   readonly fileName: string;
   readonly rows: number;
-}
-
-async function send(path: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(path, {
-    ...init,
-    headers: { accept: 'application/json', ...init?.headers },
-  }).catch((error: unknown) => {
-    // 主动中止的请求（页面离开、查询取消）不是断网，原样抛出
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    throw new NetworkError(error);
-  });
-  if (!response.ok) {
-    const body: unknown = await response.json().catch(() => null);
-    const denied = loginDeniedSchema.safeParse(body);
-    if (denied.success) {
-      throw new LoginDeniedError(denied.data.reason, denied.data.message);
-    }
-    const failed = loginFailedSchema.safeParse(body);
-    if (failed.success) {
-      throw new LoginFailedError(response.status, failed.data.reason, failed.data.message);
-    }
-    const outOfScope = outOfScopeErrorSchema.safeParse(body);
-    if (response.status === 403 && outOfScope.success) {
-      throw new OutOfScopeError(outOfScope.data.message, outOfScope.data.store.name);
-    }
-    const error = apiErrorSchema.safeParse(body);
-    throw new ApiRequestError(
-      response.status,
-      error.success ? error.data.error : 'http_error',
-      error.success ? error.data.message : `请求失败（${response.status}）`,
-      error.success ? error.data.fields : undefined,
-    );
-  }
-  return response;
 }
 
 /**
@@ -256,10 +160,6 @@ export interface FetchMode {
 function modeInit(mode: FetchMode | undefined): RequestInit | undefined {
   const init = mode?.background ? backgroundRequest : undefined;
   return mode?.signal ? { ...init, signal: mode.signal } : init;
-}
-
-function jsonBody(method: string, body: unknown): RequestInit {
-  return { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
 }
 
 /** 浏览器支持 fetch 的 keepalive（规格 1.3：离开页面时用它发出；不支持的才退用 sendBeacon） */

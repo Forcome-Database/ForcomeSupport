@@ -415,7 +415,7 @@ PRD 里有两类「5 秒撤销」：
   - `integration.model_call`（元数据，长期）与 `integration.model_call_body`（提示词与响应全文，30 天）：字段照 ADR 0012 修订（2026-12-04、第二批）——用途、请求模型、响应实际型号、提示词版本、模式版本、思考开关、首字耗时与总耗时、输入 / 输出 / 推理 / 缓存 token、成本、停止原因、结构化校验结果、降级路径（第几次重试、是否改用备用）、上下文清单（知识条目与版本、订单快照哈希）、补查与改写与代码改判标记、试运行分在哪一侧、关联对象（工单、来信、草稿、售后单）。
   - `integration.model_observed`：「用途 × 请求模型」最近一次看到的实际型号与首次看到时刻，用于发现型号变化（4.6）。
 - **接口**：
-  - `runAction(action, input, { idempotencyKey, storeId, actor })` → `{ outcome: 'succeeded' | 'pending' | 'failed_retryable' | 'failed_permanent' | 'unknown', … }`（ADR 0009）：内部先记意图、再调用、再回写（1.2）。`reconcileAction(attemptId)` → 查到的结果或「查不到」，各动作的对账办法见 6.2。10 个动作照 11.3，订单一律传平台订单号（Shopify 为全局 ID，由 `order` 解析）。
+  - `runAction(action, input, { idempotencyKey, storeId, actor })` → `{ outcome: 'succeeded' | 'pending' | 'failed_retryable' | 'failed_permanent' | 'unknown', … }`（ADR 0009；第 7 片落地另加 `in_progress`——同键的另一次运行还在路上或对账还不能下结论，调用方稍后再看、不换键；每个动作另定 `callTimeout`、`reconcileAfter`、`redo`，见 ADR 0009 同名修订）：内部先记意图、再调用、再回写（1.2）。`reconcileAction(attemptId)` → 查到的结果或「查不到」，各动作的对账办法见 6.2。10 个动作照 11.3，订单一律传平台订单号（Shopify 为全局 ID，由 `order` 解析）。
   - `actionCapability(storeId, action)`：返回该店铺该动作的执行方式与风险等级（读 P22 映射 + Shopify `accessScopes` 检测）。
   - `connectionStatus(platform, storeId)` → `ok` / `delayed` / `abnormal`（读 `connection_health`，只有积加与 17TRACK）：`approval` 执行前与 `approval.time_limits` 判断 E-01 排队的项能不能继续用它；亚马逊、Shopify 问 `order.orderConnectionStatus(storeId)`（第五轮，S-4）。`runAction` 不再自己判 `queued_outage`，由 `approval` 在执行前按连接状态判（5.1）。
   - 模型网关：`callModel(use, { messages, schema?, stream?, context, attempt })`，内部按 4.6 选模型（熔断打开时直接用备用；调用方传本封的第几次尝试，按 PRD E-03 的时间线决定这次打主模型还是备用，第四轮，N-S17）、计时、熔断、写调用记录，返回结构化结果或流；`embed(texts)`、`rerank(query, docs)`。
@@ -1097,7 +1097,7 @@ PRD 里有两类「5 秒撤销」：
 - 生产镜像的 pgvector 与「带向量列与附件卷的整库备份与恢复」（S-19）。
 - 积压下的流水线吞吐：补跑进行中投一封实时来信，测草稿就绪时长（M-07，上线演练）。
 - 钉钉内免登在手机钉钉与电脑钉钉里打开工作通知链接；内网域名与公网子域名在钉钉安全设置里能否并存。
-- 公网会话 Cookie `forcome_portal_session` 在手机钉钉与电脑钉钉内置浏览器里的表现：关掉页面再从工作台或工作通知打开是否仍在会话里、24 小时无操作是否按时过期、SameSite=Lax 下从工作通知链接跳进来是否带上 Cookie（第 26 片）。
+- 公网会话 Cookie `forcome_portal_session` 在手机钉钉与电脑钉钉内置浏览器里的表现：关掉页面再从工作台或工作通知打开是否仍在会话里、24 小时无操作是否按时过期、SameSite=Lax 下从工作通知链接跳进来是否带上 Cookie；从工作台与工作通知打开公网链接（`/factory/*`、`/approve/*`）免登后是否落回原链接（第 26 片，先决条件 8）。
 - 撤销窗口内离开页面：Chrome、Edge 与钉钉内置浏览器里 `pagehide` + `keepalive` 的请求是否送达（1.3）。
 - 按需增量同步（N-M2）：Gmail `history.list` 与 163 IMAP 的一次增量同步实际耗时，手动发送等 5 秒够不够。
 - 连接状态（S-4）：积加没有待查回执时那一次配货单增量、17TRACK 没有在途运单时那一次额度查询，调用量在限流之内；亚马逊、Shopify 沿用订单同步，不另调用。
@@ -1564,3 +1564,4 @@ PRD 里有两类「5 秒撤销」：
 - 2026-12-05（定稿，任务 task_560ec543dc4d）：协调者第五轮照 review-04 逐条核过，规格内容定稿，已合入主线 `claude02`（`59ac8c2`）；`Status:` 改为 `ready-for-agent`，开始拆待办（`.scratch/phase2-launch/issues/`，开工顺序见 `delivery-plan.md`）。
 - 2026-12-05（拆待办后对齐，任务 task_f7df1e01f137）：待办已拆出 56 张（`b95b3b1`），实施切片一节去掉「草案」，开头写明片与待办的对应、依赖与开工顺序以 `issues/` 与 `delivery-plan.md` 为准、片号只作规格内部索引；按拆待办时发现的出入订正切片表四处：第 3 片改 `applyTransition` 的部分另依赖第 2 片（C-1）；第 10 片的「完整重判发送方式」只做挂点、逐项测试随第 37、38 片；`ai.triage_watchdog` 的扫描在第 10 片、1.8 两行的兜底测试在第 12 片（1.8 表「片」列本来就是 12，不用改）；第 41 片另依赖第 37、39 片（5.3「合并或关闭工单 vs 自动发送到点、一步确认到点」的测试）。
 - 2026-12-05（review-05 处置，任务 task_6d0c50899f17）：待办按 review-05 改为 61 张并按依赖重新编号（新旧对照见 `delivery-plan.md`）。本规格只改让规格与待办一致的几处，别处不动：第 7 节开头一句（核对依据是原型画板，第一期参照图只作追溯）；切片表第 1 片（`factory_portal_only` 与 G12 第四种、GlobalStates 第一期卡删除、三张开发占位页，M3）、第 4 片（G12 第四种移出，M3）、第 9 片与表前「没有条目编号的四组规则」一句（素材库的表与读接口随第 9 片，M5）、第 37、41 片（`ticket.merged` 的定义、登记与取消排队的订阅在第 41 片，S5）；反查表 P26 一行补第 12 片（S8）、G12 改落第 1 片（M3 的结果）。与待办的三处字面出入已订正（任务 task_e11b8d402479）：第 9 片 I5 ⑤ 与 AC-TK-34 写明随 `OutboundGate` 归第 8 片的第二张待办，「拆成三张」① 的括号去掉 I5 ⑤；第 10 片「扫描本身在本片」改为 `ai.triage_watchdog` ① ② 的扫描在本片、③ 随第 12 片，② 的测试与 1.8 两行的兜底测试在第 12 片（第 12 片一格同改，S3、C4）；反查表后「第一期已实现、本期不改的画面」一条改为依据是原型画板与状态板本身、`design/spec/shots/phase1/` 只作追溯，与第 7 节开头、`prototype.md` 一致。
+- 2026-12-05（待办 36 验收后订正，任务 task_3b0aec5cb80e）：Testing「必须在真实环境验证的」里第 26 片公网会话 Cookie 那一行补上「从工作台与工作通知打开公网链接免登后是否落回原链接」与先决条件 8，与待办 36 的「需要外部条件的部分」对上；别处不动。
