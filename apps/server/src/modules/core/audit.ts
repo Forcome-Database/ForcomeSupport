@@ -23,6 +23,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import { containsPattern } from './like';
 import type { DbExecutor } from './db';
 import type { Tx } from './runtime';
 import { auditLog } from './schema';
@@ -164,11 +165,6 @@ function visibleCondition(visibility: AuditVisibility): SQL | undefined {
   );
 }
 
-/** LIKE 的通配符按字面匹配 */
-function likePattern(text: string): string {
-  return `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
-}
-
 function filterCondition(conditions: AuditLogConditions): SQL | undefined {
   const { actor, objectType, actions, objectLabel } = conditions;
   return and(
@@ -185,7 +181,7 @@ function filterCondition(conditions: AuditLogConditions): SQL | undefined {
       : actions.length === 0
         ? sql`false`
         : inArray(auditLog.action, [...actions]),
-    objectLabel ? ilike(auditLog.objectLabel, likePattern(objectLabel)) : undefined,
+    objectLabel ? ilike(auditLog.objectLabel, containsPattern(objectLabel)) : undefined,
   );
 }
 

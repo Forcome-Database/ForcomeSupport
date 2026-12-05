@@ -30,6 +30,7 @@ import {
 import { storeNamesById } from '../channel';
 import { storeScopeCondition, type DbExecutor, type StoreScope } from '../core';
 import { customer, customerLetter, ticket, ticketMessage } from './schema';
+import { customerOfTickets, ticketSearchCondition } from './search';
 import { customerTriggerEvents } from './ticket-status';
 
 /*
@@ -187,6 +188,10 @@ export async function listTickets(
     query.store ? eq(ticket.storeId, query.store) : undefined,
     query.site ? eq(ticket.site, query.site) : undefined,
     query.source ? eq(ticket.source, query.source) : undefined,
+    // 全局搜索带来的（待办 05）：某组「查看全部」按该组字段包含过滤；点订单号、客户的命中按它精确过滤
+    query.q ? ticketSearchCondition(query.in, query.q) : undefined,
+    query.order ? eq(ticket.orderNumber, query.order) : undefined,
+    query.customer ? eq(ticket.customerId, query.customer) : undefined,
     gte(ticket.lastInboundAt, inboundWindow.start),
     lt(ticket.lastInboundAt, inboundWindow.end),
   );
@@ -264,6 +269,7 @@ export async function listTickets(
           tickets: total,
         }
       : null,
+    customer: query.customer ? await customerOfTickets(db, scope, query.customer) : null,
     now: now.toISOString(),
   };
 }

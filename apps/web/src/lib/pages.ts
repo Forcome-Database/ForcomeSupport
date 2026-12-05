@@ -35,6 +35,12 @@ export const pages = {
     label: '渠道与店铺',
     capability: 'settings.channels_team',
   },
+  /** P19 设置 · 处理规则（待办 05 搭页头与页签框架，五个页签由后续待办接上） */
+  settingsRules: {
+    path: '/settings/rules',
+    label: '处理规则',
+    capability: 'settings.processing_rules',
+  },
   /** P20 设置 · 团队与权限 */
   settingsTeam: {
     path: '/settings/team',
@@ -48,7 +54,7 @@ export const pages = {
 /** P05 工单详情的路径（TanStack Router 的参数写法，Link 用 params: { number }；待办 17） */
 export const ticketDetailPath = '/tickets/$number' as const;
 
-/** 导航入口与默认首页的路径（顶栏顺序）：设置入口指向 /settings（进入后落到第一个设置页 P18） */
+/** 导航入口与默认首页的路径（顶栏顺序）：设置入口指向 /settings（进入后落到有权限的第一个设置页，lib/settings-menu.ts） */
 export const sectionPaths: Record<NavSection, string> = {
   inbox: pages.inbox.path,
   tickets: pages.tickets.path,

@@ -12,7 +12,9 @@ import {
   ticketListSortDefaults,
   ticketListSortSchema,
   ticketSourceSchema,
+  ticketSearchFields,
   ticketStatusSchema,
+  SEARCH_TERM_MAX_LENGTH,
   type TicketListQuery,
   type TicketListSort,
 } from '@forcome/contracts';
@@ -23,8 +25,10 @@ import { z } from 'zod';
  * - view=unassigned 打开未归属店铺队列（只对客服主管有效，待办 15）；
  * - 筛选：状态、渠道、店铺、站点、来源、最近来信（inbound，没写为近 30 天；custom 带起止 from / to）；
  * - 只走地址栏的报表下钻（drill、drillFrom、drillTo、letter、drillChannel、origin，参数名与接口相同，contracts 的 ticket-list.ts）；
- * - 排序（sort、dir；没写为 SLA 剩余 ↑）与页码（1 不写）。
- * 写错的条件丢掉。
+ * - 排序（sort、dir；没写为 SLA 剩余 ↑）与页码（1 不写）；
+ * - 全局搜索带来的（待办 05）：q + in 是某组「查看全部」，order、customer 是点订单号、客户的某条（精确过滤，由待办 57 改为进 P06）；
+ *   筛选行显示为一枚可移除的「搜索：〈词〉」芯片。
+ * 写错的条件丢掉。店铺筛选跟随顶栏店铺范围（R-ST-06，页面里按 lib/topbar-store.ts 的 effectiveStore 取实际值）。
  */
 export const ticketsSearchSchema = z.object({
   view: z.literal('unassigned').optional().catch(undefined),
@@ -45,6 +49,10 @@ export const ticketsSearchSchema = z.object({
   sort: ticketListSortSchema.optional().catch(undefined),
   dir: sortDirectionSchema.optional().catch(undefined),
   page: z.coerce.number().int().min(2).optional().catch(undefined),
+  q: z.string().trim().min(1).max(SEARCH_TERM_MAX_LENGTH).optional().catch(undefined),
+  in: z.enum(ticketSearchFields).optional().catch(undefined),
+  order: z.string().trim().min(1).max(SEARCH_TERM_MAX_LENGTH).optional().catch(undefined),
+  customer: z.uuid().optional().catch(undefined),
 });
 export type TicketsSearch = z.infer<typeof ticketsSearchSchema>;
 
@@ -53,6 +61,7 @@ export const choiceFilters = ['status', 'channel', 'store', 'site', 'source'] as
 export type ChoiceFilter = (typeof choiceFilters)[number];
 
 const DRILL_KEYS = ['drill', 'drillFrom', 'drillTo', 'letter', 'drillChannel', 'origin'] as const;
+const SEARCH_KEYS = ['q', 'in', 'order', 'customer'] as const;
 
 /** 交给接口的查询条件：地址栏的条件去掉页面视图；最近来信不是自定义时不带起止 */
 export function ticketQueryOf(search: TicketsSearch): TicketListQuery {
@@ -65,13 +74,26 @@ export function hasDrill(search: TicketsSearch): boolean {
   return ticketDrillOf(search) !== null;
 }
 
-/** 条件是否就是默认（最近来信近 30 天、其余都没选、没有下钻）：是的话不出「清除筛选」 */
+/** 有没有全局搜索带来的条件 */
+export function hasSearchTerm(search: TicketsSearch): boolean {
+  return SEARCH_KEYS.some((key) => search[key] !== undefined);
+}
+
+/** 条件是否就是默认（最近来信近 30 天、其余都没选、没有下钻与搜索）：是的话不出「清除筛选」 */
 export function isDefaultSearch(search: TicketsSearch): boolean {
   return (
     choiceFilters.every((key) => search[key] === undefined) &&
     (search.inbound ?? DEFAULT_TICKET_INBOUND_PERIOD) === DEFAULT_TICKET_INBOUND_PERIOD &&
-    !hasDrill(search)
+    !hasDrill(search) &&
+    !hasSearchTerm(search)
   );
+}
+
+/** 移除「搜索：〈词〉」芯片：只去掉搜索条件 */
+export function withoutSearchTerm(search: TicketsSearch): TicketsSearch {
+  const next: TicketsSearch = { ...search, page: undefined };
+  for (const key of SEARCH_KEYS) delete next[key];
+  return next;
 }
 
 /** 改了筛选条件：回到第一页 */

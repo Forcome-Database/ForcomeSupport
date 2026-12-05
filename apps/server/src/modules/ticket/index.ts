@@ -7,6 +7,7 @@ export { IllegalTransitionError } from './lifecycle';
 export { findTicketReference, ticketNumbersOfMessages, type TicketReference } from './queries';
 export { attributeReplyJob } from './replies';
 export { clearTickets } from './reset';
+export { searchTickets, type TicketSearchGroups } from './search';
 export { createTicketRoutes } from './routes';
 export {
   applyTransition,

@@ -19,7 +19,8 @@ export const PAGE_DESCRIPTION =
 
 /** 设置菜单的标题与底注（第一阶段；菜单项的名字取 lib/pages.ts 的页面名） */
 export const MENU_TITLE = '设置';
-export const MENU_NOTE = '第一阶段只开放这两项设置';
+/** 设置菜单底注（原型 settings_menu()）：带锁的项由哪个角色维护（管理员看到「客服主管」，客服主管看到「管理员」） */
+export const MENU_NOTE = (owner: string) => `带锁的项由${owner}维护`;
 
 /** 「渠道连接」区块：小标题与 ⓘ 的短标题 */
 export const CHANNEL_SECTION = { label: '渠道连接', ruleLabel: '卡片状态按店铺计算' } as const;

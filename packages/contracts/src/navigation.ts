@@ -101,3 +101,19 @@ export function homeFor(memberRoles: readonly Role[]): NavSection | null {
   );
   return found ? found[1] : null;
 }
+
+/**
+ * 顶栏店铺范围（PRD 4.1、R-ST-06）：「全部店铺」或本人数据范围内的一个店铺。前端按成员记在本机（刷新后保持），
+ * 列表的店铺筛选初始值跟随它、可再收窄；角标、全局搜索、报表按它收窄。接口里的参数名统一为 store，给了范围外的店铺按越权处理（E-24）
+ */
+export const topbarStoreQuerySchema = z.object({ store: z.uuid().optional() });
+export type TopbarStoreQuery = z.infer<typeof topbarStoreQuerySchema>;
+
+/**
+ * GET /api/nav/badges（PRD 4.1 角标表）：当前成员导航上有角标的入口（badgeSectionsFor，按顶栏顺序）各自的数，按顶栏店铺范围算。
+ * 为 0 的前端不显示。各入口的计数由对应模块挂进来（收件箱、审批、售后，待办 06、24、29 等），挂上之前为 0
+ */
+export const navBadgeCountsSchema = z.object({
+  badges: z.array(z.object({ section: navSectionSchema, count: z.int().min(0) })),
+});
+export type NavBadgeCounts = z.infer<typeof navBadgeCountsSchema>;

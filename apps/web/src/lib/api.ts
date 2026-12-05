@@ -1,4 +1,8 @@
 import {
+  navBadgeCountsSchema,
+  searchResultSchema,
+  type NavBadgeCounts,
+  type SearchResult,
   adminContactsSchema,
   aftersalesDetailSchema,
   apiErrorSchema,
@@ -271,6 +275,20 @@ export const api = {
 
   /** 在职的管理员（G2「如需开通请联系管理员刘洋」） */
   adminContacts: (): Promise<AdminContacts> => call('/api/org/admin-contacts', adminContactsSchema),
+
+  /** 导航角标（PRD 4.1，按顶栏店铺范围；后台请求，不续期会话，待办 05） */
+  navBadges: async (store: string | undefined): Promise<NavBadgeCounts['badges']> =>
+    (
+      await call(
+        `/api/nav/badges${queryString({ store })}`,
+        navBadgeCountsSchema,
+        backgroundRequest,
+      )
+    ).badges,
+
+  /** 顶栏全局搜索（G10 ⑦，按顶栏店铺范围，待办 05） */
+  search: (q: string, store: string | undefined): Promise<SearchResult> =>
+    call(`/api/search${queryString({ q, store })}`, searchResultSchema),
 
   /** 铃铛的未读数（G10；后台请求，不续期会话） */
   notificationUnread: async (): Promise<number> =>

@@ -49,5 +49,13 @@ export { memberDisabledEvent } from './events';
 export { orgSelfCheckProbe } from './self-check';
 export { type MemberHandover, type TeamStoreChoices } from './team';
 export { teamSettings, writeTeamSettings, type TeamSettings } from './team-settings';
+export {
+  createTopbarRoutes,
+  type AftersalesSearch,
+  type NavBadgeCounter,
+  type NavBadgeCounters,
+  type NavBadgeViewer,
+  type TicketSearch,
+} from './topbar';
 export { createTeamRoutes } from './team-routes';
 export { SESSION_COOKIE, SESSION_IDLE_TIMEOUT_MS } from './session';

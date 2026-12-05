@@ -3,7 +3,7 @@ import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import { sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import type { ServerDeps } from './deps';
-import { aftersalesHandover, createAftersalesRoutes } from './modules/aftersales';
+import { aftersalesHandover, createAftersalesRoutes, searchAftersales } from './modules/aftersales';
 import {
   createChannelRoutes,
   createDevAcceptanceRoutes,
@@ -28,11 +28,13 @@ import {
   createNotificationRoutes,
   createOrgRoutes,
   createTeamRoutes,
+  createTopbarRoutes,
   devDingtalkScanAvailable,
+  type NavBadgeCounters,
   devLoginAvailable,
 } from './modules/org';
 import { createReportRoutes } from './modules/report';
-import { createTicketRoutes, ticketNumbersOfMessages } from './modules/ticket';
+import { createTicketRoutes, searchTickets, ticketNumbersOfMessages } from './modules/ticket';
 
 const DATABASE_CHECK_TIMEOUT_MS = 3_000;
 
@@ -74,11 +76,19 @@ async function databaseIsUp(runtime: Runtime, logger: Logger): Promise<boolean> 
   }
 }
 
+/**
+ * 导航角标各入口挂上的计数函数（PRD 4.1 角标表，待办 05 搭架子）：收件箱「待审草稿 + 转人工」由第 5 片（待办 06）挂，
+ * 审批「待我审批 + 待我确认 + 待我执行」与售后「需我处理」由审批、售后那几片（待办 24、29 等）挂；挂上之前为 0，不显示
+ */
+const NAV_BADGE_COUNTERS: NavBadgeCounters = {};
+
 /** HTTP 应用另需的依赖：数据变化的来源（实时推送 /api/live，待办 18；只在 api 进程里有，worker 不用） */
 export interface AppDeps extends ServerDeps {
   readonly changes: ChangeFeed;
   /** 实时推送的心跳间隔（默认 LIVE_HEARTBEAT_MS；测试里调短） */
   readonly liveHeartbeatMs?: number;
+  /** 导航角标的计数函数（默认 NAV_BADGE_COUNTERS；测试里换成假的计数） */
+  readonly navBadgeCounters?: NavBadgeCounters;
 }
 
 /**
@@ -147,6 +157,18 @@ export function createApp(deps: AppDeps) {
     }),
   );
   app.route('/', createReportRoutes({ runtime, appEnv: config.appEnv }));
+  // 顶栏的导航角标与全局搜索在 org（按会话与顶栏店铺范围）；各入口的计数、工单与售后单的搜索由这里注入（org 不依赖它们）
+  app.route(
+    '/',
+    createTopbarRoutes({
+      runtime,
+      appEnv: config.appEnv,
+      storeNamesById,
+      badgeCounters: deps.navBadgeCounters ?? NAV_BADGE_COUNTERS,
+      searchTickets,
+      searchAftersales,
+    }),
+  );
   // P27 审计日志在 org（查看范围看角色、店铺范围与财务权限）；店铺名与来信所在的工单号由这里注入 channel、ticket 的查询
   // （org 不依赖它们）
   app.route(

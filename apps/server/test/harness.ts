@@ -68,6 +68,7 @@ import {
   createMember,
   orgMembersFixtureStep,
   type AccessVariables,
+  type NavBadgeCounters,
   type NewMember,
 } from '../src/modules/org';
 import { ticketTimeLimitsJob } from '../src/modules/ticket';
@@ -157,6 +158,8 @@ export interface StartTestHarnessOptions {
   readonly routes?: (deps: ServerDeps) => Hono<{ Variables: AccessVariables }>;
   /** 实时推送（/api/live）的心跳间隔，默认同生产（25 秒）；测试会话在推送中途结束时调短 */
   readonly liveHeartbeatMs?: number;
+  /** 导航角标的计数函数，默认同生产（app.ts 挂上的）；角标接口的测试换成假的计数 */
+  readonly navBadgeCounters?: NavBadgeCounters;
 }
 
 /**
@@ -324,7 +327,12 @@ export async function startTestHarness(
   let handlers: readonly AnyJobHandler[];
   let feeds: readonly Feed[];
   try {
-    const appDeps: AppDeps = { ...deps, changes, liveHeartbeatMs: options.liveHeartbeatMs };
+    const appDeps: AppDeps = {
+      ...deps,
+      changes,
+      liveHeartbeatMs: options.liveHeartbeatMs,
+      navBadgeCounters: options.navBadgeCounters,
+    };
     const main = createApp(appDeps);
     if (options.routes) main.route('/', options.routes(deps));
     app = main;

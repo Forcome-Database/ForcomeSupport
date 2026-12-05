@@ -41,7 +41,9 @@ import { LoginCallbackPage } from '@/pages/login/login-callback';
 import { LoginPage, loginSearchSchema } from '@/pages/login/login-page';
 import { ReportsPage } from '@/pages/reports/reports-page';
 import { reportsSearchSchema } from '@/pages/reports/reports-search';
+import { firstSettingsPage } from '@/lib/settings-menu';
 import { ChannelsPage, channelsSearchSchema } from '@/pages/settings/channels-page';
+import { RulesPage } from '@/pages/settings/rules-page';
 import { TeamPage, teamSearchSchema } from '@/pages/settings/team-page';
 import { TicketDetailPage } from '@/pages/tickets/ticket-detail-page';
 import { TicketsPage } from '@/pages/tickets/tickets-page';
@@ -253,6 +255,17 @@ const channelsRoute = createRoute({
   ),
 });
 
+/** P19 处理规则（待办 05 搭页头框架，页签由后续待办接上）：客服主管 */
+const rulesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: pages.settingsRules.path,
+  component: () => (
+    <PageGate page={pages.settingsRules}>
+      <RulesPage />
+    </PageGate>
+  ),
+});
+
 /** P20 团队与权限：地址栏可带要选中的成员（从 P27 点成员进来） */
 const teamRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -289,7 +302,9 @@ const auditRoute = createRoute({
   ),
 });
 
-/** 「/aftersales」「/settings」：售后先落到 P13，设置先落到 P18（各自再按能力把关；客服主管的设置落点随待办 05） */
+/**
+ * 「/aftersales」「/settings」：售后先落到 P13；设置落到菜单里有权限的第一项（管理员 P18，客服主管 P19，不显示 G2，待办 05）
+ */
 const aftersalesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/aftersales',
@@ -300,8 +315,9 @@ const aftersalesRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/settings',
-  beforeLoad: () => {
-    throw redirect({ to: pages.settingsChannels.path });
+  beforeLoad: ({ context }) => {
+    const target = context.member ? firstSettingsPage(context.member) : null;
+    throw redirect({ to: (target ?? pages.settingsChannels).path });
   },
 });
 
@@ -322,6 +338,7 @@ const routeTree = rootRoute.addChildren([
     reportsRoute,
     settingsRoute,
     channelsRoute,
+    rulesRoute,
     teamRoute,
     auditRoute,
   ]),

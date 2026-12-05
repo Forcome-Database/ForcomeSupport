@@ -48,6 +48,15 @@ export const FILTERS = {
  * 从报表下钻进入（I16 ②、PRD P04「第一阶段」v2.32）：筛选行最前面的「来自报表：条件 ×」芯片与计数行。
  * 拼句子在 p04-words.ts
  */
+/**
+ * 全局搜索带来的芯片（PRD 4.1、P04，GlobalStates G10 ⑦）：「搜索：〈词〉 ×」，同下钻芯片的样式，搜索图标；
+ * 点订单号、客户的某条进来时写那个订单号或客户的邮箱（协调者 2026-12-05）
+ */
+export const SEARCH_CHIP = {
+  chip: '搜索',
+  remove: '移除这条筛选',
+} as const;
+
 export const DRILL = {
   chip: '来自报表',
   remove: '移除这条筛选',

@@ -37,6 +37,7 @@ export {
   type StaleAfter,
 } from './claim';
 export { xlsxDownloadHeaders } from './download';
+export { containsPattern } from './like';
 export {
   createEventRegistry,
   DEAD_LETTER_QUEUE,
@@ -219,6 +220,7 @@ export {
 export {
   isStoreInScope,
   memberStoreScope,
+  narrowStoreScope,
   storeScopeCondition,
   storeScopeValue,
   storesOutsideScope,
