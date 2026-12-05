@@ -144,12 +144,16 @@ const MAILBOX_ACCESS_MESSAGES: Record<MailboxAccessFailure, string> = {
   unreachable: '连不上服务器',
 };
 
-/** 安排给 Fake 的一种故障 */
+/**
+ * 安排给 Fake 的一种故障。lost_after_effect 是「调用已生效但响应前断开」（规格 1.2、6.1，M-05）：写动作的 Fake 先把效果做了，
+ * 再在 afterEffect 处以断线结束——调用方拿不到响应，对方其实已经执行（结果不明的第二个窗口）
+ */
 export type FaultSpec =
   | { kind: 'error'; status?: number; message?: string; retryable?: boolean }
   | { kind: 'timeout' }
   | { kind: 'cursor_expired' }
-  | { kind: 'mailbox_access'; reason: MailboxAccessFailure };
+  | { kind: 'mailbox_access'; reason: MailboxAccessFailure }
+  | { kind: 'lost_after_effect' };
 
 interface PlannedFault {
   readonly fault: FaultSpec;
@@ -199,22 +203,39 @@ export class FaultInjector {
     return this.#calls;
   }
 
-  /** Fake 在每个操作开头调用：记一次调用；有安排的故障就以对应错误结束 */
+  /** Fake 在每个操作开头调用：记一次调用；有安排的故障就以对应错误结束（lost_after_effect 不在这里，见 afterEffect） */
   check(operation: string): Promise<void> {
     this.#calls.push(operation);
     if (this.#disconnected) {
       return Promise.reject(new ConnectionLostError(this.#system, operation));
     }
-    const index = this.#planned.findIndex((p) => !p.operation || p.operation === operation);
+    const planned = this.#take(operation, (kind) => kind !== 'lost_after_effect');
+    return planned ? Promise.reject(this.#toError(planned, operation)) : Promise.resolve();
+  }
+
+  /**
+   * 写动作的 Fake 在效果已经做完、返回之前调用：安排了「调用已生效但响应前断开」就以 ConnectionLostError 结束
+   * （效果保留，调用方拿不到响应）
+   */
+  afterEffect(operation: string): Promise<void> {
+    const planned = this.#take(operation, (kind) => kind === 'lost_after_effect');
+    return planned
+      ? Promise.reject(new ConnectionLostError(this.#system, operation))
+      : Promise.resolve();
+  }
+
+  /** 取出一次对这个操作生效、种类符合的安排（次数减 1，用完移除） */
+  #take(operation: string, accepts: (kind: FaultSpec['kind']) => boolean): FaultSpec | null {
+    const index = this.#planned.findIndex(
+      (p) => accepts(p.fault.kind) && (!p.operation || p.operation === operation),
+    );
     const planned = this.#planned[index];
-    if (!planned) {
-      return Promise.resolve();
-    }
+    if (!planned) return null;
     planned.remaining -= 1;
     if (planned.remaining === 0) {
       this.#planned.splice(index, 1);
     }
-    return Promise.reject(this.#toError(planned.fault, operation));
+    return planned.fault;
   }
 
   /** 清空安排的故障、断线状态与调用记录 */
@@ -234,6 +255,8 @@ export class FaultInjector {
         return new CursorExpiredError(this.#system, operation);
       case 'mailbox_access':
         return new MailboxAccessError(this.#system, operation, fault.reason);
+      case 'lost_after_effect':
+        return new ConnectionLostError(this.#system, operation);
     }
   }
 }

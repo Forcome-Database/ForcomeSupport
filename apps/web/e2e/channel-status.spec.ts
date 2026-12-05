@@ -143,7 +143,8 @@ test('亚马逊卡同步延迟：每个延迟的店铺一行，其余说明行�
   await expect(amazon).toContainText('最近同步 10:05');
   await expect(amazon.getByTestId('channel-card-lines').locator('> div')).toHaveText([
     'Forcome Auto 10:05 后未同步成功，超过 10 分钟',
-    /^\d+ 个店铺 · 订单经 SP-API 准实时同步$/,
+    /^\d+ 个店铺 · 退款、取消（审批后执行）$/,
+    '订单经 SP-API 准实时同步',
     '订单通知队列（SQS）正常 · 积压 0',
     '订单回补 90 天已完成',
   ]);
@@ -182,7 +183,7 @@ test('亚马逊卡连接异常：每个异常的店铺一行原因与恢复指�
   await expect(amazon).toContainText('连接异常');
   await expect(amazon.getByTestId('channel-card-lines').locator('> div')).toHaveText([
     'Forcome Auto 访问失败（10:05 起连续 3 次）：请检查 SP-API 应用凭据与卖家授权',
-    '该店铺订单暂停同步，恢复后自动补拉；来信照常收取',
+    '该店铺订单暂停同步，恢复后自动补拉；已批准的退款、取消排队，恢复后按顺序执行；来信照常收取',
     'Forcome Direct 10:04 后未同步成功，超过 10 分钟',
     '订单通知队列（SQS）正常 · 积压 0',
   ]);
@@ -274,7 +275,8 @@ test('订单回补行（真实接口）：示例环境上线前已回补——�
   await expect(amazonLines.nth(-2)).toHaveText(/^订单通知队列（SQS）/);
   const shopifyLines = card(page, 'shopify').getByTestId('channel-card-lines').locator('> div');
   await expect(shopifyLines).toHaveText([
-    /^\d+ 个店铺 · 订单经 Admin API 准实时同步$/,
+    /^\d+ 个店铺 · 退款、改地址、取消、订单备注$/,
+    '订单经 Admin API 准实时同步',
     SHOPIFY_BACKFILLED,
   ]);
 });
@@ -350,9 +352,10 @@ test('Shopify 卡同步延迟：每个延迟的店铺一行，其余说明行照
   await expect(shopify).toContainText('最近同步 10:05');
   const lines = shopify.getByTestId('channel-card-lines').locator('> div');
   await expect(lines.first()).toHaveText('forcome.mx 10:05 后未同步成功，超过 10 分钟');
-  await expect(lines.nth(1)).toHaveText(/^\d+ 个店铺 · 订单经 Admin API 准实时同步$/);
-  await expect(lines.nth(2)).toHaveText('订单回补 60 天未开通 read_all_orders');
-  await expect(lines).toHaveCount(3);
+  await expect(lines.nth(1)).toHaveText(/^\d+ 个店铺 · 退款、改地址、取消、订单备注$/);
+  await expect(lines.nth(2)).toHaveText('订单经 Admin API 准实时同步');
+  await expect(lines.nth(3)).toHaveText('订单回补 60 天未开通 read_all_orders');
+  await expect(lines).toHaveCount(4);
   await expect(shopify.getByRole('button', { name: '重新检测' })).toHaveCount(0);
   await expect(page.getByRole('row').filter({ hasText: 'forcome-mx.myshopify.com' })).toContainText(
     'Admin API 同步延迟',
@@ -389,7 +392,7 @@ test('Shopify 卡连接异常：每个异常的店铺一行原因与恢复指引
   await expect(shopify).toContainText('连接异常');
   await expect(shopify.getByTestId('channel-card-lines').locator('> div')).toHaveText([
     'forcome.mx 访问失败（10:05 起连续 4 次）：请检查 Admin API 应用凭据与授权范围',
-    '该店铺订单暂停同步，恢复后自动补拉；来信照常收取',
+    '该店铺订单暂停同步，恢复后自动补拉；已批准的退款、改地址、取消排队，恢复后按顺序执行；来信照常收取',
     'forcome.com 10:04 后未同步成功，超过 10 分钟',
   ]);
   // 第一阶段没有「重新授权」与错误日志页
@@ -598,7 +601,7 @@ test('全站横幅（G4）：Gmail、亚马逊、Shopify 同时连接异常时�
     banners
       .nth(1)
       .getByText(
-        '09-11 10:05 起未同步。来信照常收取，恢复后自动补拉订单。管理员、客服主管已收到通知。',
+        '09-11 10:05 起未同步。来信照常收取，恢复后自动补拉订单；已批准的退款、取消排队，恢复后按顺序执行。管理员、客服主管已收到通知。',
       ),
   ).toBeVisible();
   await expect(banners.nth(1).getByRole('link', { name: '查看渠道状态' })).toHaveCount(0);
@@ -625,7 +628,7 @@ test('全站横幅（G4）：Gmail 与 Shopify 同时连接异常时各一条，
     banners
       .nth(1)
       .getByText(
-        '09-11 10:05 起未同步。来信照常收取，恢复后自动补拉订单。管理员、客服主管已收到通知。',
+        '09-11 10:05 起未同步。来信照常收取，恢复后自动补拉订单；已批准的退款、改地址、取消排队，恢复后按顺序执行。管理员、客服主管已收到通知。',
       ),
   ).toBeVisible();
   // 客服主管打不开 P18：没有「查看渠道状态」
@@ -656,7 +659,8 @@ test('Shopify 卡未连接（生产环境还没配置 Shopify 凭据，或从没
   await expect(shopify).toContainText('尚未授权');
   await expect(shopify).not.toContainText('最近同步');
   await expect(shopify.getByTestId('channel-card-lines').locator('> div')).toHaveText([
-    /^\d+ 个店铺 · 订单经 Admin API 准实时同步$/,
+    /^\d+ 个店铺 · 退款、改地址、取消、订单备注$/,
+    '订单经 Admin API 准实时同步',
   ]);
   await expect(shopify.getByRole('button', { name: '重新检测' })).toHaveCount(0);
   await expect(page.getByRole('row').filter({ hasText: 'forcome-mx.myshopify.com' })).toContainText(
@@ -687,7 +691,8 @@ test('亚马逊卡未连接（生产环境还没配置 SP-API 与 SQS）：「�
   await expect(amazon).toContainText('尚未授权');
   await expect(amazon).not.toContainText('最近同步');
   await expect(amazon.getByTestId('channel-card-lines').locator('> div')).toHaveText([
-    /^\d+ 个店铺 · 订单经 SP-API 准实时同步$/,
+    /^\d+ 个店铺 · 退款、取消（审批后执行）$/,
+    '订单经 SP-API 准实时同步',
     '订单通知队列（SQS）未连接',
   ]);
   await expect(page.getByRole('row').filter({ hasText: 'A1FD7Q2M9XK3LC' })).toContainText(

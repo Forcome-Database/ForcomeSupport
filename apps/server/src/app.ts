@@ -26,6 +26,7 @@ import {
   type Logger,
   type Runtime,
 } from './modules/core';
+import { createSystemRoutes } from './modules/integration';
 import {
   createAuditLogRoutes,
   createDevDingtalkRoutes,
@@ -39,7 +40,10 @@ import {
   createTeamRoutes,
   createTopbarRoutes,
   devDingtalkScanAvailable,
+  requireCapability,
   requirePortalSession,
+  requireSession,
+  type AccessVariables,
   type NavBadgeCounters,
   devLoginAvailable,
 } from './modules/org';
@@ -202,6 +206,16 @@ export function createApp(deps: AppDeps) {
       ticketNumbersOfMessages,
     }),
   );
+  // P26 系统状态里外部调用记录的数据（K26，合并期第 7 片）在 integration；会话与「系统状态」权限（只有管理员）在这里加上
+  // （integration 不依赖 org）
+  const system = new OpenAPIHono<{ Variables: AccessVariables }>();
+  system.use(
+    '/api/system/*',
+    requireSession(runtime, config.appEnv),
+    requireCapability('settings.admin_system'),
+  );
+  system.route('/', createSystemRoutes({ runtime }));
+  app.route('/', system);
   if (devLoginAvailable(config)) {
     app.route('/', createDevLoginRoutes({ runtime, appEnv: config.appEnv }));
     // 示例通知与开发登录同一个开关（产生通知的业务上线前，演示与 Playwright 用）

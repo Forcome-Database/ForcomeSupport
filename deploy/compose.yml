@@ -41,6 +41,9 @@ x-app: &app
     # 发信白名单（不设时非生产环境只向白名单发信，白名单为空即一封也不发）
     MAIL_SEND_ALLOWLIST_ONLY: ${MAIL_SEND_ALLOWLIST_ONLY:-}
     MAIL_SEND_ALLOWLIST: ${MAIL_SEND_ALLOWLIST:-}
+    # 写操作守卫（不设时非生产环境只放行白名单里的店铺，白名单为空即一个写请求也不发）
+    WRITE_ALLOWLIST_ONLY: ${WRITE_ALLOWLIST_ONLY:-}
+    WRITE_ALLOWLIST: ${WRITE_ALLOWLIST:-}
     # 出站代理（ADR 0003）：境外经固定代理，境内与内部服务按 NO_PROXY 直连。大小写两种都显式给出：
     # undici 优先读小写，而 Docker 客户端配置了代理时会往容器里注入小写变量，不写就会盖过环境文件
     HTTPS_PROXY: ${HTTPS_PROXY:-}

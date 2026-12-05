@@ -25,10 +25,10 @@ export const MENU_NOTE = (owner: string) => `带锁的项由${owner}维护`;
 /** 「渠道连接」区块：小标题与 ⓘ 的短标题 */
 export const CHANNEL_SECTION = { label: '渠道连接', ruleLabel: '卡片状态按店铺计算' } as const;
 
-/** 「渠道连接」旁 ⓘ 的说明 */
+/** 「渠道连接」旁 ⓘ 的说明（完整版：积加、17TRACK 的阈值随连接状态框架一起写上，合并期第 7 片；原型 Settings） */
 export const RULE_CARD_STATE =
   '卡片显示该渠道下最差的状态，并列出异常的邮箱或店铺；店铺表「状态」列显示该店铺各连接的状态。' +
-  '同步延迟按数据源阈值：邮箱、订单 10 分钟，钉钉 2 小时；连续 3 次失败为连接异常。' +
+  '同步延迟按数据源阈值：邮箱、订单、积加 10 分钟，17TRACK 5 小时，钉钉 2 小时；连续 3 次失败为连接异常。' +
   '钉钉例外：异常只在钉钉卡显示、只提醒管理员，不出全站横幅（6.9）。';
 
 /** 店铺表「进线识别」ⓘ 的说明（第一阶段版，与 PRD D-26 一致；10-05 用户确认） */
@@ -47,17 +47,21 @@ function mailboxCount(amazon: number, shopify: number): string {
 }
 
 /**
- * 渠道卡的卡名与按数据写的说明行（K20：「2 个店铺 · 订单经 SP-API 准实时同步」「3 个邮箱：1 个亚马逊买家消息、2 个 Shopify 客服」；
- * 163 企业邮箱卡「1 个邮箱：1 个亚马逊买家消息」，D-28）
+ * 渠道卡的卡名与按数据写的说明行。亚马逊、Shopify 为完整版（原型 Settings 与 K7，合并期第 7 片；K20 第一阶段的「2 个店铺 · 订单经
+ * SP-API 准实时同步」随之删掉）：第一行「N 个店铺 · 能执行的写动作」（店铺数按实际接入的算），第二行订单怎么同步；Shopify 卡之后的
+ * 「写权限 write_orders」行随第 23 张（accessScopes 检测，协调者 2026-12-05）。Gmail「3 个邮箱：1 个亚马逊买家消息、2 个 Shopify 客服」；
+ * 163 企业邮箱卡「1 个邮箱：1 个亚马逊买家消息」，D-28
  */
 export const CHANNEL_CARDS = {
   amazon: {
     name: '亚马逊 SP-API',
-    stores: (count: number) => `${count} 个店铺 · 订单经 SP-API 准实时同步`,
+    stores: (count: number) => `${count} 个店铺 · 退款、取消（审批后执行）`,
+    sync: '订单经 SP-API 准实时同步',
   },
   shopify: {
     name: 'Shopify Admin API',
-    stores: (count: number) => `${count} 个店铺 · 订单经 Admin API 准实时同步`,
+    stores: (count: number) => `${count} 个店铺 · 退款、改地址、取消、订单备注`,
+    sync: '订单经 Admin API 准实时同步',
   },
   gmail: { name: mailProviderLabels.gmail, mailboxes: mailboxCount },
   qiye163: { name: mailProviderLabels.qiye163, mailboxes: mailboxCount },
@@ -95,26 +99,27 @@ export const QIYE_ISSUE_LINES = {
 } as const;
 
 /**
- * Shopify 卡的异常说明行（K20 补充小样，待办 11，协调者 2026-10-06 决定，套用 Gmail 的写法、按店铺）：每个连接异常的店铺一行原因与
- * 恢复指引（次数为实际的连续失败次数），再写一次订单暂停同步，底部「重新检测」（GMAIL_ISSUE_LINES.recheck）；每个同步延迟的店铺一行，
- * 排在异常行之后。第一阶段没有「重新授权」与错误日志页
+ * Shopify 卡的异常说明行（待办 11 套用 Gmail 的写法、按店铺；完整版合并期第 7 片）：每个连接异常的店铺一行原因与恢复指引（次数为实际的
+ * 连续失败次数），再写一次去向，底部「重新检测」（GMAIL_ISSUE_LINES.recheck）；每个同步延迟的店铺一行，排在异常行之后。
+ * 去向原型没画 Shopify，照 PRD P18 正文「Shopify 同亚马逊，排队的动作写『已批准的退款、改地址、取消排队』」（E-01）。
+ * 卡底「查看调用记录」随第 60 张
  */
 export const SHOPIFY_ISSUE_LINES = {
   failed: (store: string, since: string, failures: number) =>
     `${store} 访问失败（${since} 起连续 ${failures} 次）：请检查 Admin API 应用凭据与授权范围`,
-  held: '该店铺订单暂停同步，恢复后自动补拉；来信照常收取',
+  held: '该店铺订单暂停同步，恢复后自动补拉；已批准的退款、改地址、取消排队，恢复后按顺序执行；来信照常收取',
   delayed: (store: string, last: string) => `${store} ${last} 后未同步成功，超过 10 分钟`,
 } as const;
 
 /**
- * 亚马逊卡的异常说明行（K20 补充小样，待办 12 Q1、Q2，协调者 2026-10-06 决定，套用 Shopify 的写法、按店铺）：每个连接异常的店铺一行原因与
- * 恢复指引（次数为实际的连续失败次数），再写一次订单暂停同步，底部「重新检测」（GMAIL_ISSUE_LINES.recheck）；每个同步延迟的店铺一行，
- * 排在异常行之后。第一阶段没有「重新授权」与错误日志页
+ * 亚马逊卡的异常说明行（待办 12 套用 Shopify 的写法、按店铺；完整版照 K7，合并期第 7 片）：每个连接异常的店铺一行原因与恢复指引
+ * （次数为实际的连续失败次数），再写一次去向（订单暂停同步、已批准的退款与取消排队，E-01），底部「重新检测」（GMAIL_ISSUE_LINES.recheck）；
+ * 每个同步延迟的店铺一行，排在异常行之后。卡底「查看调用记录」随第 60 张
  */
 export const AMAZON_ISSUE_LINES = {
   failed: (store: string, since: string, failures: number) =>
     `${store} 访问失败（${since} 起连续 ${failures} 次）：请检查 SP-API 应用凭据与卖家授权`,
-  held: '该店铺订单暂停同步，恢复后自动补拉；来信照常收取',
+  held: '该店铺订单暂停同步，恢复后自动补拉；已批准的退款、取消排队，恢复后按顺序执行；来信照常收取',
   delayed: (store: string, last: string) => `${store} ${last} 后未同步成功，超过 10 分钟`,
 } as const;
 

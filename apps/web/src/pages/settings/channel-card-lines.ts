@@ -13,9 +13,10 @@ import {
 } from './p18-copy';
 
 /*
- * 渠道卡的说明行（K20 与补充小样，待办 09）：
+ * 渠道卡的说明行（K20 与补充小样，待办 09；亚马逊、Shopify 为 K7 完整版，合并期第 7 片）：
  * - 亚马逊（待办 12）与 Shopify（待办 11）：写法同 Gmail，按店铺——有连接异常的店铺时，每个异常的店铺一行原因与恢复指引，
- *   再写一次订单暂停同步，同步延迟的店铺排在后面；只有同步延迟时，每个延迟的店铺一行，其余说明行照常；
+ *   再写一次去向（订单暂停同步、已批准的写动作排队），同步延迟的店铺排在后面；只有同步延迟时，每个延迟的店铺一行，其余说明行照常
+ *   （「N 个店铺 · 能执行的写动作」与订单怎么同步两行）；
  *   订单回补行（待办 13）带状态标签，文字与标签由本文件的 orderBackfillLine 给出，画在 channel-cards.tsx 的 OrderBackfillRow；
  *   亚马逊卡的「订单通知队列（SQS）」一行带状态标签，不在这里（channel-cards.tsx 的 OrderQueueLine），各状态下都照写；
  * - Gmail 与 163 企业邮箱（D-28，待办 36）：都正常时写该服务商的邮箱数与「已发送」；有连接异常的邮箱时，每个异常的邮箱一行原因与
@@ -29,7 +30,7 @@ const clockOf = (iso: string | null) => (iso ? formatClock(iso) : EMPTY);
 
 function storeLines(kind: 'amazon' | 'shopify', stores: readonly Store[]): string[] {
   const count = stores.filter((s) => s.platform === kind).length;
-  return [CHANNEL_CARDS[kind].stores(count)];
+  return [CHANNEL_CARDS[kind].stores(count), CHANNEL_CARDS[kind].sync];
 }
 
 const ORDER_ISSUE_LINES = { amazon: AMAZON_ISSUE_LINES, shopify: SHOPIFY_ISSUE_LINES } as const;

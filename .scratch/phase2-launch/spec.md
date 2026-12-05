@@ -415,7 +415,7 @@ PRD 里有两类「5 秒撤销」：
   - `integration.model_call`（元数据，长期）与 `integration.model_call_body`（提示词与响应全文，30 天）：字段照 ADR 0012 修订（2026-12-04、第二批）——用途、请求模型、响应实际型号、提示词版本、模式版本、思考开关、首字耗时与总耗时、输入 / 输出 / 推理 / 缓存 token、成本、停止原因、结构化校验结果、降级路径（第几次重试、是否改用备用）、上下文清单（知识条目与版本、订单快照哈希）、补查与改写与代码改判标记、试运行分在哪一侧、关联对象（工单、来信、草稿、售后单）。
   - `integration.model_observed`：「用途 × 请求模型」最近一次看到的实际型号与首次看到时刻，用于发现型号变化（4.6）。
 - **接口**：
-  - `runAction(action, input, { idempotencyKey, storeId, actor })` → `{ outcome: 'succeeded' | 'pending' | 'failed_retryable' | 'failed_permanent' | 'unknown', … }`（ADR 0009）：内部先记意图、再调用、再回写（1.2）。`reconcileAction(attemptId)` → 查到的结果或「查不到」，各动作的对账办法见 6.2。10 个动作照 11.3，订单一律传平台订单号（Shopify 为全局 ID，由 `order` 解析）。
+  - `runAction(action, input, { idempotencyKey, storeId, actor })` → `{ outcome: 'succeeded' | 'pending' | 'failed_retryable' | 'failed_permanent' | 'unknown', … }`（ADR 0009；第 7 片落地另加 `in_progress`——同键的另一次运行还在路上或对账还不能下结论，调用方稍后再看、不换键；每个动作另定 `callTimeout`、`reconcileAfter`、`redo`，见 ADR 0009 同名修订）：内部先记意图、再调用、再回写（1.2）。`reconcileAction(attemptId)` → 查到的结果或「查不到」，各动作的对账办法见 6.2。10 个动作照 11.3，订单一律传平台订单号（Shopify 为全局 ID，由 `order` 解析）。
   - `actionCapability(storeId, action)`：返回该店铺该动作的执行方式与风险等级（读 P22 映射 + Shopify `accessScopes` 检测）。
   - `connectionStatus(platform, storeId)` → `ok` / `delayed` / `abnormal`（读 `connection_health`，只有积加与 17TRACK）：`approval` 执行前与 `approval.time_limits` 判断 E-01 排队的项能不能继续用它；亚马逊、Shopify 问 `order.orderConnectionStatus(storeId)`（第五轮，S-4）。`runAction` 不再自己判 `queued_outage`，由 `approval` 在执行前按连接状态判（5.1）。
   - 模型网关：`callModel(use, { messages, schema?, stream?, context, attempt })`，内部按 4.6 选模型（熔断打开时直接用备用；调用方传本封的第几次尝试，按 PRD E-03 的时间线决定这次打主模型还是备用，第四轮，N-S17）、计时、熔断、写调用记录，返回结构化结果或流；`embed(texts)`、`rerank(query, docs)`。

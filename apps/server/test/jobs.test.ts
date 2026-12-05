@@ -72,11 +72,11 @@ const SPEC_SUBSCRIPTIONS: Readonly<Record<string, readonly string[]>> = {
 /** 还没接上的订阅（「事件 → 订阅模块」）：负责的待办接上时从这里划掉 */
 const SUBSCRIPTIONS_NOT_YET_WIRED: readonly string[] = [
   'org.member_disabled → ai',
+  // integration.action_settled 已定义（第 7 片），订阅由第 26 张（approval）、第 34 张（aftersales）接上
   'integration.action_settled → approval',
   'integration.action_settled → aftersales',
   'integration.model_drift_detected → ai',
   'integration.model_availability_changed → ai',
-  'integration.connection_changed → org',
   'integration.connection_changed → approval',
   'order.tracking_updated → ticket',
   'channel.outbound_sent → ticket',
@@ -189,7 +189,6 @@ const QUEUES_NOT_YET_DEFINED: readonly string[] = [
   'ai.knowledge_weekly',
   'knowledge.expiry_reminders',
   'aftersales.month_end_batches',
-  'integration.purge_call_records',
   'approval.execute',
   'channel.send_outbound',
   'ai.pipeline',

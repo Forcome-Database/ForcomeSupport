@@ -1,4 +1,16 @@
-import { customType, index, integer, pgSchema, text, unique, uuid } from 'drizzle-orm/pg-core';
+import { callOutcomes, connectionPlatforms } from '@forcome/contracts';
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  customType,
+  index,
+  integer,
+  jsonb,
+  pgSchema,
+  text,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { primaryId, timestamptz } from '../core';
 
 /** integration 模块的数据库 schema（一个模块一个 schema，ADR 0006）；表随各期待办加入 */
@@ -21,16 +33,26 @@ export const callRecord = integrationSchema.table(
     storeId: uuid('store_id'),
     startedAt: timestamptz('started_at').notNull(),
     durationMs: integer('duration_ms').notNull(),
-    /** 结果：成功 / 接口返回错误 / 超时 / 网络错误 */
-    outcome: text('outcome', { enum: ['ok', 'failed', 'timeout', 'network'] }).notNull(),
+    /** 结果：成功 / 接口返回错误 / 超时 / 网络错误 / 写操作守卫拦下、没有发出（第 7 片，规格 1.7） */
+    outcome: text('outcome', { enum: callOutcomes }).notNull(),
     /** HTTP 状态码；没有响应（超时、网络错误）为空 */
     status: integer('status'),
     /** 请求摘要：方法与地址（查询参数里像凭证的值换成 ***） */
     request: text('request').notNull(),
     /** 响应摘要：响应体的前一段，或错误说明 */
     response: text('response'),
+    /** 统一动作里发的调用：意图记录的幂等键（规格 3.2，第 7 片）；别处的调用为空 */
+    idempotencyKey: text('idempotency_key'),
+    /** 统一动作里发的调用：关联的工单 */
+    ticketId: uuid('ticket_id'),
+    /** 统一动作里发的调用：关联的审批项 */
+    approvalItemId: uuid('approval_item_id'),
   },
-  (t) => [index('call_record_system_started_idx').on(t.system, t.startedAt)],
+  (t) => [
+    index('call_record_system_started_idx').on(t.system, t.startedAt),
+    // K26 按时间倒序翻页、90 天清理按时间删（第 7 片）
+    index('call_record_started_idx').on(t.startedAt),
+  ],
 );
 
 /** bytea 列（在 JS 中是 Buffer） */
@@ -79,4 +101,114 @@ export const mailboxCredential = integrationSchema.table(
     updatedAt: timestamptz('updated_at').notNull(),
   },
   (t) => [unique('mailbox_credential_address_key').on(t.address)],
+);
+
+/**
+ * 意图记录的状态（规格 1.2、3.2）：提交中（已记意图、调用还没回写）、已接受（只用于 163 SMTP：服务器返回 250、APPEND 还没补写，第 09 张）、
+ * 成功、等异步回执（Feeds、积加补单）、可重试的失败、不可重试的失败、结果不明
+ */
+export const actionAttemptStatuses = [
+  'submitting',
+  'accepted',
+  'succeeded',
+  'pending',
+  'failed_retryable',
+  'failed_permanent',
+  'unknown',
+] as const;
+export type ActionAttemptStatus = (typeof actionAttemptStatuses)[number];
+
+/** 意图记录的对象：审批项（执行审批单的动作）、发信记录（发信，第 09 张）、「发出后 · 不需审批」组的一行（订单备注，按发信记录） */
+export const actionSubjectTypes = ['approval_item', 'outbound', 'post_send'] as const;
+export type ActionSubjectType = (typeof actionSubjectTypes)[number];
+
+/**
+ * 外部写动作与发信的意图记录（规格 1.2「外部写动作先记意图再调用」、3.2，M-05、N-S11；ADR 0009 修订第 7 片落地）：
+ * 一个幂等键一行。调用前在独立事务里插入 submitting 并提交，调用返回后在另一个事务里条件回写结果与外部回执；
+ * 进程在两者之间崩溃，留下的就是 submitting 而没有结果的行，下一次运行判死后先对账（runAction，actions.ts）。
+ * 外部回执（feedId、补单号、Shopify 退款 id、Message-ID）记在这里，Feeds 的「幂等键 → feedId」不另建映射表。
+ * 请求摘要只存动作的输入（适配器不收凭证与令牌；actions.test 断言），另存规范化输入的摘要（同键不同输入是编程错误）
+ */
+export const actionAttempt = integrationSchema.table(
+  'action_attempt',
+  {
+    id: primaryId(),
+    /** 幂等键：审批项 id + 人工重试序号（approval_item:<id>:<序号>），发出后组为发信记录 id + 行号（post_send:<id>:<行号>） */
+    idempotencyKey: text('idempotency_key').notNull(),
+    /** 动作名（11.3 的 10 个动作；调用记录的 operation 是接口名，不是它） */
+    action: text('action').notNull(),
+    subjectType: text('subject_type', { enum: actionSubjectTypes }).notNull(),
+    subjectId: uuid('subject_id').notNull(),
+    storeId: uuid('store_id'),
+    ticketId: uuid('ticket_id'),
+    /** 发起的成员；系统发起为空 */
+    actorId: uuid('actor_id'),
+    /** 请求摘要：动作的输入（不含凭证） */
+    request: jsonb('request').notNull(),
+    /** 规范化输入（键排序的 JSON）的 SHA-256 */
+    inputDigest: text('input_digest').notNull(),
+    status: text('status', { enum: actionAttemptStatuses }).notNull(),
+    /** 这个键下发起过几次调用（自动重试复用同一个键，每次加 1）；回写带它做条件 */
+    tries: integer('tries').notNull(),
+    /** 最近一次调用开始的时刻（对账的「提交后多久」从它算） */
+    submittedAt: timestamptz('submitted_at').notNull(),
+    /** 到了终态（成功、不可重试的失败）的时刻 */
+    completedAt: timestamptz('completed_at'),
+    /** 外部回执 */
+    receipt: jsonb('receipt').$type<Record<string, unknown>>(),
+    /** 最近一次失败或结果不明的说明 */
+    lastError: text('last_error'),
+    /** 最近一次对账：查到 / 查不到 */
+    reconcileResult: text('reconcile_result', { enum: ['found', 'not_found'] }),
+    reconciledAt: timestamptz('reconciled_at'),
+    createdAt: timestamptz('created_at').notNull(),
+    /** 最近一次活动（插入、抢占、回写）：submitting 判死看它（调用超时 + 宽限），抢占带读到的值 */
+    updatedAt: timestamptz('updated_at').notNull(),
+  },
+  (t) => [
+    unique('action_attempt_idempotency_key_key').on(t.idempotencyKey),
+    check(
+      'action_attempt_status_check',
+      sql`${t.status} IN ('submitting', 'accepted', 'succeeded', 'pending', 'failed_retryable', 'failed_permanent', 'unknown')`,
+    ),
+    check(
+      'action_attempt_subject_type_check',
+      sql`${t.subjectType} IN ('approval_item', 'outbound', 'post_send')`,
+    ),
+    check('action_attempt_tries_check', sql`${t.tries} >= 1`),
+    // 审批的兜底扫描与执行按对象取最近的意图记录
+    index('action_attempt_subject_idx').on(t.subjectType, t.subjectId),
+    // 没到终态的（提交中、已接受、等回执、结果不明）给兜底扫描
+    index('action_attempt_open_idx')
+      .on(t.status, t.updatedAt)
+      .where(sql`${t.status} IN ('submitting', 'accepted', 'pending', 'unknown')`),
+  ],
+);
+
+/**
+ * 积加与 17TRACK 的连接状态（规格 3.2、6.2「连接状态」第五轮，PRD 6.9、E-01；ADR 0009 修订第 7 片落地）：按「平台 × 店铺」一行，
+ * 17TRACK 不分店铺（店铺为空）。只看该数据源自己已有的周期调用（积加 integration.jijia_poll、17TRACK integration.tracking_poll，
+ * 第 23、17 张接上），不设探测任务：连续 3 次失败为连接异常，超过延迟阈值（积加 10 分钟、17TRACK 5 小时）为延迟，一次成功清零。
+ * 写动作自身的失败不计入
+ */
+export const connectionHealth = integrationSchema.table(
+  'connection_health',
+  {
+    id: primaryId(),
+    platform: text('platform', { enum: connectionPlatforms }).notNull(),
+    /** 积加按店铺；17TRACK 不分店铺为空 */
+    storeId: uuid('store_id'),
+    lastSuccessAt: timestamptz('last_success_at'),
+    consecutiveFailures: integer('consecutive_failures').notNull().default(0),
+    /** 这一串连续失败的第 1 次（卡片「10:05 起连续 3 次」、横幅的时刻） */
+    failingSince: timestamptz('failing_since'),
+    /** 最近一次失败的原因（排错用） */
+    lastError: text('last_error'),
+    createdAt: timestamptz('created_at').notNull(),
+    updatedAt: timestamptz('updated_at').notNull(),
+  },
+  (t) => [
+    unique('connection_health_platform_store_key').on(t.platform, t.storeId).nullsNotDistinct(),
+    check('connection_health_platform_check', sql`${t.platform} IN ('jijia', 'track17')`),
+  ],
 );
