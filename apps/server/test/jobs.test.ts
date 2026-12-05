@@ -181,7 +181,6 @@ const QUEUES_NOT_YET_DEFINED: readonly string[] = [
   'ai.gate_runs',
   'approval.time_limits',
   'channel.outbound_watchdog',
-  'aftersales.time_limits',
   'factory.time_limits',
   'ai.breaker_hourly',
   'ai.pick_samples',

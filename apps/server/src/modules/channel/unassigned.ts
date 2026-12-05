@@ -11,6 +11,7 @@ import {
   type UnassignedMail,
 } from '@forcome/contracts';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { z } from 'zod';
 import {
   announceChange,
   recordAudit,
@@ -254,40 +255,45 @@ async function place(
 
 /**
  * 指定店铺的结果：归入的店铺；来信已不在队列里（别人先指定了、已自动归位，或没有这封）为 not_in_queue，带它已归入的店铺；
- * 店铺由调用方先取好（接口先查店铺在不在，再校验店铺范围）
+ * 店铺由调用方先取好（接口先查店铺在不在，再校验店铺范围）。要能存成 JSON：接口按 (操作, request_id) 存下第一次的结果，
+ * 同一个 request_id 再来原样返回（规格 1.2、1.3 不留痕迹一类，合并期待办 04）
  */
-export type AssignStoreOutcome =
-  | { readonly kind: 'placed'; readonly store: PlacementStore }
-  | { readonly kind: 'not_in_queue'; readonly storeName: string | null };
+export const assignStoreOutcomeSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('placed'),
+    store: z.object({ id: z.uuid(), name: z.string() }),
+  }),
+  z.object({ kind: z.literal('not_in_queue'), storeName: z.string().nullable() }),
+]);
+export type AssignStoreOutcome = z.infer<typeof assignStoreOutcomeSchema>;
 
+/** 指定店铺（在调用方的事务里做：接口把它包在 runClientRequest 里，幂等记录与归位同一个事务） */
 export async function assignStore(
-  runtime: Runtime,
+  tx: Tx,
   input: { readonly actor: Actor; readonly messageId: string; readonly target: PlacementStore },
   logger: Logger,
 ): Promise<AssignStoreOutcome> {
   const { target } = input;
-  return transaction(runtime, async (tx) => {
-    const [row] = await lockQueued(tx, [input.messageId]);
-    if (!row) {
-      // 别人先指定了或已自动归位：告诉客服主管它归入了哪个店铺
-      const [placed] = await tx.db
-        .select({ storeName: store.name })
-        .from(message)
-        .leftJoin(store, eq(store.id, message.storeId))
-        .where(eq(message.id, input.messageId))
-        .limit(1);
-      return { kind: 'not_in_queue', storeName: placed?.storeName ?? null };
-    }
-    await place(
-      tx,
-      row,
-      target,
-      { actor: input.actor, action: 'message.assign_store', rules: await loadSenderRules(tx.db) },
-      logger,
-    );
-    logger.info({ messageId: row.id, store: target.name }, '未归属来信已指定店铺');
-    return { kind: 'placed', store: target };
-  });
+  const [row] = await lockQueued(tx, [input.messageId]);
+  if (!row) {
+    // 别人先指定了或已自动归位：告诉客服主管它归入了哪个店铺
+    const [placed] = await tx.db
+      .select({ storeName: store.name })
+      .from(message)
+      .leftJoin(store, eq(store.id, message.storeId))
+      .where(eq(message.id, input.messageId))
+      .limit(1);
+    return { kind: 'not_in_queue', storeName: placed?.storeName ?? null };
+  }
+  await place(
+    tx,
+    row,
+    target,
+    { actor: input.actor, action: 'message.assign_store', rules: await loadSenderRules(tx.db) },
+    logger,
+  );
+  logger.info({ messageId: row.id, store: target.name }, '未归属来信已指定店铺');
+  return { kind: 'placed', store: { id: target.id, name: target.name } };
 }
 
 /**

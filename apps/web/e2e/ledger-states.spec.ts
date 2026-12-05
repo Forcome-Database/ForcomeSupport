@@ -243,6 +243,53 @@ test('设为已完成且适用字段齐全：撤销浮层只有标题，没有�
   await expect(mine.getByText('待回填')).toHaveCount(0);
 });
 
+test('右上已有 3 条浮层时设为已完成：撤销浮层在内容区右下另一个容器、带倒计时，不占右上 3 条的名额，照样可点（G5、ADR 0007 修订）', async ({
+  page,
+}) => {
+  const stamp = Date.now();
+  await loginAs(page, '王磊');
+  const failing: string[] = [];
+  for (const i of [1, 2, 3])
+    failing.push(await register(page, { customer: `E2E 浮层 ${stamp}-${i}` }));
+  const number = await register(page, { customer: `E2E 浮层撤销 ${stamp}` });
+  await openLedger(page);
+  // 前三张的「设为已完成」断网：右上各一条失败浮层（不自动消失）
+  await page.route('**/api/aftersales/*/complete', (route) =>
+    failing.some((n) => route.request().url().endsWith(`/api/aftersales/${n}/complete`))
+      ? route.abort('internetdisconnected')
+      : route.continue(),
+  );
+  const complete = async (n: string) => {
+    await row(page, n)
+      .getByRole('button', { name: `${n} 的更多操作` })
+      .click();
+    await page.getByRole('menuitem', { name: '设为已完成' }).click();
+  };
+  const notices = page.locator('section[aria-label^="浮层提示"] [data-sonner-toast]');
+  const shownNotices = notices.and(page.locator('[data-visible="true"]'));
+  for (const n of failing) await complete(n);
+  await expect(shownNotices.filter({ hasText: '设为已完成失败：网络不可用' })).toHaveCount(3);
+
+  // 第四张真的设为已完成：撤销浮层在右下的撤销浮层容器里，右上那 3 条一条不少
+  await complete(number);
+  const undo = page
+    .locator('section[aria-label^="撤销浮层"] [data-sonner-toast]')
+    .filter({ hasText: `${number} 已完成` });
+  await expect(undo).toBeVisible();
+  await expect(undo).toContainText(/\ds/);
+  await expect(shownNotices).toHaveCount(3);
+  const undoBox = (await undo.boundingBox())!;
+  const noticeBox = (await shownNotices.first().boundingBox())!;
+  expect(undoBox.y + undoBox.height).toBeGreaterThan(900 - 80);
+  expect(undoBox.x + undoBox.width).toBeGreaterThan(1440 - 80);
+  expect(noticeBox.y).toBeLessThan(200);
+
+  await undo.getByRole('button', { name: '撤销' }).click();
+  await expect(undo).toBeHidden();
+  await expect(row(page, number)).toContainText('进行中');
+  await expect(shownNotices).toHaveCount(3);
+});
+
 test('行内补登：售后负责人点「补登」填快递单号，为空时「保存」禁用，保存后「缺 N 项」消失（S15 ③、AC-P1-19）', async ({
   page,
 }) => {

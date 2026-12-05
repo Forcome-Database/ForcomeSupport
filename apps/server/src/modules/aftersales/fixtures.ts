@@ -120,16 +120,20 @@ export const aftersalesLedgerFixtureStep = defineFixtureStep({
 });
 
 function ledgerColumns(r: FixtureLedgerRow) {
+  const status = byLabel(aftersalesStatusLabels, r.status, '状态');
+  const completedAt = r.completedAt ? new Date(r.completedAt) : null;
   return {
     number: r.no,
-    status: byLabel(aftersalesStatusLabels, r.status, '状态'),
+    status,
     origin: byLabel(aftersalesOriginLabels, r.createdVia, '创建路径'),
     site: r.site,
     sourceTicketNumber: r.ticket,
     orderNumber: r.order,
     customerName: r.customer,
     feeDate: r.feeDate,
-    completedAt: r.completedAt ? new Date(r.completedAt) : null,
+    completedAt,
+    // 示例里的已完成单早过了撤销窗口：按完成时刻记为已 settle（不补发 aftersales.completed，规格 1.3）
+    settledAt: status === 'completed' ? completedAt : null,
     method: byLabel(handlingMethodLabels, r.method, '处理方式'),
     responsibility: byLabel(responsibilityLabels, r.responsibility, '责任类型'),
     responsibilityReason: r.responsibilityReason,

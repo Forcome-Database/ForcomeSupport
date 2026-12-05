@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import {
   assignStoreResultSchema,
   auditLogSchema,
+  currentMemberSchema,
   notificationListSchema,
   slaDueAt,
   storeSchema,
@@ -124,8 +126,25 @@ describe('未归属店铺来信', () => {
     return notificationListSchema.parse(await res.json()).items;
   }
 
-  async function assign(client: ApiClient, mailId: string, storeId: string) {
-    return client.post(`/api/channel/unassigned-mail/${mailId}/store`, { storeId });
+  /** 会话的成员 id（前端点下时记下、放进请求体） */
+  async function memberIdOf(client: ApiClient): Promise<string> {
+    const res = await client.get('/api/me');
+    if (res.status !== 200) return randomUUID();
+    return currentMemberSchema.parse(await res.json()).id;
+  }
+
+  /** 指定店铺：请求体带 request_id 与点下时的成员 id（不给时新取一个 request_id、用会话的成员） */
+  async function assign(
+    client: ApiClient,
+    mailId: string,
+    storeId: string,
+    request: { requestId?: string; memberId?: string } = {},
+  ) {
+    return client.post(`/api/channel/unassigned-mail/${mailId}/store`, {
+      storeId,
+      requestId: request.requestId ?? randomUUID(),
+      memberId: request.memberId ?? (await memberIdOf(client)),
+    });
   }
 
   /** 收到一封、跑完任务，返回它在队列里的样子 */
@@ -602,6 +621,107 @@ describe('未归属店铺来信', () => {
           ['自动归位', 'Lola Alias · info3@forcome.mx', '店铺：— → forcome.mx'],
         ]),
       );
+    });
+  });
+
+  describe('撤销窗口结束后的提交：按 (操作, request_id) 幂等（规格 1.2、1.3 不留痕迹一类，合并期待办 04）', () => {
+    it('同一个 request_id 再来（keepalive 发出后下次打开补交、失败浮层的重试）返回第一次的结果，不再做一遍', async () => {
+      const mail = await arrive(buyerMessage('Ivy Again', 'amz-ca10@forcome.com'), 'Ivy Again');
+      const requestId = randomUUID();
+      const first = await assign(supervisor, mail.id, DIRECT.id, { requestId });
+      expect(first.status).toBe(200);
+      const body: unknown = await first.json();
+      // 第一次已归入；同一个 request_id 再来返回 200 与同样的结果，而不是「已归入」的 409
+      const again = await assign(supervisor, mail.id, DIRECT.id, { requestId });
+      expect(again.status).toBe(200);
+      expect(await again.json()).toEqual(body);
+      // 换一个 request_id 才是另一次指定：来信已不在队列里
+      expect((await assign(supervisor, mail.id, DIRECT.id)).status).toBe(409);
+
+      await t.runJobs();
+      expect(await ticketsOf('Ivy Again')).toHaveLength(1);
+      expect(
+        await t.auditRecords({ action: 'message.assign_store', objectId: mail.id }),
+      ).toHaveLength(1);
+    });
+
+    it('第一次被拒的（来信已不在队列里）同一个 request_id 再来照样返回那次的 409', async () => {
+      const mail = await arrive(buyerMessage('Jo Late', 'amz-ca11@forcome.com'), 'Jo Late');
+      expect((await assign(supervisor, mail.id, DIRECT.id)).status).toBe(200);
+      const requestId = randomUUID();
+      const refused = await assign(mxSupervisor, mail.id, MX.id, { requestId });
+      expect(refused.status).toBe(409);
+      const again = await assign(mxSupervisor, mail.id, MX.id, { requestId });
+      expect(again.status).toBe(409);
+      expect(await again.json()).toEqual({
+        error: 'not_in_queue',
+        message: '已归入 Forcome Direct',
+      });
+    });
+
+    it('同一个 request_id 同时到两次（keepalive 与下次打开的补交碰上）：只做一次，两次都返回同一个结果', async () => {
+      const mail = await arrive(buyerMessage('Kim Twin', 'amz-ca12@forcome.com'), 'Kim Twin');
+      const requestId = randomUUID();
+      const [a, b] = await Promise.all([
+        assign(supervisor, mail.id, DIRECT.id, { requestId }),
+        assign(supervisor, mail.id, DIRECT.id, { requestId }),
+      ]);
+      expect([a.status, b.status]).toEqual([200, 200]);
+      expect(await a.json()).toEqual(await b.json());
+      await t.runJobs();
+      expect(await ticketsOf('Kim Twin')).toHaveLength(1);
+    });
+
+    it('请求里点下时的成员与会话不一致（另一个标签页换了人登录）：403 member_mismatch，来信留在队列；别人的 request_id 也不认', async () => {
+      const mail = await arrive(buyerMessage('Lee Swap', 'amz-ca13@forcome.com'), 'Lee Swap');
+      const supervisorId = await memberIdOf(supervisor);
+      const otherId = await memberIdOf(mxSupervisor);
+      // 点下时是另一位客服主管，提交时会话已换成周敏
+      const mismatch = await assign(supervisor, mail.id, MX.id, { memberId: otherId });
+      expect(mismatch.status).toBe(403);
+      expect(await mismatch.json()).toEqual({
+        error: 'member_mismatch',
+        message: '登录的成员已更换，这项操作没有提交',
+      });
+      expect(await queued('Lee Swap')).toBeDefined();
+
+      // 周敏提交过的 request_id，另一位成员拿来重发：不返回周敏那次的结果
+      const requestId = randomUUID();
+      expect(
+        (await assign(supervisor, mail.id, DIRECT.id, { requestId, memberId: supervisorId }))
+          .status,
+      ).toBe(200);
+      const replayedByOther = await assign(mxSupervisor, mail.id, MX.id, {
+        requestId,
+        memberId: otherId,
+      });
+      expect(replayedByOther.status).toBe(403);
+      expect(await replayedByOther.json()).toMatchObject({ error: 'member_mismatch' });
+    });
+
+    it('换上来的成员没有这项能力或店铺范围：仍是 403 member_mismatch（先核对成员，再查能力与范围），不以新成员的名义记越权访问', async () => {
+      const mail = await arrive(buyerMessage('Nia Swap', 'amz-ca15@forcome.com'), 'Nia Swap');
+      const supervisorId = await memberIdOf(supervisor);
+      // 周敏点下「指定」后，另一个标签页换成售后负责人（没有指定店铺的能力）、只管 forcome.mx 的客服主管（Forcome Direct 在范围外）
+      for (const client of [await t.loginAs('售后负责人'), mxSupervisor]) {
+        const res = await assign(client, mail.id, DIRECT.id, { memberId: supervisorId });
+        expect(res.status).toBe(403);
+        expect(await res.json()).toEqual({
+          error: 'member_mismatch',
+          message: '登录的成员已更换，这项操作没有提交',
+        });
+      }
+      expect(await t.auditRecords({ action: 'access.denied', objectId: mail.id })).toEqual([]);
+      expect(await queued('Nia Swap')).toBeDefined();
+    });
+
+    it('请求体缺 request_id 或成员 id：400', async () => {
+      const mail = await arrive(buyerMessage('Max Bare', 'amz-ca14@forcome.com'), 'Max Bare');
+      const res = await supervisor.post(`/api/channel/unassigned-mail/${mail.id}/store`, {
+        storeId: DIRECT.id,
+      });
+      expect(res.status).toBe(400);
+      expect(await queued('Max Bare')).toBeDefined();
     });
   });
 });

@@ -195,6 +195,15 @@ export const ticketEvents = [
 export const ticketEventSchema = z.enum(ticketEvents);
 export type TicketEvent = z.infer<typeof ticketEventSchema>;
 
+/**
+ * 撤销留痕迹的工单操作被拒（409 undo_conflict，规格 1.3、5.3，合并期待办 04）：工单之后又有了新的迁移（例：标记解决后客户来信，
+ * 工单回到分诊中，C-1），或已过撤销窗口、已 settle
+ */
+export const ticketUndoMessages = {
+  changed: '工单已有新的变化',
+  settled: (status: TicketStatus) => `已超过撤销时限，工单保持${ticketStatusLabels[status]}`,
+} as const;
+
 /** 迁移的触发方（6.1「触发方」列）：系统，或成员（坐席、客服主管、售后负责人、审批人） */
 export const ticketTriggers = ['system', 'member'] as const;
 export const ticketTriggerSchema = z.enum(ticketTriggers);

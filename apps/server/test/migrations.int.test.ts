@@ -40,6 +40,8 @@ const TABLES_WITHOUT_UUID_ID = new Set([
   'core.alert',
   // 周期任务的运行记录按（任务名，业务日期）唯一（合并期待办 03，规格 1.4），是幂等的登记，不是业务实体
   'core.periodic_run',
+  // 客户端提交类请求的幂等记录按（操作，request_id）唯一（合并期待办 04，规格 1.2、1.3），是幂等的登记，不是业务实体
+  'core.client_request',
 ]);
 const NUMERIC_COLUMNS_NOT_MONEY = new Set<string>([
   // 汇率 numeric(12,6)：1 USD = 汇率 原币（R-FL-06），不是金额
