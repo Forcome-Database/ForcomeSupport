@@ -1,6 +1,9 @@
-import { handleJob, type AnyJobHandler } from '../core';
-import { memberDisabledJob } from '../org';
+import { handleJob, subscribe, type AnyJobHandler } from '../core';
+import { memberDisabledEvent } from '../org';
 import { queueOwnedCases } from './reassign';
+
+/** 订阅 org「成员已停用」：进入改派队列（队列 aftersales.on_member_disabled） */
+export const onMemberDisabled = subscribe(memberDisabledEvent, 'aftersales');
 
 /**
  * aftersales 的后台任务处理器（由 apps/server/src/jobs.ts 汇总）：
@@ -8,7 +11,7 @@ import { queueOwnedCases } from './reassign';
  */
 export function createAftersalesJobHandlers(): AnyJobHandler[] {
   return [
-    handleJob(memberDisabledJob, (payload, { runtime, logger }) =>
+    handleJob(onMemberDisabled, (payload, { runtime, logger }) =>
       queueOwnedCases(runtime, payload, logger),
     ),
   ];

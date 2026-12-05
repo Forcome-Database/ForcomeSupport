@@ -9,7 +9,7 @@ import {
 import { getDemoFixture } from '@forcome/fixtures';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { inboundReceivedJob } from '../src/modules/channel';
+import { onInboundReceived } from '../src/modules/ticket';
 import {
   amazonOrdersClient,
   gmailClient,
@@ -638,7 +638,7 @@ describe('按订单归并（R-TK-01）', () => {
       }),
     );
     const first = await t.runJobs({ allowFailures: true });
-    expect(first.failed.map((job) => job.name)).toEqual([inboundReceivedJob.name]);
+    expect(first.failed.map((job) => job.name)).toEqual([onInboundReceived.name]);
     expect(await ticketsOf(agent, 'Kit Lowe')).toEqual([]);
 
     await t.runJobs();
@@ -659,14 +659,14 @@ describe('按订单归并（R-TK-01）', () => {
       }),
     );
     // 来信已接收的归并任务重试 retryLimit 次：前面的尝试都失败，最后一次不关联订单建单
-    const retries = inboundReceivedJob.queue?.retryLimit ?? 0;
+    const retries = onInboundReceived.queue?.retryLimit ?? 0;
     expect(retries).toBeGreaterThan(0);
     for (let attempt = 1; attempt <= retries; attempt += 1) {
       const report = await t.runJobs({ allowFailures: true });
       expect(
         report.failed.map((job) => job.name),
         `第 ${attempt} 次`,
-      ).toEqual([inboundReceivedJob.name]);
+      ).toEqual([onInboundReceived.name]);
     }
     await t.runJobs();
 
@@ -712,7 +712,7 @@ describe('并发归并（规格「需要覆盖的场景·并发」）', () => {
       at: '2026-09-10T10:01:00+08:00',
     });
     const report = await t.runJobs({ concurrently: true });
-    expect(report.completed.filter((job) => job.name === inboundReceivedJob.name)).toHaveLength(2);
+    expect(report.completed.filter((job) => job.name === onInboundReceived.name)).toHaveLength(2);
 
     const agent = await t.loginAs('坐席');
     const tickets = (await ticketList(agent)).filter(

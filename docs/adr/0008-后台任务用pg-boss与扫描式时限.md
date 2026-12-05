@@ -235,3 +235,40 @@ status: accepted
   - 只靠事件推进的四处由扫描对账（第五轮，协调者定，review-04 M-1，口径 #87）：等 5 分钟后，`approval.time_limits` 取审批单已结束而售后单还在「报备审批」「执行付款」的，调 `aftersales.applyApprovalResult`；工厂报价已提交而没有报备审批单的，发起报备审批（`factory.listSubmittedTasks`）；有超额标记（`aftersales.cost_exceeded_at`，与 `recordActualCost` 同一事务记、补充报备建好时清）而没有补充报备的，补发起；回复已发出而「发出后 · 不需审批」组没执行的，补执行（`approval.post_send_run` 按发信记录 id + 行号唯一）。`aftersales.time_limits` 取工厂其余已提交而售后单没推进的，调 `applyFactorySubmission`。事件处理者与扫描调同一个幂等函数。前三处放在 `approval` 而不放 `aftersales`：模块方向是 `approval → aftersales`。合并期规格 1.8 随之补到 42 行。
 - **E-01 排队的恢复靠扫描**（第四轮，协调者定，review-02 N-M3，口径 #71）：等连接恢复（`queued_outage`）的审批项由 `approval.time_limits` 每分钟问 `integration.connectionStatus`，恢复了按提交顺序继续，不设上限（PRD E-01 没有）；`integration.connection_changed` 只用来加速。连接状态的记法见 ADR 0009 第四批修订。只有执行时连接状态已经异常才进 `queued_outage`；连接正常而写动作自身失败照 R-AP-05 在 1、5、15 分钟自动重试（就是延迟的 `approval.execute`），用尽转执行失败、通知发起人「重试」或「转人工操作清单」，不计入连接状态（第五轮，协调者定，review-04 S-4，口径 #82；PRD E-01 v2.55，D-45 ①）。
 - **合并时在途的对象**（第四轮，协调者定，review-02 N-S13，口径 #76；PRD R-TK-04、AC-TK-36 v2.54）：有未结束审批单的工单不能被并入，`ticket` 用自己的反规范化标记 `open_approval_id` 判断（`approval` 经 `ticket` 的接口在审批单建立与结束时同一事务维护，结束含绑定回复发出或放弃），不反查 `approval`；合并在一个事务里发 `ticket.merged`，`ai` 订阅取消被并工单排队中的自动发送、待审草稿转已失效，`aftersales` 订阅把售后单改指主工单；事件到之前由到点核对、`ai.draft_reconcile` 与「对已合并工单的写入改投合并目标」兜住。被并工单的未回复来信进主工单的流水线（第五轮改，协调者定，review-04 M-2，口径 #80）：只为主工单排一次，触发原因 `merged_inbound`、`trigger_ref` = 被并工单 id（`ai.pipeline_run` 的唯一键随之加 `trigger_ref`），本封为主工单当前最后一封未回复的客户来信，快照含全部并入的来信；「新来信」「最后一封」一律按来信归入本工单的时刻（`ticket_message.attached_at`）比，不按到达时刻——原稿每封被并来信各排一次，较早到达的并入来信让每一次的「本封仍是最后一封」都不成立，主工单停在分诊中。
+
+## 修订（2026-12-05，第 3 片落地：合并期待办 03）
+
+依据：合并期规格 1.2、1.4、1.8 与 Testing；协调者 2026-12-05 对本张接口草案的答复（七处修改、六个问题）。以下是本张新定、以后各张都要遵守的写法；代码在 `apps/server/src/modules/core` 的 `events.ts`、`queues.ts`、`periodic.ts`、`claim.ts`、`locks.ts`，测试工具在 `apps/server/test`。
+
+- **事件扇出的写法**：
+  - 事件在发布方模块用 `defineEvent('模块.事件', 载荷模式)` 定义；业务事务里 `tx.publish(事件, 载荷)` 发出。订阅方模块用 `subscribe(事件, '订阅模块')` 得到自己的队列「订阅模块.on_事件」，照旧 `handleJob` 绑处理者。组装根 `apps/server/src/jobs.ts` 用 `createEventRegistry([...])` 登记全部订阅（重名报错），订阅队列并入 `jobDefinitions`。
+  - 注册表挂在运行时上：`startRuntime` 的 `events` 必填，不会因为哪个进程漏传而把事件静默丢掉。api、worker 与各运维命令传组装根的 `eventRegistry`；只跑迁移的 migrate 与 core 自己的测试传 `NO_SUBSCRIPTIONS`。
+  - 每条扇出的任务带信封 `_event: { id, occurredAt }`：同一次发布的各订阅方共用一个 id，`occurredAt` 为发布所在事务的 `tx.now`。`runJob` 把信封拿出来放进 `JobContext.event`，其余部分照载荷模式校验，处理者的载荷里没有信封。
+  - **事件契约**（协调者定）：载荷只放 id 与事后读不回来的事实，处理者一律重读当前状态；处理者必须幂等，订阅方之间不保证先后；事件只用来加速，扫描才是保证。
+  - 订阅队列：`standard`，默认重试 5 次、10 秒起指数退避（同第一期的事件任务），用尽进共用的死信队列 `core.dead_letters`。死信队列保留 30 天：pg-boss 12.36 把死信复制进死信队列时，保留期按死信队列自己的 `retention_seconds` 算（已核实），并记来源队列 `source_name`，待办 52 的 `replay-dead-letters` 按来源 `redrive`。自检加一项「死信」：有死信就报「死信 N 条（来源队列 各 N 条）」；「任务队列积压」一项不算死信队列（它没有处理者，条目一直排着）。
+  - 订阅方在发布方之上（`ticket` 订阅 `channel`、`ai` 订阅 `approval` 等，合并期规格 1.1 的方向）时，订阅写在订阅方模块里，直接引用发布方 `index.ts` 导出的事件定义。订阅方在发布方之下的（`aftersales` 订阅 `approval.executed`、`approval.rejected`、`approval.withdrawn`）不能这样写，否则下层引用了上层：这类订阅在组装根 `jobs.ts` 里 `subscribe(上层的事件, '下层模块')`，处理函数由下层模块导出、载荷类型由下层自己写（与事件载荷结构兼容），组装根把两者接上；下层不 import 上层。
+  - 第一期的三个单订阅事件照搬：`channel.inbound_received` → `ticket.on_inbound_received`，`channel.outbound_synced` → `ticket.on_outbound_synced`，`org.member_disabled` → `aftersales.on_member_disabled`；发布方改用 `tx.publish`。`channel.store_changed` 留作普通任务（它是 channel 自己的后续处理，不是跨模块的事件）。**升级注意**：队列名变了，旧队列（`channel.inbound_received`、`channel.outbound_synced`、`org.member_disabled`）里还排着的任务升级后不会再被处理——开发测试环境升级前先确认这三个队列在 `pgboss.job` 里没有 `created`、`retry` 的任务，有就等 worker 跑空再升级；生产尚未上线，不受影响。
+- **队列策略的预设**：业务队列一律用预设生成，种类记在定义上（`JobDefinition.kind`），`apps/server/test/jobs.test.ts` 按种类逐条核对：
+  - 扫描 `defineScan(名, cron)`：只允许每分钟或每 N 分钟；`stately`、不带 `singletonKey`、不重试，时区 `Asia/Shanghai`，worker 启动时也排一次。
+  - 周期任务 `definePeriodicJob(名, { cron, expireInSeconds?, businessDate? })`：每小时及更低频（cron 的分钟一位是定值）；`stately`、不带 `singletonKey`、重试 3 次间隔 30 分钟，时区上海；启动时不排（停机错过的时点由 pg-boss 的 `missed: 'once'` 补排一次，启动就跑会把 09:30 的抽检提前到启动那一刻）；`expireInSeconds` 超过默认的 15 分钟即长任务，自动加 `heartbeatSeconds = 60`。
+  - 单张对象的执行与流水线 `defineObjectJob(名, 载荷模式, 载荷 → 对象 id, 设置)`：`singleton`，`tx.enqueue` 按载荷自动带 `singletonKey`，调用方不能另给。
+  - 订阅队列 `subscribe`（见上）。
+  - `tx.enqueue` 对扫描与周期任务拒绝带 `singletonKey`（规格 1.4 前提 ①）。第一期沿用、本期规格没改的队列不经预设、没有种类，`jobs.test.ts` 另列一张表核对它们的单例方式与重试；本期新加的队列不再这样写。
+  - 已在测试队列上核实 pg-boss 12.36.0：`stately` 同一任务名同一时刻最多一条在跑、一条在等，有一条在跑时取不到等着的那条；`singleton` 同一键的任务都能排上，同一时刻只取得到一条。
+- **周期任务按业务日期幂等**：
+  - 运行记录 `core.periodic_run`（主键「任务名 + 业务日期」，状态 `running`、`done`、`failed`，`done` 才有完成时刻，失败带错误）。按业务日期幂等的周期任务在定义上给 `businessDate: { unit: 'day' | 'week' | 'month', offset, lookback }`（本期 = 运行时刻北京时间所在那一期往前数 `offset` 期；周以周一起，月以 1 日起），处理者用 `handleByBusinessDate(定义, runPeriod)` 绑。
+  - 每次运行：先按日期先后补回看窗口内不是 `done` 的期（`running`、`failed`，或该有却没有记录的），再做本期；看到 `running` 直接续跑；每期开始前看一次 `context.signal`，触发就停手，正在做的那一期留在 `running`。
+  - **首次部署不回补**（协调者定）：「该有却没有记录的」只算这个任务最早一条记录之后的；一条记录都没有时只做本期。否则上线当天抽检会补挑上线前 7 天、批次补生成上线前 3 个月。
+  - **一期失败不挡后面**（协调者定）：一期抛错置 `failed`、带错误，接着做后面的期，最后统一抛错交给 pg-boss 按 30 分钟重试。前提是各期互不依赖：`runPeriod(某期)` 只处理属于这一期的数据（例：月末批次只取该月的明细，不取「到该月为止全部未结的」），跳过失败的一期才不会把它的数据算进后一期。这条写进了 `handleByBusinessDate` 的注释，各周期任务的待办照此写 `runPeriod`。
+  - 自检加一项「周期任务」，每个任务一条（键 `periodic_run:任务名`）：① 回看窗口内有 `failed` 的期立即报出来，带错误（协调者定）；② 过了回看窗口仍没做完的期（最早一条记录之后）报「不会再自动补」，直到那一期做完。
+- **判死与抢占的公共写法**：
+  - `isStale(对象的两个时刻, 时限, 扫描时刻)` 与 `staleCondition(列, 时限, $now)` 是同一条规则的 TS 与 SQL 两份实现：有下次尝试时刻的，此刻超过「下次尝试时刻 + 宽限」才算死；没有的，此刻超过「最近一次活动 + 时限」才算死；恰好在边界上不算死。两份用同一张用例表（`apps/server/test/stale-cases.ts`）对照，SQL 那份真的在库里算（协调者定）。
+  - `claimRow(tx, 表, 读到的值, 要写的值)`：`UPDATE … WHERE 每一列 = 读到的值 RETURNING`，时间列按毫秒比（写入一律用 `tx.now`），空值按 `IS NULL`；第二个抢占者影响 0 行，返回 `false`。
+  - `claimEach(运行时, 候选, 抢占, 抢到后)`：每个候选一个事务，抢到才在同一事务里做后续（排执行任务）；后续抛错连抢占一起回滚，这一条留给下一轮；一条出错不挡后面的，最后统一抛错。扫描取候选的 SQL 里时间一律用扫描时刻（`$now`），不用数据库的 `now()`。
+- **加锁顺序做进加锁函数**（协调者定）：对象行一律经 `lockForUpdate(tx, 种类, 表, ids)` 加锁，不再手写 `FOR UPDATE`。它对同类多行按 id 升序锁、返回锁住时读到的行，记下本事务已锁的种类与 id；违反「工单 → 售后单 → 审批单 → 草稿」或同类没按 id 升序时，开发与测试环境当场抛 `LockOrderError`，生产只记错误日志、不抛（运行时的 `lockOrderViolation`，入口按 `lockOrderViolationFor(APP_ENV)` 设）。配置行（动作分级的格、发送配置）用 `lockConfigRow(tx, 表, 条件, 'update' | 'share')`，不登记顺序。第 02 张的 `applyTransition` 本张不动；两张都合入后由协调者另派一次小改，换成 `lockForUpdate`。
+- **测试工具**（后面各张 1.8 兜底测试与 5.3 竞争表都用它写）：
+  - 两事务屏障 `interleave(运行时, { first, second }, { commitOrder?, pauseAt?, between? })`（`apps/server/test/tx-barrier.ts`）：两方各是一个照常调业务函数的异步函数；屏障经 core 事务的测试接缝（`runtime.ts` 的 `transactionHooks`，AsyncLocalStorage，生产不设、不从 `core/index.ts` 导出）认出每一方开的事务，停在第 n 个事务的提交前；第二方在等锁时由 `pg_blocking_pids` 判断。先提交的一方跑完后调 `between`，再放行另一方；第二方被第一方的锁挡住却要求先提交第二方时报错（交错不成立）。
+  - 「掐掉正常推进」：`t.dropJobs(队列…)` 删掉还没开始的任务（事件不发）；`t.exhaustJobs(队列…)` 不经处理者把任务记失败到重试用尽（订阅队列的同时进死信）。`t.runJobs` 另可传 `signal`，测「signal 触发即停手」。`startTestHarness` 可传 `events` 换成测试自己的注册表。
+- **起点数值的校准**（规格 1.4；2026-12-05 在本机开发库 PostgreSQL 18 上实测，示例数据加 500 条压测对象）：
+  - 扫描每轮上限：公共骨架（按判死取候选 → 每条一个事务条件更新抢占 + 排单张对象的执行任务）每条约 23.5 ms，200 条约 4.6 秒、500 条约 11.7 秒，一轮在一分钟内完成，上限 200 / 500 定为终值；留给每条业务处理的余量约 95 ms（500 条一轮）。各扫描接上业务后如果单轮逼近一分钟，在各自待办按同一判定下调上限。
+  - 回看窗口（抽检 7 天、知识周任务 4 周、月末批次 3 个月）与长任务的 `expireInSeconds`（知识周任务 2 小时，月末批次与调用记录清理 1 小时）、`heartbeatSeconds = 60`：这几个任务本张还不存在，没有可测的业务负载，暂保留起点值；它们只影响补跑的范围与判死的快慢，不影响单轮扫描。pg-boss 12.36 的心跳只用来更快判死（worker 每 30 秒刷新一次，60 秒没刷新判失败转重试），过期仍按 `expireInSeconds`，所以 `expireInSeconds` 必须覆盖正常最长时长。终值由各任务所在待办实测后回写本节与规格 1.4。

@@ -262,3 +262,37 @@ export const backupRun = coreSchema.table(
     ),
   ],
 );
+
+/** 周期任务一期的状态（规格 1.4）：running 在跑或上一个持有者已死，done 做完，failed 失败（重试或下一次运行续跑） */
+export const periodicRunStatuses = ['running', 'done', 'failed'] as const;
+export type PeriodicRunStatus = (typeof periodicRunStatuses)[number];
+
+/**
+ * 周期任务的运行记录（规格 1.4、3.1，N-S10、S-6；periodic.ts 的 handleByBusinessDate 读写）：按业务日期幂等的周期任务（抽检、
+ * 知识周任务、月末批次）每期一行，「任务名 + 业务日期」唯一。只有 done 直接跳过；running、failed 续跑（看到 running 就是上一个持有者
+ * 已死——同一任务同一时刻只有一条在跑由 stately 保证）。每次运行先补回看窗口内没做完的期，过了窗口仍没做完、窗口内有失败的由自检报出
+ */
+export const periodicRun = coreSchema.table(
+  'periodic_run',
+  {
+    /** 任务名，如 ai.pick_samples */
+    jobName: text('job_name').notNull(),
+    /** 业务日期：这一期的第一天（抽检为那一天，周任务为那一周的周一，月末批次为那个月的 1 日） */
+    businessDate: date('business_date', { mode: 'string' }).notNull(),
+    status: text('status', { enum: periodicRunStatuses }).notNull(),
+    /** 最近一次开始（或续跑）的时刻 */
+    startedAt: timestamptz('started_at').notNull(),
+    /** 做完的时刻；没做完为空 */
+    finishedAt: timestamptz('finished_at'),
+    /** 失败时的错误（自检告警带上）；成功或续跑时清空 */
+    error: text('error'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.jobName, t.businessDate] }),
+    check('periodic_run_status_check', sql`${t.status} IN ('running', 'done', 'failed')`),
+    check(
+      'periodic_run_finished_check',
+      sql`(${t.status} = 'done') = (${t.finishedAt} IS NOT NULL)`,
+    ),
+  ],
+);

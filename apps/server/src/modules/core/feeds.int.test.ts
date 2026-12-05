@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   createTestDatabase,
@@ -83,25 +84,45 @@ describe('独占的常驻拉取：多个 worker 时只有一个在拉', () => {
   });
 
   it('持有者的数据库连接断了（进程崩溃时同样如此）：锁随连接释放，持有者停拉并断开长连接，之后仍只有一个在拉', async () => {
+    // 同一实例上别的库里的 worker（共用的开发库上别的工作区在跑 e2e 时就是这样）：同名 forcome-worker、也持有咨询锁。
+    // 测试只认、只断本测试库里的连接，它不受影响
+    const bystanderDb = await createTestDatabase();
+    const bystander = new pg.Client({
+      connectionString: bystanderDb.url,
+      application_name: 'forcome-worker',
+    });
+    const bystanderErrors: unknown[] = [];
+    bystander.on('error', (error) => bystanderErrors.push(error));
+    await bystander.connect();
+    await bystander.query('SELECT pg_advisory_lock(1)');
     const onA = workerFeeds(true);
     const onB = workerFeeds(true);
     const runningA = startFeeds(a.runtime, [onA.feed], { logger: silentLogger, timing: TIMING });
     await vi.waitFor(() => expect(onA.stats.pulls).toBeGreaterThan(0), WAIT);
     const runningB = startFeeds(b.runtime, [onB.feed], { logger: silentLogger, timing: TIMING });
     const holders = async () => {
-      // 只看应用连接池上的（pg-boss 自己的连接名是 forcome-worker-pgboss，它也会短暂持有咨询锁）
+      // 只看本测试库里、应用连接池上的：pg_locks 与 pg_stat_activity 是整个实例的，同一实例上别的库也有同名的 worker；
+      // pg-boss 自己的连接名是 forcome-worker-pgboss，它也会短暂持有咨询锁
       const { rows } = await b.runtime.db.$client.query<{ pid: number }>(
         `SELECT l.pid FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-          WHERE l.locktype = 'advisory' AND l.granted AND a.application_name = 'forcome-worker'`,
+          WHERE l.locktype = 'advisory' AND l.granted AND a.application_name = 'forcome-worker'
+            AND a.datname = current_database()`,
       );
       return rows.map((row) => row.pid);
     };
     try {
       await new Promise((resolve) => setTimeout(resolve, 200));
       expect(onB.stats.pulls).toBe(0);
-      const [holder] = await holders();
-      // 从 B 的连接上断掉持有咨询锁的那条连接
-      await b.runtime.db.$client.query('SELECT pg_terminate_backend($1)', [holder]);
+      const holding = await holders();
+      expect(holding).toHaveLength(1);
+      const [holder] = holding;
+      // 从 B 的连接上断掉持有咨询锁的那条连接：条件里再带一次本库，绝不断别的库的连接
+      const { rows: terminated } = await b.runtime.db.$client.query<{ ok: boolean }>(
+        `SELECT pg_terminate_backend(pid) AS ok FROM pg_stat_activity
+          WHERE pid = $1 AND datname = current_database()`,
+        [holder],
+      );
+      expect(terminated).toEqual([{ ok: true }]);
       // A 发现持有权没了：停拉、断开长连接
       await vi.waitFor(() => expect(onA.stats.releases).toBe(1), WAIT);
       // 之后由重新选出的一个（A 或 B）接着拉，锁只在一条连接上
@@ -113,9 +134,18 @@ describe('独占的常驻拉取：多个 worker 时只有一个在拉', () => {
       const after = await holders();
       expect(after).toHaveLength(1);
       expect(after[0]).not.toBe(holder);
+      // 别的库里的那条连接还在、锁还在
+      const { rows: bystanderLocks } = await bystander.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM pg_locks
+          WHERE locktype = 'advisory' AND granted AND pid = pg_backend_pid()`,
+      );
+      expect(bystanderLocks).toEqual([{ n: 1 }]);
+      expect(bystanderErrors).toEqual([]);
     } finally {
       await runningA.stop();
       await runningB.stop();
+      await bystander.end().catch(() => undefined);
+      await bystanderDb.drop();
     }
   });
 

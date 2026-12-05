@@ -10,7 +10,7 @@ import { and, eq, isNull, not, sql } from 'drizzle-orm';
 import type { Address, Email } from 'postal-mime';
 import { advisoryLock, transaction, type DbExecutor, type Logger, type Runtime } from '../core';
 import { ClientNotConfiguredError, ExternalServiceError } from '../integration';
-import { inboundReceivedJob, outboundSyncedJob } from './events';
+import { inboundReceivedEvent, outboundSyncedEvent } from './events';
 import { listening, recordMailboxFailure, type SyncedMail } from './mailbox-health';
 import {
   provisionalStore,
@@ -287,7 +287,7 @@ export async function ingestMessage(
       return 'copy';
     }
     if (direction === 'outbound') {
-      await tx.enqueue(outboundSyncedJob, { messageId: row.id });
+      await tx.publish(outboundSyncedEvent, { messageId: row.id });
       logger.info({ mailbox: target.address, messageId: row.id }, '「已发送」的我方回信已入库');
       return 'created';
     }
@@ -310,7 +310,7 @@ export async function ingestMessage(
       );
       return 'created';
     }
-    await tx.enqueue(inboundReceivedJob, { messageId: row.id });
+    await tx.publish(inboundReceivedEvent, { messageId: row.id });
     return 'created';
   });
 }

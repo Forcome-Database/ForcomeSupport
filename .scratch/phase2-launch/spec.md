@@ -221,6 +221,7 @@ PRD 里有两类「5 秒撤销」：
   - **先补之前没做完的业务日期**：每次运行开始先取回看窗口内状态不是 `done` 的业务日期（`running`、`failed`，或按周期该有却没有记录的），按日期先后续跑完，再做本期。回看窗口按任务定：`ai.pick_samples` 7 天、`ai.knowledge_weekly` 4 周、`aftersales.month_end_batches` 3 个月；按当前状态算、不分业务日期的（`ai.breaker_hourly`、`ai.release_check`、`ai.nightly_regression`、`knowledge.expiry_reminders`、`integration.purge_call_records`）不回看，下一次运行照当前状态算就补上了。过了回看窗口仍没做完的那一期写运维告警。
   - 长任务不放进一个事务，按自己的子项幂等续跑：回归按样例、清理按批、抽检按「意图 + 日期」、知识周任务按簇；批次另有「生产厂 + 月份」唯一约束。
 - SQL 里的时间一律用参数 `tx.now`（上表写作 `$now`），不用数据库的 `now()`，否则测试的手动时钟控制不了（1.5）。
+- 起点数值的校准（合并期待办 03，2026-12-05 本机开发库实测，细节见 ADR 0008「第 3 片落地」修订）：扫描的公共骨架（按判死取候选、逐条条件更新抢占并在同一事务排执行任务）每条约 23.5 ms，200 条约 4.6 秒、500 条约 11.7 秒，单轮在一分钟内，**每轮上限 200 / 500 定为终值**，每条业务处理的余量约 95 ms；接上业务后单轮逼近一分钟的，在各自待办下调。回看窗口（7 天、4 周、3 个月）与长任务的 `expireInSeconds`（2 小时、1 小时）、`heartbeatSeconds = 60` 所属任务本张还不存在，保留起点值，由各任务所在待办实测后回写本条。写法（`defineScan`、`definePeriodicJob`、`handleByBusinessDate`、`claimEach`、`lockForUpdate` 等）见 ADR 0008 同一修订。
 - 抢占后的实际执行（动作、发信）另排单张对象的执行任务（`singleton` 策略，`singletonKey` 为对象 id，1.2），失败按各自的重试规则。审批项的自动重试也是一条延后的 `approval.execute`（`startAfter` = 审批项的 `next_attempt_at`），不另设 `approval.retry_item`（第五轮，S-1、S-7）。
 - 到点后最多晚约 1 分钟开始（每分钟一轮）。系统替人做的还要核对邮箱已同步到参照时刻（3.5）：水位没到时主动触发一次增量同步，通常几秒内完成，同步完成事件或下一轮扫描即执行；邮箱同步不上时最多顺延 15 分钟，到了上限交给人（5.3）。旧稿只写「最多晚约 1 分钟」，没算邮箱同步（第四轮，N-M2）。界面倒计时到 0 后写「执行中」，执行完再刷新（6.3）。
 
@@ -516,7 +517,7 @@ PRD 里有两类「5 秒撤销」：
 - **任务**：`ticket.time_limits`（1.4）；沿用 `ticket.attribute_reply`；来信归并沿用第一期 `ticket` 直接处理 `channel.inbound_received` 的写法（旧稿写的 `ticket.merge_inbound` 不存在，只出现在 `core/jobs.ts` 的注释里，S-22）。
 - **事件**：
   - 发出 `ticket.inbound_ready`（来信已归并到工单，新建、重开或追加；合并时为主工单发一条，带触发原因 `merged_inbound` 与 `trigger_ref`，3.6 合并第 3 条；`ai` 订阅启动流水线；回放期间不发）、`ticket.merged`（被并工单 id、主工单 id；`ai`、`aftersales` 订阅，见上，N-S13）、`ticket.inbound_appended`（已有工单上客户又来信；`ai` 订阅：草稿失效、排队取消；`approval` 订阅：一步确认待执行取消、绑定回复暂停）、`ticket.reply_sent`（带发信记录、草稿、审批单、自动发送记录的 id；`approval` 订阅执行「发出后 · 不需审批」组，`ai` 订阅写草稿处置）、`ticket.no_reply_marked`（标记无需回复，settle 时才发，1.3；`ai` 订阅：该来信的待审草稿转已失效）、`ticket.status_changed`（留痕迹的迁移在 settle 时发，1.3）、`ticket.sla_two_hours_left`（某封来信 SLA 剩 2 小时仍未回复；只说 SLA，不看草稿与审批——那是上层的数据，`ticket` 不能反查（S-08）；`ai` 订阅后自己判断要不要按 K24 模板兜底起草进展回复，R-SL-05，来源 `progress_fallback`）、`ticket.progress_template_changed`（K24 的进展回复模板保存了修改；`ai` 订阅后按 4.4 暂停第 13 行并跑回归）。
-  - 订阅 `channel.outbound_sent`、`channel.outbound_failed`、`channel.outbound_unknown`、`order.tracking_updated`。
+  - 订阅 `channel.outbound_sent`、`channel.outbound_failed`、`channel.outbound_unknown`、`channel.outbound_held`（未发出 · 客户又来信时通知发送人，见下「未发出 · 客户又来信」；合并期待办 03 补，与 `apps/server/test/jobs.test.ts` 的订阅清单一致）、`order.tracking_updated`；第一期的 `channel.inbound_received`、`channel.outbound_synced` 照搬成单订阅（1.2）。
 
 #### 3.7 `knowledge`
 
