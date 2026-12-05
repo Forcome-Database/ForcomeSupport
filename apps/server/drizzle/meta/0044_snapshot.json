@@ -1,6 +1,6 @@
 {
-  "id": "18570f31-33db-4a6c-8238-e17481f113ff",
-  "prevId": "ca52095a-b07a-43ee-bc10-9fe97bcbbb4d",
+  "id": "379f34df-8c72-48ad-8c50-0c5c44434e73",
+  "prevId": "dbbb6927-fcdf-4649-8a14-c919c5fbef2f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2107,6 +2107,72 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "core.periodic_run": {
+      "name": "periodic_run",
+      "schema": "core",
+      "columns": {
+        "job_name": {
+          "name": "job_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "business_date": {
+          "name": "business_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "periodic_run_job_name_business_date_pk": {
+          "name": "periodic_run_job_name_business_date_pk",
+          "columns": [
+            "job_name",
+            "business_date"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "periodic_run_status_check": {
+          "name": "periodic_run_status_check",
+          "value": "\"core\".\"periodic_run\".\"status\" IN ('running', 'done', 'failed')"
+        },
+        "periodic_run_finished_check": {
+          "name": "periodic_run_finished_check",
+          "value": "(\"core\".\"periodic_run\".\"status\" = 'done') = (\"core\".\"periodic_run\".\"finished_at\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "core.work_notification": {
       "name": "work_notification",
       "schema": "core",
@@ -3892,7 +3958,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"ticket\".\"status_change\".\"event\" = 'inbound_reopen' OR (\"ticket\".\"status_change\".\"event\" = 'inbound' AND \"ticket\".\"status_change\".\"from_status\" IS NULL)",
+          "where": "\"ticket\".\"status_change\".\"event\" IN ('inbound_reopen', 'replay_reopen') OR (\"ticket\".\"status_change\".\"event\" IN ('inbound', 'replay_inbound') AND \"ticket\".\"status_change\".\"from_status\" IS NULL)",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -3920,7 +3986,7 @@
       "checkConstraints": {
         "status_change_due_at": {
           "name": "status_change_due_at",
-          "value": "(\"ticket\".\"status_change\".\"event\" IN ('idle_7_days', 'idle_14_days')) = (\"ticket\".\"status_change\".\"due_at\" IS NOT NULL) AND \"ticket\".\"status_change\".\"due_at\" <= \"ticket\".\"status_change\".\"occurred_at\""
+          "value": "(\"ticket\".\"status_change\".\"event\" = 'idle_7_days') = (\"ticket\".\"status_change\".\"due_at\" IS NOT NULL) AND \"ticket\".\"status_change\".\"due_at\" <= \"ticket\".\"status_change\".\"occurred_at\""
         }
       },
       "isRLSEnabled": false
@@ -4176,7 +4242,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"ticket\".\"ticket\".\"order_number\" IS NULL AND \"ticket\".\"ticket\".\"status\" <> 'closed'",
+          "where": "\"ticket\".\"ticket\".\"order_number\" IS NULL AND \"ticket\".\"ticket\".\"status\" NOT IN ('closed', 'merged')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4219,7 +4285,23 @@
             }
           ],
           "isUnique": false,
-          "where": "\"ticket\".\"ticket\".\"status\" <> 'closed'",
+          "where": "\"ticket\".\"ticket\".\"status\" NOT IN ('closed', 'merged')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ticket_status_change_due_idx": {
+          "name": "ticket_status_change_due_idx",
+          "columns": [
+            {
+              "expression": "status_change_due_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"ticket\".\"ticket\".\"status\" IN ('awaiting_customer', 'resolved')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4266,7 +4348,20 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "ticket_status_change_due_at": {
+          "name": "ticket_status_change_due_at",
+          "value": "(\"ticket\".\"ticket\".\"status\" IN ('awaiting_customer', 'resolved')) = (\"ticket\".\"ticket\".\"status_change_due_at\" IS NOT NULL)"
+        },
+        "ticket_merged_into": {
+          "name": "ticket_merged_into",
+          "value": "(\"ticket\".\"ticket\".\"status\" = 'merged') = (\"ticket\".\"ticket\".\"merged_into_id\" IS NOT NULL)"
+        },
+        "ticket_waiting_on": {
+          "name": "ticket_waiting_on",
+          "value": "(\"ticket\".\"ticket\".\"status\" <> 'awaiting_external' OR \"ticket\".\"ticket\".\"waiting_on\" IS NOT NULL)\n        AND (\"ticket\".\"ticket\".\"waiting_on\" IS NULL) = (\"ticket\".\"ticket\".\"waiting_since\" IS NULL)"
+        }
+      },
       "isRLSEnabled": false
     },
     "ticket.ticket_message": {
@@ -4429,7 +4524,7 @@
           "name": "attached_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "created_at": {
           "name": "created_at",
@@ -4718,7 +4813,7 @@
           "notNull": true
         }
       },
-      "definition": "SELECT \"ticket\".\"status_change\".\"id\" AS status_change_id, \"ticket\".\"status_change\".\"ticket_id\" AS ticket_id,\n  \"ticket\".\"ticket\".\"store_id\" AS store_id, \"ticket\".\"ticket\".\"site\" AS site,\n  \"ticket\".\"ticket_message\".\"received_at\" AS received_at, \"ticket\".\"ticket_message\".\"channel\" AS channel\nFROM \"ticket\".\"status_change\"\nJOIN \"ticket\".\"ticket_message\" ON \"ticket\".\"ticket_message\".\"channel_message_id\" = \"ticket\".\"status_change\".\"channel_message_id\"\nJOIN \"ticket\".\"ticket\" ON \"ticket\".\"ticket\".\"id\" = \"ticket\".\"status_change\".\"ticket_id\"\nWHERE (\"ticket\".\"status_change\".\"event\" = 'inbound_reopen' OR (\"ticket\".\"status_change\".\"event\" = 'inbound' AND \"ticket\".\"status_change\".\"from_status\" IS NULL))\n  AND \"ticket\".\"ticket_message\".\"direction\" = 'inbound' AND \"ticket\".\"ticket_message\".\"source\" = 'customer'",
+      "definition": "SELECT \"ticket\".\"status_change\".\"id\" AS status_change_id, \"ticket\".\"status_change\".\"ticket_id\" AS ticket_id,\n  \"ticket\".\"ticket\".\"store_id\" AS store_id, \"ticket\".\"ticket\".\"site\" AS site,\n  \"ticket\".\"ticket_message\".\"received_at\" AS received_at, \"ticket\".\"ticket_message\".\"channel\" AS channel\nFROM \"ticket\".\"status_change\"\nJOIN \"ticket\".\"ticket_message\" ON \"ticket\".\"ticket_message\".\"channel_message_id\" = \"ticket\".\"status_change\".\"channel_message_id\"\nJOIN \"ticket\".\"ticket\" ON \"ticket\".\"ticket\".\"id\" = \"ticket\".\"status_change\".\"ticket_id\"\nWHERE (\"ticket\".\"status_change\".\"event\" IN ('inbound_reopen', 'replay_reopen') OR (\"ticket\".\"status_change\".\"event\" IN ('inbound', 'replay_inbound') AND \"ticket\".\"status_change\".\"from_status\" IS NULL))\n  AND \"ticket\".\"ticket_message\".\"direction\" = 'inbound' AND \"ticket\".\"ticket_message\".\"source\" = 'customer'",
       "name": "customer_trigger_event",
       "schema": "ticket",
       "isExisting": false,

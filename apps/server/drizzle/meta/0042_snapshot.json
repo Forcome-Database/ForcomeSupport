@@ -1,6 +1,6 @@
 {
-  "id": "dbbb6927-fcdf-4649-8a14-c919c5fbef2f",
-  "prevId": "18570f31-33db-4a6c-8238-e17481f113ff",
+  "id": "18570f31-33db-4a6c-8238-e17481f113ff",
+  "prevId": "c3f09274-e774-4510-af02-5e4d8fbfc355",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -425,9 +425,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "aftersales_completed_at_idx": {
           "name": "aftersales_completed_at_idx",
@@ -440,9 +440,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "aftersales_owner_id_idx": {
           "name": "aftersales_owner_id_idx",
@@ -455,9 +455,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -465,10 +465,10 @@
       "uniqueConstraints": {
         "aftersales_number_key": {
           "name": "aftersales_number_key",
+          "nullsNotDistinct": false,
           "columns": [
             "number"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -597,33 +597,33 @@
         "history_import_aftersales_id_aftersales_id_fk": {
           "name": "history_import_aftersales_id_aftersales_id_fk",
           "tableFrom": "history_import",
+          "tableTo": "aftersales",
+          "schemaTo": "aftersales",
           "columnsFrom": [
             "aftersales_id"
           ],
-          "tableTo": "aftersales",
-          "schemaTo": "aftersales",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "history_import_aftersales_id_key": {
           "name": "history_import_aftersales_id_key",
+          "nullsNotDistinct": false,
           "columns": [
             "aftersales_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         },
         "history_import_source_key_key": {
           "name": "history_import_source_key_key",
+          "nullsNotDistinct": false,
           "columns": [
             "source_key"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -691,10 +691,10 @@
       "uniqueConstraints": {
         "responsibility_ratio_responsibility_key": {
           "name": "responsibility_ratio_responsibility_key",
+          "nullsNotDistinct": false,
           "columns": [
             "responsibility"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -828,10 +828,10 @@
             }
           ],
           "isUnique": false,
-          "with": {},
-          "method": "btree",
           "where": "\"channel\".\"mail_replay_item\".\"replayed_at\" IS NULL",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -958,10 +958,10 @@
       "uniqueConstraints": {
         "mailbox_sync_address_key": {
           "name": "mailbox_sync_address_key",
+          "nullsNotDistinct": false,
           "columns": [
             "address"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -1151,9 +1151,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "message_rfc_message_id_key": {
           "name": "message_rfc_message_id_key",
@@ -1172,10 +1172,10 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
           "where": "\"channel\".\"message\".\"duplicate_of_id\" IS NULL AND \"channel\".\"message\".\"rfc_message_id\" IS NOT NULL",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         },
         "message_store_received_idx": {
           "name": "message_store_received_idx",
@@ -1194,50 +1194,50 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "message_store_id_store_id_fk": {
           "name": "message_store_id_store_id_fk",
           "tableFrom": "message",
+          "tableTo": "store",
+          "schemaTo": "channel",
           "columnsFrom": [
             "store_id"
           ],
-          "tableTo": "store",
-          "schemaTo": "channel",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "message_duplicate_of_id_message_id_fk": {
           "name": "message_duplicate_of_id_message_id_fk",
           "tableFrom": "message",
+          "tableTo": "message",
+          "schemaTo": "channel",
           "columnsFrom": [
             "duplicate_of_id"
           ],
-          "tableTo": "message",
-          "schemaTo": "channel",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "message_mailbox_provider_id_key": {
           "name": "message_mailbox_provider_id_key",
+          "nullsNotDistinct": false,
           "columns": [
             "mailbox",
             "provider_message_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -1310,15 +1310,15 @@
             },
             {
               "expression": "coalesce(\"header_value\", '')",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -1407,15 +1407,15 @@
           "columns": [
             {
               "expression": "lower(\"name\")",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -1491,35 +1491,35 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "store_mailbox_store_id_store_id_fk": {
           "name": "store_mailbox_store_id_store_id_fk",
           "tableFrom": "store_mailbox",
+          "tableTo": "store",
+          "schemaTo": "channel",
           "columnsFrom": [
             "store_id"
           ],
-          "tableTo": "store",
-          "schemaTo": "channel",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "store_mailbox_address_key": {
           "name": "store_mailbox_address_key",
+          "nullsNotDistinct": false,
           "columns": [
             "address"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -1671,15 +1671,15 @@
           "columns": [
             {
               "expression": "\"occurred_at\" desc",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "audit_log_actor_idx": {
           "name": "audit_log_actor_idx",
@@ -1692,15 +1692,15 @@
             },
             {
               "expression": "\"occurred_at\" desc",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "audit_log_object_idx": {
           "name": "audit_log_object_idx",
@@ -1719,9 +1719,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "audit_log_store_idx": {
           "name": "audit_log_store_idx",
@@ -1734,15 +1734,15 @@
             },
             {
               "expression": "\"occurred_at\" desc",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -1800,15 +1800,15 @@
           "columns": [
             {
               "expression": "\"started_at\" desc",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -1910,11 +1910,11 @@
       "uniqueConstraints": {
         "exchange_rate_date_currency_key": {
           "name": "exchange_rate_date_currency_key",
+          "nullsNotDistinct": false,
           "columns": [
             "date",
             "currency"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -2067,15 +2067,15 @@
             },
             {
               "expression": "\"created_at\" desc",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "notification_unread_idx": {
           "name": "notification_unread_idx",
@@ -2088,16 +2088,16 @@
             },
             {
               "expression": "\"created_at\" desc",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "with": {},
-          "method": "btree",
           "where": "\"core\".\"notification\".\"read_at\" IS NULL",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -2105,6 +2105,72 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "core.periodic_run": {
+      "name": "periodic_run",
+      "schema": "core",
+      "columns": {
+        "job_name": {
+          "name": "job_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "business_date": {
+          "name": "business_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "periodic_run_job_name_business_date_pk": {
+          "name": "periodic_run_job_name_business_date_pk",
+          "columns": [
+            "job_name",
+            "business_date"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "periodic_run_status_check": {
+          "name": "periodic_run_status_check",
+          "value": "\"core\".\"periodic_run\".\"status\" IN ('running', 'done', 'failed')"
+        },
+        "periodic_run_finished_check": {
+          "name": "periodic_run_finished_check",
+          "value": "(\"core\".\"periodic_run\".\"status\" = 'done') = (\"core\".\"periodic_run\".\"finished_at\" IS NOT NULL)"
+        }
+      },
       "isRLSEnabled": false
     },
     "core.work_notification": {
@@ -2216,10 +2282,10 @@
             }
           ],
           "isUnique": false,
-          "with": {},
-          "method": "btree",
           "where": "\"core\".\"work_notification\".\"sent_at\" IS NULL AND \"core\".\"work_notification\".\"failed_at\" IS NULL",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -2306,10 +2372,10 @@
       "uniqueConstraints": {
         "factory_code_key": {
           "name": "factory_code_key",
+          "nullsNotDistinct": false,
           "columns": [
             "code"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -2357,26 +2423,26 @@
         "part_factory_id_factory_id_fk": {
           "name": "part_factory_id_factory_id_fk",
           "tableFrom": "part",
+          "tableTo": "factory",
+          "schemaTo": "factory",
           "columnsFrom": [
             "factory_id"
           ],
-          "tableTo": "factory",
-          "schemaTo": "factory",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "part_sku_key": {
           "name": "part_sku_key",
+          "nullsNotDistinct": false,
           "columns": [
             "sku"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -2467,9 +2533,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -2545,11 +2611,11 @@
       "uniqueConstraints": {
         "credential_system_store_key": {
           "name": "credential_system_store_key",
+          "nullsNotDistinct": false,
           "columns": [
             "system",
             "store_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -2604,10 +2670,10 @@
       "uniqueConstraints": {
         "mailbox_credential_address_key": {
           "name": "mailbox_credential_address_key",
+          "nullsNotDistinct": false,
           "columns": [
             "address"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -2675,10 +2741,10 @@
       "uniqueConstraints": {
         "order_queue_name_key": {
           "name": "order_queue_name_key",
+          "nullsNotDistinct": false,
           "columns": [
             "name"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -2797,11 +2863,11 @@
       "uniqueConstraints": {
         "order_sweep_store_kind_key": {
           "name": "order_sweep_store_kind_key",
+          "nullsNotDistinct": false,
           "columns": [
             "store_id",
             "kind"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -2881,11 +2947,11 @@
       "uniqueConstraints": {
         "order_sync_store_source_key": {
           "name": "order_sync_store_source_key",
+          "nullsNotDistinct": false,
           "columns": [
             "store_id",
             "source"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -3048,9 +3114,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "platform_order_store_name_idx": {
           "name": "platform_order_store_name_idx",
@@ -3069,10 +3135,10 @@
             }
           ],
           "isUnique": false,
-          "with": {},
-          "method": "btree",
           "where": "\"order\".\"platform_order\".\"name\" is not null",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         },
         "platform_order_store_email_idx": {
           "name": "platform_order_store_email_idx",
@@ -3091,9 +3157,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -3150,10 +3216,10 @@
       "uniqueConstraints": {
         "department_dingtalk_id_unique": {
           "name": "department_dingtalk_id_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "dingtalk_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -3370,9 +3436,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -3380,17 +3446,17 @@
       "uniqueConstraints": {
         "member_dingtalk_user_id_unique": {
           "name": "member_dingtalk_user_id_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "dingtalk_user_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         },
         "member_dingtalk_union_id_unique": {
           "name": "member_dingtalk_union_id_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "dingtalk_union_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -3450,35 +3516,35 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "session_member_id_member_id_fk": {
           "name": "session_member_id_member_id_fk",
           "tableFrom": "session",
+          "tableTo": "member",
+          "schemaTo": "org",
           "columnsFrom": [
             "member_id"
           ],
-          "tableTo": "member",
-          "schemaTo": "org",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "session_token_hash_unique": {
           "name": "session_token_hash_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "token_hash"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -3559,35 +3625,35 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "customer_identity_customer_id_customer_id_fk": {
           "name": "customer_identity_customer_id_customer_id_fk",
           "tableFrom": "customer_identity",
+          "tableTo": "customer",
+          "schemaTo": "ticket",
           "columnsFrom": [
             "customer_id"
           ],
-          "tableTo": "customer",
-          "schemaTo": "ticket",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "customer_identity_address_key": {
           "name": "customer_identity_address_key",
+          "nullsNotDistinct": false,
           "columns": [
             "address"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -3666,25 +3732,25 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "no_reply_event_ticket_id_ticket_id_fk": {
           "name": "no_reply_event_ticket_id_ticket_id_fk",
           "tableFrom": "no_reply_event",
+          "tableTo": "ticket",
+          "schemaTo": "ticket",
           "columnsFrom": [
             "ticket_id"
           ],
-          "tableTo": "ticket",
-          "schemaTo": "ticket",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3748,9 +3814,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "pending_reply_thread_idx": {
           "name": "pending_reply_thread_idx",
@@ -3769,9 +3835,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -3877,9 +3943,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "status_change_trigger_message_idx": {
           "name": "status_change_trigger_message_idx",
@@ -3892,26 +3958,26 @@
             }
           ],
           "isUnique": false,
-          "with": {},
-          "method": "btree",
           "where": "\"ticket\".\"status_change\".\"event\" = 'inbound_reopen' OR (\"ticket\".\"status_change\".\"event\" = 'inbound' AND \"ticket\".\"status_change\".\"from_status\" IS NULL)",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
         "status_change_ticket_id_ticket_id_fk": {
           "name": "status_change_ticket_id_ticket_id_fk",
           "tableFrom": "status_change",
+          "tableTo": "ticket",
+          "schemaTo": "ticket",
           "columnsFrom": [
             "ticket_id"
           ],
-          "tableTo": "ticket",
-          "schemaTo": "ticket",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -4154,10 +4220,10 @@
             }
           ],
           "isUnique": false,
-          "with": {},
-          "method": "btree",
           "where": "\"ticket\".\"ticket\".\"order_number\" IS NOT NULL",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         },
         "ticket_open_without_order_idx": {
           "name": "ticket_open_without_order_idx",
@@ -4176,10 +4242,10 @@
             }
           ],
           "isUnique": false,
-          "with": {},
-          "method": "btree",
           "where": "\"ticket\".\"ticket\".\"order_number\" IS NULL AND \"ticket\".\"ticket\".\"status\" <> 'closed'",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         },
         "ticket_store_last_inbound_idx": {
           "name": "ticket_store_last_inbound_idx",
@@ -4192,15 +4258,15 @@
             },
             {
               "expression": "\"last_inbound_at\" desc",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "ticket_open_last_inbound_idx": {
           "name": "ticket_open_last_inbound_idx",
@@ -4219,50 +4285,50 @@
             }
           ],
           "isUnique": false,
-          "with": {},
-          "method": "btree",
           "where": "\"ticket\".\"ticket\".\"status\" <> 'closed'",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
         "ticket_customer_id_customer_id_fk": {
           "name": "ticket_customer_id_customer_id_fk",
           "tableFrom": "ticket",
+          "tableTo": "customer",
+          "schemaTo": "ticket",
           "columnsFrom": [
             "customer_id"
           ],
-          "tableTo": "customer",
-          "schemaTo": "ticket",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "ticket_merged_into_id_fkey": {
           "name": "ticket_merged_into_id_fkey",
           "tableFrom": "ticket",
+          "tableTo": "ticket",
+          "schemaTo": "ticket",
           "columnsFrom": [
             "merged_into_id"
           ],
-          "tableTo": "ticket",
-          "schemaTo": "ticket",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "ticket_number_key": {
           "name": "ticket_number_key",
+          "nullsNotDistinct": false,
           "columns": [
             "number"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -4450,9 +4516,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "ticket_message_ticket_idx": {
           "name": "ticket_message_ticket_idx",
@@ -4471,9 +4537,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "ticket_message_customer_received_idx": {
           "name": "ticket_message_customer_received_idx",
@@ -4486,10 +4552,10 @@
             }
           ],
           "isUnique": false,
-          "with": {},
-          "method": "btree",
           "where": "\"ticket\".\"ticket_message\".\"direction\" = 'inbound' AND \"ticket\".\"ticket_message\".\"source\" = 'customer'",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         },
         "ticket_message_sla_pending_idx": {
           "name": "ticket_message_sla_pending_idx",
@@ -4502,26 +4568,26 @@
             }
           ],
           "isUnique": false,
-          "with": {},
-          "method": "btree",
           "where": "\"ticket\".\"ticket_message\".\"sla_result\" = 'pending'",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
         "ticket_message_ticket_id_ticket_id_fk": {
           "name": "ticket_message_ticket_id_ticket_id_fk",
           "tableFrom": "ticket_message",
+          "tableTo": "ticket",
+          "schemaTo": "ticket",
           "columnsFrom": [
             "ticket_id"
           ],
-          "tableTo": "ticket",
-          "schemaTo": "ticket",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -4555,10 +4621,11 @@
     "report": "report",
     "ticket": "ticket"
   },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
   "views": {
     "aftersales.aftersales_cost": {
-      "name": "aftersales_cost",
-      "schema": "aftersales",
       "columns": {
         "aftersales_id": {
           "name": "aftersales_id",
@@ -4616,12 +4683,12 @@
         }
       },
       "definition": "SELECT aftersales_id, store_id, fee_date, responsibility,\n  product_cost_usd::numeric(12, 2) AS product_cost_usd, freight_usd::numeric(12, 2) AS freight_usd, compensation_usd::numeric(12, 2) AS compensation_usd, other_cost_usd::numeric(12, 2) AS other_cost_usd,\n  (coalesce(product_cost_usd, 0) + coalesce(freight_usd, 0) + coalesce(compensation_usd, 0) + coalesce(other_cost_usd, 0))::numeric(12, 2) AS total_usd\nFROM (\n  SELECT \"aftersales\".\"aftersales\".\"id\" AS aftersales_id, \"aftersales\".\"aftersales\".\"store_id\" AS store_id,\n    \"aftersales\".\"aftersales\".\"fee_date\" AS fee_date, \"aftersales\".\"aftersales\".\"responsibility\" AS responsibility,\n    CASE WHEN \"aftersales\".\"aftersales\".\"status\" = 'cancelled' AND \"aftersales\".\"aftersales\".\"product_cost_usd\" IS NOT NULL AND \"aftersales\".\"aftersales\".\"product_cost_kept\" IS NOT TRUE THEN 0 ELSE \"aftersales\".\"aftersales\".\"product_cost_usd\" END AS product_cost_usd,\n    CASE WHEN \"aftersales\".\"aftersales\".\"status\" = 'cancelled' AND \"aftersales\".\"aftersales\".\"freight_usd\" IS NOT NULL AND \"aftersales\".\"aftersales\".\"freight_kept\" IS NOT TRUE THEN 0 ELSE \"aftersales\".\"aftersales\".\"freight_usd\" END AS freight_usd,\n    CASE WHEN \"aftersales\".\"aftersales\".\"status\" = 'cancelled' AND \"aftersales\".\"aftersales\".\"compensation_usd\" IS NOT NULL AND \"aftersales\".\"aftersales\".\"compensation_kept\" IS NOT TRUE THEN 0 ELSE \"aftersales\".\"aftersales\".\"compensation_usd\" END AS compensation_usd,\n    CASE WHEN \"aftersales\".\"aftersales\".\"status\" = 'cancelled' AND \"aftersales\".\"aftersales\".\"other_cost_usd\" IS NOT NULL AND \"aftersales\".\"aftersales\".\"other_cost_kept\" IS NOT TRUE THEN 0 ELSE \"aftersales\".\"aftersales\".\"other_cost_usd\" END AS other_cost_usd\n  FROM \"aftersales\".\"aftersales\"\n  WHERE \"aftersales\".\"aftersales\".\"status\" <> 'pending_confirmation'\n) AS counted",
-      "materialized": false,
-      "isExisting": false
+      "name": "aftersales_cost",
+      "schema": "aftersales",
+      "isExisting": false,
+      "materialized": false
     },
     "ticket.customer_letter": {
-      "name": "customer_letter",
-      "schema": "ticket",
       "columns": {
         "ticket_message_id": {
           "name": "ticket_message_id",
@@ -4673,12 +4740,12 @@
         }
       },
       "definition": "SELECT \"ticket\".\"ticket_message\".\"id\" AS ticket_message_id, \"ticket\".\"ticket_message\".\"ticket_id\" AS ticket_id,\n  \"ticket\".\"ticket\".\"store_id\" AS store_id, \"ticket\".\"ticket\".\"site\" AS site, \"ticket\".\"ticket_message\".\"received_at\" AS received_at,\n  \"ticket\".\"ticket_message\".\"channel\" AS channel, \"ticket\".\"ticket_message\".\"first_reply_at\" AS first_reply_at, \"ticket\".\"ticket_message\".\"sla_result\" AS sla_result\nFROM \"ticket\".\"ticket_message\"\nJOIN \"ticket\".\"ticket\" ON \"ticket\".\"ticket\".\"id\" = \"ticket\".\"ticket_message\".\"ticket_id\"\nWHERE \"ticket\".\"ticket_message\".\"direction\" = 'inbound' AND \"ticket\".\"ticket_message\".\"source\" = 'customer'",
-      "materialized": false,
-      "isExisting": false
+      "name": "customer_letter",
+      "schema": "ticket",
+      "isExisting": false,
+      "materialized": false
     },
     "ticket.customer_trigger_event": {
-      "name": "customer_trigger_event",
-      "schema": "ticket",
       "columns": {
         "status_change_id": {
           "name": "status_change_id",
@@ -4718,13 +4785,12 @@
         }
       },
       "definition": "SELECT \"ticket\".\"status_change\".\"id\" AS status_change_id, \"ticket\".\"status_change\".\"ticket_id\" AS ticket_id,\n  \"ticket\".\"ticket\".\"store_id\" AS store_id, \"ticket\".\"ticket\".\"site\" AS site,\n  \"ticket\".\"ticket_message\".\"received_at\" AS received_at, \"ticket\".\"ticket_message\".\"channel\" AS channel\nFROM \"ticket\".\"status_change\"\nJOIN \"ticket\".\"ticket_message\" ON \"ticket\".\"ticket_message\".\"channel_message_id\" = \"ticket\".\"status_change\".\"channel_message_id\"\nJOIN \"ticket\".\"ticket\" ON \"ticket\".\"ticket\".\"id\" = \"ticket\".\"status_change\".\"ticket_id\"\nWHERE (\"ticket\".\"status_change\".\"event\" = 'inbound_reopen' OR (\"ticket\".\"status_change\".\"event\" = 'inbound' AND \"ticket\".\"status_change\".\"from_status\" IS NULL))\n  AND \"ticket\".\"ticket_message\".\"direction\" = 'inbound' AND \"ticket\".\"ticket_message\".\"source\" = 'customer'",
-      "materialized": false,
-      "isExisting": false
+      "name": "customer_trigger_event",
+      "schema": "ticket",
+      "isExisting": false,
+      "materialized": false
     }
   },
-  "sequences": {},
-  "roles": {},
-  "policies": {},
   "_meta": {
     "columns": {},
     "schemas": {},
