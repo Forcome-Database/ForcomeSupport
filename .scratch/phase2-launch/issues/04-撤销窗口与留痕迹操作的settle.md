@@ -1,6 +1,6 @@
 # 04: 撤销窗口与留痕迹操作的 settle
 
-Status: ready-for-agent
+Status: claimed
 Blocked by: 02, 03
 
 规格：[首次上线：合并期规格](../spec.md) 实施切片第 3 片「事件扇出、队列策略、撤销与扫描基础」，拆法 ②（第 3 片拆成两张）；开工顺序见 [delivery-plan.md](../delivery-plan.md)。
