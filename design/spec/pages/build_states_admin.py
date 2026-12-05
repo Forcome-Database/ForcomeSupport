@@ -720,7 +720,44 @@ def k21():
                 btn('取消', 'secondary') + btn('发布 v5', 'primary'), 460, desc='发布记入审计日志，可查看历史版本与对比。')
     return frame(BS.rule_tabs('处理说明') + BS.p19_guide() +
                  cap('③ 发布的二次确认（v2.50）：已放开自动发送的「订单查询」发布 v3；有已升为一步确认的格的「修改订单」发布 v5（09-12，同 K30 ⑤）') +
-                 grid(dlg_box(d1) + dlg_box(d2), 2, 24, extra='align-items: start;'), w=WW, gap=14)
+                 grid(dlg_box(d1) + dlg_box(d2), 2, 24, extra='align-items: start;') + k21_label(), w=WW, gap=14)
+
+
+def k21_label():
+    """K21 补充小样（4.5，v2.53，D-43）：回归样例列表标出「待标注」（排在前面）；点待标注的行打开右侧抽屉标注期望意图、期望审批项、
+    期望发送方式与参考回复。期望值按工单实际的最终处置预填，客服主管只确认或改，不从空白填。"""
+    L = REG_LABEL
+    pend = sum(1 for c in REG_CASES if c[3] == '待标注')
+    active = INTENT_GUIDE['regress'][1]
+    rows = []
+    for no, src, case, st, at in REG_CASES:
+        p = st == '待标注'
+        rows.append([nowrap(no, 13, T['accent'], 600), nowrap(src, 12, T['ink2']), ellipsis(case, 13, T['ink'] if p else T['ink2']),
+                     chip('待标注', 'warning', 11, dot=True) if p else chip('可用', 'success', 11),
+                     nowrap(at, 12, T['ink3']), btn('标注', 'secondary', 'sm') if p else link('查看', 12)])
+    from common import mtable
+    tbl = mtable([('样例 · 工单', 'left'), ('来源', 'left'), ('情形', 'left'), ('状态', 'left'), ('加入', 'left'), ('', 'right')], rows,
+                    '150px 140px minmax(0, 1fr) 84px 60px 64px', selected=(0,), bars={1: 'warning', 2: 'warning'}, py=10)
+    head = between(row(text('回归样例 · %s' % INTENT_GUIDE['intent'], 16, T['ink'], 700) + nowrap('可用 %d · 待标注 %d' % (active, pend), 12, T['ink3']), 8),
+                   seg(['全部 %d' % (active + pend), '待标注 %d' % pend, '可用 %d' % active], '全部 %d' % (active + pend), 'sm'))
+    hint = row(icon('info', 14, T['ink4']) + muted('被拒草稿、知识缺口来源工单、意图判错来的样例先「待标注」，排在前面，补齐期望值才计入回归；回放样本与正反例导入时已带期望值，直接可用。'
+                                                 '只显示前 6 条。', 12), 6, 'flex-start')
+    page = '<div style="padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; width: 1100px;">%s%s%s</div>' % (head, tbl, hint)
+    kv = col(BS.kvl('来源', '被拒草稿 · %s' % L['rejected'], 72) + BS.kvl('AI 草稿', L['draft'], 72) + BS.kvl('实际处置', L['final'], 72), 4)
+    mail = '<div style="background: %s; border: 1px solid %s; border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.55; color: %s;">“%s”</div>' % (
+        T['subtle'], T['line'], T['ink'], L['mail'])
+    items = col(''.join(row(icon('check_c', 14, T['ok'], 2) + nowrap(t, 13, T['ink']) + spacer() + icon('x', 13, T['ink4']), 6) for t in L['items']) +
+                link('添加审批项', 12, 'plus'), 6)
+    body = (banner('info', '期望值已按工单的实际处置预填', '取自这张工单最终的意图、批准执行的审批项与实际发出的回复。请核对，不对的直接改；确认后计入回归。') +
+            kv + field('来信（已脱敏）', mail) +
+            field('期望意图', select_box(L['intent'], width='100%'), True, hint='预填：工单最终的意图') +
+            field('期望审批项', items, True, hint='预填：批准并执行的审批项') +
+            field('期望发送方式', seg(['待审草稿', '自动发送', '转人工'], L['mode']), True, hint='预填：坐席审后发出') +
+            field('参考回复', textarea_box(L['reply'].replace('\n\n', ' '), st='default', h=118), True, hint='预填：%s 实际发出的回复' % L['final'].split('，')[-1].replace('回复已发出', '').strip()))
+    drw = BS.drawer('标注回归样例', body, btn('取消', 'secondary') + btn('确认，计入回归', 'primary', 'md', 'check'), 520,
+                    '%s · %s · 被拒草稿 · 待标注' % (L['ticket'], L['customer']))
+    over = BS.drawer_over('<div style="width: %dpx; height: 100%%; background: %s;">%s</div>' % (WW - 32, T['canvas'], page), drw, WW - 32, 920)
+    return cap('④ 补充小样（v2.53）· 回归样例列表与「待标注」：回归样例卡的「全部样例」进列表，待标注的排在前面；点「标注」打开右侧抽屉，期望值按工单实际的最终处置预填，客服主管确认或改') + over
 
 
 def dlg_box(h):
@@ -732,7 +769,7 @@ def k18():
     import build_audit as AU
     # ① 李婷（坐席）：只见自己的操作，操作人筛选锁定为本人
     mine = [r for r in AUDIT_LOG if r[1] == '李婷']
-    cols = [c for c in AU.COLS if c[0] != '来源 IP']
+    cols = [c for c in AU.COLS if c[0] != '来源']
     a = frame(cap('① 李婷 · 坐席') + AU.audit_page_head() +
               banner('info', '你只能看到自己的操作记录', '操作人筛选已锁定为本人；客服主管与管理员可查看全部（10.2）。') +
               AU.audit_filters('李婷', who_locked=True, compact=True) +
@@ -1050,7 +1087,7 @@ def k24():
     t = table([('模板', 'left'), ('用途', 'left'), ('语言', 'left'), ('渠道', 'left'), ('适用店铺', 'left'), ('更新', 'left'), ('', 'right')], rows,
               'minmax(0, 1fr) 100px 90px 72px 240px 72px 40px', sel=0, py=11)
     # 签名不再是一种模板（票 07 07-2）：只在 P18 店铺抽屉维护
-    note = row(icon('info', 14, T['ink4']) + muted('进展回复模板不得含承诺、金额与具体时刻（R-SL-05），保存时检查。签名在「渠道与店铺」的店铺抽屉里维护，不在这里。', 12), 6)
+    note = row(icon('info', 14, T['ink4']) + muted('进展回复模板不得含承诺、金额与具体时刻（R-SL-05），保存时检查。「进展回复」已放开自动发送时，改进展回复模板会暂停它，回归连过 5 次后恢复（R-SD-06）。签名在「渠道与店铺」的店铺抽屉里维护，不在这里。', 12), 6)
     page = BS.spage('zhoumin', '模板', '模板', '进展回复与通知模板；按语言、渠道与店铺生效。修改记入审计日志。', btn('新建模板', 'primary', 'md', 'plus'), t + note)
     D = TEMPLATE_DEMO
     var = lambda v: '<span style="font-size: 12px; font-weight: 600; color: %s; background: %s; border-radius: 4px; padding: 0px 5px;">%s</span>' % (T['accent_ink'], T['accent_bg'], v)
@@ -1143,7 +1180,7 @@ SPEC = {
     'K23': '带设置外壳的整页（v2.42）。表格：标签 · 说明 · 近 30 天使用 · 状态 · 操作（data.TAG_LIBRARY 4 个）；「新增标签」右侧抽屉，名称不重复、说明必填，保存时校验；停用而不删除（已打在工单上的保留）；表下注「一张工单最多 5 个标签，坐席只能选用；报表可按标签筛选」。',
     'K25': 'P24 的三个右侧抽屉（宽 440，K8 同款）与停用对接人（v2.42，D-33 ⑥⑪）：「从钉钉添加生产厂成员」——生产厂、成员（只列钉钉通讯录里该厂部门的在职成员）、身份（对接人分配「生产厂对接人」角色；负责人不分配系统角色）；「编辑负责的 SKU」——搜索并勾选，勾选的 SKU 填成本（美元），一个 SKU 只能归属一家生产厂，重复时在该行下写出当前归属；「编辑来信邮箱」——逐行登记、可多个，用于识别生产厂来信；对接人行尾「更多 → 停用」：未完成的任务先转给同厂其他对接人，没有其他对接人时下拉置灰、「转交并停用」置灰并写原因。都记审计。',
     'K26': 'P18 异常卡「查看调用记录」的去向（v2.42，D-33 ⑧）：P26 系统状态上打开右侧抽屉「外部调用记录」（宽 560），已带该渠道（店铺邮箱另带该邮箱）与「只看失败」；筛选芯片可改渠道、时间（默认近 24 小时），「清除筛选」看全部调用；每条写时间（时分秒）· 接口 · 返回的错误 · 结果 · 耗时；不另做错误日志页。底图为 163 企业邮箱连接异常时的 P26：数据源行标「连接异常」，外部调用里 163 SMTP 发信有失败（data.CALL_LOG_DEMO、HEALTH）。',
-    'K24': '带设置外壳的整页（v2.42）。表格：模板 · 用途（进展回复 / 通知；签名不再是一种模板，只在 P18 店铺抽屉维护，D-33 ②）· 语言 · 渠道 · 适用店铺 · 更新（data.TEMPLATES）；编辑用右侧抽屉（含适用店铺），正文支持变量（客户名、订单号、店铺名）；渠道含亚马逊时只允许纯文字，插入链接置灰并说明原因；进展回复模板不得含承诺、金额与具体时刻（R-SL-05），保存时检查，本例正文含「by Friday」报错。',
+    'K24': '带设置外壳的整页（v2.42）。表格：模板 · 用途（进展回复 / 通知；签名不再是一种模板，只在 P18 店铺抽屉维护，D-33 ②）· 语言 · 渠道 · 适用店铺 · 更新（data.TEMPLATES）；编辑用右侧抽屉（含适用店铺），正文支持变量（客户名、订单号、店铺名）；渠道含亚马逊时只允许纯文字，插入链接置灰并说明原因；进展回复模板不得含承诺、金额与具体时刻（R-SL-05），保存时检查，本例正文含「by Friday」报错；表下注另写「进展回复」已放开自动发送时改模板会暂停它，回归连过 5 次后恢复（R-SD-06，v2.52）。',
 }
 
 

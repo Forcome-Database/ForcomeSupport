@@ -37,6 +37,33 @@ def model_state(st):
 THINK_NOTE = {'draft': '界面固定关', 'check': '界面固定关'}
 
 
+def drift_line(code, which):
+    """响应返回的实际型号与配置名不一致：模型名下写「实际 xxx」并标黄（v2.52，D-42 ⑥）。"""
+    d = MODEL_DRIFT_DEMO.get((code, which))
+    if not d:
+        return ''
+    key = code in ('triage', 'draft', 'check')
+    effect = ('已暂停相关意图的自动发送并重跑回归' if which == 'main' else '已重跑备用的硬规则层') if key else '不涉及意图，只记录并通知管理员'
+    tip = '%s 起响应返回 %s，与配置名不一致；%s' % (d[1], d[0], effect)
+    return '<div title="%s" style="display: flex;">%s</div>' % (tip, chip('实际 %s' % d[0], 'warning', 10))
+
+
+def backup_check_line(code):
+    """triage、draft、check 的备用模型要过硬规则层：「硬规则层已过 · 日期」或「未过 · 已停用」（v2.52，D-42 ⑥）。"""
+    k = MODEL_BACKUP_CHECK.get(code)
+    if not k:
+        return ''
+    tip = '备用只需过硬规则层（每条样例连续 5 次通过）；改备用或备用的实际型号变了立即重跑，未过时备用停用，主模型熔断按主备都不可用处理（E-03）'
+    if k[0] == '已过':
+        return '<div title="%s">%s</div>' % (tip, row(icon('check_c', 12, T['ok'], 2) + nowrap('硬规则层已过 · %s' % k[1], 11, T['ink3']), 4))
+    return '<div title="%s">%s</div>' % (tip, row(icon('x_c', 12, T['bad'], 2) + nowrap('未过 · 已停用', 11, T['bad'], 600), 4))
+
+
+def model_cell(name_html, *lines):
+    extra = ''.join(lines)
+    return col(name_html + extra, 3) if extra else name_html
+
+
 def p25_table():
     cols = [('用途', 'left'), ('主模型', 'left'), ('备用模型', 'left'), ('思考', 'left'), ('时限', 'right'), ('提示词', 'left'),
             ('状态', 'left'), ('近 24h 调用', 'right'), ('失败率', 'right'), ('成本', 'right'), ('', 'right')]
@@ -53,6 +80,8 @@ def p25_table():
             bg[i], tones[i] = T['warn_bg'], 'warning'
         th = col(nowrap(think, 13, c2) + (nowrap(THINK_NOTE[code], 11, T['ink4']) if code in THINK_NOTE else ''), 0)
         fail_c = T['warn'] if code == brk else c2
+        main_html = model_cell(main_html, drift_line(code, 'main'))
+        back_html = model_cell(back_html, drift_line(code, 'backup'), backup_check_line(code))
         rows.append([use, main_html, back_html, th, nowrap(tmo, 13, c2), nowrap(pv, 13, c2),
                      model_state(st), nowrap(calls, 13, c2), nowrap(fail, 13, fail_c, 600 if code == brk else 400), nowrap(cost, 13, c2), link('编辑', 12)])
     return table_bg(cols, rows, '136px minmax(0, 1fr) minmax(0, 1fr) 84px 44px 44px 120px 72px 52px 52px 28px', bg, tones, py=7)
@@ -68,15 +97,16 @@ def p25():
     head = between(row(label('用途') + nowrap('%d 个' % len(MODEL_USES), 12, T['ink3']), 8),
                    row(icon('edit', 13, T['ink4']) + nowrap('「编辑」打开右侧抽屉：主备模型、思考、输出上限、时限、提示词版本、模式版本（K28）', 12, T['ink4']), 4))
     notes = col(row(icon('clock', 14, T['ink4']) + muted('时限分两档：后台按单次调用（%s）；界面上坐席在等的（%s）一律关思考、流式输出，超时提示坐席，不进重试。' % (MODEL_LIMITS_BG, MODEL_LIMITS_UI), 12), 6, 'flex-start') +
-                row(icon('refresh', 14, T['ink4']) + muted('后台调用失败：1 分钟后重试主模型；主模型熔断时改用备用（对话类用途为 %s，备用出的草稿一律待审，调用记录记响应返回的实际型号）；主备都不可用时 5、15 分钟再试，仍不行或 SLA 剩余不足 2 小时标「AI 未处理」（E-03）。' % MODEL_BACKUP, 12), 6, 'flex-start') +
+                row(icon('refresh', 14, T['ink4']) + muted('后台调用失败：1 分钟后重试主模型，仍失败这一封改用备用；主模型熔断打开时直接用备用（对话类用途为 %s，备用出的草稿一律待审，调用记录记响应返回的实际型号）；主备都不可用时 5、15 分钟再试，仍不行或 SLA 剩余不足 2 小时标「AI 未处理」（E-03）。' % MODEL_BACKUP, 12), 6, 'flex-start') +
                 row(icon('lock', 14, T['ink4']) + muted('triage、draft、check 与意图相关：改动后须重新通过回归样例，才能用于自动发送（R-SD-06），抽屉内写明。', 12), 6), 6)
     inner = brk + col(head + p25_table(), 10) + notes
     return BS.spage('liuyang', '模型', '模型', '按用途配置主备模型，业务代码不写模型名；经 NewAPI 网关调用，渠道切换由网关负责，模型切换在这里。',
-                    btn('查看调用记录', 'secondary', 'md', 'history'), inner, save_bar(0, '修改模型配置后在这里统一保存，并记入审计日志'))
+                    btn('查看调用记录', 'secondary', 'md', 'history'), inner, save_bar(0, '修改模型配置后在这里统一保存，并记入审计日志'),
+                    h=940)  # v2.52 备用模型下加硬规则层与实际型号两行（D-42 ⑥），页面加高
 
 
 # ================================================================ P26 系统状态
-P26_H = 1080  # 模型熔断列出全部 11 个用途（含重排 rerank，ADR 0012 修订 2026-10-24）后的页面高度
+P26_H = 1120  # 模型熔断列出全部 11 个用途（含重排 rerank，ADR 0012 修订 2026-10-24）、卡内加「排队等 AI 的来信」一行（v2.52，D-42 ⑦）后的页面高度
 def minutes(t):
     """「6m」「40s」→ 分钟；「—」为 0。"""
     if t.endswith('m'):
@@ -140,6 +170,13 @@ def p26_models():
         rows.append([row(nowrap(name, 13, T['ink'], 600) + nowrap(code, 12, T['ink4']), 6), ellipsis(main, 13, T['ink2']), st,
                      nowrap('1' if hit else '0', 13, T['ink'] if hit else T['ink4'], 600 if hit else 400)])
     t = table([('用途', 'left'), ('主模型', 'left'), ('当前', 'left'), ('近 24h 切换', 'right')], rows, '150px 140px minmax(0, 1fr) 80px', dense=True, row_tones=tones)
+    # 排队等 AI 的来信（v2.52，D-42 ⑦）：在等模型重试的来信条数与其中最早的到达时刻；没有积压时不显示（G10 ⑭ 的通知点开落到这里）
+    bl = AI_BACKLOG_DEMO
+    if bl['n']:
+        tip = '在等模型重试的来信：单次失败后 1 分钟重试，主备都不可用时 5、15 分钟再试，仍不行转人工并标「AI 未处理」（E-03）'
+        foot = '<div title="%s" style="display: flex; align-items: center; gap: 6px; padding: 9px 16px; background: %s;">%s%s</div>' % (
+            tip, T['subtle'], icon('clock', 14, T['ink3'], 2), nowrap('排队等 AI 的来信 %d 封 · 最早 %s' % (bl['n'], bl['earliest']), 12, T['ink2'], 600))
+        t = t[:-len('</div>')] + foot + '</div>'  # 卡内最后一行（表格容器里）
     return block('模型熔断', '按用途 × 模型', t, link('去模型设置', 12, 'chev_r'))
 
 

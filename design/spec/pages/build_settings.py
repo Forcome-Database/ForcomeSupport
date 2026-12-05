@@ -646,6 +646,7 @@ def guide_intents():
 
 
 GUIDE_PUBLISH_WHY = '还有 %d 条回归样例的代码判定项未通过，全部通过后才能发布'
+REG_PENDING = sum(1 for c in REG_CASES if c[3] == '待标注')  # 待标注的样例不计入回归（4.5，v2.53）
 
 
 def guide_body():
@@ -693,7 +694,8 @@ def guide_body():
     reg = card(row(text('上次回归 %s 草稿 · 跑 1 次：%d / %d 通过' % (dv, passed, total_), 13, T['ink'], 700) + nowrap('%d 条未通过' % (total_ - passed), 12, T['bad'], 600), 8) +
                progress(pct, 'warning', 6) + '<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;">%s</div>' % items + judge +
                '<div style="display: flex; flex-direction: column;">%s</div>' % fails,
-               title='回归样例', extra=btn('重新运行回归', 'secondary', 'sm', 'refresh'), pad='12px 14px', gap=8)
+               title='回归样例', extra=row(link('全部样例 %d · 待标注 %d' % (total_ + REG_PENDING, REG_PENDING), 12) + btn('重新运行回归', 'secondary', 'sm', 'refresh'), 10),
+               pad='12px 14px', gap=8)
     note = row(icon('info', 14, T['ink4']) + muted('发布：跑该意图的回归样例 1 次，意图、方案与审批项、发送方式、硬规则由代码逐条判定，全部通过才能发布；judge 质量分不拦发布，只显示与上一版的对比。'
                                                  '放开或恢复自动发送另按 R-SD-06（硬规则连续 5 次全过，质量层不低于基线与上一版）。每次发布记入审计，可查看历史版本与对比。', 12), 6, 'flex-start')
     right = col(guide_suggest() + struct + reg + note, 12, 'width: 400px; flex-shrink: 0;')

@@ -136,8 +136,43 @@ def a6():
         label('操作步骤'), manual_steps(3), T['line2'], form)
     c = card(manual_head() + body + foot, pad='14px 18px', gap=12)
     frame = mini(c, VW, 504, pad='20px')
-    return variant('A6 人工操作清单回填', '人工操作清单只作兜底：接口执行失败或暂无接口时生成。左侧逐步勾选，右侧回填外部单号、金额、截图（均必填）；金额与审批一致时给出确认提示。指派给发起人陈晨，4 个工作小时内完成，头部同时显示剩余时长与截止时刻（R-CL-01）。',
-                   frame, VW, trigger='AP-20260911-001 批准后 SP-API 退款连续失败 3 次（亚马逊返回：订单已进入退货流程，不允许接口退款），陈晨点「转人工操作清单」，在卖家后台完成后回填。')
+    return variant('A6 人工操作清单回填', '人工操作清单只作兜底：接口执行失败或暂无接口时生成。左侧逐步勾选，右侧回填外部单号、金额、截图（均必填）；金额与审批一致时给出确认提示。指派给发起人陈晨，4 个工作小时内完成，头部同时显示剩余时长与截止时刻（R-CL-01）。'
+                   '下方为补充小样（v2.53，E-35）：动作结果不明的「核对后确认」——写明哪个动作、金额、提交时刻与对账没查到；「已生效」展开同样的回填，「确认未生效，重试」先二次确认。',
+                   col(frame + a6_reconcile(), 0), VW, trigger='AP-20260911-001 批准后 SP-API 退款连续失败 3 次（亚马逊返回：订单已进入退货流程，不允许接口退款），陈晨点「转人工操作清单」，在卖家后台完成后回填。')
+
+
+def a6_reconcile():
+    """A6 补充小样（E-35，v2.53，D-43）：动作结果不明——提交时接口超时、对账没查到。退款与建售后出库单重做会造成损失，不自动重提，
+    生成「核对后确认」清单指派给发起人：「已生效」展开回填（同 A6），「确认未生效，重试」先二次确认（会真的再执行一次）。"""
+    r = RECONCILE_DEMO
+    head = between(row(icon('handoff', 16, T['ink2'], 2) + text('%s %s' % (r['action'], r['amount']), 14, T['ink'], 700) + state('待操作') +
+                       chip('结果不明 · 请核对', 'warning', 11, 'alert'), 8),
+                   row(sla('剩 ' + r['left'], 'normal') + nowrap('4 个工作小时 · %s 生成 · %s 截止' % (r['check_at'], r['due']), 12, T['ink3']), 8)) + \
+        row(nowrap(r['no'], 12, T['accent'], 600) + nowrap(r['customer'], 12, T['ink2']) + channel('Shopify', r['site'], r['store']) + nowrap('订单 ' + r['order'], 12, T['ink3']), 8)
+    bn = banner('warning', '这笔退款可能已经生效，系统无法确认',
+                '%s 经 Shopify Admin API 提交，接口超时没有返回结果；%s 按幂等键与订单 %s 的退款记录核对，没有查到这笔。为防重复退款，系统不会自动重试。' % (r['submit_at'], r['check_at'], r['order']))
+    nums = grid(stat('动作', r['action']) + stat('金额', r['amount']) + stat('提交时刻', '09-11 ' + r['submit_at']) + stat('对账', '%s · 未查到' % r['check_at'], tone='warning'), 4, 12)
+    steps = col(''.join(checkbox('<span style="color: %s;">%d. %s</span>' % (T['ink'], i + 1, t), False) for i, t in enumerate([
+        '登录 Shopify 后台 %s，打开订单 %s' % (r['store'], r['order']),
+        '看「退款」记录里有没有 09-11 %s 前后的 %s' % (r['submit_at'], r['amount']),
+        '有：点「已生效」，回填退款编号与金额；没有：点「确认未生效，重试」'])), 10)
+    foot = P.draft_like_foot(btn('已生效', 'secondary', 'md', 'check') + btn('确认未生效，重试', 'secondary', 'md', 'refresh'),
+                             nowrap('已生效视为动作成功，后面的项继续执行、英语回复随后发出', 12, T['ink3']))
+    c = card(head + bn + nums + col(label('核对步骤') + steps, 10) + foot, pad='14px 18px', gap=12)
+    top = mini(c, VW, 444, pad='20px')
+    form = col(field('退款编号', input_box(r['refund_no'], st='focus', mono=True), True, hint='Shopify 订单 %s「退款」记录里的编号' % r['order']) +
+               field('退款金额', input_box(r['amount'].lstrip('$'), prefix='$', suffix='USD', mono=True), True, hint='与审批金额 %s 一致' % r['amount']) +
+               field('截图', upload_box(), True), 12)
+    filled = card(row(icon('check_c', 15, T['ok'], 2) + nowrap('点「已生效」：展开回填（同 A6）', 13, T['ink'], 600), 6) + form +
+                  P.draft_like_foot(btn('回填完成', 'primary', 'md', 'check') + btn('取消', 'ghost', 'md'), ''), pad='14px 16px', gap=12)
+    body = muted('重试会再向 Shopify 提交一次 %s 的退款（换新的幂等键），是真的再执行一次。如果原来那笔其实已经生效，客户会被退款两次。'
+                 '请确认已在 Shopify 后台订单 %s 的退款记录里核对过。' % (r['amount'], r['order']), 13)
+    dlg = dialog('确认这笔退款没有生效并重试？', body, btn('取消', 'secondary', st='focus') + btn('确认未生效，重试', 'danger', 'md', 'refresh'), 404, 'warning',
+                 '%s · %s %s' % (r['no'], r['action'], r['amount']))
+    pair = '<div style="display: flex; gap: 24px; align-items: flex-start; padding: 0px 20px 20px 20px; background: %s;"><div style="width: 392px; flex-shrink: 0;">%s</div><div style="flex-shrink: 0;">%s</div></div>' % (
+        T['canvas'], filled, dlg)
+    return cap('A6 补充小样（v2.53，E-35）· 动作结果不明：%s %s 提交时接口超时、对账未查到，生成「核对后确认」清单指派给发起人%s' % (r['action'], r['amount'], r['by'])) + top + \
+        cap('左：点「已生效」展开回填，回填完成视为动作成功；右：点「确认未生效，重试」，二次确认写明会真的再执行一次，默认焦点在「取消」') + pair
 
 
 def a7():
@@ -253,9 +288,39 @@ def a11():
     frame = mini(col(capf('敏', 'accent', '① 周敏 · 客服主管 · %s · 待我审批' % d['view1']) + c1 +
                      capf('婷', 'green', '② 李婷 · 坐席（发起人）· %s · 我发起的' % d['view']) + c2 +
                      capf('敏', 'accent', '③ 周敏 · 已处理 · %s 之后' % d['chosen']) + c3, 10), VW, 1040, pad='20px')
-    return variant('A11 绑定回复暂停待确认（新增）', '① 提交后客户又来信时，审批卡头显示非阻断提示「提交后客户又来信 N 封」（信息色），可展开查看原文与 ✦ 中文译文，不影响批准。② 「暂停待确认」是审批单「已执行」之后、绑定回复发出之前的子状态：绑定回复发送前校验不通过（提交后客户又来信，或出现新风险信号）时进入，已执行的外部动作不撤回；发起人在「我发起的」看到卡片标「已执行 · 暂停待确认」，对照新来信与待发回复二选一——「照常发送」：回复发出，工单按原规则转等客户或等内部；「放弃并改写」：绑定回复作废，工单回到待审草稿（转人工工单保持转人工），改写后的回复不再审批、发送前照常过回复检查，原来信与新来信的 SLA 在改写后的回复发出时结束。③ 审批人的卡片写明暂停与发起人的选择（6.3、R-AP-06、D-23）。',
+    frame = col(frame + a11_failed(), 0)
+    return variant('A11 绑定回复暂停待确认（新增）', '① 提交后客户又来信时，审批卡头显示非阻断提示「提交后客户又来信 N 封」（信息色），可展开查看原文与 ✦ 中文译文，不影响批准。② 「暂停待确认」是审批单「已执行」之后、绑定回复发出之前的子状态：绑定回复发送前校验不通过（提交后客户又来信，或出现新风险信号）时进入，已执行的外部动作不撤回；发起人在「我发起的」看到卡片标「已执行 · 暂停待确认」，对照新来信与待发回复二选一——「照常发送」：回复发出，工单按原规则转等客户或等内部；「放弃并改写」：绑定回复作废，工单回到待审草稿（转人工工单保持转人工），改写后的回复不再审批、发送前照常过回复检查，原来信与新来信的 SLA 在改写后的回复发出时结束。③ 审批人的卡片写明暂停与发起人的选择（6.3、R-AP-06、D-23）。'
+                   '下方为补充小样（v2.54，D-44）：绑定回复发送失败、自动重试 3 次用尽，与客户又来信同一出口——进暂停待确认，卡片只换原因一句、不出新来信对照，站内通知发起人；「照常发送」即立即再发一次。',
                    frame, VW, trigger='AP-20260911-002 提交（09:35）后，Marcus Lee %s 又来信（演示时刻之后，P15 的 10:20 画面里没有）；周敏 %s 打开看到提示，%s 批准，%s 易仓出库单创建成功（积加回传已推送易仓且未缺货），发送绑定回复前校验暂停；李婷 %s 选择「%s」。' % (
                        mail['at'], d['view1'], d['approve'], d['outbound'], d['chosen'], d['choice']))
+
+
+def a11_failed():
+    """A11 补充小样（v2.54，D-44 ④；规格 5.1 N-M5）：绑定回复发送失败、按 E-04 自动重试 3 次用尽，出口与「客户又来信」相同——
+    审批单进暂停待确认（原因：发送失败），站内通知发起人。卡片与 ② 相同，只换原因一句；没有新来信，不出对照，只列待发的绑定回复；按钮不变。"""
+    no = 'AP-20260911-002'
+    a, d, f = P.AP[no], A11_DEMO, A11_FAIL_DEMO
+    ch, sm = P.AP_SUMMARY[no]
+    paused = chip('暂停待确认', 'warning', 11, dot=True)
+    retries = '、'.join(f['retries'])
+    head = between(row(nowrap(no, 14, T['ink'], 700) + ch + state('已执行') + paused, 8), nowrap('周敏 %s 批准' % d['approve'], 12, T['ink3']))
+    bn = banner('warning', '绑定回复已暂停，等你确认',
+                '绑定回复发送失败：%s 首次发送 %s，%s 自动重试均失败。审批单已执行，出库单已创建，外部动作不撤回。' % (f['first'], f['err'], retries))
+    steps = col(exec_step('ok', '报备快递费用 $8.40 已登记', '%s 报备已批准 · 金额已在提交时计入台账 · %s' % (d['approve'], a['aftersales'])) +
+                exec_step('ok', '易仓创建售后出库单：易仓 US · 整机黑色 ×1', '%s 积加回传：已推送易仓且未缺货' % d['outbound']) +
+                exec_step('fail', '发出英语绑定回复', '%s 发送失败 · 已暂停，等你选择' % f['paused']), 8)
+    reply = '<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0px; background: %s; border: 1px solid %s; border-radius: 6px; padding: 8px 12px;">%s%s</div>' % (
+        T['subtle'], T['line'], nowrap('待发的绑定回复 · English', 12, T['ink3'], 600), text(DRAFTS['marcus_bound'], 13))
+    opt = lambda k, v: '<div style="font-size: 12px; color: %s; line-height: 1.5;"><b style="color: %s;">%s</b>　%s</div>' % (T['ink3'], T['ink2'], k, v)
+    opts = col(opt('照常发送', '立即再发一次，发出后工单按原规则转等客户或等内部；再失败照样自动重试，用尽后回到这里。') +
+               opt('放弃并改写', '回复作废，工单回到待审草稿（转人工工单保持转人工）；改写后不再审批，发送前照常过回复检查。'), 2)
+    foot = P.draft_like_foot(btn('照常发送', 'primary', 'md', 'send') + btn('放弃并改写', 'secondary', 'md', 'edit'),
+                             nowrap('选择后离开「暂停待确认」，结果写入执行日志', 12, T['ink3']))
+    c = card(head + P.ap_meta(a) + bn + steps + reply + opts + foot, pad='12px 18px', gap=10, tone='warning')
+    capf = row(avatar('婷', 'green', 20) + nowrap('李婷 · 坐席（发起人）· %s · 我发起的' % f['view'], 12, T['ink3'], 600), 6)
+    note = row(icon('info', 13, T['ink4']) + text('李婷 %s 收到站内通知「绑定回复暂停待确认」，点开到这张卡。工单保持待审批，SLA 照常计时。' % f['paused'], 12, T['ink3']), 6, 'flex-start')
+    return cap('A11 补充小样（v2.54）· 绑定回复发送失败：%s 首次发送失败，%s 自动重试均失败（E-04），与客户又来信同一出口——暂停待确认，只换原因一句' % (f['first'], retries)) + \
+        mini(col(capf + c + note, 10), VW, 600, pad='20px')
 
 
 # ---------------------------------------------------------------- 补充小样（探路票 14，D-34）
@@ -343,7 +408,7 @@ def a12():
                    '挑法同 R-SD-03（v2.49）：一半随机，另一半依次按客户再次来信、金额从高到低补满，抽检列下一行写挑中原因。待执行期间撤销的单记「已撤销」，没有执行结果可查，写「未执行 · 不抽检」（确认人撤销的计入这一格的撤销率）。'
                    '点开看执行所需的事实（原新地址、积加发货状态、金额、所在格）与执行结果（执行时刻、已发出的回复），标「合格」或「需更正」：需更正时工单转人工（原因「抽检需更正」），指派给原确认人，✦ 按抽检说明起草更正回复，由坐席审后发出；要补救的动作另起审批单，一律走主管审批。'
                    '只有随机抽中的计入这一格的抽检需更正率。',
-                   frame, VW, trigger='演示时刻之后（09-13 09:15）：客服主管周敏在 P15「已处理」选「一步确认」，抽检 09-12 的一步确认单（修改订单 × 改地址 × 不涉及金额 09-11 已升档）。')
+                   frame, VW, trigger='演示时刻之后（09-13 09:40，09:30 抽检已挑好）：客服主管周敏在 P15「已处理」选「一步确认」，抽检 09-12 的一步确认单（修改订单 × 改地址 × 不涉及金额 09-11 已升档）。')
 
 
 def build():

@@ -151,7 +151,7 @@ def i4():
     a = mini('<div style="flex: 1; display: flex; min-height: 0px;">%s%s</div>' % (left, right), VW, 400)
     frame = stack(('① 16:20 的画面：Sarah Mitchell 的来信重试用尽记为转人工；Marcus Lee 的新来信还在排队重试（分诊中）', a),
                   ('② 补充小样：同一时刻的来信卡与回复框——暂无译文，可重试；「用中文写」置灰，直接用英语写', i4_extra()))
-    return variant('I4 AI 未处理', '后台起草失败先排队重试（1 分钟后重试主模型；主模型熔断时改用备用 gemini-3.5-flash；主备都不可用再 5、15 分钟），期间工单保持「分诊中」；用尽或 SLA 剩余不足 2 小时才记「转人工」并带「AI 未处理」标记（E-03）。'
+    return variant('I4 AI 未处理', '后台起草失败先排队重试（1 分钟后重试主模型，仍失败这一封改用备用 gemini-3.5-flash；主模型熔断打开时直接用备用；主备都不可用再 5、15 分钟），期间工单保持「分诊中」；用尽或 SLA 剩余不足 2 小时才记「转人工」并带「AI 未处理」标记（E-03）。'
                    '横幅只在主备都不可用连续超过 10 分钟时出现；回复框直接可写，「让 AI 起草」置灰直到恢复；模型项检查不可用，「不越政策」由坐席勾选确认。界面上「换一版」「让 AI 起草」的失败不走这里，见 I3 ③。'
                    '② 模型不可用时来信卡的译文位置写「暂无译文」与原因，带「重试」，不影响回复与处理；回复框「用中文写」开关置灰，悬停说明原因，直接用客户语言写，模型恢复后可切回中文写。',
                    frame, VW, trigger='后台模型不可用（E-03）。本例为 Sarah 来信（09-10 16:00）后起草一直超时、16:20 的画面。')
@@ -159,8 +159,9 @@ def i4():
 
 # ---------------------------------------------------------------- I5 发送失败
 def send_status(kind, title, sub):
-    """草稿卡底栏的发送状态（行内，不弹浮层）：bad 发送失败（E-04）· warn 进了待发队列（E-02）。"""
-    bg, bd, fg, ic = {'bad': (T['bad_bg'], T['bad_line'], T['bad'], 'alert'), 'warn': (T['warn_bg'], T['warn_line'], T['warn'], 'clock')}[kind]
+    """草稿卡底栏的发送状态（行内，不弹浮层）：bad 发送失败（E-04）· warn 进了待发队列（E-02）· unknown 发送结果不明（E-35，v2.53）。"""
+    bg, bd, fg, ic = {'bad': (T['bad_bg'], T['bad_line'], T['bad'], 'alert'), 'warn': (T['warn_bg'], T['warn_line'], T['warn'], 'clock'),
+                      'unknown': (T['warn_bg'], T['warn_line'], T['warn'], 'alert')}[kind]
     return ('<div style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 8px; padding: 6px 10px;">%s'
             '<div style="display: flex; flex-direction: column; gap: 1px; min-width: 0px;"><div style="font-size: 12px; font-weight: 600; color: %s; white-space: nowrap;">%s</div>'
             '<div style="font-size: 11px; color: %s; white-space: nowrap;">%s</div></div></div>') % (bg, bd, icon(ic, 15, fg, 2), fg, title, T['ink3'], sub)
@@ -189,10 +190,47 @@ def i5_exhausted():
     return mini(dc, VW, 338, pad='20px')
 
 
+def i5_unknown():
+    """补充小样（E-35，v2.53，D-43）：发出时接口超时，按邮件编号在「已发送」里没查到——可能已经发出、系统无法确认，不自动重发；
+    发送人二选一：「已发出」按回复已发出处理，「重新发送」先二次确认（客户可能收到两封）。"""
+    u = SEND_UNKNOWN_DEMO
+    tabs_html = ver_tabs(SARAH_VERSIONS, 'B', '')
+    foot = draft_foot(btn('已发出', 'secondary', 'md', 'check') + btn('重新发送', 'secondary', 'md', 'send') + btn('复制草稿', 'ghost', 'md', 'copy'),
+                      send_status('unknown', '%s 发送结果不明：可能已经发出，系统无法确认' % u['at'],
+                                  'Gmail 接口超时 · %s 在「已发送」里没有查到这封 · 不会自动重发 · 已站内通知发送人' % u['checked']))
+    dc = draft_card('B 版无审批项 · 可直接发送', tabs_html, '', body_box(paras(DRAFTS['sarah_B'])), '', check_row(), '', foot)
+    note = row(icon('info', 13, T['ink4']) + text('请到 %s 的「已发送」按收件人与时间核对。「已发出」：按回复已发出处理，结束 SLA，工单转等客户；「重新发送」用新的邮件编号再发一次。'
+                                                 '选之前工单保持「待审草稿」，SLA 继续计时。' % u['mailbox'], 12, T['ink3']), 6, 'flex-start')
+    body = muted('这封回复可能已经发出。重新发送后，Sarah Mitchell 可能收到两封内容相同的邮件；原来那封如果其实已经发出，不会撤回。'
+                 '建议先到 %s 的「已发送」里按收件人与时间核对。' % u['mailbox'], 13)
+    dlg = dialog('重新发送这封回复？', body, btn('取消', 'secondary', st='focus') + btn('重新发送', 'primary', 'md', 'send'), 460, 'warning',
+                 'Sarah Mitchell · B 版 · %s 第一次发送，结果不明' % u['at'])
+    top = mini(col(dc + note, 10), VW, 384, pad='20px')
+    return top + cap('点「重新发送」：二次确认写明客户可能收到两封；默认焦点在「取消」') + \
+        '<div style="display: flex; justify-content: center; padding: 20px 0px; background: %s;">%s</div>' % (T['canvas'], dlg)
+
+
+def i5_held():
+    """补充小样（6.1 补充说明 8，v2.53，D-43）：坐席点了发送、真正发出前客户又来信——回复不发出，写明没发出与原因；
+    正文保留，可一键填回回复框；工单已按新来信回到分诊中重新处理，发送人收到站内通知。"""
+    h = HELD_SEND_DEMO
+    head = between(row(icon('alert', 16, T['warn'], 2) + text('你 %s 发送的回复没有发出' % h['sent_at'], 14, T['ink'], 700) + chip('未发出 · 客户又来信', 'warning', 11), 8),
+                   nowrap('B 版 · %s %s 点发送' % (h['by'], h['sent_at']), 12, T['ink3']))
+    why = text('Sarah Mitchell %s 又来了一封信。系统在发出前核对到新来信，这封回复没有发出。工单已回到「分诊中」，AI 正在按新来信重新起草；你写的正文保留在这里。' % h['new_at'], 13, T['ink2'])
+    foot = draft_foot(btn('填回回复框', 'primary', 'md', 'edit') + btn('查看新来信', 'secondary', 'md', 'inbox') + btn('复制', 'ghost', 'md', 'copy'),
+                      nowrap('填回后照常编辑、检查再发送；不需要时不用处理', 12, T['ink3']))
+    held = card(head + why + body_box(paras(DRAFTS['sarah_B']), st='readonly') + foot, pad='14px 16px', gap=10, tone='warning')
+    new_mail = card(row(icon('message', 14, T['ink3']) + nowrap('新来信 · Sarah Mitchell · %s' % h['new_at'], 12, T['ink2'], 600), 6) +
+                    text('“%s”' % h['new_mail'], 13, T['ink']), pad='10px 14px', gap=6)
+    drafting = card(row(spinner(16) + muted('正在按 %s 的新来信起草…' % h['new_at'], 12), 8), pad='10px 14px')
+    note = row(icon('info', 13, T['ink4']) + nowrap('发送人同时收到站内通知「回复未发出 · 客户又来信」，点开回到这张工单。', 12, T['ink3']), 6)
+    return mini(col(new_mail + held + drafting + note, 10), VW, 512, pad='20px')
+
+
 def i5():
     tabs_html = ver_tabs(SARAH_VERSIONS, 'B', '')
     body = body_box(paras(DRAFTS['sarah_B']), hint=EDIT_HINT)
-    status = send_status('bad', '10:21 发送失败：Gmail 接口超时 · 草稿已保留', '第 1 / 3 次自动重试 · 工单仍为「待审草稿」，SLA 继续计时')
+    status = send_status('bad', '10:21 发送失败：Gmail 返回错误（503）· 草稿已保留', '第 1 / 3 次自动重试 · 工单仍为「待审草稿」，SLA 继续计时')
     foot = draft_foot(btn('48 秒后自动重试', 'primary', 'md', 'refresh', disabled=True, reason='正在倒计时，48 秒后自动重试；想马上发送请点「立即重试」') +
                       btn('立即重试', 'secondary', 'md', 'send') + btn('复制草稿', 'ghost', 'md', 'copy'), status)
     dc = draft_card('B 版无审批项 · 可直接发送', tabs_html, '', body, '', check_row(), '', foot)
@@ -200,11 +238,17 @@ def i5():
     a = mini(col(dc + note, 10), VW, 380, pad='20px')
     frame = stack(('① 10:21 Sarah Mitchell 的 B 版发送失败，第 1 次自动重试倒计时', a),
                   ('② 补充小样 · %s：店铺邮箱连接中断（E-02）——Olivia Turner 的 A 版进待发队列' % QUEUED_SEND_DEMO['at'], i5_queued()),
-                  ('③ 补充小样 · %s（接 ①）：3 次自动重试均失败（E-04）——改为手动重试，站内通知发送人' % SEND_EXHAUSTED_AT, i5_exhausted()))
+                  ('③ 补充小样 · %s（接 ①）：3 次自动重试均失败（E-04）——改为手动重试，站内通知发送人' % SEND_EXHAUSTED_AT, i5_exhausted()),
+                  ('④ 补充小样（v2.53）· %s 发送结果不明（E-35）：接口超时，「已发送」里没有查到——不自动重发，由发送人选「已发出」或「重新发送」' % SEND_UNKNOWN_DEMO['at'], i5_unknown()),
+                  ('⑤ 补充小样（v2.53）· %s 未发出 · 客户又来信：重试前核对到 %s 的新来信，回复不发出，正文可填回回复框' % (HELD_SEND_DEMO['sent_at'], HELD_SEND_DEMO['new_at']), i5_held()))
     return variant('I5 发送失败', '失败状态只在底栏行内显示：原因 + 自动重试倒计时（1、5、15 分钟后，最多 3 次）+ 立即重试 + 复制草稿；草稿原样保留。坐席离开本页后才弹右上浮层。'
                    '② 店铺邮箱连接中断时（E-02），邮件回复进待发队列：底栏写「已进待发队列」、中断的邮箱与排队位置，邮箱恢复后按提交顺序自动发出；主按钮置灰并悬停说明，全站同时显示 G4 横幅。'
-                   '③ 3 次自动重试都失败：底栏写「3 次自动重试均失败」与重试时刻，主按钮改为「立即重试」，站内通知发送人（G10 补充小样）。三种情况工单都保持原状态，SLA 继续计时。',
-                   frame, VW, trigger='点「发送」后邮箱服务商返回错误或超时（E-04），或店铺邮箱连接中断（E-02）。')
+                   '③ 3 次自动重试都失败：底栏写「3 次自动重试均失败」与重试时刻，主按钮改为「立即重试」，站内通知发送人（G10 补充小样）。三种情况工单都保持原状态，SLA 继续计时。'
+                   '④ 发送结果不明（v2.53，E-35）：接口超时或连接在提交后断开，系统先在「已发送」里按邮件编号查，没查到时不自动重发；底栏写「发送结果不明」与已查过「已发送」，'
+                   '按钮「已发出」（按回复已发出处理）与「重新发送」（二次确认写明客户可能收到两封，换新的邮件编号），站内通知发送人（自动发送的通知工单负责人，没有负责人通知客服主管）；选之前工单保持原状态，SLA 继续计时。'
+                   '⑤ 未发出 · 客户又来信（v2.53，6.1 补充说明 8）：坐席点了发送、真正发出前（含重试与待发队列）客户又来信，回复不发出；卡片写明没发出与原因，正文保留，'
+                   '「填回回复框」一键填回、「查看新来信」定位到那封来信；工单已按新来信回到分诊中重新处理；站内通知发送人。',
+                   frame, VW, trigger='点「发送」后邮箱服务商返回错误（E-04）、接口超时或连接在提交后断开（E-35），或店铺邮箱连接中断（E-02）；真正发出前客户又来信（6.1 补充说明 8）。')
 
 
 # ---------------------------------------------------------------- I6 他人处理中
@@ -312,8 +356,25 @@ def i11():
         muted('只列出同店铺（Forcome Direct）、同客户（Mateo Rivas）的未关闭工单。合并后当前工单变为「已合并」只读，消息与标签并入主工单。', 12)
     dlg = dialog('合并工单', body, btn('取消', 'secondary') + btn('合并到 T-20260902-0071', 'primary', 'md', 'merge'), 520)
     bg = build_inbox_scaled(build_inbox.p03())
-    return variant('I11 合并工单', '选择主工单（单选）；候选只来自同店铺、同客户的未关闭工单；不同店铺的工单不出现。成功后跳转主工单并浮层提示。',
-                   scrim_frame(bg, dlg), VW, trigger='演示时刻之后到达的新来信 %s（%s，Mateo Rivas 另开的一封）：打开它点「更多 → 合并」。背景为 P03 画面（%s，此时尚无其他未关闭工单），仅示意。' % (MERGE_DEMO['no'], MERGE_DEMO['at'], NOW[-5:]))
+    return variant('I11 合并工单', '选择主工单（单选）；候选只来自同店铺、同客户的未关闭工单；不同店铺的工单不出现。成功后跳转主工单并浮层提示。'
+                   '下方为补充小样（v2.54，D-44）：有未结束审批单（待审批、待执行、执行中，或绑定回复暂停待确认）的工单只能作主工单、不能被并入，「更多」菜单的「合并」置灰，悬停写原因与可行的做法；两张都有时不能合并。'
+                   '合并时被并工单排队中的自动发送取消、待审草稿失效，售后单改挂主工单，未回复的客户来信在主工单按客户又来信处理（R-TK-04）。',
+                   col(scrim_frame(bg, dlg) + i11_blocked(), 0), VW, trigger='演示时刻之后到达的新来信 %s（%s，Mateo Rivas 另开的一封）：打开它点「更多 → 合并」。背景为 P03 画面（%s，此时尚无其他未关闭工单），仅示意。' % (MERGE_DEMO['no'], MERGE_DEMO['at'], NOW[-5:]))
+
+
+def i11_blocked():
+    """I11 补充小样（v2.54，D-44 ①；R-TK-04 合并时在途的对象）：有未结束审批单的工单只能作主工单、不能被并入；两张都有时不能合并。
+    「合并」在「更多」菜单里置灰，悬停写原因，与「没有可合并的工单」同一写法（AC-TK-10）。"""
+    m = MERGE_BLOCK_DEMO
+    t = TK[m['ticket']]
+    why = '这张工单有未结束的审批单 %s（%s），不能并入其他工单。可以打开 %s，把它并入这张' % (m['approval'], m['approval_state'], m['other'])
+    both = '这张工单与 %s 都有未结束的审批单，不能合并。等其中一张的审批单结束后再合并' % m['other']
+    head = conv_head(t, '婷', actions=btn('内部备注', 'secondary', 'sm', 'message') + icon_btn('more', 'secondary', 28, active=True))
+    menu = col(sub('坐席（李婷）') + more_menu('坐席', {'合并': why}), 6)
+    tips = col(sub('「合并」置灰 · 悬停说明') + tooltip(why) + sub('两张都有未结束的审批单时') + tooltip(both), 8, 'flex: 1; min-width: 0px;')
+    body = '<div style="padding: 14px 20px; display: flex; gap: 24px; align-items: flex-start;">%s%s</div>' % (menu, tips)
+    return cap('补充小样（v2.54）· 合并置灰 · 有未结束审批单：Marcus Lee %s 另开会话来信建了 %s；在 %s（%s %s）点「更多」' % (
+        m['at'], m['other'], m['ticket'], m['approval'], m['approval_state'])) + mini(head_strip(head) + body, VW, 350, T['subtle'])
 
 
 # ---------------------------------------------------------------- I12 合并客户身份
