@@ -1,8 +1,4 @@
 import {
-  navBadgeCountsSchema,
-  searchResultSchema,
-  type NavBadgeCounts,
-  type SearchResult,
   adminContactsSchema,
   aftersalesDetailSchema,
   apiErrorSchema,
@@ -25,10 +21,13 @@ import {
   mailboxTestResultSchema,
   loginDeniedSchema,
   loginFailedSchema,
+  navBadgeCountsSchema,
   notificationListSchema,
   notificationUnreadSchema,
+  outOfScopeErrorSchema,
   preferencesSchema,
   registrationOptionsSchema,
+  searchResultSchema,
   sourceTicketSchema,
   storeOptionsSchema,
   storeSchema,
@@ -70,11 +69,13 @@ import {
   type LoginFailureReason,
   type MailboxTestInput,
   type MailboxTestResult,
+  type NavBadgeCounts,
   type NotificationList,
   type NotificationView,
   type Preferences,
   type RegistrationOptions,
   type RegistrationUpdate,
+  type SearchResult,
   type SourceTicket,
   type Store,
   type StoreInput,
@@ -155,6 +156,19 @@ export class LoginFailedError extends ApiRequestError {
   }
 }
 
+/**
+ * 打开的对象不在店铺范围内（403，带对象所属店铺的名字）：界面出 G7 数据范围横幅「工单属于店铺 ……」，不当作错误页（合并期待办 05）
+ */
+export class OutOfScopeError extends ApiRequestError {
+  override name = 'OutOfScopeError';
+  readonly storeName: string;
+
+  constructor(message: string, storeName: string) {
+    super(403, 'forbidden', message);
+    this.storeName = storeName;
+  }
+}
+
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 /** 导出得到的文件：内容、文件名与行数 */
@@ -182,6 +196,10 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
     const failed = loginFailedSchema.safeParse(body);
     if (failed.success) {
       throw new LoginFailedError(response.status, failed.data.reason, failed.data.message);
+    }
+    const outOfScope = outOfScopeErrorSchema.safeParse(body);
+    if (response.status === 403 && outOfScope.success) {
+      throw new OutOfScopeError(outOfScope.data.message, outOfScope.data.store.name);
     }
     const error = apiErrorSchema.safeParse(body);
     throw new ApiRequestError(

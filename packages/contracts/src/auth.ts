@@ -196,9 +196,12 @@ export const devDingtalkScanResponseSchema = z.object({ authCode: z.string() });
  */
 export const devDingtalkRejoinResponseSchema = z.object({ memberId: z.uuid() });
 
-/** 管理员的联系人（无权限 G2、登录被拒 G12 写「请联系管理员刘洋」） */
+/**
+ * 管理员的联系人（无权限 G2、登录被拒 G12 写「请联系管理员刘洋」；G7 数据范围横幅的「联系管理员」浮层另写钉钉部门：
+ * 「请在钉钉里联系管理员刘洋（FSH / 信息部）」，合并期待办 05）
+ */
 export const adminContactsSchema = z.object({
-  admins: z.array(z.object({ id: z.uuid(), name: z.string() })),
+  admins: z.array(z.object({ id: z.uuid(), name: z.string(), dept: z.string() })),
 });
 export type AdminContacts = z.infer<typeof adminContactsSchema>;
 

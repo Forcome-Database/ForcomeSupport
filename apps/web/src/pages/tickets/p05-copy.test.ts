@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { contactAdmins, messageSourceLabels } from '@forcome/contracts';
+import { messageSourceLabels } from '@forcome/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   ACTOR_TAG,
@@ -164,11 +164,8 @@ describe('StatesInbox I18 ② 与补充小样⑥–⑧', () => {
     expectText(STATES_INBOX, MARK_RESULT.refreshed);
   });
 
-  it('G2（其他店铺的工单）与 G3', () => {
-    expectText(
-      STATES_INBOX,
-      MISSING.forbidden('T-20260911-0031', 'Forcome Direct', contactAdmins(['刘洋'])),
-    );
+  // 其他店铺的工单自合并期待办 05 起改为 G7 数据范围横幅（协调者定），文案核对 GlobalStates，见 components/data-scope-copy.test.ts
+  it('G3', () => {
     expectText(STATES_INBOX, MISSING.notFoundTitle);
     expectText(STATES_INBOX, MISSING.notFound('T-20260801-9999'));
     expectText(STATES_INBOX, MISSING.backToList);

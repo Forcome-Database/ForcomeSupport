@@ -155,7 +155,7 @@ export {
   reassignQueueNotificationCopy,
   type ReassignInput,
 } from './aftersales';
-export { apiErrorSchema, type ApiError } from './api';
+export { apiErrorSchema, outOfScopeErrorSchema, type ApiError, type OutOfScopeError } from './api';
 export {
   ACCESS_DENIED_ACTION,
   auditSources,

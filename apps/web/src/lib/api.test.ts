@@ -1,6 +1,6 @@
 import { BACKGROUND_REQUEST_HEADER } from '@forcome/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiRequestError, failureReason, NetworkError } from './api';
+import { api, ApiRequestError, failureReason, NetworkError, OutOfScopeError } from './api';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -34,6 +34,28 @@ describe('接口错误与失败原因（G5 浮层标题「<动作>失败：原�
     expect(error).toBeInstanceOf(ApiRequestError);
     expect(error).not.toBeInstanceOf(NetworkError);
     expect(failureReason(error)).toBe('服务器内部错误');
+  });
+
+  it('打开范围外的对象（403 带店铺名）：抛 OutOfScopeError，带店铺名（G7 数据范围横幅，合并期待办 05）', async () => {
+    const forbidden = (body: object) => () =>
+      Promise.resolve(new Response(JSON.stringify(body), { status: 403 }));
+    vi.stubGlobal(
+      'fetch',
+      forbidden({
+        error: 'forbidden',
+        message: '这条数据不在你的店铺范围内',
+        store: { name: 'forcome.mx' },
+      }),
+    );
+    const error = await api.ticketDetail('T-20260911-0031').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(OutOfScopeError);
+    expect(error).toMatchObject({ status: 403, code: 'forbidden', storeName: 'forcome.mx' });
+
+    // 没有店铺名的 403（角色不够）照旧是 ApiRequestError
+    vi.stubGlobal('fetch', forbidden({ error: 'forbidden', message: '没有访问权限' }));
+    const plain = await api.ticketDetail('T-20260911-0031').catch((e: unknown) => e);
+    expect(plain).toBeInstanceOf(ApiRequestError);
+    expect(plain).not.toBeInstanceOf(OutOfScopeError);
   });
 
   it('其他错误（代码里的缺陷等）不冒充成网络问题', () => {

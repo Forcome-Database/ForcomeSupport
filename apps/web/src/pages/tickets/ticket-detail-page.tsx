@@ -1,17 +1,18 @@
 import { can, contactAdmins, type TicketDetail } from '@forcome/contracts';
-import { useQuery, useSuspenseQueries } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
 import { Fragment, Suspense, type ReactNode } from 'react';
+import { DataScopeBanner } from '@/components/data-scope-banner';
+import { DATA_SCOPE } from '@/components/data-scope-copy';
 import { EmptyState } from '@/components/empty-state';
-import { ForbiddenCard } from '@/components/forbidden';
+import { Forbidden } from '@/components/forbidden';
 import { LoadError } from '@/components/load-error';
 import { TicketChannelStore, TicketStatusBadge } from '@/components/ticket-badges';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ApiRequestError } from '@/lib/api';
-import { storeOptionsQuery } from '@/lib/channel';
+import { ApiRequestError, OutOfScopeError } from '@/lib/api';
 import { useCurrentMember } from '@/lib/current-member';
 import { pages } from '@/lib/pages';
 import { adminContactsQuery } from '@/lib/session';
@@ -26,7 +27,8 @@ import { TicketTimeline } from './ticket-timeline';
  * P05 工单详情（第一阶段，PRD P05「第一阶段」、I18 与补充小样③–⑧；参照图 design/spec/shots/phase1/P05_TicketDetail*.png；待办 17）：
  * 只读，标题区没有重新打开、合并、内部备注、导出记录、添加标签与负责人，客户名不是链接；唯一的操作是来信卡上的「标记无需回复」
  * （坐席、客服主管）。布局：标题区（主题 · 状态 · 渠道与店铺；元信息「编号 · 客户 · 订单 · 自动关闭」）+ 左边全程记录（卡片内滚动）、
- * 右边 380 的四张卡（页头与右栏不随全程记录滚动）。加载骨架；其他店铺的工单 G2（按店铺范围写），不存在的 G3（只有「返回工单列表」）。
+ * 右边 380 的四张卡（页头与右栏不随全程记录滚动）。加载骨架；其他店铺的工单 G7 数据范围横幅（合并期待办 05 起，原为 G2），
+ * 不存在的 G3（只有「返回工单列表」）。
  */
 
 /** 标题区（原型 ui.detail_head()）：20 / 600 主题 + 状态与渠道徽标；下一行 12 号元信息，用「·」隔开 */
@@ -110,13 +112,32 @@ function DetailSkeleton() {
   );
 }
 
-/** G2：其他店铺的工单（Q5）——写这张工单不在你的店铺范围内与你的店铺范围，管理员姓名的写法同 G2；数据都到了才显示 */
-function TicketForbidden({ number }: { number: string }) {
+/**
+ * G7 数据范围：其他店铺的工单（合并期待办 05，协调者定；第一期是 G2 卡片）——内容区顶部一条信息色横幅，写工单所属店铺与找谁开通，
+ * 右侧「联系管理员」；不出工单的任何内容，导航与顶栏照常，不当作错误。管理员取到了（取不到时按钮置灰）再显示，等的时候是骨架
+ */
+function TicketOutOfScope({ storeName }: { storeName: string }) {
+  const admins = useQuery(adminContactsQuery);
+  if (admins.isPending) return <DetailSkeleton />;
+  const list = admins.data?.admins ?? null;
+  return (
+    <div className="shrink-0 px-6 pt-3.5" data-testid="ticket-out-of-scope">
+      <DataScopeBanner
+        title={DATA_SCOPE.ticket.title}
+        description={DATA_SCOPE.ticket.description(
+          storeName,
+          contactAdmins((list ?? []).map((admin) => admin.name)),
+        )}
+        admins={list}
+      />
+    </div>
+  );
+}
+
+/** 没有「查看工单」能力的 403（路由守卫已拦在前面，这里兜底）：G2 照角色写 */
+function TicketForbidden() {
   const member = useCurrentMember();
-  const [admins, stores] = useSuspenseQueries({ queries: [adminContactsQuery, storeOptionsQuery] });
-  const scope = stores.data.map((store) => store.name).join('、');
-  const contact = contactAdmins(admins.data.admins.map((admin) => admin.name));
-  return <ForbiddenCard description={MISSING.forbidden(number, scope, contact)} member={member} />;
+  return <Forbidden page={pages.tickets} member={member} />;
 }
 
 /** G3：找不到这张工单（第一阶段没有全局搜索，只有「返回工单列表」） */
@@ -162,12 +183,15 @@ export function TicketDetailPage({ number }: { number: string }) {
   const detail = useQuery(ticketDetailQuery(number));
   if (detail.isPending) return <DetailSkeleton />;
   if (detail.isError) {
+    if (detail.error instanceof OutOfScopeError) {
+      return <TicketOutOfScope storeName={detail.error.storeName} />;
+    }
     const status = detail.error instanceof ApiRequestError ? detail.error.status : null;
-    // G2 要等店铺范围与管理员两份数据：就近的 Suspense 兜住（路由没有 pending 组件，不然整个外壳会挂起）
+    // G2 要等管理员：就近的 Suspense 兜住（路由没有 pending 组件，不然整个外壳会挂起）
     if (status === 403) {
       return (
         <Suspense fallback={<DetailSkeleton />}>
-          <TicketForbidden number={number} />
+          <TicketForbidden />
         </Suspense>
       );
     }

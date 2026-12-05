@@ -2,6 +2,7 @@ import {
   amazonDomains,
   auditLogSchema,
   noReplyMessages,
+  outOfScopeErrorSchema,
   ticketDetailSchema,
   ticketListSchema,
   type TicketDetail,
@@ -359,7 +360,7 @@ describe('标记无需回复（AC-TK-17）', () => {
     expect((await detailOf(agent, detail.ticket.number)).ticket.status).toBe('handoff');
   });
 
-  it('其他店铺的工单：详情与标记都 403，审计记下越权访问（E-24）', async () => {
+  it('其他店铺的工单：详情与标记都 403，详情只带工单所属店铺的名字（G7 横幅，合并期待办 05），审计记下越权访问（E-24）', async () => {
     t.clock.set('2026-09-10T11:01:00+08:00');
     gmail.deliver(
       amazonLetter('Gus Other', '<gus-1@buyer.example>', '2026-09-10T11:00:00+08:00', DIRECT),
@@ -374,7 +375,14 @@ describe('标记无需回复（AC-TK-17）', () => {
       storeIds: [AUTO.id],
     });
     const narrow = await t.loginAs({ memberId });
-    expect((await narrow.get(`/api/tickets/${detail.ticket.number}`)).status).toBe(403);
+    const refused = await narrow.get(`/api/tickets/${detail.ticket.number}`);
+    expect(refused.status).toBe(403);
+    // 只带店铺名（界面 G7 写「工单属于店铺 Forcome Direct」），不带工单的任何内容
+    expect(outOfScopeErrorSchema.strict().parse(await refused.json())).toEqual({
+      error: 'forbidden',
+      message: '这条数据不在你的店铺范围内',
+      store: { name: DIRECT.name },
+    });
     expect((await mark(narrow, detail.ticket.number, inbound(detail)[0]!)).status).toBe(403);
     const denied = await t.auditRecords({ action: 'access.denied' });
     expect(

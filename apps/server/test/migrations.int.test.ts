@@ -29,6 +29,8 @@ const TABLES_WITHOUT_UUID_ID = new Set([
   'core.business_number_counter',
   // 钉钉通讯录同步的状态只有一行（id 固定为 directory），不是业务实体
   'org.dingtalk_sync',
+  // 团队的单项配置（备用审批人、销售对接人、安全事故通知对象）只有一行（id 固定为 team，合并期待办 05），不是业务实体
+  'org.team_setting',
   // 上线切换的状态只有一行（id 固定为 1，待办 26），不是业务实体
   'channel.mail_cutover',
   // 历史邮件回放的清单按（邮箱，Gmail 消息 ID）唯一，是一次性命令的工作清单，不是业务实体

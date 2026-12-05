@@ -1,6 +1,5 @@
 import {
   noReplyMessages,
-  storeOptionsSchema,
   ticketDetailSchema,
   ticketListSchema,
   type TicketDetail,
@@ -13,7 +12,7 @@ import { expect, test, type Page } from '@playwright/test';
  * worker 启动时 Fake Gmail 回放示例来信与我方回复，Oliver Grant 的致谢来信、Valeria Ríos 的来信归并后由李婷按示例时刻
  * 标记无需回复（示例回放，非生产环境）。P04 点击行进 P05 随待办 18，这里按工单号直接打开。
  * 开发测试环境长期运行，用例要能重复执行：真的「标记无需回复」只做在转人工的 James Walker 上，并在 5 秒内撤销，状态回到转人工
- * （事件行是历史，每跑一次多两行）；失败浮层、G2 用接口桩（按 contracts 的模式解析真实响应）。
+ * （事件行是历史，每跑一次多两行）；失败浮层、G7 数据范围横幅用接口桩（按 contracts 的模式解析真实响应）。
  * 示例邮件按整天平移到回放当天（时分不变），平移天数从接口读；不重放来信时数据一天天变旧，状态按时限比出来。
  * 待办 02 起新建与新来信进分诊中、流水线桩转人工；worker 回放时来信与「已发送」几乎同时到，同一封来信可能先转人工再识别到回复，
  * 也可能在分诊中就识别到回复（6.1 分诊中 · 回复发出），全程的前几步不固定，只核对确定的几步。
@@ -334,46 +333,83 @@ test('知识库负责人看得到详情，没有「标记无需回复」', async
   await expect(markButton(page)).toHaveCount(0);
 });
 
-test('其他店铺的工单显示 G2（按店铺范围写，只有「返回首页」）', async ({ page }) => {
+/** 详情接口返回范围外的 403（真实的越权、审计与店铺名由集成测试 ticket-detail.int.test.ts 覆盖） */
+async function outOfScope(page: Page, number: string, store: string): Promise<void> {
+  await page.route(`**/api/tickets/${number}`, (route) =>
+    route.fulfill({
+      status: 403,
+      json: { error: 'forbidden', message: '这条数据不在你的店铺范围内', store: { name: store } },
+    }),
+  );
+}
+
+test('其他店铺的工单：G7 数据范围横幅写工单所属店铺与找谁开通，不出工单内容、不是错误页；「联系管理员」出浮层写管理员与钉钉部门（合并期待办 05）', async ({
+  page,
+}) => {
   await loginAs(page, '李婷');
   const james = await ticketOf(page, 'James Walker');
-  // 李婷是全部店铺：用接口桩把她的范围收窄为 Forcome Direct，详情返回 403（真实的越权由集成测试覆盖）
-  // 店铺范围晚一点回来：等的时候页面外壳（顶栏）照常显示，内容区是骨架
+  // 李婷是全部店铺：用接口桩让详情返回范围外的 403
+  // 管理员晚一点回来：等的时候页面外壳（顶栏）照常显示，内容区是骨架
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   let waiting = () => {};
   const reached = new Promise<void>((resolve) => (waiting = resolve));
-  await page.route('**/api/channel/store-options', async (route) => {
-    const real = storeOptionsSchema.parse(await (await route.fetch()).json());
+  await page.route('**/api/org/admin-contacts', async (route) => {
+    const real = await route.fetch();
     waiting();
     await held;
-    await route.fulfill({
-      json: { stores: real.stores.filter((store) => store.name === 'Forcome Direct') },
-    });
+    await route.fulfill({ response: real });
   });
-  await page.route(`**/api/tickets/${james.number}`, (route) =>
-    route.fulfill({
-      status: 403,
-      json: { error: 'forbidden', message: '这条数据不在你的店铺范围内' },
-    }),
-  );
+  await outOfScope(page, james.number, 'forcome.mx');
   await page.goto(`/tickets/${james.number}`);
-  // 详情已 403、G2 正等着店铺范围：外壳还在，内容区是骨架
   await reached;
   await page.waitForTimeout(300);
   await expect(page.getByRole('banner').getByText('李婷', { exact: true })).toBeVisible();
   await expect(page.locator('[aria-busy]').first()).toBeVisible();
-  await expect(page.getByText('没有访问权限')).toHaveCount(0);
   release();
-  await expect(page.getByText('没有访问权限')).toBeVisible();
-  await expect(page.getByRole('banner').getByText('李婷', { exact: true })).toBeVisible();
+
+  const banner = page.getByTestId('ticket-out-of-scope');
+  await expect(banner.getByText('这张工单不在你的店铺范围内', { exact: true })).toBeVisible();
   await expect(
-    page.getByText(
-      `工单 ${james.number} 不在你的店铺范围内。你的店铺范围是 Forcome Direct，如需开通请联系管理员刘洋。`,
+    banner.getByText(
+      '工单属于店铺 forcome.mx。你的数据范围不含该店铺，需要查看请联系管理员刘洋开通。',
+      { exact: true },
     ),
   ).toBeVisible();
-  await expect(page.getByRole('link', { name: '返回首页' })).toBeVisible();
-  await expect(page.getByRole('link', { name: '返回工单列表' })).toHaveCount(0);
+  // 不是错误页（G2 卡片、返回首页都没有），导航与顶栏照常，也不出工单的任何内容
+  await expect(page.getByText('没有访问权限')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '返回首页' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: '导航' })).toBeVisible();
+  await expect(page.getByTestId('ticket-meta')).toHaveCount(0);
+  await expect(page.getByText(james.number)).toHaveCount(0);
+
+  await banner.getByRole('button', { name: '联系管理员' }).click();
+  await expect(page.getByRole('dialog')).toHaveText('请在钉钉里联系管理员刘洋（FSH / 信息部）');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('G7「联系管理员」：取不到管理员时置灰，悬停写原因（合并期待办 05）', async ({ page }) => {
+  await loginAs(page, '李婷');
+  const james = await ticketOf(page, 'James Walker');
+  await page.route('**/api/org/admin-contacts', (route) => route.fulfill({ json: { admins: [] } }));
+  await outOfScope(page, james.number, 'Forcome Direct');
+  await page.goto(`/tickets/${james.number}`);
+  const banner = page.getByTestId('ticket-out-of-scope');
+  await expect(
+    banner.getByText(
+      '工单属于店铺 Forcome Direct。你的数据范围不含该店铺，需要查看请联系管理员开通。',
+      {
+        exact: true,
+      },
+    ),
+  ).toBeVisible();
+  const contact = banner.getByRole('button', { name: '联系管理员' });
+  await expect(contact).toBeDisabled();
+  await contact.locator('..').hover();
+  await expect(
+    page.getByRole('tooltip', { name: '暂时取不到管理员，请稍后刷新页面再试' }),
+  ).toBeVisible();
 });
 
 test('不存在的工单显示 G3，只有「返回工单列表」', async ({ page }) => {

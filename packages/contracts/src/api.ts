@@ -17,3 +17,12 @@ export const apiErrorSchema = z.object({
   fields: z.record(z.string(), z.string()).optional(),
 });
 export type ApiError = z.infer<typeof apiErrorSchema>;
+
+/**
+ * 打开一个对象而它不在店铺范围内（403 forbidden，E-24 照常记越权审计）：另带对象所属店铺的名字，界面据此出 G7 数据范围横幅
+ * （「工单属于店铺 forcome.mx。你的数据范围不含该店铺……」）。只带店铺名，不带对象的任何内容（合并期待办 05；目前 P05 工单详情用）
+ */
+export const outOfScopeErrorSchema = apiErrorSchema.extend({
+  store: z.object({ name: z.string() }),
+});
+export type OutOfScopeError = z.infer<typeof outOfScopeErrorSchema>;

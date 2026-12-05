@@ -156,10 +156,8 @@ export const MARK_RESULT = {
   refreshed: '已刷新为最新内容。',
 } as const;
 
-/** G2（其他店铺的工单，Q5）与 G3（第一阶段只有「返回工单列表」） */
+/** G3（第一阶段只有「返回工单列表」）。其他店铺的工单自合并期待办 05 起是 G7 数据范围横幅（components/data-scope-copy.ts） */
 export const MISSING = {
-  forbidden: (number: string, scope: string, contact: string) =>
-    `工单 ${number} 不在你的店铺范围内。你的店铺范围是 ${scope}，如需开通请${contact}。`,
   notFoundTitle: '找不到这张工单',
   notFound: (number: string) => `工单 ${number} 不存在，请检查编号或链接是否完整。`,
   backToList: '返回工单列表',

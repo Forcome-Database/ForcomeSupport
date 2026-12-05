@@ -284,3 +284,10 @@ status: accepted
 - **回放的显式行进工单量**：回放的新建、重开（`replay_inbound` 无前一状态、`replay_reopen`）与实时的新建、重开一样算客户来信触发的事件，视图 `ticket.customer_trigger_event` 一并计入（报表的工单量随之含回放期的量）；回放不走致谢短路（协调者定），回放的来信一律按 6.1 回放行落到转人工 · 上线前来信，识别到回复的转等客户，过了 7 天的按时关闭；生产环境的回放因此不会产生已解决。
 - **流水线桩**（合并期规格 2.5，第 13 张接手、接上流水线的那一片删掉）：新建、新来信、重开进分诊中时在同一事务里 `tx.publish` 领域事件 `ticket.inbound_ready`（工单、引起这次进分诊中的来信；照「第 3 片落地」的事件扇出写法），`ai` 的订阅队列 `ai.on_inbound_ready` 由桩处理、经 `applyTransition` 以 `triage_handoff` 转人工（原因 `pipeline_stub`，界面写「流水线未接入」）。只处理引起工单这次进分诊中的那封来信（`triageTrigger`：工单最近一条状态变更是进分诊中、且由这封来信引起）——批量补拉、示例回放时排着的旧任务（前面的来信已被后来的接替，或工单已因识别到回复离开分诊中）不做事、不失败。处理完调组装根给的 `afterTriage`（非生产环境按示例数据补做「标记无需回复」；分诊中不标记，等桩之后）；接手的流水线照样在分诊结束后调用。
 - **状态的唯一写入口从 `index.ts` 导出**：`applyTransition(tx, ticketId, event, { actor, cause })` 自己经 `lockForUpdate(tx, 'ticket', …)` 锁工单行（「第 3 片落地」：对象行一律经它加锁，工单在链的最前面）；上层模块经它迁移（ADR 0005 的模块边界）。时限扫描、归并的「已离开该状态就不做」用 `transitionIfAllowed`（迁移表不允许时返回空、不抛错）。
+
+## 修订（第 4 片落地，2026-12-05，合并期待办 05）
+
+依据：合并期规格 1.5（R-CL-01、R-CL-02，D-33 ⑨）。
+
+- **工作日历的三个纯函数**在 `packages/calendar`：`addWorkingDays`、`addWorkingHours`、`workingHoursBetween`，工作时间配置（`WorkCalendar`：工作日 1–7、开始与结束的「时:分」，北京时间）作参数传入；上线初始值 `DEFAULT_WORK_CALENDAR` 为周一至周五 09:00–18:00。不扣节假日（D-15）。
+- **配置按版本存**：迁移 0045 建 `core.work_calendar`（生效时刻唯一、工作日与时段由约束把关），写入 1970-01-01 起生效的初始值，任何时刻都取得到一版。`core.workCalendarAt(db, at)` 取「起算时刻」那一刻生效的一版——从保存后到达的来信起按新工作时间算，已到达的不重算；`core.saveWorkCalendar(tx, calendar)` 从 `tx.now` 起生效。审计与 K22 页面随待办 60；算时限的各片（SLA、审批截止、售后环节）取起算时刻的那一版再调纯函数。
