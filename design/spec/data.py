@@ -140,8 +140,8 @@ TICKETS = [
      'order': None, 'tags': [], 'lang': '西班牙语'},
     {'no': 'T-20260909-0128', 'customer': 'Sofía Márquez', 'store': 'Forcome Direct', 'channel': '亚马逊', 'site': 'MX',
      'subject': 'Reembolso de mi devolución', 'intent': '退货与退款', 'sentiment': '中性', 'priority': '普通',
-     'status': '等客户', 'owner': '陈晨', 'sla_left': '—', 'sla_level': 'none', 'last_in': '09-09 17:20',
-     'order': '302-4455667-1122334', 'tags': [], 'lang': '西班牙语'},
+     'status': '等客户', 'owner': '陈晨', 'sla_left': '已回复', 'sla_level': 'none', 'last_in': '09-09 17:20',
+     'order': '302-4455667-1122334', 'tags': [], 'lang': '西班牙语'},  # 等客户没有计时中的 SLA，SLA 剩余列写「已回复」（prd_c P04；待办 02 确认）
 ]
 
 # 已结束的历史工单（只在客户档案、售后单里被引用）
