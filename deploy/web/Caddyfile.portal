@@ -1,0 +1,66 @@
+# 公网站点（ADR 0003 修订（第 26 片落地），待办 36）：工厂工作台与手机审批唯一的公网入口，Compose 的 portal 服务
+# （profile portal，默认不起，上线第 ⑥ 步「开放」时才起）用它；与内网站点（Caddyfile）不在同一个容器、不共用监听端口。
+# 只放行公网构建入口 portal.html 的页面与静态资源、/api/factory/*（工厂工作台）、/api/mobile/*（手机审批）与
+# /api/portal/auth/*（钉钉内免登），其余路径一律 404，不转给 api。路径先由 caddy 规整（../、%2e%2e、重复的斜杠）再比对，
+# 绕不过白名单；转给 api 之后会话来源与接口前缀不符的再由 api 返回 403 并记越权审计（ADR 0010）。
+# 变量来自 Compose：PORTAL_HOST 公网子域名，TLS_MODE 证书方式（目前只有 internal：手机里的钉钉不认内部 CA，真机要等 DNS-01）；
+# API_UPSTREAM 只给 deploy/portal-check.mjs 换成替身。限频不在本片：需要时用 xcaddy 编入限频插件（docs/部署说明.md）。
+{
+	skip_install_trust
+	default_sni {$PORTAL_HOST}
+	# 与内网站点共用 caddy_data 卷里的内部 CA（同一张根证书）
+	pki {
+		ca local {
+			name "Forcome Support"
+			root_cn "Forcome Support Internal Root CA"
+			intermediate_cn "Forcome Support Internal Intermediate CA"
+		}
+	}
+}
+
+(tls_internal) {
+	tls internal
+}
+
+{$PORTAL_HOST} {
+	import tls_{$TLS_MODE:internal}
+	encode zstd gzip
+	log {
+		output stdout
+		format json
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# 三组接口：X-Forwarded-For 用真实客户端地址改写、不信任客户端自带的值（同内网站点，api 取它记审计）
+	@api path /api/factory /api/factory/* /api/mobile /api/mobile/* /api/portal/auth/*
+	handle @api {
+		reverse_proxy {$API_UPSTREAM:api:3000}
+	}
+
+	# 公网入口的资源（带哈希，长期缓存）
+	handle /portal-assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# 页面：根路径与两组路由都给 portal.html（前端路由），每次校验
+	@pages path / /portal.html /factory /factory/* /approve /approve/*
+	handle @pages {
+		root * /srv
+		header Cache-Control "no-cache"
+		rewrite * /portal.html
+		file_server
+	}
+
+	# 其余一律 404：主应用的页面与资源（/、/assets/*、index.html）、内网的接口、健康检查与接口文档都不对公网开放
+	handle {
+		respond 404
+	}
+}

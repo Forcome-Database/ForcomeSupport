@@ -1,17 +1,37 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { getConnInfo } from '@hono/node-server/conninfo';
-import type { SessionOrigin } from '@forcome/contracts';
-import { eq } from 'drizzle-orm';
+import {
+  INTRANET_SESSION_IDLE_TIMEOUT_MS,
+  PORTAL_SESSION_COOKIE,
+  PORTAL_SESSION_IDLE_TIMEOUT_MS,
+  sessionIdleTimeoutMs,
+  type SessionOrigin,
+} from '@forcome/contracts';
+import { and, eq, ne } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AppEnv, DbExecutor, Tx } from '../core';
 import { member, session } from './schema';
 
-/** 会话 Cookie 名；主应用与工厂工作台（第二期）各用各的 Cookie（ADR 0010） */
+/**
+ * 会话 Cookie 名：主应用（内网）用 forcome_session；工厂工作台与手机审批（公网子域名）用 forcome_portal_session
+ * （contracts 的 PORTAL_SESSION_COOKIE），各用各的 Cookie（ADR 0010；合并期规格 3.3，待办 36）
+ */
 export const SESSION_COOKIE = 'forcome_session';
 
-/** 无操作多久过期（ADR 0010、G12「7 天未操作，已退出登录」） */
-export const SESSION_IDLE_TIMEOUT_MS = 7 * 24 * 60 * 60 * 1000;
+/** 内网会话无操作多久过期（ADR 0010、G12「7 天未操作，已退出登录」）；公网会话 24 小时（口径 #9），见 sessionIdleTimeoutMs */
+export const SESSION_IDLE_TIMEOUT_MS = INTRANET_SESSION_IDLE_TIMEOUT_MS;
+
+/** 两种会话 Cookie：内网的与公网的 */
+export type SessionCookieKind = 'intranet' | 'portal';
+
+const SESSION_COOKIES: Record<
+  SessionCookieKind,
+  { readonly name: string; readonly maxAgeMs: number }
+> = {
+  intranet: { name: SESSION_COOKIE, maxAgeMs: INTRANET_SESSION_IDLE_TIMEOUT_MS },
+  portal: { name: PORTAL_SESSION_COOKIE, maxAgeMs: PORTAL_SESSION_IDLE_TIMEOUT_MS },
+};
 
 /**
  * 续期的最小间隔：每次请求都算「有操作」，但距上次续期不到 1 分钟时不再写库，
@@ -54,20 +74,23 @@ export type MemberRow = typeof member.$inferSelect;
 
 export type SessionLookup =
   | { readonly status: 'missing' }
-  | { readonly status: 'expired' }
+  | { readonly status: 'expired'; readonly origin: SessionOrigin }
   | {
       readonly status: 'active';
       readonly sessionId: string;
       /** 会话的来源：写审计时作来源 */
       readonly origin: SessionOrigin;
+      /** 这次请求之前最近一次操作的时刻 */
+      readonly lastActiveAt: Date;
       readonly member: MemberRow;
       /** 这次请求是否续期了（续期后要重发 Cookie，让浏览器端的有效期也往后顺延） */
       readonly renewed: boolean;
     };
 
 /**
- * 按令牌找会话：找不到为 missing；7 天无操作为 expired（同时删掉这行）；否则视这次请求为一次操作并续期
- * （renew 为 false 时不续期：后台请求不算人的操作）。
+ * 按令牌找会话：找不到为 missing；无操作超过这种来源的时限（内网 7 天、公网 24 小时，contracts 的 sessionIdleTimeoutMs）
+ * 为 expired（同时删掉这行）；否则视这次请求为一次操作并续期（renew 为 false 时不续期：后台请求不算人的操作；
+ * 要先看完来源再续期的用 renewSession）。
  * 成员一并读出——角色、店铺范围与状态每次请求都以成员表为准（ADR 0010）。
  */
 export async function lookupSession(
@@ -91,9 +114,9 @@ export async function lookupSession(
     .limit(1);
   if (!row) return { status: 'missing' };
   const idle = now.getTime() - row.session.lastActiveAt.getTime();
-  if (idle >= SESSION_IDLE_TIMEOUT_MS) {
+  if (idle >= sessionIdleTimeoutMs(row.session.origin)) {
     if (!options.keepExpired) await db.delete(session).where(eq(session.id, row.session.id));
-    return { status: 'expired' };
+    return { status: 'expired', origin: row.session.origin };
   }
   const renewed = options.renew && idle >= RENEW_INTERVAL_MS;
   if (renewed) {
@@ -103,9 +126,24 @@ export async function lookupSession(
     status: 'active',
     sessionId: row.session.id,
     origin: row.session.origin,
+    lastActiveAt: row.session.lastActiveAt,
     member: row.member,
     renewed,
   };
+}
+
+/**
+ * 续期（lookupSession 以 renew: false 找到、核对过来源与成员之后）：距上次续期不到 1 分钟不写库。返回是否续期了
+ * （续期了要重发 Cookie）
+ */
+export async function renewSession(
+  db: DbExecutor,
+  found: { readonly sessionId: string; readonly lastActiveAt: Date },
+  now: Date,
+): Promise<boolean> {
+  if (now.getTime() - found.lastActiveAt.getTime() < RENEW_INTERVAL_MS) return false;
+  await db.update(session).set({ lastActiveAt: now }).where(eq(session.id, found.sessionId));
+  return true;
 }
 
 /** 结束会话（退出登录、成员不能再进入时） */
@@ -125,8 +163,38 @@ export async function closeMemberSessions(db: DbExecutor, memberId: string): Pro
   return removed.length;
 }
 
+/**
+ * 结束这个浏览器原有的公网会话（重新免登、换组时：一个浏览器只留一个公网会话）。只删公网来源的会话：
+ * 公网 Cookie 里放着内网会话的令牌时不动它
+ */
+export async function closePortalSessionByToken(db: DbExecutor, token: string): Promise<void> {
+  await db
+    .delete(session)
+    .where(and(eq(session.tokenHash, hashToken(token)), ne(session.origin, 'intranet')));
+}
+
 export function sessionToken(c: Context): string | undefined {
   return getCookie(c, SESSION_COOKIE);
+}
+
+/** 公网会话的令牌（forcome_portal_session） */
+export function portalSessionToken(c: Context): string | undefined {
+  return getCookie(c, PORTAL_SESSION_COOKIE);
+}
+
+/**
+ * 请求带来的会话：按给出的顺序取第一个有的 Cookie。接口先认自己那一种；另一种也读，是为了认出拿错了会话来调的请求
+ * （公网会话调内网的接口、内网会话调公网的接口）并记越权审计（E-24），不是让它通过
+ */
+export function presentedSession(
+  c: Context,
+  order: readonly SessionCookieKind[],
+): { readonly kind: SessionCookieKind; readonly token: string } | null {
+  for (const kind of order) {
+    const token = getCookie(c, SESSION_COOKIES[kind].name);
+    if (token) return { kind, token };
+  }
+  return null;
 }
 
 /**
@@ -143,17 +211,42 @@ export function secureCookies(appEnv: AppEnv): boolean {
  * 本机开发与自动化测试是 http，不带 Secure。
  */
 export function setSessionCookie(c: Context, token: string, appEnv: AppEnv): void {
-  setCookie(c, SESSION_COOKIE, token, {
+  setSessionCookieOf(c, 'intranet', token, appEnv);
+}
+
+export function clearSessionCookie(c: Context, appEnv: AppEnv): void {
+  clearSessionCookieOf(c, 'intranet', appEnv);
+}
+
+/**
+ * 公网会话 Cookie（合并期规格 3.3、5.5，待办 36）：与内网的同样 httpOnly、SameSite=Lax、整站，生产与开发测试环境带 Secure；
+ * 不带 Domain，只发在公网子域名（发它的主机）；有效期 24 小时，续期时随之顺延
+ */
+export function setPortalSessionCookie(c: Context, token: string, appEnv: AppEnv): void {
+  setSessionCookieOf(c, 'portal', token, appEnv);
+}
+
+export function clearPortalSessionCookie(c: Context, appEnv: AppEnv): void {
+  clearSessionCookieOf(c, 'portal', appEnv);
+}
+
+export function setSessionCookieOf(
+  c: Context,
+  kind: SessionCookieKind,
+  token: string,
+  appEnv: AppEnv,
+): void {
+  setCookie(c, SESSION_COOKIES[kind].name, token, {
     httpOnly: true,
     sameSite: 'Lax',
     path: '/',
     secure: secureCookies(appEnv),
-    maxAge: SESSION_IDLE_TIMEOUT_MS / 1000,
+    maxAge: SESSION_COOKIES[kind].maxAgeMs / 1000,
   });
 }
 
-export function clearSessionCookie(c: Context, appEnv: AppEnv): void {
-  deleteCookie(c, SESSION_COOKIE, {
+export function clearSessionCookieOf(c: Context, kind: SessionCookieKind, appEnv: AppEnv): void {
+  deleteCookie(c, SESSION_COOKIES[kind].name, {
     path: '/',
     secure: secureCookies(appEnv),
   });

@@ -11,8 +11,6 @@ import {
   dingtalkLoginStartSchema,
   loginDeniedSchema,
   loginFailedSchema,
-  loginFailureMessages,
-  type LoginFailureReason,
   type loginMethodLabels,
 } from '@forcome/contracts';
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
@@ -21,19 +19,19 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AppEnv, Logger, Runtime } from '../core';
 import {
   dingtalkClient,
-  DingtalkAuthCodeError,
   type DingtalkClient,
   type DingtalkLoginIdentity,
   type FakeDingtalk,
   type IntegrationClients,
 } from '../integration';
+import { dingtalkMemberResolver } from './dingtalk-identify';
 import { applyFetchedUser, fetchUser } from './dingtalk-sync';
 import { loadDepartmentTree } from './directory';
 import { loginDenial } from './login';
-import { findMemberByDingtalkUnionId, findMemberByDingtalkUserId } from './members';
+import { findMemberByDingtalkUserId } from './members';
 import { json } from './openapi';
-import { secureCookies, type MemberRow } from './session';
-import { loginDeniedBody, signIn } from './sign-in';
+import { secureCookies } from './session';
+import { loginDeniedBody, loginFailedBody, signIn } from './sign-in';
 
 /*
  * 钉钉扫码登录（G11、G12，规格 org「钉钉扫码登录换出服务端会话」，ADR 0010 修订，待办 05）：
@@ -155,11 +153,6 @@ function redirectUriOf(c: Context): string {
   return `${proto}://${host}${DINGTALK_LOGIN_CALLBACK_PATH}`;
 }
 
-/** 找到的成员是不是另一个人：他记着的 unionid 与扫码人的不同（用户 ID 给了别人时会这样） */
-function isSomeoneElse(found: MemberRow | null, unionId: string): boolean {
-  return found?.dingtalkUnionId != null && found.dingtalkUnionId !== unionId;
-}
-
 function sameState(expected: string | undefined, received: string): boolean {
   if (!expected) return false;
   const a = Buffer.from(expected);
@@ -176,63 +169,24 @@ export function createDingtalkLoginRoutes(deps: {
   const { runtime, appEnv, clients, logger } = deps;
   const routes = new OpenAPIHono();
 
-  const failedBody = (reason: LoginFailureReason) => ({
-    error: 'login_failed' as const,
-    reason,
-    message: loginFailureMessages[reason],
-  });
+  const resolveMember = dingtalkMemberResolver({ runtime, clients, logger });
 
   /**
-   * 钉钉认出是谁之后换会话（扫码登录与钉钉内免登共用）：钉钉的调用出错按「授权码已失效 / 连不上钉钉」回答，查库出错照常是 500
-   * （统一的错误处理记日志）；找成员、成员表没跟上钉钉的当场补同步、G12 判断、换出内网会话
+   * 钉钉认出是谁之后换会话（扫码登录与钉钉内免登共用）：找成员（dingtalkMemberResolver）、G12 判断、换出内网会话
    */
   async function signInByDingtalk(
     c: Context,
     identify: (dingtalk: DingtalkClient) => Promise<DingtalkLoginIdentity>,
     method: keyof typeof loginMethodLabels,
   ) {
-    const dingtalk = clients.global(dingtalkClient);
-    const callDingtalk = async <T>(call: () => Promise<T>): Promise<T | LoginFailureReason> => {
-      try {
-        return await call();
-      } catch (error) {
-        if (error instanceof DingtalkAuthCodeError) {
-          logger.info({ err: error, method }, '钉钉登录：授权码或免登码无效、过期或已使用');
-          return 'code_invalid';
-        }
-        logger.error({ err: error, method }, '钉钉登录：调用钉钉失败');
-        return 'dingtalk_unavailable';
-      }
-    };
-    const identity = await callDingtalk(() => identify(dingtalk));
-    if (typeof identity === 'string') {
-      return c.json(failedBody(identity), identity === 'code_invalid' ? 400 : 502);
+    const resolved = await resolveMember(identify, method);
+    if (resolved.kind === 'failed') {
+      return c.json(
+        loginFailedBody(resolved.reason),
+        resolved.reason === 'code_invalid' ? 400 : 502,
+      );
     }
-    // 在本组织：按用户 ID 找；已离职（换不到用户 ID）：按 unionid 认出是谁
-    let found = identity.userId
-      ? await findMemberByDingtalkUserId(runtime.db, identity.userId)
-      : await findMemberByDingtalkUnionId(runtime.db, identity.unionId);
-    // 成员表还没跟上钉钉时，当场向钉钉取这个人再判断：刚入职（还没同步进来）、钉钉离职停用后又回来、已离职但还没停用、
-    // 用户 ID 换了人（对上了用户 ID、unionid 却不同：这个用户 ID 已给了另一个人，旧成员的离职还没同步到）
-    const anotherPerson = isSomeoneElse(found, identity.unionId);
-    const stale = identity.userId
-      ? !found ||
-        anotherPerson ||
-        (found.status === 'disabled' && found.disabledReason === 'dingtalk_left')
-      : found?.status === 'active';
-    const userId = identity.userId ?? found?.dingtalkUserId;
-    if (stale && userId) {
-      const fetchedAt = runtime.clock.now();
-      const tree = await loadDepartmentTree(runtime.db);
-      const fetched = await callDingtalk(() => fetchUser(dingtalk, tree, userId, fetchedAt));
-      if (typeof fetched === 'string') return c.json(failedBody('dingtalk_unavailable'), 502);
-      await applyFetchedUser(runtime, fetched);
-      found = await findMemberByDingtalkUnionId(runtime.db, identity.unionId);
-      found ??= await findMemberByDingtalkUserId(runtime.db, userId);
-    }
-
-    // 兜底：unionid 与扫码人对不上的成员一律不认，扫码人不能顶替别人
-    if (isSomeoneElse(found, identity.unionId)) found = null;
+    const found = resolved.member;
     // 钉钉认得、成员表里没有（通讯录权限范围没覆盖他，或不是本组织的人）：按未分配角色处理
     if (!found) return c.json(await loginDeniedBody(runtime.db, 'no_role'), 403);
     const denied = loginDenial(found);
@@ -266,7 +220,7 @@ export function createDingtalkLoginRoutes(deps: {
     const expected = getCookie(c, STATE_COOKIE);
     // state 只用一次
     deleteCookie(c, STATE_COOKIE, { path: STATE_COOKIE_PATH, secure: secureCookies(appEnv) });
-    if (!sameState(expected, state)) return c.json(failedBody('state_mismatch'), 400);
+    if (!sameState(expected, state)) return c.json(loginFailedBody('state_mismatch'), 400);
 
     return signInByDingtalk(c, (dingtalk) => dingtalk.identifyByAuthCode(authCode), 'dingtalk');
   });

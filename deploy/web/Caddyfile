@@ -44,12 +44,22 @@
 		reverse_proxy api:3000
 	}
 
-	# 前端单页：带哈希的资源长期缓存，index.html 每次校验，其余路径交给前端路由
+	# 公网入口的页面（portal.html，工厂工作台与手机审批，待办 36）：内网站点同样托管，开发测试环境的冒烟与联调经内网域名打开；
+	# 对公网开放的是另一个站点（Caddyfile.portal，Compose 的 portal 服务）
+	@portal path /factory /factory/* /approve /approve/*
+	handle @portal {
+		root * /srv
+		header Cache-Control "no-cache"
+		rewrite * /portal.html
+		file_server
+	}
+
+	# 前端单页：带哈希的资源（主应用 /assets/*，公网入口 /portal-assets/*）长期缓存，index.html 每次校验，其余路径交给前端路由
 	handle {
 		root * /srv
-		@assets path /assets/*
+		@assets path /assets/* /portal-assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
-		@pages not path /assets/*
+		@pages not path /assets/* /portal-assets/*
 		header @pages Cache-Control "no-cache"
 		try_files {path} /index.html
 		file_server

@@ -1,7 +1,8 @@
 // 部署脚本（ADR 0013 修订，待办 03）。仓库上 GitHub 之前在本机执行；之后由部署工作流在运行器上执行同一个脚本。
 //
 //   node deploy/deploy.mjs staging [deploy]     部署：构建镜像 → 起数据库 → 先跑 migrate → 灌示例数据
-//                                               → 起 api、worker、caddy → 用根证书核对 HTTPS → Playwright 冒烟 → 报告
+//                                               → 起 api、worker、caddy（PORTAL_ENABLED=true 时另起公网站点 portal）
+//                                               → 用根证书核对 HTTPS → Playwright 冒烟 → 报告
 //   node deploy/deploy.mjs staging deploy --reset-inbound
 //                                               同上，灌示例数据之后、起服务之前「重放来信」（识别或归并口径变了的
 //                                               版本用它部署，冒烟在按新口径重新回放的数据上跑；只用于非生产环境）
@@ -91,6 +92,7 @@ import {
   takeMaintenanceHours,
 } from './lib/maintenance.mjs';
 import { httpsGet, verifyCertificate } from './lib/https-check.mjs';
+import { PORTAL_PROBES } from './lib/portal-site.mjs';
 import { IMPORT_AFTERSALES_SYNOPSIS, importAftersalesRun } from './lib/import-aftersales.mjs';
 import { MAIL_REPLAY_SYNOPSIS, mailReplayRun } from './lib/mail-replay.mjs';
 import { ORDER_BACKFILL_SYNOPSIS, orderBackfillRun } from './lib/order-backfill.mjs';
@@ -250,18 +252,91 @@ async function checkHttps(deployEnv, ca) {
 }
 
 /**
- * 核对 api、worker、caddy 都在运行，且用的是本次构建的镜像；备份服务也在运行。备份服务是数据库镜像（固定标签 forcome-postgres:18）：
- * 内容没变时重新构建也会换一个镜像 ID（构建证明的时刻不同），标签移走、Compose 不重建容器（内容相同），ps 里就只剩 ID，所以只核对在运行
+ * 公网站点（待办 36，ADR 0003 修订（第 26 片落地））：环境文件 PORTAL_ENABLED=true 时以本次构建起（重建）portal 服务；
+ * 否则停掉并删除它的容器（profile portal 默认不起；上线第 ⑥ 步「开放」之前、或开放后又关上时都走这一支）
  */
-function checkRunningRelease(compose, release) {
+function syncPortal(compose, deployEnv) {
+  if (deployEnv.portal) {
+    compose.run(
+      '--profile',
+      'portal',
+      'up',
+      '-d',
+      '--wait',
+      '--no-deps',
+      '--force-recreate',
+      'portal',
+    );
+  } else {
+    compose.run('--profile', 'portal', 'rm', '--stop', '--force', 'portal');
+  }
+}
+
+/**
+ * 公网站点开放时：用同一张根证书核对公网子域名的证书，再抽查白名单（页面给 portal.html，免登接口到得了 api，
+ * 内网接口与主应用的页面 404）。完整的白名单核对在 pnpm deploy:verify（deploy/portal-check.mjs）
+ */
+async function checkPortal(portal, ca) {
+  const target = { host: portal.connectHost, port: portal.port, servername: portal.host, ca };
+  const spot = ['/factory', '/approve/AP-20260911-001', '/api/health', '/api/me', '/index.html'];
+  let lastError;
+  for (let attempt = 1; attempt <= 15; attempt += 1) {
+    try {
+      const certificate = await verifyCertificate(target);
+      console.log(
+        `公网站点证书受信：${certificate.names}，签发者 ${certificate.issuer}，到期 ${certificate.validTo}`,
+      );
+      const problems = [];
+      for (const requestPath of spot) {
+        const probe = PORTAL_PROBES.find((p) => p.path === requestPath);
+        const response = await httpsGet(target, requestPath);
+        if (probe.expect === 'blocked') {
+          if (response.status !== 404) {
+            problems.push(`${requestPath}：应为 404，实际 ${response.status}`);
+          }
+        } else if (response.status !== 200 || !response.body.includes('/portal-assets/')) {
+          problems.push(`${requestPath}：应为公网入口的页面，实际 ${response.status}`);
+        }
+      }
+      // 免登接口到得了 api：没有会话时由 api 返回 401
+      const session = await httpsGet(target, '/api/portal/auth/session');
+      if (session.status !== 401) {
+        problems.push(`/api/portal/auth/session：没有会话时应为 401，实际 ${session.status}`);
+      }
+      if (problems.length > 0) throw new Error(problems.join('；'));
+      console.log(
+        '公网站点正常：两组页面给 portal.html，免登接口到得了 api，内网接口与主应用的页面 404',
+      );
+      return;
+    } catch (error) {
+      lastError = error;
+      await sleep(2_000);
+    }
+  }
+  throw new Error(`公网站点核对失败：${lastError.code ?? ''} ${lastError.message}`.trim());
+}
+
+/**
+ * 核对 api、worker、caddy 都在运行，且用的是本次构建的镜像；备份服务也在运行。备份服务是数据库镜像（固定标签 forcome-postgres:18）：
+ * 内容没变时重新构建也会换一个镜像 ID（构建证明的时刻不同），标签移走、Compose 不重建容器（内容相同），ps 里就只剩 ID，所以只核对在运行。
+ * 公网站点开放时（待办 36）也核对 portal（与 caddy 同一个镜像）
+ */
+function checkRunningRelease(compose, release, portalEnabled) {
   const expected = {
     api: `forcome-server:${release}`,
     worker: `forcome-server:${release}`,
     caddy: `forcome-web:${release}`,
     backup: null,
+    ...(portalEnabled ? { portal: `forcome-web:${release}` } : {}),
   };
   const lines = compose
-    .capture('ps', '--format', 'json', 'api', 'worker', 'caddy', 'backup')
+    .capture(
+      ...(portalEnabled ? ['--profile', 'portal'] : []),
+      'ps',
+      '--format',
+      'json',
+      ...Object.keys(expected),
+    )
     .split('\n');
   const running = lines.filter(Boolean).map((line) => JSON.parse(line));
   for (const [service, image] of Object.entries(expected)) {
@@ -457,12 +532,13 @@ async function deploy({ smokeOnly, resetInboundData = false }) {
       // 用本次构建的镜像清空；下一步起 worker 时按新口径重新回放
       await step('重放来信（清空收信与工单）', () => resetInbound(compose));
     }
-    await step('启动 api、worker、caddy 与备份服务', () => {
+    await step('启动 api、worker、caddy 与备份服务（公网站点按 PORTAL_ENABLED 起或停）', () => {
       // 同一个版本再部署一次时，重新构建的镜像换了 ID（构建证明的时刻不同）、标签移到新 ID，Compose 却不重建容器，
       // 容器还跑着上一次构建、ps 里只剩 ID：带版本的三个服务一律重建，确保跑的是本次构建
       compose.run('up', '-d', '--wait', '--no-deps', '--force-recreate', 'api', 'worker', 'caddy');
       compose.run('up', '-d', '--wait', '--no-deps', 'backup');
-      checkRunningRelease(compose, release);
+      syncPortal(compose, deployEnv);
+      checkRunningRelease(compose, release, deployEnv.portal !== null);
       writeFileSync(releaseFile, `${release}\n`);
     });
   }
@@ -470,6 +546,11 @@ async function deploy({ smokeOnly, resetInboundData = false }) {
     rootCert = await exportRootCert(compose);
     await checkHttps(deployEnv, rootCert.pem);
   });
+  if (deployEnv?.portal) {
+    await step('公网站点（同一张根证书核对，抽查白名单）', () =>
+      checkPortal(deployEnv.portal, rootCert.pem),
+    );
+  }
   if (environment.smoke) {
     smoke = await step('Playwright 冒烟（apps/web/e2e）', () => runSmoke(compose));
   }
@@ -900,7 +981,8 @@ async function main() {
       return composeFor(loadDeployEnv(), deployedRelease()).status(...commandArgs) === 0;
     case 'down': {
       const release = existsSync(releaseFile) ? deployedRelease() : 'none';
-      composeFor(loadDeployEnv(), release).run('down');
+      // 带上 profile portal：公网站点的容器也一并删除
+      composeFor(loadDeployEnv(), release).run('--profile', 'portal', 'down');
       return true;
     }
     case 'reset-inbound': {
