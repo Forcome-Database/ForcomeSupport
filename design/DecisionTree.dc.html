@@ -36,7 +36,7 @@
         <div style="width: 22px; height: 22px; border-radius: 999px; background: #0f1320; color: #ffffff; font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center;">1</div>
         <div style="font-size: 14px; font-weight: 600;">接收与关联</div>
       </div>
-      <div style="font-size: 12px; color: #3b4356; line-height: 1.6;">来源识别：客户消息 / 通知与垃圾，工厂往来走工厂工作台不进来信流；按收件邮箱识别店铺（亚马逊另按发件域识别站点）<br>按订单号、亚马逊匿名邮箱、Shopify 邮箱经积加关联订单<br>同一店铺同一订单有未关闭工单则追加，否则新建；无订单时按客户<br>直邮来信核验订单归属前不透露订单详情</div>
+      <div style="font-size: 12px; color: #3b4356; line-height: 1.6;">来源识别：客户、平台通知、已登记生产厂、其他供应商（后两类转人工），另识别客户的自动回复与退信；按收件邮箱识别店铺（亚马逊另按买家消息中转域识别站点）<br>在该店铺内按订单号与客户关联订单（直读平台订单镜像：亚马逊 SP-API、Shopify Admin API）<br>同一店铺同一订单有未关闭工单则追加，有 30 天内关闭的工单则重开，否则新建；无订单时按客户<br>直邮来信核验订单归属前不透露订单详情</div>
       <div style="margin-top: auto; font-size: 11px; color: #5a6376; background: #f7f8fc; border-radius: 6px; padding: 6px 8px;">关联不上且需要订单信息 → 草稿一次问全订单号与收件邮箱</div>
     </div>
     <div style="display: flex; align-items: center;"><svg width="16" height="16" viewBox="0 0 20 16" fill="none" stroke="#9099ab" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h14"></path><path d="M11 3l5 5-5 5"></path></svg></div>
@@ -45,7 +45,7 @@
         <div style="width: 22px; height: 22px; border-radius: 999px; background: #b42318; color: #ffffff; font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center;">2</div>
         <div style="font-size: 14px; font-weight: 600;">风险拦截</div>
       </div>
-      <div style="font-size: 12px; color: #3b4356; line-height: 1.6;">先于意图判断。对照下方风险信号清单，命中即转人工（重复联系 1 次只升优先级，2 次转人工），标明命中原因，附 AI 分析与依据，不生成草稿。<br>情绪不在这一步里：负面情绪但无风险信号的来信照常进入处理，用道歉语气并默认人审。</div>
+      <div style="font-size: 12px; color: #3b4356; line-height: 1.6;">先于意图判断。对照下方风险信号清单，命中即转人工（重复联系 1 次只升优先级，2 次转人工），写明信号、原文片段与命中来源；平台风险、要求真人、重复联系 2 次、高价值四类同时起草参考草稿（标「风险工单 · 仅供参考」，永不自动发送），其余不起草。<br>情绪不在这一步里：负面情绪但无风险信号的来信照常进入处理，用道歉语气并默认人审。</div>
       <div style="margin-top: auto; font-size: 11px; color: #b42318; background: #fee4e2; border-radius: 6px; padding: 6px 8px;">命中 → 转人工，按信号类型定优先级</div>
     </div>
     <div style="display: flex; align-items: center;"><svg width="16" height="16" viewBox="0 0 20 16" fill="none" stroke="#9099ab" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h14"></path><path d="M11 3l5 5-5 5"></path></svg></div>
@@ -63,8 +63,8 @@
         <div style="width: 22px; height: 22px; border-radius: 999px; background: #0f1320; color: #ffffff; font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center;">4</div>
         <div style="font-size: 14px; font-weight: 600;">回复检查</div>
       </div>
-      <div style="font-size: 12px; color: #3b4356; line-height: 1.6;">事实溯源：每个事实来自订单数据或知识来源<br>政策一致：不承诺政策以外的东西<br>渠道内容能力：亚马逊纯文字，无链接、图片、营销、站外联系方式；邮件可带素材库图片与白名单链接<br>语言匹配客户，西班牙语用 usted 敬语<br>不泄露成本、生产厂、其他店铺订单、内部备注</div>
-      <div style="margin-top: auto; font-size: 11px; color: #5a6376; background: #f7f8fc; border-radius: 6px; padding: 6px 8px;">任一项不过：草稿标出未通过项，发送与提交禁用；置信度低于 50% 时转人工</div>
+      <div style="font-size: 12px; color: #3b4356; line-height: 1.6;">事实溯源：每个事实来自订单数据或知识来源<br>政策一致：不承诺政策以外的东西<br>渠道内容能力：亚马逊纯文字，无链接、图片、营销、站外联系方式、表情符号；邮件可带素材库图片与白名单链接；所有渠道都不写电话号码<br>语言匹配客户，西班牙语用 usted 敬语<br>不泄露成本、生产厂、其他店铺订单、内部备注</div>
+      <div style="margin-top: auto; font-size: 11px; color: #5a6376; background: #f7f8fc; border-radius: 6px; padding: 6px 8px;">未通过时先由模型改写一次再检查；仍不通过的标出那句与理由，发送与提交禁用，改后重新检查；改写后仍不通过且置信度低于 50% 时转人工</div>
     </div>
     <div style="display: flex; align-items: center;"><svg width="16" height="16" viewBox="0 0 20 16" fill="none" stroke="#9099ab" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h14"></path><path d="M11 3l5 5-5 5"></path></svg></div>
     <div style="flex: 1; background: #ffffff; border: 1px solid #e7e9f1; border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;">
@@ -72,8 +72,8 @@
         <div style="width: 22px; height: 22px; border-radius: 999px; background: #0f1320; color: #ffffff; font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center;">5</div>
         <div style="font-size: 14px; font-weight: 600;">发送方式</div>
       </div>
-      <div style="font-size: 12px; color: #3b4356; line-height: 1.6;">输出三种结果之一（「待审批」由坐席提交产生）：<br><span style="color: #067647; font-weight: 600;">自动发送</span>：置信度达标且意图在白名单<br><span style="color: #4338ca; font-weight: 600;">待审草稿</span>：默认，坐席采纳 / 修改 / 拒绝<br><span style="color: #b42318; font-weight: 600;">转人工</span>：风险信号、规则要求、检查不过且置信度极低。<br>草稿承诺补发、退款等动作时在待审草稿上标出审批项，坐席审阅后提交审批，批准且执行成功后自动发出</div>
-      <div style="margin-top: auto; font-size: 11px; color: #5a6376; background: #f7f8fc; border-radius: 6px; padding: 6px 8px;">亚马逊 SLA 保底：剩 4 小时未处理且无风险信号，自动发预审过的进展回复（默认关闭，Q-11 已确认）</div>
+      <div style="font-size: 12px; color: #3b4356; line-height: 1.6;">输出三种结果之一（「待审批」由坐席提交产生）：<br><span style="color: #067647; font-weight: 600;">自动发送</span>：该意图已放开（全量，或试运行 50% 落在自动发送一侧），置信度达标、检查全过、不命中不自动发送的条件<br><span style="color: #4338ca; font-weight: 600;">待审草稿</span>：默认，坐席采纳 / 修改 / 拒绝<br><span style="color: #b42318; font-weight: 600;">转人工</span>：风险信号、规则要求、检查不过且置信度极低。<br>草稿承诺补发、退款等动作时在待审草稿上标出审批项：主管审批档由坐席提交审批，批准且执行成功后自动发出；一步确认档（P19「动作分级」）由坐席确认即执行</div>
+      <div style="margin-top: auto; font-size: 11px; color: #5a6376; background: #f7f8fc; border-radius: 6px; padding: 6px 8px;">SLA 保底：承诺类回复赶不上 SLA 时，提交审批可同时发出不含承诺的进展回复；SLA 将到仍未回复的，✦ 兜底起草进展回复，坐席审后发出（R-SL-05，不自动发出）</div>
     </div>
   </div>
 
@@ -90,9 +90,10 @@
         <div style="display: flex; gap: 8px; align-items: flex-start;"><div style="width: 8px; height: 8px; border-radius: 999px; background: #f79009; flex-shrink: 0; margin-top: 5px;"></div><div style="font-size: 12px; line-height: 1.5;"><span style="font-weight: 600;">重复联系</span>：我方给出结论性回复后，客户就同一问题再次来信计 1 次（排查答复、致谢、确认不计）；1 次升一级优先级，2 次强制转人工（R-TK-03）。</div></div>
         <div style="display: flex; gap: 8px; align-items: flex-start;"><div style="width: 8px; height: 8px; border-radius: 999px; background: #f79009; flex-shrink: 0; margin-top: 5px;"></div><div style="font-size: 12px; line-height: 1.5;"><span style="font-weight: 600;">高价值</span>：订单金额或客户累计消费超过阈值，阈值可配。</div></div>
         <div style="display: flex; gap: 8px; align-items: flex-start;"><div style="width: 8px; height: 8px; border-radius: 999px; background: #f79009; flex-shrink: 0; margin-top: 5px;"></div><div style="font-size: 12px; line-height: 1.5;"><span style="font-weight: 600;">要求真人</span>：客户明确要求与人沟通。</div></div>
-        <div style="display: flex; gap: 8px; align-items: flex-start;"><div style="width: 8px; height: 8px; border-radius: 999px; background: #9099ab; flex-shrink: 0; margin-top: 5px;"></div><div style="font-size: 12px; line-height: 1.5;"><span style="font-weight: 600;">无法处理的内容</span>：不支持的语言、乱码、只有附件没有正文。</div></div>
+        <div style="display: flex; gap: 8px; align-items: flex-start;"><div style="width: 8px; height: 8px; border-radius: 999px; background: #9099ab; flex-shrink: 0; margin-top: 5px;"></div><div style="font-size: 12px; line-height: 1.5;"><span style="font-weight: 600;">无法处理的内容</span>：只有附件没有正文、正文乱码、英西以外的语言且检测把握高。</div></div>
+        <div style="display: flex; gap: 8px; align-items: flex-start;"><div style="width: 8px; height: 8px; border-radius: 999px; background: #9099ab; flex-shrink: 0; margin-top: 5px;"></div><div style="font-size: 12px; line-height: 1.5;"><span style="font-weight: 600;">疑似提示注入</span>：来信里有试图改变系统行为的指令（忽略规则、直接退款、透露内部信息）；指令不执行，原文片段写审计，不起草。</div></div>
       </div>
-      <div style="font-size: 12px; color: #5a6376; line-height: 1.5; background: #f7f8fc; border-radius: 6px; padding: 8px 10px;">退货与退款不在清单里：退款是常规意图，退款动作走审批；只有同时命中风险信号才转人工。评价与反馈、批发与合作按意图处理规则本身转人工。</div>
+      <div style="font-size: 12px; color: #5a6376; line-height: 1.5; background: #f7f8fc; border-radius: 6px; padding: 8px 10px;">退货与退款不在清单里：退款是常规意图，退款动作走审批；只有同时命中风险信号才转人工。评价与反馈在亚马逊按意图规则转人工；批发与合作起草回复，发出时转销售。</div>
     </div>
     <div style="background: #ffffff; border: 1px solid #e7e9f1; border-radius: 8px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;">
       <div style="display: flex; align-items: baseline; gap: 10px;">
@@ -115,7 +116,7 @@
         <div style="font-size: 14px; font-weight: 600;">12 条处理规则（第 3 步）</div>
         <div style="font-size: 12px; color: #5a6376;">按「解决路径不同」划分，每条是一段配置：需要的信息 · 查什么 · 允许动作 · 默认出口</div>
       </div>
-      <div style="font-size: 12px; color: #5a6376;">新增意图门槛：占比超 3% 且解决路径不同；每月复盘「其他」样本</div>
+      <div style="font-size: 12px; color: #5a6376;">多诉求时主意图决定规则，次意图在同一封里顺带回答；主意图或次意图的规则为转人工时，整封转人工</div>
     </div>
 
     <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;">
@@ -123,7 +124,7 @@
       <div style="border: 1px solid #e7e9f1; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px;">
         <div style="display: flex; align-items: center; justify-content: space-between;"><div style="font-size: 13px; font-weight: 600;">产品咨询</div><div style="font-size: 10px; font-weight: 600; color: #3b4356; background: #f1f3f9; border-radius: 4px; padding: 2px 6px;">售前</div></div>
         <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">需要：产品型号或链接<br>查：产品事实表、手册、兼容表<br>动作：无</div>
-        <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 4px 8px;">待审草稿 → 采纳率达标后自动发送</div>
+        <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 4px 8px;">待审草稿 → 满足放开条件后可放开自动发送</div>
       </div>
 
       <div style="border: 1px solid #e7e9f1; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px;">
@@ -134,20 +135,20 @@
 
       <div style="border: 1px solid #e7e9f1; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px;">
         <div style="display: flex; align-items: center; justify-content: space-between;"><div style="font-size: 13px; font-weight: 600;">批发与合作</div><div style="font-size: 10px; font-weight: 600; color: #3b4356; background: #f1f3f9; border-radius: 4px; padding: 2px 6px;">售前</div></div>
-        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">需要：无<br>查：无<br>动作：无</div>
-        <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #b42318; background: #fee4e2; border-radius: 4px; padding: 4px 8px;">转销售，不生成草稿</div>
+        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">需要：数量、品类、目的国、联系方式<br>查：无<br>动作：转销售（发出时把摘要发给销售对接人）</div>
+        <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 4px 8px;">待审草稿：告知已转交销售同事</div>
       </div>
 
       <div style="border: 1px solid #e7e9f1; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px;">
         <div style="display: flex; align-items: center; justify-content: space-between;"><div style="font-size: 13px; font-weight: 600;">订单查询</div><div style="font-size: 10px; font-weight: 600; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 2px 6px;">售后</div></div>
-        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">需要：订单号或收件邮箱<br>查：平台订单与物流轨迹<br>动作：只读；仅处理在途且正常的订单</div>
-        <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #067647; background: #d1fadf; border-radius: 4px; padding: 4px 8px;">第一批放开自动发送</div>
+        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">需要：订单号或收件邮箱<br>查：平台订单与物流轨迹<br>动作：只读；停滞满 5 天、超预计送达、签收未收到的改判为未收到与异常</div>
+        <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #067647; background: #d1fadf; border-radius: 4px; padding: 4px 8px;">待审草稿；首批可放开自动发送的候选</div>
       </div>
 
       <div style="border: 1px solid #e7e9f1; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px;">
         <div style="display: flex; align-items: center; justify-content: space-between;"><div style="font-size: 13px; font-weight: 600;">未收到与异常</div><div style="font-size: 10px; font-weight: 600; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 2px 6px;">售后</div></div>
-        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">需要：订单号；已签收未收到需投递证明<br>查：物流轨迹；停滞满 5 天或超预计送达视为异常<br>动作：向承运商查件（低风险）、补发（高风险）</div>
-        <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 4px 8px;">待审草稿；承诺补发时提交审批</div>
+        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">需要：订单号；已签收未收到需投递证明<br>查：物流轨迹；停滞满 5 天或超预计送达视为异常<br>动作：查件（不需审批，回复发出后执行）；补发、部分补偿、部分退款（需审批）</div>
+        <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 4px 8px;">待审草稿；含补发、补偿、退款时带审批项</div>
       </div>
 
       <div style="border: 1px solid #e7e9f1; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px;">
@@ -158,43 +159,43 @@
 
       <div style="border: 1px solid #e7e9f1; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px;">
         <div style="display: flex; align-items: center; justify-content: space-between;"><div style="font-size: 13px; font-weight: 600;">到货问题</div><div style="font-size: 10px; font-weight: 600; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 2px 6px;">售后</div></div>
-        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">破损、错发、漏发、缺配件<br>需要：照片、实际收到的物品<br>查：订单明细、易仓出库记录<br>动作：补发或退款（高风险）</div>
+        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">破损、错发、漏发、缺配件<br>需要：照片、实际收到的物品<br>查：订单明细、易仓出库记录<br>动作：补发、免退货退款或退款（需审批）</div>
         <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #b54708; background: #fef0c7; border-radius: 4px; padding: 4px 8px;">凭证齐全提交审批；不齐先追问</div>
       </div>
 
       <div style="border: 1px solid #c7d2f2; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px; background: #fbfcff;">
         <div style="display: flex; align-items: center; justify-content: space-between;"><div style="font-size: 13px; font-weight: 600;">产品故障与使用问题</div><div style="font-size: 10px; font-weight: 600; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 2px 6px;">售后</div></div>
-        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">需要：症状、购买日期<br>查：故障排查树、保修期<br>动作：先给排查步骤；未解决 → 识别配件，创建售后单</div>
+        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">需要：症状、购买日期<br>查：故障排查树、保修期<br>动作：先给排查步骤；两轮未解决 → 转售后确认（发出时创建待确认售后单）</div>
         <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #5b21b6; background: #ede9fe; border-radius: 4px; padding: 4px 8px;">排查草稿待审；排查不成进流程引擎</div>
       </div>
 
       <div style="border: 1px solid #e7e9f1; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px;">
         <div style="display: flex; align-items: center; justify-content: space-between;"><div style="font-size: 13px; font-weight: 600;">退货与退款</div><div style="font-size: 10px; font-weight: 600; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 2px 6px;">售后</div></div>
-        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">需要：订单号、原因<br>查：站点退货政策与窗口；亚马逊走退货中心，Shopify 走自有流程<br>动作：退货指引（低风险）、退款（高风险）</div>
+        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">需要：订单号、原因<br>查：站点退货政策与窗口；亚马逊走退货中心，Shopify 走自有流程<br>动作：退货指引；退货签收后退款（需审批）；FBA 只指平台退货入口</div>
         <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #b54708; background: #fef0c7; border-radius: 4px; padding: 4px 8px;">指引待审草稿；退款提交审批；有风险信号才转人工</div>
       </div>
 
       <div style="border: 1px solid #e7e9f1; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px;">
         <div style="display: flex; align-items: center; justify-content: space-between;"><div style="font-size: 13px; font-weight: 600;">保修与配件购买</div><div style="font-size: 10px; font-weight: 600; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 2px 6px;">售后</div></div>
-        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">需要：配件号或症状、购买日期<br>查：配件表、保修条款、报价<br>动作：报价（低风险）；付款后创建售后单</div>
+        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">需要：配件号或症状、购买日期<br>查：配件表、保修条款、报价<br>动作：报价（回复内容）；要寄配件的转售后确认；要人工收款的转人工</div>
         <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 4px 8px;">待审草稿</div>
       </div>
 
       <div style="border: 1px solid #e7e9f1; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px;">
         <div style="display: flex; align-items: center; justify-content: space-between;"><div style="font-size: 13px; font-weight: 600;">发票与收据</div><div style="font-size: 10px; font-weight: 600; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 2px 6px;">售后</div></div>
-        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">墨西哥站高频<br>需要：订单号<br>查：平台发票<br>动作：生成并附发票（低风险）</div>
-        <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #067647; background: #d1fadf; border-radius: 4px; padding: 4px 8px;">早期即可自动发送</div>
+        <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">墨西哥站高频<br>需要：订单号<br>查：平台订单、收据取法<br>动作：指引客户自取订单收据；要正式发票的转人工</div>
+        <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #067647; background: #d1fadf; border-radius: 4px; padding: 4px 8px;">待审草稿；首批可放开自动发送的候选（只放指引）</div>
       </div>
 
       <div style="border: 1px solid #e7e9f1; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px;">
         <div style="display: flex; align-items: center; justify-content: space-between;"><div style="font-size: 13px; font-weight: 600;">评价与反馈</div><div style="font-size: 10px; font-weight: 600; color: #4338ca; background: #f0effd; border-radius: 4px; padding: 2px 6px;">售后</div></div>
         <div style="font-size: 11px; color: #5a6376; line-height: 1.5;">差评、要求撤评、feedback<br>亚马逊对此类沟通有严格限制<br>动作：无</div>
-        <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #b42318; background: #fee4e2; border-radius: 4px; padding: 4px 8px;">转人工，模板受限</div>
+        <div style="margin-top: auto; font-size: 11px; font-weight: 500; color: #b42318; background: #fee4e2; border-radius: 4px; padding: 4px 8px;">亚马逊转人工；Shopify 与直邮待审草稿；不能放开自动发送</div>
       </div>
     </div>
 
     <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; border-top: 1px solid #f1f3f9; padding-top: 12px;">
-      <div style="display: flex; align-items: center; gap: 10px; font-size: 12px;"><div style="font-weight: 600; white-space: nowrap;">致谢与确认</div><div style="color: #5a6376;">不是业务意图。亚马逊标记「无需回复」，工单转已解决（7 天后自动关闭）。</div></div>
+      <div style="display: flex; align-items: center; gap: 10px; font-size: 12px;"><div style="font-weight: 600; white-space: nowrap;">致谢与确认</div><div style="color: #5a6376;">不是业务意图。标记「无需回复」，工单转已解决（7 天后自动关闭）。</div></div>
       <div style="display: flex; align-items: center; gap: 10px; font-size: 12px;"><div style="font-weight: 600; white-space: nowrap;">生产厂与其他供应商邮件</div><div style="color: #5a6376;">在第 1 步识别。来自已登记的生产厂：转人工并提醒改用工厂工作台，不解析报价或单号；其他供应商：转人工。</div></div>
       <div style="display: flex; align-items: center; gap: 10px; font-size: 12px;"><div style="font-weight: 600; white-space: nowrap;">通知与垃圾</div><div style="color: #5a6376;">在第 1 步识别。归档，不建工单。</div></div>
     </div>
@@ -218,19 +219,19 @@
 
     <div style="background: #ffffff; border: 1px solid #e7e9f1; border-radius: 8px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;">
       <div style="display: flex; align-items: baseline; gap: 10px;">
-        <div style="font-size: 14px; font-weight: 600;">发送方式与动作分级（第 5 步）</div>
-        <div style="font-size: 12px; color: #5a6376;">在设置页按意图配置，按采纳率逐步放开</div>
+        <div style="font-size: 14px; font-weight: 600;">发送方式与动作的执行（第 5 步）</div>
+        <div style="font-size: 12px; color: #5a6376;">在 P19 按意图配置；上线全关，满足条件后先试运行 50% 再全量</div>
       </div>
       <div style="display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 12px; font-size: 12px; line-height: 1.5;">
-        <div style="font-weight: 600; color: #067647;">自动发送</div><div style="color: #3b4356;">置信度 ≥ 意图阈值、依据齐全、意图在白名单、草稿不含承诺动作。起步白名单：订单查询、发票与收据。</div>
-        <div style="font-weight: 600; color: #4338ca;">待审草稿</div><div style="color: #3b4356;">默认策略。坐席采纳 / 修改 / 拒绝的结果回流，连续 30 天采纳率高于 90% 且样本不少于 50 封的意图由主管切换为自动发送；24 小时内拒绝或修改超 30% 自动降回。</div>
-        <div style="font-weight: 600; color: #b54708;">待审草稿含审批项 → 提交审批</div><div style="color: #3b4356;">第 5 步不直接输出待审批。草稿承诺补发、退款、改地址等高风险动作或产生 FSH 费用时，在待审草稿上标出审批项；坐席审阅后提交审批单，工单转待审批（转人工工单保持转人工）；批准且动作执行成功后回复自动发出。</div>
-        <div style="font-weight: 600; color: #b42318;">转人工</div><div style="color: #3b4356;">来自第 2 步风险信号、处理规则本身（批发、评价）、无法识别、回复检查不过且置信度极低。</div>
+        <div style="font-weight: 600; color: #067647;">自动发送</div><div style="color: #3b4356;">该意图已放开（全量，或试运行 50% 落在自动发送一侧）；置信度 ≥ 意图阈值、依据齐全、检查全过；草稿不含承诺动作与要人去做的事；不命中不自动发送的条件（负面情绪、同一客户另有未结工单、重复联系 1 次）；不是备用模型出的。先排队，到时发出。订单查询、发票与收据为首批候选。</div>
+        <div style="font-weight: 600; color: #4338ca;">待审草稿</div><div style="color: #3b4356;">默认策略。坐席采纳 / 修改 / 拒绝的结果回流，上线满 14 天后，近 30 天采纳率高于 90%、样本不少于 50 封、回归通过的意图，系统通知客服主管可放开，先试运行 50% 再全量；24 小时内拒绝或修改超 30% 自动降回。</div>
+        <div style="font-weight: 600; color: #b54708;">待审草稿含审批项 → 提交审批</div><div style="color: #3b4356;">第 5 步不直接输出待审批。草稿承诺补发、退款、改地址等高风险动作或产生 FSH 费用时，在待审草稿上标出审批项；坐席审阅后提交审批单，工单转待审批（转人工工单保持转人工）；批准且动作执行成功后回复自动发出。P19「动作分级」里升为一步确认的格子，审批项由 AI 草稿带出、坐席没改过、工单不是转人工时，坐席确认即进入 5 分钟待执行，到时执行并发出。</div>
+        <div style="font-weight: 600; color: #b42318;">转人工</div><div style="color: #3b4356;">来自第 2 步风险信号、意图规则为转人工（如亚马逊的评价与反馈；主意图或次意图任一）、无法识别、来自生产厂或其他供应商、改写后检查仍不过且置信度极低。</div>
       </div>
       <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; border-top: 1px solid #f1f3f9; padding-top: 10px;">
         <div style="background: #d1fadf; border-radius: 6px; padding: 8px 10px; font-size: 11px; color: #067647; line-height: 1.5;"><span style="font-weight: 600;">只读</span>：查订单、库存、物流、费用。自动执行。</div>
-        <div style="background: #f0effd; border-radius: 6px; padding: 8px 10px; font-size: 11px; color: #4338ca; line-height: 1.5;"><span style="font-weight: 600;">低风险写</span>：加备注、写登记表、按 SKU 向生产厂派发询价单、查件。自动执行并留痕。</div>
-        <div style="background: #fef0c7; border-radius: 6px; padding: 8px 10px; font-size: 11px; color: #b54708; line-height: 1.5;"><span style="font-weight: 600;">高风险写</span>：退款、改地址、取消、创建出库单、通知生产厂寄出。进审批单；含报备由客服主管审批，时限 4 小时，超时标记并通知。</div>
+        <div style="background: #f0effd; border-radius: 6px; padding: 8px 10px; font-size: 11px; color: #4338ca; line-height: 1.5;"><span style="font-weight: 600;">不需审批的写</span>：加备注、写登记表、按 SKU 向生产厂派发询价单、查件、转售后确认、转销售。自动执行或回复发出后执行，留痕。</div>
+        <div style="background: #fef0c7; border-radius: 6px; padding: 8px 10px; font-size: 11px; color: #b54708; line-height: 1.5;"><span style="font-weight: 600;">需审批的写</span>：退款、改地址、取消、创建出库单、通知生产厂寄出。进审批单，按 P19「动作分级」走主管审批或一步确认；含报备与超过 $300 的一律主管审批，时限 4 小时，超时标记并通知。</div>
       </div>
     </div>
   </div>

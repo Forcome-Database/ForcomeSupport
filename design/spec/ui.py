@@ -67,7 +67,8 @@ STATE_TONE = {
     '已批准': 'success', '已驳回': 'danger', '已超时': 'danger', '执行中': 'accent', '已执行': 'success', '执行失败': 'danger', '已撤回': 'muted', '暂停待确认': 'warning',
     # 人工操作清单
     '待操作': 'warning', '已回填': 'success', '差异待确认': 'warning',  # 「待操作」v2.50 起（原「待执行」，D-41 ⑫）
-    '待执行': 'warning',  # 一步确认审批单的 5 分钟待执行（R-AP-09 ⑤）
+    '待执行': 'warning', '待执行（可撤销）': 'warning', '已撤销': 'muted',  # 一步确认审批单的 5 分钟待执行与撤销（R-AP-09 ⑤，6.3）
+    '不需要了': 'muted',  # 人工操作清单（6.4）
     # 协商
     '不适用': 'muted', '未发起': 'muted', '待工厂答复': 'accent', '工厂还价': 'warning', '待升级': 'danger', '已确认': 'success',
     # 结算
@@ -75,7 +76,7 @@ STATE_TONE = {
     # 工厂任务
     '待处理': 'warning', '已提交': 'accent', '已退回': 'danger', '已作废': 'muted',
     # 草稿
-    '生成中': 'neutral', '待审': 'accent', '已采纳': 'success', '已拒绝': 'danger', '已失效': 'muted',
+    '生成中': 'neutral', '待审': 'accent', '已提交审批': 'warning', '已采纳': 'success', '未采纳': 'muted', '已拒绝': 'danger', '已失效': 'muted',
     # 渠道连接
     '已连接': 'success', '未连接': 'muted', '连接异常': 'danger', '同步延迟': 'warning',
     # 知识条目
@@ -886,7 +887,7 @@ def _segnav(items, active, badges=None):
 
 def _topbar(items, active, user, badges=None, scope='全部店铺', show_scope=True, right_extra='', search_ph='搜索工单、订单号、客户邮箱', brand_sub='Support', scope_label='店铺', scope_fixed=False, show_search=True, bell_n=None, show_bell=True, search_value=None):
     """56px 白色顶栏：品牌 · 分段导航 · 店铺范围 · 搜索（Ctrl K 命令面板）· 密度（舒适 / 紧凑）· 通知 · 当前用户。第一期只有浅色，不放主题切换。
-    第一阶段（prd_b 4.1）不显示店铺范围与搜索：show_scope=False、show_search=False。bell_n 为铃铛未读数（None 只显示红点）。
+    第一阶段（PRD 17.1）不显示店铺范围与搜索：show_scope=False、show_search=False。bell_n 为铃铛未读数（None 只显示红点）。
     search_value：搜索框里已输入的词（GlobalStates G10 ⑦ 全局搜索）。"""
     scope_html = '<div style="height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; border: 1px solid %s; border-radius: 8px; padding: 0px 10px; background: #ffffff; white-space: nowrap;">%s<div style="font-size: 12px; color: %s;">%s：<span style="font-weight: 600; color: %s;">%s</span></div>%s</div>' % (
         T['line'], icon('lock' if scope_fixed else 'store', 14, T['ink4']), T['ink3'], scope_label, T['ink'], scope, '' if scope_fixed else icon('chev_d', 12, T['ink4'])) if show_scope else ''

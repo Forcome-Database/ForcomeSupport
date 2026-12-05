@@ -47,7 +47,7 @@ spacing = grid(
     card(label('间距（4 的倍数）') + row(''.join('<div style="display: flex; flex-direction: column; align-items: center; gap: 4px;"><div style="width: %dpx; height: %dpx; background: %s; border-radius: 2px;"></div><div style="font-size: 11px; color: %s;">%d</div></div>' % (s, s, T['accent_line'], T['ink3'], s) for s in (4, 8, 12, 16, 20, 24, 32)), 14, 'flex-end'), pad='14px 16px') +
     card(label('圆角') + row(''.join('<div style="display: flex; flex-direction: column; align-items: center; gap: 4px;"><div style="width: 44px; height: 32px; border: 1.5px solid %s; border-radius: %dpx;"></div><div style="font-size: 11px; color: %s;">%s</div></div>' % (T['ink3'], r, T['ink3'], n) for r, n in ((6, '6 徽标'), (8, '8 按钮输入'), (12, '12 卡片'), (16, '16 面板弹窗'), (999, '999 圆点'))), 14, 'flex-end'), pad='14px 16px') +
     card(label('阴影') + row(''.join('<div style="display: flex; flex-direction: column; align-items: center; gap: 6px;"><div style="width: 60px; height: 36px; background: #ffffff; border-radius: 8px; box-shadow: %s;"></div><div style="font-size: 11px; color: %s;">%s</div></div>' % (s, T['ink3'], n) for s, n in ((SHADOW_XS, 'xs 卡片'), (SHADOW_CARD, 'card 草稿卡'), (SHADOW_MD, 'md 浮层菜单'), (SHADOW_LG, 'lg 弹窗'), (SHADOW_POP, 'pop 主按钮'))), 14, 'flex-end'), pad='14px 16px') +
-    card(label('控件高度') + col(row(btn('28 小', 'secondary', 'sm') + btn('32 默认', 'secondary') + btn('36 表单主按钮', 'primary', 'lg'), 8) + muted('同一行内的按钮、输入框、筛选器高度一致。', 12), 8), pad='14px 16px'),
+    card(label('控件高度') + col(row(btn('28 小', 'secondary', 'sm') + btn('32 默认', 'secondary') + btn('36 表单主按钮', 'primary', 'lg'), 8) + muted('同一行内的按钮、输入框、筛选器高度一致。手机端（375 宽）可点控件不小于 44px：按钮高 44px、字号 15px。', 12), 8), pad='14px 16px'),
     4, 12)
 
 buttons = col(
@@ -60,7 +60,7 @@ buttons = col(
                                                                               tooltip('Laura Bennett 在 Forcome Auto 没有其他未关闭的工单，无可合并对象（合并仅限同店铺、同客户）'), 10, 'flex-start') +
              muted('禁用按钮必须给出原因：外层带 title 悬停说明（研发用 Tooltip 包裹禁用按钮）；原因影响下一步时同时写在按钮旁。不给原因的禁用按钮不允许出现。', 12), 8) +
          col(label('快捷键 Kbd（shadcn Kbd）') + row(kbd('Ctrl') + kbd('K') + nowrap('全局搜索与命令面板', 13, T['ink2']), 6) +
-             muted('全站只有顶部搜索设快捷键（Mac 为 ⌘K）。其他按钮、队列、页签不设快捷键，也不显示按键小标。第一阶段不显示全局搜索（prd_b 4.1）。', 12), 8), 2, 24) +
+             muted('全站只有顶部搜索设快捷键（Mac 为 ⌘K）。其他按钮、队列、页签不设快捷键，也不显示按键小标。第一阶段不显示全局搜索（PRD 17.1）。', 12), 8), 2, 24) +
     muted('文案用动词短语，说清结果：「批准并通知生产厂寄出」而不是「确定」。禁用按钮必须写原因（见上）。点击后进入「处理中」并防止重复提交；成功后按钮恢复并弹出成功提示。', 12), 14)
 
 forms = grid(''.join([
@@ -75,7 +75,7 @@ forms = grid(''.join([
     field('下拉 · 错误', select_box(None, '请选择责任类型', 'error'), required=True, error='请选择责任类型'),
     field('多行文本 · 计数', textarea_box('驳回原因：运费高于同线路均价 30%，请生产厂改走云途普货。', st='focus', h=72, counter='%d / 200' % len('驳回原因：运费高于同线路均价 30%，请生产厂改走云途普货。'))),
 ]), 4, 16) + grid(''.join([
-    col(label('单选 / 复选 / 开关') + row(radio('接受', True) + radio('还价') + radio('拒绝', disabled=True), 16) + row(checkbox('同时发起比例协商', True) + checkbox('短信提醒', False) + checkbox('不可选', False, True), 16) + row(toggle(True, '自动发送') + toggle(False, '待审草稿'), 16), 10),
+    col(label('单选 / 复选 / 开关') + row(radio('接受', True) + radio('还价') + radio('拒绝', disabled=True), 16) + row(checkbox('同时发起比例协商', True) + checkbox('短信提醒', False) + checkbox('不可选', False, True), 16) + row(toggle(True, '情绪为负面') + toggle(False, '重复联系 1 次'), 16) + row(nowrap('多档用分段', 12, T['ink3']) + seg(['关', '试运行 50%', '全量'], '试运行 50%', 'sm'), 8), 10),
     col(label('选项卡片（单选的富选项）') + row(radio_card('寄配件', '充电线 FC-V2-CB01 ×1', True, 'AI 建议') + radio_card('调整安装方式', '继续指导，不寄东西'), 8, 'stretch'), 8),
     col(label('分段 / 选项卡 / 筛选 / 搜索') + seg(['待审草稿 3', '转人工 1', '待审批 2', '全部 11'], '待审草稿 3') + tabs([('售后单', 13), ('登记台账', None), ('待协商', 1), ('内部结算', None)], '售后单') + row(filter_chip('状态', '全部') + filter_chip('店铺', 'Forcome Direct', True) + filter_chip('责任'), 6) + search_box('搜索售后单号、客户', '100%'), 10),
 ]), 3, 24, extra='margin-top: 8px;') + muted('校验时机：失焦时校验单个字段，提交时校验全部并滚动到第一个错误。错误文案写「哪里错 + 怎么改」。必填用红色星号；只读值用浅底，不用禁用灰。', 12)
@@ -83,14 +83,14 @@ forms = grid(''.join([
 state_groups = [
     ('工单状态', ['分诊中', '待审草稿', '待审批', '转人工', '等客户', '等内部', '等外部', '已解决', '已关闭', '已合并']),
     ('售后单状态', ['待确认', '进行中', '已完成', '已取消']),
-    ('审批单状态', ['待审批', '执行中', '已执行', '执行失败', '已驳回', '已撤回']),
+    ('审批单状态', ['待审批', '待执行（可撤销）', '执行中', '已执行', '执行失败', '已驳回', '已撤回', '已撤销']),
     ('审批项状态（报备项、动作项）', ['待审批', '已批准', '已驳回', '已作废']),
     ('标记（叠加在状态上，不是状态）', ['已超时', 'AI 未处理', '执行失败']),
-    ('人工操作清单', ['待操作', '已回填']),  # 「待操作」v2.50（原「待执行」，审批单的一步确认保留「待执行」）
+    ('人工操作清单', ['待操作', '已回填', '不需要了', '差异待确认']),  # 「待操作」v2.50（原「待执行」，审批单的一步确认保留「待执行」）
     ('比例协商', ['不适用', '未发起', '待工厂答复', '工厂还价', '待升级', '已确认']),
     ('内部结算', ['不适用', '未定', '待结算', '已结算']),
     ('工厂任务', ['待处理', '已提交', '已退回', '已完成', '已取消']),
-    ('AI 草稿', ['生成中', '待审', '已采纳', '已拒绝', '已失效']),
+    ('AI 草稿', ['生成中', '待审', '已提交审批', '已采纳', '未采纳', '已拒绝', '已失效']),
     ('渠道连接', ['已连接', '同步延迟', '连接异常', '未连接']),
 ]
 states = grid(''.join(col(label(n) + row(''.join(state(s) for s in ss), 6, wrap=True), 8) for n, ss in state_groups), 3, 18) + grid(''.join([
@@ -101,12 +101,12 @@ states = grid(''.join(col(label(n) + row(''.join(state(s) for s in ss), 6, wrap=
 ]), 2, 18) + muted('规则：状态一律带圆点并用语义浅底；分类值一律中性灰；AI 产出一律用渐变 ✦ 徽标（' + ai_badge('AI 摘要') + '）。同一个状态在所有页面颜色相同，映射表在组件库 STATE_TONE。', 12)
 
 feedback = grid(''.join([
-    col(label('页内横幅') + banner('info', '工单已合并到 T-20260902-0071', '原工单只读，新来信会进入主工单。') + banner('success', '已批准，出库单创建成功', '回复已自动发出，SLA 计时停止。') + banner('warning', 'SLA 剩 55 分钟，审批时限 4 小时', '承诺类回复要等审批后才能发出。建议先发一条不含承诺的进展回复。', btn('插入进展回复', 'secondary', 'sm')) + banner('danger', 'Gmail 连接中断，来信暂存队列', '09-11 10:05 起未收取。恢复后按到达顺序处理，SLA 从原到达时间计算。管理员、客服主管已收到通知。', btn('查看渠道状态', 'secondary', 'sm')), 10),
+    col(label('页内横幅') + banner('info', '工单已合并到 T-20260902-0071', '原工单只读，新来信会进入主工单。') + banner('success', '已批准，出库单创建成功', '回复已自动发出，SLA 计时停止。') + banner('warning', 'SLA 剩 55 分钟，审批还剩 3h 10m', '提交审批时未同时发出进展回复，✦ 已起草（下方），审后发出。') + banner('danger', 'Gmail 连接中断，来信暂存队列', '09-11 10:05 起未收取。恢复后按到达顺序处理，SLA 从原到达时间计算。管理员、客服主管已收到通知。', btn('查看渠道状态', 'secondary', 'sm')), 10),
     col(label('浮层提示（右上角，成功 3 秒消失，失败需手动关闭）') + toast('success', '已提交审批', '周敏会在 4 小时内处理，结果会通知你。') + toast('error', '发送失败：Gmail 接口超时', '草稿已保留，系统将在 1 分钟后自动重试。', row(link('立即重试') + link('复制草稿'), 12)) + toast('info', '陈晨正在处理这张工单', '你可以查看，但不能同时编辑回复。') + toast('warning', '草稿已失效', '客户在你编辑期间又来了一封信，请先阅读新消息。') +
         toast('neutral', '查询易仓库存：第 2 次重试成功', '积加接口首次超时，结果已更新。') +
         label('可撤销浮层 · toast(..., undo=5)（可逆操作不弹确认）', 'margin-top: 4px;') + toast('success', '已关闭工单 T-20260910-0192', undo=5, remain=3) + toast('success', '已驳回报备 AP-20260911-003', '已通知发起人王磊。', undo=5), 10),
     col(label('确认弹窗（只用于不可逆操作；危险确认默认焦点在「取消」）') + dialog('驳回这张审批单？', field('驳回原因', textarea_box(None, '写清楚为什么驳回、发起人要怎么改', 'error', 64, '0 / 200'), True, error='请填写驳回原因') + muted('驳回后工单回到提交前状态，售后单退回「待确认」。驳回可撤销，确认框只用于收集必填原因。', 12), btn('取消', 'secondary', st='focus') + btn('驳回', 'danger'), 420, 'danger', '驳回后发起人会收到通知，绑定的回复不会发出。') +
-        dialog('执行退款 MX$889.00？', muted('退款经 SP-API 立即发给买家，执行后不能撤销。', 13) + kv('订单', '302-8811234-9901122') + kv('金额', money_cur(889.00, 'MXN')), btn('取消', 'secondary', st='focus') + btn('执行退款', 'danger'), 420, 'danger'), 10),
+        dialog('执行退款 MX$889.00？', muted('退款经 SP-API 提交亚马逊，处理报告返回前保持「执行中」（最长约 8 小时）；提交后不能撤销。', 13) + kv('订单', '302-8811234-9901122') + kv('金额', money_cur(889.00, 'MXN')), btn('取消', 'secondary', st='focus') + btn('执行退款', 'danger'), 420, 'danger'), 10),
     col(label('提示气泡 / 下拉菜单') + tooltip('禁用原因：这张工单由陈晨处理中。你可以在工单详情里申请接手。') + menu([('改派', 'handoff', None), ('合并到其他工单', 'merge', None), ('添加标签', 'tag', None), '-', ('关闭工单', 'x_c', 'danger')], 220), 10),
 ]), 4, 20)
 
@@ -159,14 +159,15 @@ color_rules = table([('颜色', 'left'), ('含义', 'left'), ('示例', 'left'),
 ], '130px 300px 360px minmax(0, 1fr)', dense=True)
 
 shell_note = grid(''.join([
-    card(label('页面外壳') + text('顶部 56px 白色顶栏：品牌标（渐变 F）· 分段导航（浅灰轨道，当前项白底描边，待办数用浅靛蓝计数）· 店铺范围（按授权店铺过滤全站数据）· 搜索（Ctrl K 命令面板）· 密度（舒适 / 紧凑）· 通知（铃铛面板，带未读数，G10）· 当前用户与角色（头像菜单：审计日志、密度、退出登录）。第一期只有浅色，不放主题切换。导航项按角色显示，无权入口不出现。第一阶段不显示店铺范围与全局搜索（prd_b 4.1）。', 13) + text('内容区为浅灰底（#f5f6fa）：列表页「标题区 + 筛选行 + 表格卡片」；详情页「标题区 + 左主右辅两栏（右栏 360–400px）」；收件箱、知识库、设置、工厂工作台用 16px 圆角的浮动面板，面板间距 12px。', 13) + text('收件箱三栏：队列 308 / 处理台（自适应，内容区浅底）/ 上下文 332；上下文分区可折叠。', 13), pad='16px 18px'),
+    card(label('页面外壳') + text('顶部 56px 白色顶栏：品牌标（渐变 F）· 分段导航（浅灰轨道，当前项白底描边，待办数用浅靛蓝计数）· 店铺范围（按授权店铺过滤全站数据）· 搜索（Ctrl K 命令面板）· 密度（舒适 / 紧凑）· 通知（铃铛面板，带未读数，G10）· 当前用户与角色（头像菜单：审计日志、密度、退出登录）。第一期只有浅色，不放主题切换。导航项按角色显示，无权入口不出现。第一阶段不显示店铺范围与全局搜索（PRD 17.1）。', 13) + text('内容区为浅灰底（#f5f6fa）：列表页「标题区 + 筛选行 + 表格卡片」；详情页「标题区 + 左主右辅两栏（右栏 360–400px）」；收件箱、知识库、设置、工厂工作台用 16px 圆角的浮动面板，面板间距 12px。', 13) + text('收件箱三栏：队列 308 / 处理台（自适应，内容区浅底）/ 上下文 332；上下文分区可折叠。', 13) +
+         text('手机端（工厂工作台手机版、钉钉内的手机审批 AM1–AM8）：375px 宽单栏，浅灰底；顶栏白底（返回 · 标题 · 副标题）；内容区左右 16px、块间距 10px；底部吸底操作栏（白底、上描边，次按钮在左、唯一的主按钮在右）；可点控件不小于 44px。手机上没有悬停，置灰的原因写在按钮上方一行。', 13), pad='16px 18px'),
     card(label('交互通则') + text('1. 所有写操作点击后立即进入「处理中」，防重复提交；成功给浮层提示，失败给可重试的提示并保留输入。', 13) +
          text('2. 二次确认只用于不可逆操作：执行退款、终止流程、停用成员、录入最终比例（锁定）、生成结算批次——用确认弹窗（AlertDialog），危险确认默认焦点在「取消」。', 13) +
          text('3. 可逆操作直接执行，不弹确认：关闭工单、驳回、撤回、改派、合并等。执行后弹 5 秒「撤销」浮层（toast(..., undo=5)），5 秒内可一键恢复；需要原因的（驳回、终止）仍用弹窗收集原因，但不再追问「确定吗」。', 13) +
          text('4. 同一工单同一时间只允许一人编辑回复，其他人只读并看到「谁在处理」；审批单同理，审批人打开即加处理锁（R-AP-03）。', 13) + text('5. 列表默认排序写在列表上方；筛选条件在地址栏保留，刷新后不丢。', 13) +
          text('6. 禁用的按钮必须写原因（btn(..., reason=…) 悬停说明，影响下一步时写在按钮旁）。', 13) +
          text('7. 行首色条两种用法，不混用：收件箱队列卡片左侧色条只表示风险（转人工红），选中用浅底 + 描边，不用色条；列表表格行（如 P07 售后单列表）左侧 3px 黄条表示「需我处理」（待确认、协商待升级），属于「需要关注」的黄，不表示风险。', 13), pad='16px 18px'),
-    card(label('快捷键与键盘') + text('快捷键只保留顶部搜索：Ctrl K（Mac 为 ⌘K）打开全局搜索与命令面板。其他页面不设快捷键，也不显示按键小标。第一阶段不显示全局搜索（prd_b 4.1）。', 13) +
+    card(label('快捷键与键盘') + text('快捷键只保留顶部搜索：Ctrl K（Mac 为 ⌘K）打开全局搜索与命令面板。其他页面不设快捷键，也不显示按键小标。第一阶段不显示全局搜索（PRD 17.1）。', 13) +
          text('弹窗沿用浏览器与 shadcn 的默认键盘行为：Esc 关闭即取消；单行输入框里回车提交，多行文本里是换行；危险确认框打开时焦点在「取消」。', 13) +
          text('提交、批准或驳回后自动打开队列里的下一张，并在浮层提示里给「撤销」或「返回上一张」。', 13), pad='16px 18px'),
 ]), 3, 16)
@@ -317,7 +318,7 @@ key_offline = col(banner('danger', *G4_BANNER) +
 g4_p1 = col(nowrap('第一阶段写法 · 不写回复进入待发队列（同 K20 补充小样）', 12, T['ink2'], 600) + banner('danger', *G4_BANNER_P1), 8, 'width: 720px;')
 
 toasts_frame = mini(col(toast('success', '已提交审批', '周敏会在 4 小时内处理，结果会通知你。') + toast('error', '保存失败：网络不可用', '修改已保存在本机，网络恢复后自动重试并提示结果。', link('立即重试')) + toast('success', '已关闭工单 T-20260910-0192', undo=5, remain=3), 10, 'align-items: flex-end;'), 700, 330, pad='20px')
-confirm_frame = mini('<div style="flex: 1; display: flex; align-items: center; justify-content: center; background: rgba(16,24,40,0.45);">%s</div>' % dialog('执行退款 MX$889.00？', muted('退款经 SP-API 立即发给买家 Mateo Rivas，执行后不能撤销。', 13) + kv('订单', '302-8811234-9901122') + kv('金额', money_cur(889.00, 'MXN')), btn('取消', 'secondary', st='focus') + btn('执行退款', 'danger'), 440, 'danger'), 700, 330)
+confirm_frame = mini('<div style="flex: 1; display: flex; align-items: center; justify-content: center; background: rgba(16,24,40,0.45);">%s</div>' % dialog('执行退款 MX$889.00？', muted('退款经 SP-API 提交亚马逊，退给买家 Mateo Rivas；处理报告返回前保持「执行中」（最长约 8 小时），提交后不能撤销。', 13) + kv('订单', '302-8811234-9901122') + kv('金额', money_cur(889.00, 'MXN')), btn('取消', 'secondary', st='focus') + btn('执行退款', 'danger'), 440, 'danger'), 700, 330)
 # G7 乐观锁冲突示例：data.G7_OCC（赵倩编辑王磊负责的排查树条目时，王磊 10:18 先保存了一版）
 
 
