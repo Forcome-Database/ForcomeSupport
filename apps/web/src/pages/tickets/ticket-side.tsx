@@ -1,19 +1,22 @@
-import {
-  messageSourceLabels,
-  ticketChannelLabels,
-  ticketCloseReasonLabels,
-  ticketStatusLabels,
-  type TicketDetail,
-  type TicketStatusStep,
-} from '@forcome/contracts';
-import type { ReactNode } from 'react';
+import { messageSourceLabels, ticketChannelLabels, type TicketDetail } from '@forcome/contracts';
+import { ChevronDown } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { SectionLabel } from '@/components/section-label';
 import { TicketStatusBadge } from '@/components/ticket-badges';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { EMPTY_VALUE, FLOW, INFO, ORDER, SLA } from './p05-copy';
-import { closeRuleWords, dayClockOf, orderWords, slaLine, stepWords } from './p05-words';
+import {
+  dayClockOf,
+  dayOf,
+  flowHeadWords,
+  flowSteps,
+  orderWords,
+  slaLine,
+  type FlowStepWords,
+} from './p05-words';
 
 /*
  * P05 右栏（宽 380，卡片间距 12；原型 build_tickets.p05_p1() 与 I18 补充小样③–⑤，待办 17）：工单信息 · 订单（平台镜像）·
@@ -185,58 +188,79 @@ function FlowStep({
   );
 }
 
-function stepHead(step: TicketStatusStep): ReactNode {
-  const badge =
-    step.to === 'closed' ? (
-      <Badge tone="muted">{ticketStatusLabels.closed}</Badge>
-    ) : (
-      <TicketStatusBadge status={step.to} />
-    );
+/** 一步的左半边：状态徽标 + 触发旁注（原型 vflow() 的 state + note） */
+function stepHead(step: Pick<FlowStepWords, 'to' | 'note'>): ReactNode {
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      {badge}
-      <span className="truncate text-11 text-muted-foreground">{stepWords(step)}</span>
+      <TicketStatusBadge status={step.to} />
+      {step.note && (
+        <span className="truncate text-11 text-muted-foreground" title={step.note}>
+          {step.note}
+        </span>
+      )}
     </span>
   );
 }
 
+interface FlowRow {
+  key: string;
+  dot: Dot;
+  head: ReactNode;
+  time: string;
+}
+
+/** 默认显示的步数：当前状态与最近 2 步（D-32 ③） */
+const COLLAPSED_STEPS = 3;
+
+/**
+ * 状态流转（原型 TicketDetail 右栏，PRD P05，D-32 ③④）：正常分诊不单列（flowSteps）；默认只显示最后 3 步，多于此时下方
+ * 「展开全程 · 共 N 步」（N 含预计的关闭），展开后列全部，最后接预计的关闭「已关闭 · 预计 09-17 自动」
+ */
 function FlowCard({ detail }: { detail: TicketDetail }) {
-  const steps = detail.statusFlow;
+  const [expanded, setExpanded] = useState(false);
+  const steps = flowSteps(detail.statusFlow);
   const plan = detail.autoClose;
-  const rows: { key: string; dot: Dot; head: ReactNode; time: string }[] = steps.map((step, i) => ({
+  const done: FlowRow[] = steps.map((step, i) => ({
     key: `step-${i}`,
     dot: step.to === 'closed' ? 'closed' : i === steps.length - 1 ? 'current' : 'done',
     head: stepHead(step),
     time: dayClockOf(step.at),
   }));
-  if (plan) {
-    rows.push({
-      key: 'planned',
-      dot: 'todo',
-      head: (
-        <span className="flex min-w-0 items-center gap-1.5">
-          <Badge tone="muted">{ticketStatusLabels.closed}</Badge>
-          <span className="truncate text-11 text-muted-foreground">
-            {ticketCloseReasonLabels[plan.reason]}
-          </span>
-        </span>
-      ),
-      time: FLOW.planned(dayClockOf(plan.at)),
-    });
-  }
+  const rows: FlowRow[] = plan
+    ? [
+        ...done,
+        {
+          key: 'planned',
+          dot: 'todo',
+          head: stepHead({ to: 'closed', note: null }),
+          time: FLOW.plannedStep(dayOf(plan.at)),
+        },
+      ]
+    : done;
+  const collapsed = done.slice(-COLLAPSED_STEPS);
+  const collapsible = rows.length > collapsed.length;
+  const shown = expanded || !collapsible ? rows : collapsed;
   return (
-    <SideCard title={FLOW.title} extra={closeRuleWords(detail.ticket.status)} testId="ticket-flow">
+    <SideCard title={FLOW.title} extra={flowHeadWords(detail)} testId="ticket-flow">
       <div className="flex flex-col">
-        {rows.map((row, i) => (
+        {shown.map((row, i) => (
           <FlowStep
             key={row.key}
             dot={row.dot}
             head={row.head}
             time={row.time}
-            last={i === rows.length - 1}
+            last={i === shown.length - 1}
           />
         ))}
       </div>
+      {collapsible && !expanded && (
+        <div className="flex">
+          <Button variant="text-link" size="text" onClick={() => setExpanded(true)}>
+            {FLOW.expand(rows.length)}
+            <ChevronDown className="size-3.5" strokeWidth={2} />
+          </Button>
+        </div>
+      )}
     </SideCard>
   );
 }

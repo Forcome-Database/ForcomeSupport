@@ -70,22 +70,13 @@ function DrillCount({
   );
 }
 
-/** 表下的分页（原型：「共 16 条 · 每页 20 条 · 已超时在前…」，上一页 · 1 / 1 · 下一页，禁用时悬停写原因） */
-function Pager({
-  data,
-  defaultOrder,
-  onPage,
-}: {
-  data: TicketList;
-  defaultOrder: boolean;
-  onPage: (page: number) => void;
-}) {
+/** 表下的分页（原型 Tickets：「共 13 条 · 每页 20 条」，上一页 · 1 / 1 · 下一页，禁用时悬停写原因） */
+function Pager({ data, onPage }: { data: TicketList; onPage: (page: number) => void }) {
   const pageCount = Math.max(1, Math.ceil(data.total / data.pageSize));
-  const summary = PAGER.summary(data.total, data.pageSize);
   return (
     <div className="flex items-center justify-between gap-3" data-testid="ticket-pager">
       <span className="text-12 text-muted-foreground">
-        {defaultOrder ? `${summary} · ${PAGER.defaultOrder}` : summary}
+        {PAGER.summary(data.total, data.pageSize)}
       </span>
       <div className="flex shrink-0 items-center gap-2">
         <DisabledReason reason={data.page <= 1 ? PAGER.first : null}>
@@ -196,7 +187,6 @@ function TicketList({ search, entry }: { search: TicketsSearch; entry: ReactNode
       {data && data.total > 0 && (!drill || data.total > data.pageSize) && (
         <Pager
           data={data}
-          defaultOrder={sort.sort === 'sla' && sort.dir === 'asc'}
           onPage={(page) => go({ ...search, page: page > 1 ? page : undefined })}
         />
       )}

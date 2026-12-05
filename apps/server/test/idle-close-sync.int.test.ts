@@ -123,7 +123,7 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
     agent = await t.loginAs('坐席');
   }
 
-  /** 一位客户来信、我方 30 分钟后回复：工单在等客户，最近来信即这封 */
+  /** 一位客户来信、我方 30 分钟后回复：工单在等客户，7 天从回复的时刻起算（R-TK-05，待办 02） */
   async function awaitingCustomer(
     buyer: string,
     at: string,
@@ -143,9 +143,9 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
 
   it('邮箱同步滞后（最近同步成功早于到期时刻）时不关闭；同步追上后下一轮照常关闭，原因与 P05 的时刻不变', async () => {
     const { ticket } = await awaitingCustomer('Nia Lag', '2026-09-01T10:00:00+08:00');
-    // 到期 09-08 10:00；Gmail 断线，轮询的同步失败，邮箱停在 09-01
+    // 到期 09-08 10:30；Gmail 断线，轮询的同步失败，邮箱停在 09-01
     gmail.faults.disconnect();
-    for (const at of ['2026-09-08T10:05:00+08:00', '2026-09-09T10:00:00+08:00']) {
+    for (const at of ['2026-09-08T10:35:00+08:00', '2026-09-09T10:00:00+08:00']) {
       await travel(at);
       await t.scanTimeLimits({ allowFailures: true });
       expect((await detailOf(agent, 'Nia Lag')).ticket.status).toBe('awaiting_customer');
@@ -161,7 +161,7 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
     const closed = await detailOf(agent, 'Nia Lag');
     expect(closed.ticket).toMatchObject({ status: 'closed', closeReason: 'customer_no_reply' });
     expect(closed.statusFlow.at(-1)).toEqual<TicketStatusStep>({
-      at: iso('2026-09-08T10:00:00+08:00'),
+      at: iso('2026-09-08T10:30:00+08:00'),
       event: 'idle_7_days',
       from: 'awaiting_customer',
       to: 'closed',
@@ -172,16 +172,16 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
     expect((await changesOf(t, ticket.number)).at(-1)).toEqual({
       event: 'idle_7_days',
       occurredAt: iso('2026-09-09T12:00:00+08:00'),
-      dueAt: iso('2026-09-08T10:00:00+08:00'),
+      dueAt: iso('2026-09-08T10:30:00+08:00'),
     });
   });
 
-  it('滞后期间到期前到达的来信补拉进来后：工单照常回到待回复，没有多出的关闭与重开（工单量的重开不变）', async () => {
+  it('滞后期间到期前到达的来信补拉进来后：工单照常回到分诊中（流水线桩转人工），没有多出的关闭与重开（工单量的重开不变）', async () => {
     const { ticket } = await awaitingCustomer('Omar Late', '2026-09-02T10:00:00+08:00');
     gmail.faults.disconnect();
-    // 到期 09-09 10:00 之前客户又来信，但 Gmail 断着，同步不进来
+    // 到期 09-09 10:30 之前客户又来信，但 Gmail 断着，同步不进来
     gmail.deliver(letter('Omar Late', 2, '2026-09-09T09:00:00+08:00'));
-    await travel('2026-09-09T10:30:00+08:00');
+    await travel('2026-09-09T10:35:00+08:00');
     await t.scanTimeLimits({ allowFailures: true });
     expect((await detailOf(agent, 'Omar Late')).ticket.status).toBe('awaiting_customer');
 
@@ -189,15 +189,22 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
     await travel('2026-09-09T11:00:00+08:00');
     await t.scanTimeLimits();
     const detail = await detailOf(agent, 'Omar Late');
-    expect(detail.ticket.status).toBe('awaiting_reply');
-    expect(events(detail)).toEqual(['inbound', 'reply_detected', 'inbound']);
+    expect(detail.ticket.status).toBe('handoff');
+    expect(events(detail)).toEqual([
+      'inbound',
+      'triage_handoff',
+      'reply_detected',
+      'inbound',
+      'triage_handoff',
+    ]);
     expect(await triggerEventsOf(t, ticket.number)).toBe(1);
   });
 
-  it('邮箱已同步、到期前的来信还在排队归并：本轮不关，归并后回到待回复，没有关闭与重开', async () => {
+  it('邮箱已同步、到期前的来信还在排队归并：本轮不关，归并后回到分诊中（流水线桩转人工），没有关闭与重开', async () => {
     const { ticket } = await awaitingCustomer('Pia Queue', '2026-09-03T10:00:00+08:00');
+    // 到期 09-10 10:30
     gmail.deliver(letter('Pia Queue', 2, '2026-09-10T09:30:00+08:00'));
-    await travel('2026-09-10T10:05:00+08:00');
+    await travel('2026-09-10T10:35:00+08:00');
     // 只同步（入库、发出「来信已接收」），先不归并：邮箱同步到了此刻，但这封还不在工单里
     await t.enqueue(gmailPollJob, {});
     await t.runJobs({ only: [gmailPollJob.name, gmailSyncJob.name] });
@@ -208,8 +215,14 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
     await t.runJobs();
     await t.scanTimeLimits();
     const detail = await detailOf(agent, 'Pia Queue');
-    expect(detail.ticket.status).toBe('awaiting_reply');
-    expect(events(detail)).toEqual(['inbound', 'reply_detected', 'inbound']);
+    expect(detail.ticket.status).toBe('handoff');
+    expect(events(detail)).toEqual([
+      'inbound',
+      'triage_handoff',
+      'reply_detected',
+      'inbound',
+      'triage_handoff',
+    ]);
     expect(await triggerEventsOf(t, ticket.number)).toBe(1);
   });
 
@@ -221,7 +234,7 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
       createdAt: new Date('2026-09-01T10:00:00+08:00'),
     });
     const { ticket } = await awaitingCustomer('Quin Gap', '2026-09-04T10:00:00+08:00', orderId);
-    // 到期 09-11 10:00，扫描 13:00 才关上（worker 停了几小时）
+    // 到期 09-11 10:30（回复 09-04 10:30 + 7 天），扫描 13:00 才关上（worker 停了几小时）
     await travel('2026-09-11T13:00:00+08:00');
     await t.scanTimeLimits();
     expect((await detailOf(agent, 'Quin Gap')).ticket.status).toBe('closed');
@@ -230,25 +243,28 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
     await travel('2026-09-11T14:00:00+08:00');
     await t.runJobs();
     const detail = await detailOf(agent, 'Quin Gap');
-    expect(detail.ticket.status).toBe('awaiting_reply');
+    expect(detail.ticket.status).toBe('handoff');
     const close = detail.statusFlow.find((s) => s.event === 'idle_7_days')!;
-    // 原来读取时重算（关闭前最近来信 + 7 天）会取到这封 11:00 的信，显示成 09-18 11:00
-    expect(close.at).toBe(iso('2026-09-11T10:00:00+08:00'));
+    // 读取时重算（关闭前最近来信 + 7 天）会取到这封 11:00 的信，显示成 09-18 11:00
+    expect(close.at).toBe(iso('2026-09-11T10:30:00+08:00'));
     expect(
       (await changesOf(t, ticket.number)).map((c) => [c.event, c.occurredAt, c.dueAt]),
     ).toEqual([
       ['inbound', iso('2026-09-04T10:00:00+08:00'), null],
+      ['triage_handoff', iso('2026-09-04T10:00:00+08:00'), null],
       ['reply_detected', iso('2026-09-04T10:30:00+08:00'), null],
-      ['idle_7_days', iso('2026-09-11T13:00:00+08:00'), iso('2026-09-11T10:00:00+08:00')],
+      ['idle_7_days', iso('2026-09-11T13:00:00+08:00'), iso('2026-09-11T10:30:00+08:00')],
       ['inbound_reopen', iso('2026-09-11T14:00:00+08:00'), null],
+      ['triage_handoff', iso('2026-09-11T14:00:00+08:00'), null],
     ]);
   });
 
   it('到期前的来信入库超过 1 小时仍没归并（归并卡住）：不再挡住，照常关闭', async () => {
     await awaitingCustomer('Rex Stuck', '2026-09-05T10:00:00+08:00');
+    // 到期 09-12 10:30
     gmail.deliver(letter('Rex Stuck', 2, '2026-09-12T09:30:00+08:00'));
-    // 09-12 10:05 同步入库，「来信已接收」一直没跑（模拟归并任务失败）
-    await travel('2026-09-12T10:05:00+08:00');
+    // 09-12 10:35 同步入库（邮箱同步到了到期之后），「来信已接收」一直没跑（模拟归并任务失败）
+    await travel('2026-09-12T10:35:00+08:00');
     await t.enqueue(gmailPollJob, {});
     await t.runJobs({ only: [gmailPollJob.name, gmailSyncJob.name] });
     const scanOnly = async (at: string) => {
@@ -256,9 +272,9 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
       await t.enqueue(ticketTimeLimitsJob, {});
       await t.runJobs({ only: [gmailPollJob.name, gmailSyncJob.name, ticketTimeLimitsJob.name] });
     };
-    await scanOnly('2026-09-12T11:04:00+08:00');
+    await scanOnly('2026-09-12T11:34:00+08:00');
     expect((await detailOf(agent, 'Rex Stuck')).ticket.status).toBe('awaiting_customer');
-    await scanOnly('2026-09-12T11:05:00+08:00');
+    await scanOnly('2026-09-12T11:35:00+08:00');
     expect((await detailOf(agent, 'Rex Stuck')).ticket.status).toBe('closed');
     await t.runJobs();
   });
@@ -314,9 +330,15 @@ describe('非生产的示例回放不与时限扫描交错（待办 33；集成�
 
   it('Oliver Grant 的状态流转与示例数据一致（平移 1 天），没有多出的关闭与重开', async () => {
     const detail = await detailOf(await t.loginAs('坐席'), 'Oliver Grant');
-    const STATUS = { 待回复: 'awaiting_reply', 等客户: 'awaiting_customer', 已解决: 'resolved' };
-    expect(detail.statusFlow.map((s) => [s.to, s.at, s.actorName])).toEqual(
-      timeline.statusFlow.map((s) => [
+    // 示例回放里已被回复的来信在分诊中就识别到了回复、不经转人工（见 ticket-detail.int.test.ts「SLA 结果、状态流转」，待办 02）
+    const STATUS = { 转人工: 'handoff', 等客户: 'awaiting_customer', 已解决: 'resolved' };
+    const replayed = timeline.statusFlow.filter(
+      (s, i, all) => !(s.status === '转人工' && all[i + 1]?.status === '等客户'),
+    );
+    expect(
+      detail.statusFlow.filter((s) => s.to !== 'triage').map((s) => [s.to, s.at, s.actorName]),
+    ).toEqual(
+      replayed.map((s) => [
         STATUS[s.status as keyof typeof STATUS],
         new Date(Date.parse(s.at) + shift).toISOString(),
         s.actor,
@@ -329,7 +351,7 @@ describe('非生产的示例回放不与时限扫描交错（待办 33；集成�
       SELECT count(*)::int AS n FROM ticket.status_change c
       JOIN ticket.status_change r ON r.ticket_id = c.ticket_id AND r.id > c.id AND r.event = 'inbound_reopen'
       JOIN ticket.ticket_message m ON m.channel_message_id = r.channel_message_id
-      WHERE c.event IN ('idle_7_days', 'idle_14_days') AND m.received_at < c.due_at`);
+      WHERE c.event = 'idle_7_days' AND m.received_at < c.due_at`);
     expect(rows[0]!.n).toBe(0);
   });
 });

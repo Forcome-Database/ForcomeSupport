@@ -27,7 +27,10 @@ export const COLUMNS = {
 /** 可排序表头的箭头（原型 sort_head()：当前排序列主色加 ↑ / ↓，其余可排序列灰色 ↕） */
 export const SORT_ARROWS = { asc: '↑', desc: '↓', none: '↕' } as const;
 
-/** SLA 列：等客户写「已回复」，已解决、已关闭与没有应回复来信的待回复写「—」（剩余与已超时的写法在 contracts 的 slaRemainingWords） */
+/**
+ * SLA 列（PRD P04 表格列）：有计时中的 SLA 写剩余或已超时（写法在 contracts 的 slaRemainingWords）；已回复、等客户或等内部的写
+ * 「已回复」（原型 Tickets 的等内部行）；其余（无 SLA）写「—」。等外部写在等谁（I24，待办 04）
+ */
 export const SLA_REPLIED = '已回复';
 
 /** 筛选行（原型 p1_filters()）：芯片名，下拉第一项「全部」清除该条件；条件偏离默认时芯片后「清除筛选」（I10） */
@@ -93,12 +96,12 @@ export const EMPTY = {
         : '换个条件试试。'),
 } as const;
 
-/** 表下的分页（原型「共 16 条 · 每页 20 条 · 已超时在前…」「上一页 1 / 1 下一页」，禁用时悬停写原因） */
+/**
+ * 表下的分页（原型 Tickets「共 13 条 · 每页 20 条」「上一页 1 / 1 下一页」，禁用时悬停写原因）。默认排序的规则（PRD P04：已超时在前，
+ * 其后按 SLA 剩余升序，再按 没有计时中 SLA 的未关闭工单 → 已解决 → 已关闭，组内按最近来信倒序）原型不写在画面上（待办 02 起）
+ */
 export const PAGER = {
   summary: (total: number, pageSize: number) => `共 ${total} 条 · 每页 ${pageSize} 条`,
-  /** 默认排序时接在条数后面的说明（按最近来信或反向排序时不写） */
-  defaultOrder:
-    '已超时在前，其后按 SLA 剩余升序，再按 待回复 → 等客户 → 已解决 → 已关闭，组内按最近来信倒序',
   prev: '上一页',
   next: '下一页',
   position: (page: number, pages: number) => `${page} / ${pages}`,

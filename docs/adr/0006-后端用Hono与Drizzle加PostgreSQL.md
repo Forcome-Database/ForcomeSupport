@@ -147,3 +147,8 @@ status: accepted
 ## 修订（2026-10-15，待办 35 落地）
 
 - **迁移 0037–0039**（进线邮箱的服务商，ADR 0015「待办 35 落地」）：「加列分三步」也用于**改列名**——0037 生成迁移加新列（`store_mailbox.provider` / `imap_host` / `imap_port`、`mailbox_sync.imap_cursor` / `imap_backfill_cursor`、`message.provider_message_id` / `thread_id`、`mail_replay_item.provider_message_id`、`ticket.pending_reply.thread_id`，都可空）与表 `integration.mailbox_credential`；0038 用 `--custom` 回填（已有的进线邮箱为 `gmail`，消息标识与线程从 `gmail_*` 列抄过来，只补空值）；0039 生成迁移改为必填、把唯一键、主键与索引换到新列、删掉 `gmail_*` 列，加「163 企业邮箱要有服务器与端口」的约束。代码只读写新列；迁移的一次性回填跨 schema（`ticket.pending_reply`）同 0021 的做法。
+
+## 修订（第 2 片落地，2026-12-05，待办 02）
+
+- **迁移 0040–0042**（工单状态机换代，ADR 0008「修订（第 2 片落地）」）：照「给已有数据的表加列分三步」——0040 生成迁移按可空加列（工单的负责人、转人工原因与说明、优先级、紧急度、执行失败、等外部、挂着的审批单、售后两个标记、AI 未处理、注入嫌疑、发送结果不明的那封、`status_change_due_at`、`merged_into_id` 自引用外键；来信的分析结果、归档与 `attached_at`）；0041 用 `--custom` 按「第一期数据迁移映射表」改写第一期数据（待办 02 Comments，重跑无害）；0042 生成迁移把 `attached_at` 改必填、重建两个「开着的工单」部分索引（终态为已关闭、已合并）、加到期时刻、合并到、等外部三条一致性约束与 7 天关闭的部分索引，重建工单量视图。
+- **数据迁移改了带延迟约束触发器的表之后，要先当场核对再在同一批迁移里对它做 DDL**：drizzle 的 `migrate` 把待执行的迁移放在同一个事务里，0041 改了工单行，0007 的 `ticket_status_matches_log`（`DEFERRABLE INITIALLY DEFERRED`）留着待触发的检查，0042 在工单表上建索引就报 `cannot CREATE INDEX "ticket" because it has pending trigger events`——空库（测试库）里没有行被改、发现不了，有第一期数据的开发测试库才会遇到。0041 末尾 `SET CONSTRAINTS "ticket"."ticket_status_matches_log" IMMEDIATE`（当场核对、清掉待触发的事件）再 `… DEFERRED`（后面的迁移照常在提交时核对）。以后的数据迁移改了工单（或别的带延迟约束触发器的表）同样处理；集成测试 `ticket-states.int.test.ts`「第一期数据迁移映射」在只迁移到 0039 的新库里写入第一期数据再迁移到底，覆盖这条路径。

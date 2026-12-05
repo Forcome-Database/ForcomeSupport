@@ -217,7 +217,7 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
     field('subject', '主题'),
   ],
   // 来信的「标记无需回复」（待办 17，Q4）：来信（客户 · 到达时刻）、工单状态、无需回复（操作人 · 时刻）；
-  // 工单状态在无需回复之前，引起状态变化时摘要写「工单状态：待回复 → 已解决」等 2 项，没有时写「无需回复：— → 李婷 · 09-10 09:05」
+  // 工单状态在无需回复之前，引起状态变化时摘要写「工单状态：转人工 → 已解决」等 2 项，没有时写「无需回复：— → 李婷 · 09-10 09:05」
   ticketNoReply: [
     field('message', '来信', 'whoAt'),
     field('status', '工单状态', 'text', ticketStatusLabels),

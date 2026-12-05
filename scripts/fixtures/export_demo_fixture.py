@@ -3,7 +3,7 @@
 把原型示例数据 design/spec/data.py 转成 JSON 夹具 packages/fixtures/data/demo.json（待办 02）。
 
 夹具供种子数据、Fake 回放与 Playwright 共用（技术方案 6.4、ADR 0009 修订）。转换规则（第一期）：
-- 工单取 p1_tickets()：第一期状态（待回复 / 等客户 / 已解决 / 已关闭）与补充工单，共 16 张；
+- 工单取 launch_tickets()：第一期示例工单与补充工单共 16 张，状态按第一期数据迁移映射表换成 6.1 的状态（待回复 → 转人工 · 流水线未接入，待办 02）；
 - 台账取 p1_ledger_rows()：丢弃待确认的单，带 LEDGER_EXTRA 的登记字段；创建路径一律记「手工登记」，
   登记人取负责人（原型的 reg 字段不转换）；
 - P05 时间线取 P1_OLIVER；
@@ -161,10 +161,10 @@ def responsibility_ratios():
     return [{'responsibility': resp, 'ratios': ratios(r)} for resp, r in d.RATIO_RULE.items()]
 
 
-# ---------------------------------------------------------------- 工单（P04 第一阶段，I16）
+# ---------------------------------------------------------------- 工单（P04；状态照 6.1，待办 02）
 def tickets():
     out = []
-    for t in d.p1_tickets():
+    for t in d.launch_tickets():
         out.append({
             'no': t['no'],
             'subject': t['subject'],
@@ -174,6 +174,7 @@ def tickets():
             'site': t['site'],
             'source': t['source'],
             'status': t['status'],
+            'handoffReason': t.get('handoff_reason'),
             'closeReason': t.get('close_reason'),
             'lastInboundAt': at(t['last_in'] if len(t['last_in']) > 5 else d.NOW[5:10] + ' ' + t['last_in']),
             'order': t.get('order'),
@@ -315,7 +316,8 @@ def ticket_timeline():
     flow = []
     for status, when, who_event in o['flow']:
         actor, event = who_event.split(' · ')
-        flow.append({'status': status, 'at': at(when), 'actor': actor, 'event': event})
+        # 状态按第一期数据迁移映射表换成 6.1 的（待回复 → 转人工，待办 02）
+        flow.append({'status': d.P1_LAUNCH_STATUS.get(status, status), 'at': at(when), 'actor': actor, 'event': event})
     sla = [{'inboundAt': at(inbound), 'result': result, 'tone': tone, 'note': note} for inbound, result, tone, note in o['sla']]
     return {
         'ticket': o['ticket'],
@@ -323,7 +325,8 @@ def ticket_timeline():
         'entries': entries,
         'statusFlow': flow,
         'sla': sla,
-        'autoCloseAt': at(o['close_at']),
+        # 首次上线的规则：已解决从标记时刻起算 7 天（R-TK-05，待办 02）
+        'autoCloseAt': at(d.P1_LAUNCH_OLIVER_CLOSE_AT),
         'closeReason': o['close_reason'],
         # 画面时刻为 09-10 09:05，订单卡最近同步取其之前
         'orderSyncedAt': at('09-10 ' + o['order_synced']),

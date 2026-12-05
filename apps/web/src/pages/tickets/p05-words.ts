@@ -81,54 +81,98 @@ export function durationWords(ms: number): string {
 const reasonOf = (reason: TicketCloseReason | null) =>
   reason ? ticketCloseReasonLabels[reason] : EMPTY_VALUE;
 
-/** 元信息里的自动关闭：未关闭写预计（待回复不写状态前缀），已关闭写实际关闭时刻 */
+/** 元信息里的自动关闭：等客户、已解决写「进入时刻 状态，7 天无来信将于 日期 自动关闭」，自动关闭的写实际关闭时刻，其余不写 */
 export function autoCloseWords(detail: Pick<TicketDetail, 'ticket' | 'autoClose' | 'statusFlow'>) {
   const { status } = detail.ticket;
+  const last = detail.statusFlow.at(-1);
   if (status === 'closed') {
-    const closed = detail.statusFlow.findLast((s) => s.to === 'closed');
-    return closed ? AUTO_CLOSE.closed(dayClockOf(closed.at), reasonOf(closed.closeReason)) : null;
+    return last?.to === 'closed' && last.event === 'idle_7_days'
+      ? AUTO_CLOSE.closed(dayClockOf(last.at), reasonOf(last.closeReason))
+      : null;
   }
   const plan = detail.autoClose;
-  if (!plan) return null;
-  const rule = CLOSE_RULE[status];
-  const at = dayClockOf(plan.at);
-  const reason = reasonOf(plan.reason);
-  return status === 'awaiting_reply'
-    ? AUTO_CLOSE.planned(rule, at, reason)
-    : AUTO_CLOSE.plannedWithStatus(ticketStatusLabels[status], rule, at, reason);
+  if (!plan || !last) return null;
+  return AUTO_CLOSE.planned(
+    dayClockOf(last.at),
+    ticketStatusLabels[status],
+    CLOSE_RULE,
+    dayOf(plan.at),
+  );
 }
 
-/** 状态流转卡头：未关闭写「已解决 7 天无来信自动关闭」，已关闭不写 */
-export function closeRuleWords(status: TicketStatus): string | null {
-  return status === 'closed' ? null : FLOW.rule(ticketStatusLabels[status], CLOSE_RULE[status]);
+/** 状态流转卡头：有预计的自动关闭时写「预计 09-17 自动关闭」 */
+export function flowHeadWords(detail: Pick<TicketDetail, 'autoClose'>): string | null {
+  return detail.autoClose ? FLOW.plannedHead(dayOf(detail.autoClose.at)) : null;
 }
 
-/** 一次状态变更的事件名（状态流转「触发方 · 事件」的事件） */
-function stepEvent(step: Pick<TicketStatusStep, 'event' | 'from'>): string {
+type StepLike = Pick<TicketStatusStep, 'event' | 'from' | 'to' | 'closeReason'>;
+
+/** 一次状态变更的触发旁注（原型「单号已回传」「新来信 · 致谢」）；回复发出、分诊结果这类没有旁注 */
+function stepNote(step: StepLike): string | null {
   switch (step.event) {
     case 'inbound':
-      return step.from === null ? FLOW.events.created : FLOW.events.inbound;
+    case 'replay_inbound':
+      return step.from === null ? FLOW.notes.created : FLOW.notes.inbound;
     case 'inbound_reopen':
-      return FLOW.events.reopened;
+    case 'replay_reopen':
+      return FLOW.notes.reopened;
     case 'reply_detected':
-      return FLOW.events.replyDetected;
+    case 'replay_reply_detected':
+      return FLOW.notes.replyDetected;
     case 'all_marked_no_reply':
-      return FLOW.events.marked;
+      return FLOW.notes.marked;
     case 'undo_mark_no_reply':
-      return FLOW.events.undone;
+      return FLOW.notes.undone;
+    case 'mark_resolved':
+      return FLOW.notes.markedResolved;
+    case 'undo_mark_resolved':
+      return FLOW.notes.undoneResolved;
     case 'idle_7_days':
-      return FLOW.events.idle7;
-    case 'idle_14_days':
-      return FLOW.events.idle14;
+      return FLOW.joined(FLOW.notes.idle7, reasonOf(step.closeReason));
+    case 'close':
+      return reasonOf(step.closeReason);
+    case 'undo_close':
+      return FLOW.notes.undoneClose;
+    case 'reopen':
+      return FLOW.notes.reopenedByMember;
+    case 'handoff':
+      return FLOW.notes.handoff;
+    default:
+      return null;
   }
 }
 
-/** 状态流转的一步：「系统 · 新建」，关闭的那步「系统 · 7 天无来信（客户未回复）」 */
-export function stepWords(step: TicketStatusStep): string {
-  const event = stepEvent(step);
-  return step.to === 'closed'
-    ? FLOW.closedStep(step.actorName, event, reasonOf(step.closeReason))
-    : FLOW.step(step.actorName, event);
+/** 状态流转里显示的一步：状态、触发旁注（可空）与时刻 */
+export interface FlowStepWords {
+  readonly to: TicketStatus;
+  readonly note: string | null;
+  readonly at: string;
+}
+
+const NORMAL_TRIAGE_MS = 60_000;
+
+/**
+ * 状态流转的各步（D-32 ④）：正常分诊——进分诊中不到 1 分钟就离开——不单列，它的触发记到下一步的旁注上（原型「待审草稿（新建）」）；
+ * 还停在分诊中、或停留满 1 分钟的照常单列
+ */
+export function flowSteps(steps: readonly TicketStatusStep[]): FlowStepWords[] {
+  const shown: FlowStepWords[] = [];
+  let carried: string | null = null;
+  steps.forEach((step, i) => {
+    const next = steps[i + 1];
+    const note = stepNote(step);
+    if (
+      step.to === 'triage' &&
+      next &&
+      Date.parse(next.at) - Date.parse(step.at) < NORMAL_TRIAGE_MS
+    ) {
+      carried = note ?? carried;
+      return;
+    }
+    shown.push({ to: step.to, note: note ?? carried, at: step.at });
+    carried = null;
+  });
+  return shown;
 }
 
 /** 事件行：执行者标识（系统 / 人工）与事件 */
@@ -151,19 +195,31 @@ export function eventWords(event: TicketTimelineEvent): { actor: string; text: s
     switch (event.event) {
       case 'inbound':
         return event.from === null ? EVENT.created(to) : EVENT.inbound(to);
+      case 'replay_inbound':
+        return event.from === null ? EVENT.created(to) : EVENT.replayInbound(to);
       case 'inbound_reopen':
+      case 'replay_reopen':
         return EVENT.reopened(to);
       case 'reply_detected':
+      case 'replay_reply_detected':
         return EVENT.replyDetected(to);
       case 'idle_7_days':
         return EVENT.idle7(reason);
-      case 'idle_14_days':
-        return EVENT.idle14(reason);
       // 标记与撤销由 no_reply 事件给出；万一出现照迁移写
       case 'all_marked_no_reply':
         return EVENT.markedTo(event.actorName, to);
       case 'undo_mark_no_reply':
         return EVENT.undoneTo(event.actorName, to);
+      case 'mark_resolved':
+        return EVENT.markedResolved(event.actorName, to);
+      case 'undo_mark_resolved':
+        return EVENT.undoneResolved(event.actorName, to);
+      case 'close':
+        return EVENT.closed(event.actorName, reason);
+      case 'undo_close':
+        return EVENT.undoneClose(event.actorName, to);
+      default:
+        return EVENT.moved(to);
     }
   })();
   return { actor: event.trigger === 'member' ? ACTOR_TAG.member : ACTOR_TAG.system, text };
