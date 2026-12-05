@@ -297,8 +297,9 @@ def k30_main():
                        row(icon('check_c', 12, T['ok'], 2) + nowrap('可升为一步确认', 12, T['ink3']), 4), 14))
     t = tier_table([tier_row(r) for r in ACTION_TIERS])
     rule_ = row(icon('info', 14, T['ink4']) + muted('升档：该格近 30 天 ≥ 50 单，驳回与撤回合计 ≤ 5%，改动作 ≤ 10%，该意图回归通过；满足时格内提示，由你手动升档（二次确认），系统不自动升档。'
-                                                    '熔断：24 小时内驳回、撤销或抽检需更正超过 30%，或执行后 7 天内客户因该动作再次来信并命中平台风险，自动降回主管审批并通知你。'
-                                                    '任一格可一键降回。金额档按订单金额折算美元；超过 $300 已命中「高价值」转人工。升档与降回即时生效，不进保存栏，都记入审计日志。', 12), 6, 'flex-start')
+                                                    '熔断：24 小时内待执行期间确认人撤销的超过 30%（客户又来信、降回而取消的不算），或随机抽检需更正的超过 30%（样本不足 5 单按滚动 7 天累计），'
+                                                    '或执行后 7 天内客户因该动作再次来信并命中平台风险，自动降回主管审批并通知你。'
+                                                    '任一格可一键降回；降回或熔断时待执行中的单转主管审批。金额档按订单金额折算美元；超过 $300 已命中「高价值」转人工。升档与降回即时生效，不进保存栏，都记入审计日志。', 12), 6, 'flex-start')
     always = card(row(icon('lock', 14, T['ink3'], 2) + text('永远留在主管审批，不能升档', 13, T['ink'], 600), 6) +
                   grid(''.join(col(nowrap(k, 12, T['ink2'], 700) + muted(v, 12), 2) for k, v in TIER_ALWAYS), 3, 16), pad='10px 16px', gap=8)
     return col(head + t + rule_ + always, 10)
@@ -318,7 +319,7 @@ def k30_on():
     r = ACTION_TIERS[0]
     on = [('一步确认', ('on', '%s %s 升档 · %s' % (TIER_ON['by'], TIER_ON['at'], TIER_ON['day']))), None, None]
     t = tier_table([tier_row(r, on)], tpl=TIER_TPL_S)
-    ts = toast('success', '已降回主管审批', '修改订单 × 改地址 × 不涉及金额：之后的审批项走主管审批', undo=5, remain=4)
+    ts = toast('success', '已降回主管审批', '修改订单 × 改地址 × 不涉及金额：之后的审批项走主管审批，待执行中的单转主管审批', undo=5, remain=4)
     return col(t + '<div style="display: flex; justify-content: flex-end;">%s</div>' % ts, 10)
 
 
@@ -327,7 +328,7 @@ def k30_fuse():
     r = ACTION_TIERS[0]
     cells = [('主管审批', ('fuse', '已熔断降回 · %s · 38%%' % TIER_FUSE['at'])), None, None]
     t = tier_table([tier_row(r, cells)], {0: 'danger'}, TIER_TPL_S)
-    note = banner('danger', '「修改订单 × 改地址 × 不涉及金额」已熔断，降回主管审批', '%s：%s。已通知客服主管（站内与钉钉）；之后这一格的审批项走主管审批。' % (TIER_FUSE['at'], TIER_FUSE['why']))
+    note = banner('danger', '「修改订单 × 改地址 × 不涉及金额」已熔断，降回主管审批', '%s：%s。已通知客服主管（站内与钉钉）；之后这一格的审批项走主管审批，待执行中的 %d 单已转主管审批。' % (TIER_FUSE['at'], TIER_FUSE['why'], TIER_FUSE['moved']))
     return col(note + t, 10)
 
 

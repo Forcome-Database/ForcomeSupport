@@ -531,22 +531,35 @@ def i34_pending(state_='pending'):
     return card(head + body, pad='10px 14px', gap=6, tone=tone)
 
 
+def i34_row():
+    """② 收件箱该行：工单转「待审批」，写「待执行 · 10:26 执行」，区别于主管审批的「待审批 · 审批人 · 截止」（v2.49）。"""
+    tk = {'no': OS['ticket'], 'customer': OS['customer'], 'subject': 'Wrong shipping address on order %s' % OS['order'], 'intent': '修改订单', 'status': '待审批',
+          'channel': 'Shopify', 'site': OS['site'], 'sentiment': '中性'}
+    st = row(state('待审批', 11) + chip('待执行 · %s 执行' % OS['exec_at'], 'accent', 11, 'clock'), 4)
+    return queue_row(tk, True, sla('23h 39m', 'normal'), status_html=st)
+
+
 def i34():
     a = mini(i34_card('hover'), VW, 470, pad='16px 20px')
     ts = toast('info', '已确认 · %s 执行' % OS['exec_at'], '5 分钟内可撤销：撤销则不改地址、不发回复，草稿回到确认前', undo=300, remain=292).replace('>292s<', '>%s<' % OS['remain'])
-    b = '<div style="width: %dpx; height: 250px; position: relative; background: %s; overflow: hidden;"><div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;">%s%s</div><div style="position: absolute; right: 20px; bottom: 16px;">%s</div></div>' % (
-        VW, T['canvas'], i34_pending(), muted('草稿卡换成审批单卡，写明谁在何时确认、何时执行；撤销则草稿卡回到确认前。确认后自动打开下一张。', 12), ts)
+    top = row('<div style="width: 308px; flex-shrink: 0;">%s</div>' % i34_row() +
+              muted('工单转「待审批」，收件箱该行写「待执行 · %s 执行」，区别于主管审批的「待审批 · 审批人 · 截止」；SLA 照待审批计时，不停。'
+                    '待执行期间客户又来信：取消执行，草稿失效，按新来信重新处理。' % OS['exec_at'], 12), 16, 'flex-start')
+    b = '<div style="width: %dpx; height: 360px; position: relative; background: %s; overflow: hidden;"><div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;">%s%s%s</div><div style="position: absolute; right: 20px; bottom: 16px;">%s</div></div>' % (
+        VW, T['canvas'], top, i34_pending(), muted('草稿卡换成审批单卡，写明谁在何时确认、何时执行；撤销则工单回到待审草稿、草稿卡回到确认前。确认后自动打开下一张。', 12), ts)
     sent = message(OS['by'], '经 support@forcome.com · %s · 结论性回复' % OS['exec_at'], paras(OS['en']), 'out', avatar('婷', 'grad', 28))
     c = mini(col(i34_pending('done') + sent + muted('5 分钟到（%s）后执行；执行失败照 R-AP-05 自动重试，仍失败通知确认人，可转人工操作清单，回复不发出。'
                                                    '已执行的改地址可在发货前再改一次；退款与取消执行后不可撤回，只能另起审批单补救。' % OS['exec_at'], 12), 10), VW, 330, pad='16px 20px')
     frame = stack(('① 一步确认档的草稿卡：审批项标「一步确认 · 你确认即执行」，写出原、新地址逐项对比、积加发货状态「未发货」与金额；主按钮「确认执行并发送」', a),
-                  ('② 点「确认执行并发送」：不弹预览框，直接进入 5 分钟待执行；浮层与工单上的审批单卡都能撤销', b),
+                  ('② 点「确认执行并发送」：不弹预览框，直接进入 5 分钟待执行，工单转待审批；浮层与工单上的审批单卡都能撤销', b),
                   ('③ 5 分钟后执行成功，发出绑定回复；审批单标「一步确认 · 李婷」', c))
     return variant('I34 一步确认（v2.48，D-39）',
                    'P19「动作分级」里某一格为一步确认时（上线时每一格都是主管审批，本例为 %s，%s %s 升档），草稿卡的审批项改用主色浅底，标「一步确认 · 你确认即执行」，'
                    '写出执行所需的全部事实：原、新地址逐项对比（改动项高亮）、积加发货状态「未发货」、同一国家与地址校验、金额（不涉及金额，写订单金额）；主按钮「确认执行并发送」。'
                    '点后不弹预览框（草稿卡已写清全部事实，有撤销窗口就不再加确认框），直接进入 5 分钟待执行：浮层倒计时可撤销，工单上的审批单卡也有「撤销执行」；'
-                   '待执行期间动作尚未执行，不属 D-20 ① 的不可逆二次确认。撤销：不执行、不发回复，草稿回到确认前，审批单记「已撤销」并记审计，计入这一格的熔断统计。'
+                   '待执行期间动作尚未执行，不属 D-20 ① 的不可逆二次确认。工单转「待审批」（v2.49）：收件箱该行写「待执行 · 10:26 执行」，区别于主管审批的「待审批 · 审批人 · 截止」，SLA 照待审批计时、不停。'
+                   '撤销：不执行、不发回复，工单回到待审草稿、草稿回到确认前，审批单记「已撤销」并记审计，计入这一格的撤销率。'
+                   '待执行期间客户又来信：取消执行，草稿失效，按新来信重新处理，审批单记「已撤销 · 客户又来信」，不计入熔断；执行后、回复发出前来信照 R-AP-06 暂停待确认。该格降回或熔断时，待执行的单转主管审批。'
                    '5 分钟后执行，成功后发出绑定回复；失败照 R-AP-05。确认人记为审批人（R-AP-02 的例外）；这类单在 P15「已处理」标「一步确认 · 李婷」，客服主管次日抽检（A12）。'
                    '同一张审批单里有一项是主管审批档（含一切报备），整单走主管审批，草稿卡照 I27。' % (OS_CELL, TIER_ON['by'], TIER_ON['at']),
                    frame, VW, trigger='演示时刻之后（09-12 10:21）：坐席李婷审完 Daniel Kim 的改地址草稿（Shopify #1062，未发货），点「确认执行并发送」。')

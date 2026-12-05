@@ -312,25 +312,32 @@ def a12():
         T['line'], between(text('审批', 18, T['ink'], 700), row(avatar('敏', 'accent', 20) + nowrap('周敏 · 客服主管', 12, T['ink3']), 6)),
         '<div style="margin-bottom: -1px;">%s</div>' % tabs_html.replace('border-bottom: 1px solid %s;">' % T['line'], 'border-bottom: 0px;">', 1))
     flt = between(row(nowrap('确认方式', 12, T['ink3']) + seg(['全部', '主管审批', '一步确认'], '一步确认', 'sm') + filter_chip('日期', D['day']) + filter_chip('店铺', '全部'), 8),
-                  row(nowrap('%s 一步确认 %d 单 · 抽检 %d 单 · 已抽 %d / %d' % (D['day'], D['count'], D['sample'], D['done'], D['sample']), 12, T['ink3']), 6))
+                  row(nowrap('%s 一步确认 %d 单 · 已执行 %d · 抽检 %d 单 · 已抽 %d / %d' % (D['day'], D['count'], D['exec'], D['sample'], D['done'], D['sample']), 12, T['ink3']), 6))
     rows = []
-    for no, cu, what, by, at, res, ex, smp in ONE_STEP_DONE:
+    for no, cu, what, by, at, res, ex, smp, why in ONE_STEP_DONE:
         rs = state(res) if res != '已撤销' else chip('已撤销', 'muted', 11, dot=True)
-        sc = {'todo': chip('待抽检', 'warning', 11), 'ok': chip('合格 · 周敏', 'success', 11, 'check')}.get(smp) or nowrap('未抽中', 12, T['ink4'])
+        # 抽检列：待抽检 / 合格，下一行写挑中原因（v2.49）；待执行期间撤销的未执行，不抽检
+        if smp in ('todo', 'ok'):
+            sc = col(row({'todo': chip('待抽检', 'warning', 11), 'ok': chip('合格 · 周敏', 'success', 11, 'check')}[smp], 0) + nowrap(why, 11, T['ink3']), 2)
+        else:
+            sc = nowrap('未执行 · 不抽检' if smp == 'skip' else '未抽中', 11, T['ink4'])
         rows.append([nowrap(no, 13, T['accent'], 600), col(text(cu, 13, T['ink'], 600) + ellipsis(what, 12, T['ink3']), 1),
                      chip('一步确认 · %s' % by, 'accent', 11), nowrap(at, 12, T['ink2']), col(row(rs, 0) + ellipsis(ex, 11, T['ink3']), 2), sc])
     tbl = mtable([('审批单', 'left'), ('客户与内容', 'left'), ('确认方式', 'left'), ('确认', 'left'), ('结果', 'left'), ('抽检', 'left')], rows,
-                 '128px minmax(0, 1fr) 112px 48px 176px 96px', py=8, bars={0: 'accent'})
-    sm = card(between(row(nowrap(ONE_STEP['no'], 13, T['ink'], 700) + chip('一步确认 · %s' % ONE_STEP['by'], 'accent', 11) + chip('待抽检', 'warning', 11), 8),
+                 '128px minmax(0, 1fr) 112px 48px 168px 104px', py=8, bars={0: 'accent'})
+    sm = card(between(row(nowrap(ONE_STEP['no'], 13, T['ink'], 700) + chip('一步确认 · %s' % ONE_STEP['by'], 'accent', 11) + chip('待抽检', 'warning', 11) + nowrap('随机', 11, T['ink3']), 8),
                       nowrap('%s %s 确认 · %s 经 Shopify Admin API 执行成功 · 回复已发出' % (ONE_STEP['by'], ONE_STEP['confirm_at'], ONE_STEP['exec_at']), 12, T['ink3'])) +
               row(nowrap('Shopify %s 改收货地址' % ONE_STEP['order'], 12, T['ink2'], 600) + os_diff(), 16) +
-              between(muted('需更正：选原因、可填说明，计入这一格的熔断统计；要补救的另起审批单。', 12), row(btn('需更正', 'secondary', 'sm', 'x') + btn('合格', 'secondary', 'sm', 'check'), 6)),
+              between(muted('需更正：工单转人工（抽检需更正），指派给%s，✦ 起草更正回复；要补救的动作另起审批单，走主管审批。随机抽中的计入这一格的熔断统计。' % ONE_STEP['by'], 12),
+                      row(btn('需更正', 'secondary', 'sm', 'x') + btn('合格', 'secondary', 'sm', 'check'), 6)),
               pad='10px 14px', gap=8, tone='accent')
-    frame = mini(head + '<div style="padding: 14px 20px; display: flex; flex-direction: column; gap: 10px;">%s%s%s</div>' % (flt, tbl, sm), VW, 720)
+    frame = mini(head + '<div style="padding: 14px 20px; display: flex; flex-direction: column; gap: 10px;">%s%s%s</div>' % (flt, tbl, sm), VW, 740)
     return variant('A12 已处理 · 一步确认与事后抽检（v2.48，D-39）',
                    '「待我审批」只剩主管审批档；一步确认的单不进「待我审批」，执行后进「已处理」，标「一步确认 · 确认人」（确认人记为审批人，R-AP-02 的例外）。'
-                   '「已处理」筛选行加「确认方式：全部 · 主管审批 · 一步确认」，作为事后抽检入口：客服主管次日按 R-SD-03 同样的抽检量（min(当日单数, max(10%, 5 单))）抽检前一天的一步确认单，'
-                   '待抽检的行标「待抽检」，点开看执行所需的事实与执行结果，标「合格」或「需更正」；需更正计入这一格的熔断统计。待执行期间撤销的单记「已撤销」，同样计入熔断统计。',
+                   '「已处理」筛选行加「确认方式：全部 · 主管审批 · 一步确认」，作为事后抽检入口：客服主管次日抽检前一天已执行的一步确认单，抽检量同 R-SD-03（min(当日单数, max(10%, 5 单))）；'
+                   '挑法同 R-SD-03（v2.49）：一半随机，另一半依次按客户再次来信、改过审批项、金额从高到低补满，抽检列下一行写挑中原因。待执行期间撤销的单记「已撤销」，没有执行结果可查，写「未执行 · 不抽检」（确认人撤销的计入这一格的撤销率）。'
+                   '点开看执行所需的事实与执行结果，标「合格」或「需更正」：需更正时工单转人工（原因「抽检需更正」），指派给原确认人，✦ 按抽检说明起草更正回复，由坐席审后发出；要补救的动作另起审批单，一律走主管审批。'
+                   '只有随机抽中的计入这一格的抽检需更正率。',
                    frame, VW, trigger='演示时刻之后（09-13 09:15）：客服主管周敏在 P15「已处理」选「一步确认」，抽检 09-12 的一步确认单（修改订单 × 改地址 × 不涉及金额 09-11 已升档）。')
 
 
