@@ -77,6 +77,13 @@ export const aftersales = aftersalesSchema.table(
     feeDate: date('fee_date', { mode: 'string' }),
     /** 完成时间：设为已完成时记（待办 21；撤销时清空），完整率按它归月（北京时间） */
     completedAt: timestamptz('completed_at'),
+    /**
+     * 「设为已完成」的 settle 时刻（规格 1.3 留痕迹的撤销，合并期待办 04）：设为已完成立即生效、这一列留空；完成满 10 秒（5 秒窗口 +
+     * 5 秒宽限）后由每分钟的 aftersales.time_limits 置上，同一事务里发 aftersales.completed。撤销的条件更新带「这一列为空」，
+     * 已 settle 的返回 409；撤销回到进行中时它本来就是空的。历史导入的已完成单导入时就置上（不发事件）。
+     * 迁移 0045 加列，0046 把已有的已完成单按完成时间回填
+     */
+    settledAt: timestamptz('settled_at'),
     /** 取消（已取消的单，AC-AS-16）：原因与时刻 */
     cancelReason: text('cancel_reason'),
     cancelledAt: timestamptz('cancelled_at'),
@@ -132,6 +139,15 @@ export const aftersales = aftersalesSchema.table(
       'aftersales_completed_at_check',
       sql`${t.status} = 'completed' OR ${t.completedAt} IS NULL`,
     ),
+    // 只有已完成的单有 settle 时刻，且不早于完成时间
+    check(
+      'aftersales_settled_at_check',
+      sql`${t.settledAt} IS NULL OR (${t.status} = 'completed' AND ${t.settledAt} >= ${t.completedAt})`,
+    ),
+    // 每分钟的 settle 取「完成已过 10 秒、还没 settle」的
+    index('aftersales_unsettled_completion_idx')
+      .on(t.completedAt)
+      .where(sql`${t.status} = 'completed' AND ${t.settledAt} IS NULL`),
     check(
       'aftersales_cancellation_check',
       sql`${t.status} = 'cancelled' OR (${t.cancelReason} IS NULL AND ${t.cancelledAt} IS NULL

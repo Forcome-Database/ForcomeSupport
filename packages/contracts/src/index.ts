@@ -155,7 +155,13 @@ export {
   reassignQueueNotificationCopy,
   type ReassignInput,
 } from './aftersales';
-export { apiErrorSchema, type ApiError } from './api';
+export {
+  apiErrorSchema,
+  clientRequestFields,
+  clientRequestMessages,
+  undoErrorCodes,
+  type ApiError,
+} from './api';
 export {
   ACCESS_DENIED_ACTION,
   SYSTEM_ACTOR_NAME,
@@ -577,6 +583,7 @@ export {
   ticketStatusLabels,
   ticketStatuses,
   ticketStatusSchema,
+  ticketUndoMessages,
   ticketAutoCloseStatuses,
   TICKET_AUTO_CLOSE_DAYS,
   ticketTerminalStatuses,

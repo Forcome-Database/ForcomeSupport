@@ -1,5 +1,5 @@
 // core：基础设施层（ADR 0005）——时钟、配置、日志、数据库与事务、后台任务（发件箱、定时、队列策略预设、事件扇出、按业务日期幂等的周期任务、
-// 判死与抢占、加锁顺序）与常驻拉取、审计、业务编号、数据约定、汇率、站内通知、钉钉工作通知、示例数据加载器（只用于非生产环境）、
+// 判死与抢占、加锁顺序、留痕迹操作的 settle）与常驻拉取、客户端提交类请求的幂等、审计、业务编号、数据约定、汇率、站内通知、钉钉工作通知、示例数据加载器（只用于非生产环境）、
 // 店铺数据范围与无权限错误。
 // 其他模块只能经本文件使用 core；core 不依赖任何业务模块。
 export { AccessDeniedError } from './access-denied';
@@ -36,6 +36,12 @@ export {
   type LivenessColumns,
   type StaleAfter,
 } from './claim';
+export {
+  assertSameMember,
+  MemberMismatchError,
+  runClientRequest,
+  type ClientRequestKey,
+} from './client-request';
 export { xlsxDownloadHeaders } from './download';
 export {
   createEventRegistry,
@@ -197,6 +203,14 @@ export {
 } from './queues';
 export { createLogger, silentLogger, type Logger } from './logger';
 export { selfCheckJob, type SelfCheckContext, type SelfCheckProbe } from './self-check';
+export {
+  isSettleDue,
+  SETTLE_AFTER,
+  settleDueCondition,
+  UNDO_WINDOW,
+  UndoConflictError,
+  withinUndoWindow,
+} from './settle';
 export {
   queueWorkNotifications,
   sendWorkNotificationsJob,

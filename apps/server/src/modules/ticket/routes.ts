@@ -83,7 +83,7 @@ const undoRoute = createRoute({
   method: 'post',
   path: '/api/tickets/{number}/messages/{messageId}/undo-no-reply',
   summary:
-    '撤销标记无需回复（5 秒内、标记的人：恢复计时，工单已解决且又有未回复来信时回到待回复；记审计）',
+    '撤销标记无需回复（10 秒内、标记的人：恢复计时，这次标记引起了工单迁移的按迁移表撤回；记审计）',
   request: letterParams,
   responses: {
     200: json(ticketDetailSchema, '撤销后的工单详情'),
@@ -94,6 +94,10 @@ const undoRoute = createRoute({
       '没有「标记无需回复」能力，不是标记的人，或工单不在店铺范围内（E-24，记审计）',
     ),
     404: notFound,
+    409: json(
+      apiErrorSchema,
+      '撤销不了（undo_conflict）：标记已 settle，或这次标记引起的迁移之后工单又迁移过（规格 1.3 C-1）',
+    ),
   },
 });
 

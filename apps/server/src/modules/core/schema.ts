@@ -296,3 +296,23 @@ export const periodicRun = coreSchema.table(
     ),
   ],
 );
+
+/**
+ * 客户端提交类请求的幂等记录（规格 1.2「客户端提交类带 request_id，服务端对 (操作, request_id) 唯一」、1.3 不留痕迹的撤销窗口，
+ * 合并期待办 04）：与操作本身在同一个事务里写入——先插这一行占住键，做完把结果存进来；同一个 request_id 再来（离开页面时 keepalive
+ * 发出后没收到响应、下次打开时补交，或失败浮层的「重试」）直接返回第一次的结果，不再做一遍。操作抛错时整个事务回滚，这一行也不留，
+ * 重试照常再做。member_id 是点下时的成员（请求体里带的、且与会话一致的那位）
+ */
+export const clientRequest = coreSchema.table(
+  'client_request',
+  {
+    /** 操作名，如 channel.assign_store */
+    operation: text('operation').notNull(),
+    requestId: uuid('request_id').notNull(),
+    memberId: uuid('member_id').notNull(),
+    /** 第一次的结果（操作自己定的 JSON，接口据此回出同样的响应）；做完前为空 */
+    result: jsonb('result'),
+    createdAt: timestamptz('created_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.operation, t.requestId] })],
+);

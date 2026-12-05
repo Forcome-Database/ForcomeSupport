@@ -1,5 +1,5 @@
-import { COMPLETE_UNDO_SECONDS, type AftersalesStatus } from '@forcome/contracts';
-import { toMilliseconds, UNDO_GRACE } from '../core';
+import type { AftersalesStatus } from '@forcome/contracts';
+import { withinUndoWindow } from '../core';
 
 /*
  * 第一阶段台账状态的迁移表（PRD 6.5「第一阶段台账状态」、S15；ADR 0008：状态机写成纯函数迁移表，一行 = 当前状态 + 事件 + 守卫
@@ -17,10 +17,12 @@ export interface TransitionContext {
   readonly completedAt: Date | null;
 }
 
-/** 守卫：刚设为已完成，还在撤销时限内（界面倒计时 COMPLETE_UNDO_SECONDS 秒，服务端再多留 core 的 UNDO_GRACE） */
-function withinUndoWindow({ now, completedAt }: TransitionContext): boolean {
-  const limit = toMilliseconds({ seconds: COMPLETE_UNDO_SECONDS }) + toMilliseconds(UNDO_GRACE);
-  return completedAt !== null && now.getTime() - completedAt.getTime() <= limit;
+/**
+ * 守卫：刚设为已完成，还在撤销时限内（界面倒计时 COMPLETE_UNDO_SECONDS 秒，服务端再多留 core 的 UNDO_GRACE，即 core 的
+ * withinUndoWindow，规格 1.3 留痕迹一类）
+ */
+function justCompleted({ now, completedAt }: TransitionContext): boolean {
+  return completedAt !== null && withinUndoWindow(completedAt, now);
 }
 
 interface LedgerTransitionRow {
@@ -35,7 +37,7 @@ interface LedgerTransitionRow {
 export const ledgerTransitions: readonly LedgerTransitionRow[] = [
   { from: null, event: 'register', to: 'in_progress' },
   { from: 'in_progress', event: 'complete', to: 'completed' },
-  { from: 'completed', event: 'undo_complete', guard: withinUndoWindow, to: 'in_progress' },
+  { from: 'completed', event: 'undo_complete', guard: justCompleted, to: 'in_progress' },
   { from: 'in_progress', event: 'cancel', to: 'cancelled' },
 ];
 

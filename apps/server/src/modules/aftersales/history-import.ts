@@ -270,6 +270,8 @@ async function importRow(
           ownerId: record.ownerId,
           feeDate: record.feeDate,
           completedAt: record.completedAt,
+          // 历史的已完成单不走撤销窗口：按完成时刻（没有完成时间的按导入时刻）记为已 settle，不发 aftersales.completed（规格 1.3）
+          settledAt: record.status === 'completed' ? (record.completedAt ?? tx.now) : null,
           cancelReason: record.cancelReason,
           cancelledAt: record.cancelledAt,
           method: record.method,

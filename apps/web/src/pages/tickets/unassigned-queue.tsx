@@ -4,7 +4,7 @@ import {
   type StoreOption,
   type UnassignedMail,
 } from '@forcome/contracts';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Inbox } from 'lucide-react';
 import { useState } from 'react';
 import { DisabledReason } from '@/components/disabled-reason';
@@ -90,7 +90,6 @@ function AssignCell({
   mail: UnassignedMail;
   stores: readonly StoreOption[] | undefined;
 }) {
-  const queryClient = useQueryClient();
   const member = useCurrentMember();
   const [storeId, setStoreId] = useState<string>('');
   const store = stores?.find((s) => s.id === storeId);
@@ -115,7 +114,7 @@ function AssignCell({
         <Button
           size="sm"
           disabled={!store}
-          onClick={() => store && assignWithUndo(queryClient, mail, store, member.id)}
+          onClick={() => store && assignWithUndo(mail, store, member.id)}
         >
           {UNASSIGNED.assign}
         </Button>

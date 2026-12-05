@@ -3,6 +3,7 @@ import { and, eq, gt, gte, inArray, isNotNull, lte, min } from 'drizzle-orm';
 import { listMergeableInboundIds, mailSyncedThrough } from '../channel';
 import {
   defineScan,
+  lockForUpdate,
   storeScopeCondition,
   SYSTEM_STORE_SCOPE,
   systemActor,
@@ -14,10 +15,11 @@ import {
   type Runtime,
   type Tx,
 } from '../core';
+import { settleNoReplyMarks, ticketsWithUnsettledMarks } from './no-reply';
 import { expireWaitingReplies, REPLY_WAIT_HOURS } from './replies';
 import { pendingReply, ticket, ticketMessage } from './schema';
 import { markOverdue, missUnrepliedOnClose } from './sla';
-import { applyTransition } from './ticket-status';
+import { applyTransition, settleStatusChanges, ticketsWithUnsettledChanges } from './ticket-status';
 
 /*
  * 每分钟的时限扫描（规格 ticket「时限扫描」，ADR 0008：时限靠每分钟扫描与表里的时间列，不挂延迟任务；PRD 6.1、R-SL-07，待办 16）：
@@ -28,7 +30,10 @@ import { applyTransition } from './ticket-status';
  *    前提是到期前的来信都已看到（待办 33，ADR 0008 修订）：店铺的进线邮箱都已同步到到期时刻（回放按回放时钟，不看）、
  *    店铺在最近来信与到期之间到达的来信都已归并；没看到就本轮不关，等之后的扫描——否则同步滞后、归并排队时会先关再按 30 天内重开。
  *    关闭时把到期时刻记进状态变更（P05 状态流转这一步的业务时刻）；
- * 3. 等对应来信的我方回复满 24 小时的不再等（replies.ts）。
+ * 3. 等对应来信的我方回复满 24 小时的不再等（replies.ts）；
+ * 4. 留痕迹操作的 settle（规格 1.3、1.4，合并期待办 04）：标记无需回复、标记解决、关闭生效已过 10 秒、没被撤销的，逐张工单锁住后
+ *    条件更新置 settle 时刻，同一事务里发 ticket.no_reply_marked、ticket.status_changed（撤销先提交的已不在候选里，整组不发）。
+ *    每轮最多 SETTLE_LIMIT 张，剩下的下一分钟接着来。
  * 接收显式的「当前时间」（回放时注入为邮件时间，ADR 0008）：状态变更记录的时刻即它——关闭的业务时刻，R-TK-01 的 30 天重开按它判断。
  * 第一期不产生 SLA 提醒。一张工单一个事务，锁住后按当时的状态与最近来信再判断一次（并发的归并可能刚追加了来信）。
  */
@@ -46,6 +51,9 @@ const MERGE_WAIT_MS = toMilliseconds({ hours: 1 });
 
 /** 按时关闭被挡住超过这么久（到期之后）记一条警告：多半是邮箱同步一直失败或有来信归并不了，要人去看 */
 const HELD_WARN_MS = toMilliseconds({ hours: 1 });
+
+/** 每轮最多 settle 多少张工单（规格 1.4 ticket.time_limits 每轮上限） */
+export const SETTLE_LIMIT = 500;
 
 /**
  * 到期前的来信是否都已看到（见文件头）：店铺的进线邮箱都同步到了到期时刻（回放里按回放时钟，回放逐封入库、跑完流水线才扫描，
@@ -114,6 +122,50 @@ export interface TimeLimitScan {
   readonly held: number;
   /** 不再等的我方回复封数 */
   readonly expiredReplies: number;
+  /** settle 了的「标记无需回复」封数 */
+  readonly settledMarks: number;
+  /** settle 了的状态变更条数（发出的 ticket.status_changed） */
+  readonly settledChanges: number;
+}
+
+/** 这一轮要 settle 的工单：有满 10 秒的「标记无需回复」或留痕迹迁移的，按 id 去重，最多 SETTLE_LIMIT 张 */
+async function ticketsToSettle(db: DbExecutor, now: Date): Promise<string[]> {
+  const marks = await ticketsWithUnsettledMarks(db, now, SETTLE_LIMIT);
+  const changes = await ticketsWithUnsettledChanges(db, now, SETTLE_LIMIT);
+  return [...new Set([...marks, ...changes])].slice(0, SETTLE_LIMIT);
+}
+
+interface SettleCount {
+  /** settle 了的「标记无需回复」封数 */
+  readonly marks: number;
+  /** settle 了的状态变更条数 */
+  readonly changes: number;
+}
+
+/** 锁住一张工单，settle 它上面到期的「标记无需回复」与留痕迹迁移（同一事务发事件） */
+async function settleTicket(tx: Tx, ticketId: string): Promise<SettleCount> {
+  const [current] = await lockForUpdate(tx, 'ticket', ticket, ticketId);
+  if (!current) return { marks: 0, changes: 0 };
+  return {
+    marks: await settleNoReplyMarks(tx, ticketId),
+    changes: await settleStatusChanges(tx, ticketId),
+  };
+}
+
+/**
+ * 时限扫描的第 4 步（见文件头）：按给定的「当前时间」settle 留痕迹的操作，一张工单一个事务（settle 时刻即这个时间）。
+ * 单独导出给两事务屏障的测试（撤销与 settle 交错，规格 5.3）
+ */
+export async function settleUndoable(runtime: Runtime, now: Date): Promise<SettleCount> {
+  const at: Runtime = { ...runtime, clock: { now: () => now } };
+  let marks = 0;
+  let changes = 0;
+  for (const id of await ticketsToSettle(runtime.db, now)) {
+    const settled = await transaction(at, (tx) => settleTicket(tx, id));
+    marks += settled.marks;
+    changes += settled.changes;
+  }
+  return { marks, changes };
 }
 
 /** 按给定的「当前时间」扫一遍（任务处理器传运行时时钟的当前时间）；appEnv 定上线切换前算不算已切换（mail-cutover） */
@@ -161,13 +213,15 @@ export async function scanTimeLimits(
   }
 
   const expiredReplies = await transaction(at, (tx) => expireWaitingReplies(tx, now, logger));
-  if (overdue + closed + held + expiredReplies > 0) {
+
+  const { marks: settledMarks, changes: settledChanges } = await settleUndoable(runtime, now);
+  if (overdue + closed + held + expiredReplies + settledMarks + settledChanges > 0) {
     logger.info(
-      { overdue, closed, held, expiredReplies },
-      '时限扫描：SLA 到期、按时关闭（与等来信看全的）、不再等的回复',
+      { overdue, closed, held, expiredReplies, settledMarks, settledChanges },
+      '时限扫描：SLA 到期、按时关闭（与等来信看全的）、不再等的回复、留痕迹操作的 settle',
     );
   }
-  return { overdue, closed, held, expiredReplies };
+  return { overdue, closed, held, expiredReplies, settledMarks, settledChanges };
 }
 
 /**

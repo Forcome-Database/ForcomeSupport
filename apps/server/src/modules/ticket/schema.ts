@@ -215,6 +215,12 @@ export const ticketMessage = ticketSchema.table(
     noReplyById: uuid('no_reply_by_id'),
     noReplyByName: text('no_reply_by_name'),
     noReplyAt: timestamptz('no_reply_at'),
+    /**
+     * 标记的 settle 时刻（规格 1.3 留痕迹的撤销，合并期待办 04）：标记立即生效、这一列留空；生效满 10 秒（5 秒窗口 + 5 秒宽限）后由
+     * 每分钟的 ticket.time_limits 置上，同一事务里发 ticket.no_reply_marked。撤销的条件更新带「这一列为空」，已 settle 的返回 409；
+     * 撤销清掉标记时它本来就是空的。迁移 0045 加列，0046 把已有的标记按标记时刻回填（不补发事件）
+     */
+    noReplySettledAt: timestamptz('no_reply_settled_at'),
     /*
      * 来信的分析结果（规格 3.6，五步处理的 analyze 写入；我方回复与还没分析的来信为空）：主意图与次意图（意图代码由 ai 定义）、情绪、
      * 语言、紧急度与截止日期、风险信号（逐项带原文片段）、分析是否确定、哪一次流水线运行。工单上的意图是派生值，取最近一封客户来信的
@@ -257,6 +263,15 @@ export const ticketMessage = ticketSchema.table(
         OR (${t.noReplyById} IS NOT NULL AND ${t.noReplyByName} IS NOT NULL AND ${t.noReplyAt} IS NOT NULL
           AND ${t.direction} = 'inbound')`,
     ),
+    // 只有标记着的来信才有 settle 时刻，且不早于标记时刻
+    check(
+      'ticket_message_no_reply_settled',
+      sql`${t.noReplySettledAt} IS NULL OR (${t.noReplyAt} IS NOT NULL AND ${t.noReplySettledAt} >= ${t.noReplyAt})`,
+    ),
+    // 每分钟的 settle 取「标记已过 10 秒、还没 settle」的
+    index('ticket_message_no_reply_unsettled_idx')
+      .on(t.noReplyAt)
+      .where(sql`${t.noReplyAt} IS NOT NULL AND ${t.noReplySettledAt} IS NULL`),
   ],
 );
 
@@ -317,8 +332,23 @@ export const statusChange = ticketSchema.table(
      * 迁移 0034 加列，0035 把之前的关闭按当时已归并的最近来信回填（回填不出的取发生时刻），0036 加约束，0044 随 14 天规则去掉 idle_14_days
      */
     dueAt: timestamptz('due_at'),
+    /**
+     * 这次迁移的 ticket.status_changed 何时发出（规格 1.2、1.3，合并期待办 04）：普通迁移在同一事务里发、记为发生时刻；留痕迹的
+     * 迁移（全部标记无需回复、标记解决、关闭）留空，生效满 10 秒后由 ticket.time_limits 置上并发出；调用方要求延后发的
+     * （applyTransition 的 deferPublish，只给撤回审批单）留空，由调用方 settle 时经 publishStatusChanged 置上并发出。
+     * 撤销（补偿迁移）的条件带「这一列为空」，已发出的返回 409。迁移 0045 加列，0046 把已有的记录按发生时刻回填（不补发事件）
+     */
+    settledAt: timestamptz('settled_at'),
+    /** 被撤销的时刻（补偿迁移把它撤回了；这次迁移的 ticket.status_changed 就此不发）；没被撤销为空 */
+    undoneAt: timestamptz('undone_at'),
   },
   (t) => [
+    // 发出与撤销只会有一个
+    check('status_change_settled_or_undone', sql`${t.settledAt} IS NULL OR ${t.undoneAt} IS NULL`),
+    // 每分钟的 settle 取「生效已过 10 秒、既没发也没撤销」的
+    index('status_change_unsettled_idx')
+      .on(t.occurredAt)
+      .where(sql`${t.settledAt} IS NULL AND ${t.undoneAt} IS NULL`),
     // 只有按时关闭有到期时刻（待办 02 随 14 天规则去掉 idle_14_days，迁移 0044）
     check(
       'status_change_due_at',
