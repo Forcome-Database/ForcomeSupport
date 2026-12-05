@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { modelUses, modelUseSchema } from './models';
+import { modelUses, modelUseSchema, type ModelUse } from './models';
 
 /**
  * 外部客户端的实现选择（ADR 0009 修订）：真实接口或 Fake（界面上写「模拟数据」，P18 K20）。
@@ -61,6 +61,112 @@ export const callRecordQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(CALL_RECORD_PAGE_MAX).optional(),
 });
 export type CallRecordQuery = z.infer<typeof callRecordQuerySchema>;
+
+/** K26 外部调用记录抽屉所在的页面（P26 设置 · 系统状态，PRD P26「查看调用记录」） */
+export const CALL_RECORDS_PAGE_PATH = '/settings/health';
+
+/**
+ * 进 K26 时预置的筛选（同 callRecordQuerySchema 的查询参数；没给时间为默认的近 24 小时）。P25「查看失败记录」带用途与只看失败，
+ * P18 异常卡带渠道（第 60 张），P26 外部调用卡的「查看调用记录」不带
+ */
+export interface CallRecordFilters {
+  readonly systems?: readonly string[];
+  readonly storeId?: string;
+  readonly uses?: readonly ModelUse[];
+  readonly since?: string;
+  readonly until?: string;
+  readonly failedOnly?: boolean;
+}
+
+/**
+ * P26 地址栏里打开 K26 的参数（TanStack Router 的 search 写法）：calls 为 1 表示打开抽屉，其余与 callRecordQuerySchema 的查询参数同名
+ * （多选用逗号接起来）。数字与布尔按原样给，路由序列化后与 callRecordsHref 的查询串一致
+ */
+export interface CallRecordsSearch {
+  readonly calls: 1;
+  readonly systems?: string;
+  readonly storeId?: string;
+  readonly uses?: string;
+  readonly since?: string;
+  readonly until?: string;
+  readonly failedOnly?: true;
+}
+
+const SYSTEMS_PATTERN = /^[a-z][a-z0-9_]*$/;
+
+/** 打开 K26 的地址参数（页面内链接用：<Link to={CALL_RECORDS_PAGE_PATH} search={callRecordsSearch(…)}>） */
+export function callRecordsSearch(filters: CallRecordFilters = {}): CallRecordsSearch {
+  return {
+    calls: 1,
+    ...(filters.systems?.length ? { systems: filters.systems.join(',') } : {}),
+    ...(filters.storeId ? { storeId: filters.storeId } : {}),
+    ...(filters.uses?.length ? { uses: filters.uses.join(',') } : {}),
+    ...(filters.since ? { since: filters.since } : {}),
+    ...(filters.until ? { until: filters.until } : {}),
+    ...(filters.failedOnly ? { failedOnly: true as const } : {}),
+  };
+}
+
+/**
+ * K26 的地址：只由它生成（P18 异常卡、P26 外部调用卡、P25「查看调用记录」「查看失败记录」都进这里，协调者 2026-12-05 定），
+ * 如 /settings/health?calls=1&uses=summarize&failedOnly=true
+ */
+export function callRecordsHref(filters: CallRecordFilters = {}): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(callRecordsSearch(filters))) {
+    params.set(key, String(value));
+  }
+  return `${CALL_RECORDS_PAGE_PATH}?${params.toString()}`;
+}
+
+function text(value: unknown): string | undefined {
+  if (typeof value === 'string') return value || undefined;
+  return undefined;
+}
+
+/**
+ * 从 P26 的地址参数解析回 K26 的筛选（callRecordsHref 的反方向）：没有 calls=1 为 null（不打开抽屉）。接受 URLSearchParams，
+ * 或路由解析过的对象（数字、布尔）；写错的参数丢掉，不影响其余的
+ */
+export function callRecordFiltersOf(
+  search: URLSearchParams | Readonly<Record<string, unknown>>,
+): CallRecordFilters | null {
+  const get = (key: string): unknown =>
+    search instanceof URLSearchParams ? (search.get(key) ?? undefined) : search[key];
+  const calls = get('calls');
+  if (calls !== 1 && calls !== '1') return null;
+  const systems = text(get('systems'))
+    ?.split(',')
+    .filter((s) => SYSTEMS_PATTERN.test(s));
+  const uses = text(get('uses'))
+    ?.split(',')
+    .filter((u): u is ModelUse => (modelUses as readonly string[]).includes(u));
+  const storeId = z.uuid().safeParse(get('storeId'));
+  const datetime = z.iso.datetime({ offset: true });
+  const since = datetime.safeParse(get('since'));
+  const until = datetime.safeParse(get('until'));
+  const failedOnly = get('failedOnly');
+  return {
+    ...(systems?.length ? { systems } : {}),
+    ...(storeId.success ? { storeId: storeId.data } : {}),
+    ...(uses?.length ? { uses } : {}),
+    ...(since.success ? { since: since.data } : {}),
+    ...(until.success ? { until: until.data } : {}),
+    ...(failedOnly === true || failedOnly === 'true' ? { failedOnly: true } : {}),
+  };
+}
+
+/** K26 的筛选换成 GET /api/system/call-records 的查询参数（翻页另加 cursor） */
+export function callRecordQueryOf(filters: CallRecordFilters): CallRecordQuery {
+  return {
+    ...(filters.systems?.length ? { systems: filters.systems.join(',') } : {}),
+    ...(filters.storeId ? { storeId: filters.storeId } : {}),
+    ...(filters.uses?.length ? { uses: filters.uses.join(',') } : {}),
+    ...(filters.since ? { since: filters.since } : {}),
+    ...(filters.until ? { until: filters.until } : {}),
+    ...(filters.failedOnly ? { failedOnly: 'true' as const } : {}),
+  };
+}
 
 /** 调用记录的种类：外部调用（integration.call_record）、模型调用（integration.model_call，系统写 newapi） */
 export const callRecordKinds = ['external', 'model'] as const;

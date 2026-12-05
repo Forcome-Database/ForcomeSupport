@@ -273,6 +273,44 @@ describe('真实客户端（openai-compatible，NewAPI）：用替身 fetch 验�
     });
   });
 
+  it('思考三态（K28「模型默认 · 关 · 开」，v2.60）：模型默认不传思考参数，关与开显式传', async () => {
+    const bodies: unknown[] = [];
+    for (const [model, thinking] of [
+      ['deepseek-v4.1-flash', 'default'],
+      ['deepseek-v4.1-flash', 'off'],
+      ['deepseek-v4.1-flash', 'on'],
+      ['Qwen3.5-27B', 'default'],
+      ['Qwen3.5-27B', 'off'],
+      ['Qwen3.5-27B', 'on'],
+    ] as const) {
+      const { fetch, requests } = stubFetch(() =>
+        json({
+          id: 'chatcmpl-2',
+          object: 'chat.completion',
+          created: 1_789_000_000,
+          model,
+          choices: [
+            { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '好' } },
+          ],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        }),
+      );
+      const client = createRealModelClient(credentials, { fetch });
+      const response = await client.chat({ ...request, model, thinking, tool: undefined });
+      const body = requests[0]?.body as Record<string, unknown>;
+      bodies.push({ thinking: body.thinking, enable_thinking: body.enable_thinking });
+      expect(response.thinkingApplied).toBe(thinking !== 'default');
+    }
+    expect(bodies).toEqual([
+      { thinking: undefined, enable_thinking: undefined },
+      { thinking: { type: 'disabled' }, enable_thinking: undefined },
+      { thinking: { type: 'enabled' }, enable_thinking: undefined },
+      { thinking: undefined, enable_thinking: undefined },
+      { thinking: undefined, enable_thinking: false },
+      { thinking: undefined, enable_thinking: true },
+    ]);
+  });
+
   it('429 记限流并带 Retry-After；5xx 记 server_error；其余 4xx 记请求错误（不计熔断失败）', async () => {
     const cases: [number, Record<string, string>, string, number | null][] = [
       [429, { 'retry-after': '20' }, 'rate_limited', 20_000],

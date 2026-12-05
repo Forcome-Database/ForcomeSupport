@@ -381,12 +381,30 @@ describe('调用记录（规格 3.2，ADR 0012 修订第二批）与 30 天正�
     ]);
     expect(items[1]!.request).toContain('备用');
     expect({ total: list.total, failed: list.failed }).toEqual({ total: 2, failed: 1 });
-    const failedOnly = callRecordListSchema.parse(
+    // P25「查看失败记录」的地址（contracts 的 callRecordsHref）：只该用途的失败调用，total、failed 也按筛选范围算
+    fake.failTimes(MAIN, 1, 'timeout');
+    await gateway.callModel('translate', { attempt: 1, prompt });
+    t.clock.advance({ seconds: 1 });
+    const failedSummaries = callRecordListSchema.parse(
+      await (await admin.get('/api/system/call-records?uses=summarize&failedOnly=true')).json(),
+    );
+    expect(failedSummaries.items.map((i) => [i.use, i.requestedModel, i.outcome])).toEqual([
+      ['summarize', MAIN, 'failed'],
+    ]);
+    expect({ total: failedSummaries.total, failed: failedSummaries.failed }).toEqual({
+      total: 1,
+      failed: 1,
+    });
+    const failedBoth = callRecordListSchema.parse(
       await (
         await admin.get('/api/system/call-records?uses=summarize,translate&failedOnly=true')
       ).json(),
     );
-    expect(failedOnly.items.map((i) => i.requestedModel)).toEqual([MAIN]);
+    expect(failedBoth.items.map((i) => [i.use, i.outcome])).toEqual([
+      ['translate', 'timeout'],
+      ['summarize', 'failed'],
+    ]);
+    expect({ total: failedBoth.total, failed: failedBoth.failed }).toEqual({ total: 2, failed: 2 });
   });
 
   it(`model_call_body 只删 ${MODEL_CALL_BODY_RETENTION_DAYS} 天前到期的，调用元数据长期保留`, async () => {
