@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""StatesAdmin 的 AI 部分补充小样（票 20，PRD v2.46，D-37）。由 build_states_admin.build() 调用。
+"""知识库、报表、设置状态 · AI 部分的画面函数 K27–K29（票 20，PRD v2.46，D-37）。由 build_states_admin_ai.build() 调用，画板 StatesAdminAI（v2.47 拆出，D-38）。
 K27 处理规则的补充（修改类别分布、店铺单独降回、打开与升档的二次确认、熔断与恢复、发布新版后暂停、上线首日、护栏开关）·
 K28 模型编辑抽屉 · K29 知识库的补充（适用意图、条目编辑、角色变体、缺口与沉淀入口）。"""
 import sys, os

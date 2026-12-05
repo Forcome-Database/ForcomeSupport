@@ -352,9 +352,10 @@ def kvline(k, v, kw=36):
         kw, T['ink3'], k, T['ink'], v)
 
 
-def approval_needed(rows, note, approver='客服主管', limit='4 小时', compact=False, edit=False):
+def approval_needed(rows, note, approver='客服主管', limit='4 小时', compact=False, edit=False, late=None):
     """需要审批的内容（警示浅底卡）。rows: 每项为 (键, 值) 或 [(键, 值), (键, 值)]（同一行并排）。compact：P01 一屏放下用的收紧内边距。
-    edit=True 时标题行带「修改审批项」：打开已预填这些审批项的人工提交审批面板（I20），用于增删审批项（票 20 D-37）。"""
+    edit=True 时标题行带「修改审批项」：打开已预填这些审批项的人工提交审批面板（I20），用于增删审批项（票 20 D-37）。
+    late=(SLA 截止时刻, 悬停说明)：SLA 剩余短于「审批剩余时限 + 动作预计执行时长」时，截止时刻旁标「赶不上 SLA」并写出 SLA 截止（R-SL-05，D-38）。"""
     body = ''
     for r in rows:
         if isinstance(r, list):
@@ -365,9 +366,27 @@ def approval_needed(rows, note, approver='客服主管', limit='4 小时', compa
     flag = '<div style="font-size: 11px; font-weight: 600; color: %s; background: #f6e3c6; border-radius: 6px; padding: 1px 7px; white-space: nowrap;">审批人 %s · %s</div>' % (
         T['warn'], approver, limit if ('前' in limit or '时限' in limit) else '时限 ' + limit)
     ed = '<span title="打开人工提交审批面板（I20），已预填这些审批项，可增删后提交">%s</span>' % link('修改审批项', 12, 'edit') if edit else ''
+    if late:
+        flag = row(flag + late_chip(*late), 4)
     head = between(row(ico + text('需要审批的内容', 13, T['ink'], 600), 8), row(ed + flag, 10))
     return '<div style="background: #fcf5eb; border: 1px solid %s; border-radius: 12px; padding: %s; display: flex; flex-direction: column; gap: %dpx;">%s%s%s</div>' % (
         T['warn_line'], '5px 13px' if compact else '8px 13px', 3 if compact else 5, head, col(body, 3 if compact else 4), muted(note, 12))
+
+
+def late_chip(due, why):
+    """「赶不上 SLA」标记（R-SL-05，D-38）：紧挨审批截止时刻，写出 SLA 截止；悬停写算法。"""
+    return '<span title="%s" style="display: inline-flex;">%s</span>' % (why, chip('赶不上 SLA · %s 截止' % due, 'danger', 11, 'clock'))
+
+
+def progress_opt(on=True, st=None, size=12):
+    """主按钮旁的「同时发出进展回复」（R-SL-05，D-38）：提交审批时命中「赶不上 SLA」才出现，默认勾选；✦ 已按 K24 模板起草，
+    点「查看」看全文与中文对照、可改；勾选时进展回复与审批一起提交，5 秒撤销窗口同样管它。st='open'：「查看」已展开（I27 ①）。"""
+    tip = '✦ 已按模板「%s」起草：不含承诺、金额与具体时刻；点「查看」看全文与中文对照，可改。勾选时随审批一起提交，撤销窗口结束后发出，回复类型「进展回复」，结束这封来信的 SLA 计时' % SARAH_PROGRESS['template']
+    look = '<span style="display: inline-flex; align-items: center; gap: 2px; font-size: %dpx; font-weight: 500; color: %s; white-space: nowrap;%s"><span style="font-weight: 700;">✦</span>查看</span>' % (
+        size, T['accent'], ' text-decoration: underline;' if st == 'open' else '')
+    box = checkbox('<span style="font-size: %dpx; white-space: nowrap;">同时发出进展回复</span>' % size, on).replace('gap: 8px', 'gap: 6px', 1)
+    return '<div title="%s" style="display: inline-flex; align-items: center; gap: 8px; height: 32px; box-sizing: border-box; padding: 0px 10px; background: #ffffff; border: 1px solid %s; border-radius: 8px; flex-shrink: 0;">%s%s</div>' % (
+        tip, T['line'], box, look)
 
 
 def todo_after(rows, note=None, hl=False):
@@ -640,7 +659,7 @@ def text_view(active='原文'):
 
 def sarah_body(hint=EDIT_HINT, legend=False, compact=False, hover=None, view=None):
     """legend=True：右下角放承诺图例（与依据行同一视线；依据徽标占满一行，图例放正文角上不另起一行）。
-    compact=True：段距与上下内边距收紧（P01 草稿卡顶部多了 R-SL-05 提示条，要在 900 高度内放下）。
+    compact=True：段距与上下内边距收紧（P01 草稿卡要在 900 高度内放下）。
     hover：悬停中的事实依据芯片下标（SARAH_FACTS），正文里引用它的句子高亮（16-10）。"""
     repl = [(SARAH_PROMISE, promise(SARAH_PROMISE)), (SARAH_TRACE, todo_mark(SARAH_TRACE))]
     if hover is not None:
@@ -649,19 +668,13 @@ def sarah_body(hint=EDIT_HINT, legend=False, compact=False, hover=None, view=Non
                     hint=hint, corner=promise_legend('悬停联动高亮下方', todo=True) if legend else '', view=view)
 
 
-def sarah_approval(compact=False):
+def sarah_approval(compact=False, late=True):
+    """late=True：Sarah 剩 5h 40m，短于 4 小时审批加积加补发 4 个工作小时，审批卡标「赶不上 SLA · 16:00 截止」（R-SL-05，D-38）。"""
     return approval_needed([
         ('动作', '易仓创建售后出库单：易仓 US · V2 黑色 ×1 · UPS Next Day Air'),
         [('报备', '快递费用 <span style="font-weight: 700;">%s</span>' % money(ORDERS['113-4567890-1234567']['resend_freight'])), ('责任', '物流问题（规则：轨迹停滞满 5 天或超预计送达）')],
-    ], '提交后会同时创建售后单。批准后经积加创建易仓出库单，积加回传已推送易仓且未缺货后自动发出这封回复。', approver='客服主管 周敏', limit='%s 前（4 小时）' % P2_SUBMIT['deadline'], compact=compact, edit=True)
-
-
-def rsl05_strip(sla_left, action='积加补发'):
-    """R-SL-05 提示条（草稿卡顶部）：SLA 剩余少于「审批剩余时限 + 动作预计执行时长」且草稿含审批项时显示，建议先发不含承诺的进展回复。"""
-    why = 'R-SL-05：审批剩余时限加上动作预计执行时长（%s按 4 个工作小时）后晚于 SLA 截止，承诺类回复来不及在 SLA 内发出' % action
-    return ('<div title="%s" style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 8px; padding: 3px 10px;">%s'
-            '<div style="flex: 1; min-width: 0px; font-size: 12px; color: %s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><b style="color: %s;">SLA 剩 %s</b>，短于「审批时限 + %s执行时长」，建议先发不含承诺的进展回复</div>%s</div>') % (
-        why, T['warn_bg'], T['warn_line'], icon('clock', 14, T['warn'], 2), T['ink2'], T['warn'], sla_left, action, link('插入进展回复模板', 12))
+    ], '提交后会同时创建售后单。批准后经积加创建易仓出库单，积加回传已推送易仓且未缺货后自动发出这封回复。', approver='客服主管 周敏', limit='%s 前（4 小时）' % P2_SUBMIT['deadline'], compact=compact, edit=True,
+        late=(SARAH_PROGRESS['sla_due'], SARAH_PROGRESS['late_why']) if late else None)
 
 
 def sarah_msg(toggle_on='原文'):

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""StatesInbox.dc.html —— 收件箱与工单状态 I1–I33（I16–I18 为第一期开发记录，见 PRD 17.6；I19 已删去（D-36）；I20、I21 为人工提交审批与转售后确认，底图为完整版收件箱（D-37）；I22–I24 为完整版补齐（D-31）；
-I25–I33 为 AI 部分的补齐（票 20，D-37），I26–I33 的画面函数在 states_inbox_ai.py）。"""
+"""StatesInbox.dc.html —— 收件箱与工单状态 I1–I24（I16–I18 为第一期开发记录，见 PRD 17.6；I19 已删去（D-36）；I20、I21 为人工提交审批与转售后确认，底图为完整版收件箱（D-37）；I22–I24 为完整版补齐（D-31）；
+I25–I33 为 AI 部分的补齐（票 20，D-37），v2.47 拆到 StatesInboxAI（build_states_inbox_ai.py，D-38）；I25 的画面函数仍在本文件，I26–I33 在 states_inbox_ai.py）。"""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -49,9 +49,9 @@ def build_inbox_scaled(page, s=0.6111):
 
 # ---------------------------------------------------------------- I2 队列为空
 def i2():
-    counts = {'需处理': 0, '待审草稿': 0, '转人工': 1, '待审批': 3, '等待中': 7, '全部': 11}  # 4 张都处理后：Mateo 已发进展回复、审批单仍在审，仍是转人工（prd_c I2）
+    counts = {'需处理': 0, '待审草稿': 0, '转人工': 1, '待审批': 3, '等待中': 6, '全部': 10}  # 4 张都处理后：Mateo 已发进展回复、审批单仍在审，仍是转人工（prd_c I2）
     em = empty('check_c', '需处理已清空', '没有待审草稿，也没有未回复的转人工工单。新来信生成草稿或触发转人工后会自动出现在这里。',
-               row(btn('查看全部 11 张', 'secondary', 'sm') + btn('看待审批 3 张', 'ghost', 'sm'), 6), compact=True)
+               row(btn('查看全部 10 张', 'secondary', 'sm') + btn('看待审批 3 张', 'ghost', 'sm'), 6), compact=True)
     qc = queue_column(None, '需处理', '<div style="padding-top: 60px;">%s</div>' % em, counts)
     mid = '<div style="flex: 1; display: flex; align-items: center; justify-content: center;">%s</div>' % empty('inbox', '未选择工单', '从左侧队列选择一张工单开始处理。', compact=True)
     frame = mini('<div style="flex: 1; display: flex; min-height: 0px;">%s%s</div>' % (qc, mid), VW, 440)
@@ -265,10 +265,11 @@ def i8():
                line('报备', '快递费用 <b>%s</b>' % money(ORDERS['113-4567890-1234567']['resend_freight'])) +
                line('绑定回复', 'English · A 先补发，积加回传已推送易仓且未缺货后自动发出') +
                line('售后单', '同时创建：寄配件 · 易仓有货 · 物流问题（FSH 100%，向 UPS 索赔）') +
-               line('审批人', '客服主管 周敏 · 时限 4 小时（14:20 前）'), 0) + \
-        row(icon('clock', 14, T['warn'], 2) + text('SLA 剩 %s，短于「审批时限 + 积加补发执行时长」；SLA 剩 2 小时时 ✦ 会自动起草进展回复<span style="white-space: nowrap;">（R-SL-05）</span>' % SARAH_T['sla_left'], 12, T['warn'], 600), 6, 'flex-start')
-    dlg = dialog('提交审批？', body, btn('取消', 'secondary') + btn('提交审批', 'primary', icon_right='arrow_r'), 520, None, '提交后工单转「待审批」（转人工工单保持「转人工」）。审批通过前，这封回复不会发出。')
-    return variant('I8 提交审批确认（人工提交）', '只用于 I20 人工提交审批面板：弹窗逐项列出动作、报备、绑定回复（积加回传已推送易仓且未缺货后自动发出）、同时创建的售后单、审批人与时限；SLA 剩余短于「审批时限 + 积加补发执行时长」时写明，SLA 剩 2 小时时 ✦ 会自动起草进展回复（R-SL-05，v2.46）。'
+               line('审批人', row(nowrap('客服主管 周敏 · 时限 4 小时（14:20 前）', 13, T['ink']) + late_chip(SARAH_PROGRESS['sla_due'], SARAH_PROGRESS['late_why']), 6, wrap=True)) +
+               line('进展回复', '同时发出（I20 里已勾选）· ✦ 按模板「%s」起草，不含承诺；确认后与审批一起提交，发出后结束这封来信的 SLA 计时' % SARAH_PROGRESS['template']), 0)
+    dlg = dialog('提交审批？', body, btn('取消', 'secondary') + btn('提交审批', 'primary', icon_right='arrow_r'), 520, None, '提交后工单转「待审批」（转人工工单保持「转人工」）。审批通过前，绑定回复不会发出。')
+    return variant('I8 提交审批确认（人工提交）', '只用于 I20 人工提交审批面板：弹窗逐项列出动作、报备、绑定回复（积加回传已推送易仓且未缺货后自动发出）、同时创建的售后单、审批人与时限；'
+                   'SLA 剩余短于「审批剩余时限 + 所含动作的预计执行时长」时，审批人一行标「赶不上 SLA」并写出 SLA 截止，I20 里勾选了「同时发出进展回复」的列出这一项，确认后与审批一起提交（R-SL-05，v2.47 D-38）。'
                    '确认后浮层「已提交审批，周敏会在 4 小时内处理」。AI 草稿带出的审批项不弹本窗，点「提交审批」直接提交并给 5 秒撤销（I27，v2.46 D-37）。',
                    scrim_frame(build_inbox_scaled(build_inbox.p01()), dlg), VW, trigger='在 I20 人工提交审批面板填好后点「提交审批」。')
 
@@ -638,11 +639,12 @@ def i20_body(err=False):
                reply_type_row('结论性回复') +
                row(icon('clock', 13, T['ink4']) + nowrap('积加回传已推送易仓且未缺货后自动发出；任一动作失败则不发出（R-AP-06）', 11, T['ink3']), 5),
                tg(True, '随审批单发出'))
-    rsl = banner('warning', 'SLA 剩 %s，短于「审批时限 + 积加补发执行时长」' % SARAH_T['sla_left'],
-                 '承诺补发的回复要等批准并执行成功后才发出；SLA 剩 2 小时时 ✦ 会自动起草一封不含承诺的进展回复，审后发出（R-SL-05）。')
+    # R-SL-05（D-38）：赶不上 SLA 时时限下标出，并给与草稿卡同一行「同时发出进展回复」（默认勾选），取代原先只提示的横幅
+    rsl = row(progress_opt() + nowrap('确认（I8）后与审批一起提交，发出后结束这封来信的 SLA 计时', 11, T['ink3']), 8)
     s5 = p_sec(5, '审批人与时限',
                col(kv('审批人', '客服主管 %s（含报备，R-AP-02）' % P2_S['approver']) +
-                   kv('时限', '%d 小时 · %s 前（剩 1 小时同时提醒备用审批人）' % (P2_S['limit_h'], P2_S['deadline'])), 4) + rsl,
+                   kv('时限', '%d 小时 · %s 前（剩 1 小时同时提醒备用审批人）' % (P2_S['limit_h'], P2_S['deadline'])) +
+                   row(late_chip(SARAH_PROGRESS['sla_due'], SARAH_PROGRESS['late_why']) + nowrap('审批 %s 截止，再加积加补发 4 个工作小时' % P2_S['deadline'], 11, T['ink3']), 6), 4) + rsl,
                nowrap('自动计算', 11, T['ink4']))
     return s1 + s2 + s3 + s4 + s5
 
@@ -675,7 +677,8 @@ def i20():
     return variant('I20 人工提交审批',
                    '右侧面板「提交审批 · %s」，从上到下五节：① 动作（从统一动作中选，可加多项）：创建售后出库单（补发）· %s · V2 黑色 ×%d · %s，旁注库存（经积加查询）；'
                    '② 报备：快递费用 %s（易仓运费试算）；③ 同时创建售后单（路径 B，只在含报备或寄件动作时出现）：处理方式 寄配件 · 易仓有货，责任按规则判定为物流问题，改选需填理由（R-AS-03），承担比例按责任预填（%s，不协商，向 UPS 索赔）；'
-                   '④ 绑定回复（可选）：从回复框带入中文、英语译文将发送，回复类型「结论性回复」，积加回传已推送易仓且未缺货后自动发出；⑤ 审批人与时限自动计算（客服主管 %s · %d 小时 · %s 前）与 R-SL-05 提示。'
+                   '④ 绑定回复（可选）：从回复框带入中文、英语译文将发送，回复类型「结论性回复」，积加回传已推送易仓且未缺货后自动发出；⑤ 审批人与时限自动计算（客服主管 %s · %d 小时 · %s 前）；'
+                   '赶不上 SLA 时标「赶不上 SLA」并给「同时发出进展回复」一行（默认勾选，✦ 已按 K24 模板起草，可查看、可改、可取消；R-SL-05，v2.47 D-38）。'
                    '底部「提交审批」进入 I8 确认，确认后浮层「已提交审批，周敏会在 4 小时内处理」；转人工工单人工提交后保持转人工并进入「审批中」分段（D-11、AC-AP-21）。'
                    'AI 草稿带出的审批项在草稿卡上直接提交（I27）；要增删审批项时点审批卡「修改审批项」，打开本面板并预填草稿的审批项与绑定回复，提交后同草稿提交（工单转待审批）。'
                    '② 校验在点「提交审批」时进行：字段下方报错，顶部写错误数，提交按钮保持可点并定位到第一个错误；校验通过才进入 I8。'
@@ -1045,16 +1048,12 @@ def build():
     rows_ += grid(i21() + i20(), template='%dpx %dpx' % (VW, VW), gap=32, extra='align-items: start;')
     # 完整版补齐（D-31）：I22–I24
     rows_ += grid(col(i22() + i24(), 36) + i23(), template='%dpx %dpx' % (VW, VW), gap=32, extra='align-items: start;')
-    # AI 部分的补齐（票 20，D-37）：I25 起
-    import states_inbox_ai as SAI
-    pairs = [(i25(), SAI.i26()), (SAI.i27(), SAI.i28()), (SAI.i29(), SAI.i30()), (SAI.i31(), col(SAI.i32() + SAI.i33(), 36))]
-    for l_, r_ in pairs:
-        rows_ += grid(l_ + r_, template='%dpx %dpx' % (VW, VW), gap=32, extra='align-items: start;')
+    # AI 部分的补齐 I25–I33（票 20，D-37）在 StatesInboxAI（v2.47 拆出，D-38）
     body = col(rows_, 36)
     leg = row(state('待审草稿') + state('待审批') + state('转人工') + manual_tag() + state('待回复') + state('已失效') + sla('5h 40m', 'warning') + sla('已超时 2h 00m', 'danger'), 6)
-    return board('收件箱与工单状态', 'I1–I33：P01–P06 的加载、空、生成、失败、并发、确认、超时、筛选、合并、渠道内容能力、未归属店铺与草稿版本上限状态；第一阶段的工单列表、未归属店铺来信队列与工单详情（I16–I18，D-22、D-24）；'
-                 '人工提交审批与转售后确认（I20、I21，D-25）；「更多」菜单与负责人，标记解决、关闭、重开与新建，状态标记与我方回复卡（I22–I24，D-31）；'
-                 'AI 部分的补齐（I25–I33，D-37）：拒绝与转人工原因、草稿审阅的补充、提交审批与撤销、自动发送的排队截下与抽检、转人工原因与参考草稿、草稿的特殊情形、回复检查、用中文修改、单号回传与已归档来信。画面数据取自 data.py，演示时刻 %s（I9 为 13:15 的画面，I21 为 15:52 的画面）。' % NOW_LABEL,
+    return board('收件箱与工单状态', 'I1–I24：P01–P06 的加载、空、生成、失败、并发、确认、超时、筛选、合并、渠道内容能力、未归属店铺与草稿版本上限状态；第一阶段的工单列表、未归属店铺来信队列与工单详情（I16–I18，D-22、D-24）；'
+                 '人工提交审批与转售后确认（I20、I21，D-25）；「更多」菜单与负责人，标记解决、关闭、重开与新建，状态标记与我方回复卡（I22–I24，D-31）。'
+                 'AI 部分的补齐 I25–I33 见「收件箱与工单状态 · AI 部分」（D-37，v2.47 拆出，D-38）。画面数据取自 data.py，演示时刻 %s（I9 为 13:15 的画面，I21 为 15:52 的画面）。' % NOW_LABEL,
                  body, 1920, 800, leg)
 
 

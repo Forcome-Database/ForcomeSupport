@@ -30,8 +30,8 @@ ROWS_HIFI = [
                    ('SettingsAfterSales', 'P23 设置 · 售后规则'), ('SettingsTeam', 'P20 设置 · 团队与权限'), ('SettingsFactory', 'P24 设置 · 工厂账号'),
                    ('SettingsModels', 'P25 设置 · 模型'), ('SettingsHealth', 'P26 设置 · 系统状态'), ('FactoryPortal', 'P21 工厂工作台')]),
 ]
-STATES = [('StatesInbox', '状态板 · 收件箱与工单'), ('StatesApproval', '状态板 · 审批'), ('StatesAfterSales', '状态板 · 售后'),
-          ('StatesFactory', '状态板 · 工厂工作台'), ('StatesAdmin', '状态板 · 知识库、报表、设置')]
+STATES = [('StatesInbox', '状态板 · 收件箱与工单'), ('StatesInboxAI', '状态板 · 收件箱与工单 · AI 部分'), ('StatesApproval', '状态板 · 审批'), ('StatesAfterSales', '状态板 · 售后'),
+          ('StatesFactory', '状态板 · 工厂工作台'), ('StatesAdmin', '状态板 · 知识库、报表、设置'), ('StatesAdminAI', '状态板 · 知识库、报表、设置 · AI 部分')]
 SPEC = [('DesignSystem', '设计规范'), ('GlobalStates', '全局状态与反馈'), ('PageMap', '页面地图')]
 FLOWS = [('Architecture', '系统架构'), ('LifeCycle', '产品全生命周期'), ('AfterSales', '售后流程'), ('DecisionTree', 'AI Agent 决策逻辑')]
 DIRS = [('DirectionA', '方向 A · 精密工作台（v2，已由 v3 取代）'), ('DirectionB', '方向 B · 暖色编辑'), ('DirectionC', '方向 C · 深色控制台')]

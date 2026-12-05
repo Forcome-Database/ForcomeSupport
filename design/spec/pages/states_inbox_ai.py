@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""StatesInbox 的 AI 部分补充小样 I26–I33（票 20，PRD v2.46，D-37）。由 build_states_inbox.build() 调用。
-I26 草稿审阅的补充（并排对照、点开依据、纠正意图、换一版带指令）· I27 提交审批与 5 秒撤销 · I28 自动发送的排队、截下与抽检 ·
+"""收件箱与工单状态 · AI 部分的画面函数 I26–I33（票 20，PRD v2.46，D-37）。由 build_states_inbox_ai.build() 调用，画板 StatesInboxAI（v2.47 拆出，D-38）。
+I26 草稿审阅的补充（并排对照、点开依据、纠正意图、换一版带指令）· I27 提交审批与 5 秒撤销（赶不上 SLA 时一并发出进展回复，D-38）· I28 自动发送的排队、截下与抽检 ·
 I29 转人工的原因与风险工单参考草稿 · I30 草稿的特殊情形（单版、依据缺失、AI 没把握、发出后的几种写法）· I31 回复检查 ·
 I32 用中文修改的草稿 · I33 单号回传、已归档来信与店铺自动归属。"""
 import sys, os
@@ -39,6 +39,12 @@ def strip(tone, ic, body, action=''):
                   'bad': (T['bad_bg'], T['bad_line'], T['bad']), 'ok': (T['ok_bg'], T['ok_line'], T['ok'])}[tone]
     return ('<div style="display: flex; align-items: center; gap: 8px; background: %s; border: 1px solid %s; border-radius: 8px; padding: 4px 6px 4px 10px;">%s'
             '<div style="flex: 1; min-width: 0px; font-size: 12px; color: %s; line-height: 1.5;">%s</div>%s</div>') % (bg, bd, icon(ic, 14, fg, 2), T['ink2'], body, action)
+
+
+def foot_strip(foot, w):
+    """草稿卡底栏局部（浅底），同 build_states_inbox.foot_strip。"""
+    return '<div style="width: %dpx; box-sizing: border-box; background: %s; border: 1px solid %s; border-radius: 12px; padding: 8px 12px;">%s</div>' % (
+        w, T['subtle'], T['line2'], foot.replace('padding-top: 10px; border-top: 1px solid %s;' % T['line2'], '', 1))
 
 
 def pin_ring(html):
@@ -137,26 +143,56 @@ def i26():
                    frame, VW, trigger='坐席在 P01 审阅 Sarah Mitchell 的 A 版草稿（③为 Emily Chen 的工单）。')
 
 
-# ================================================================ I27 提交审批：直接提交，5 秒撤销
+
+
+# ================================================================ I27 提交审批：直接提交，5 秒撤销；赶不上 SLA 时一并发出进展回复（D-38）
+SP = SARAH_PROGRESS
+
+
+def progress_pop():
+    """「✦ 查看」展开：进展回复全文（英文，可改）与 ✦ 中文对照，从主按钮旁那一行向上弹出（R-SL-05，D-38）。"""
+    head = between(row(ai_badge('进展回复') + nowrap('按模板「%s」起草 · 不含承诺、金额与具体时刻' % SP['template'], 12, T['ink3']), 8), link('收起', 12, 'chev_d'))
+    en = col(between(nowrap('English · 将发送（可改）', 11, T['ink3'], 600), link('查看回译', 11)) + textarea_box(SP['en'], h=84, counter='%d / 1000' % len(SP['en'])), 4)
+    zh = col(row('<span style="color: %s; font-weight: 700; font-size: 11px;">✦</span>' % T['accent'] + nowrap('中文对照 · 只读', 11, T['ink3'], 600), 4) +
+             '<div style="box-sizing: border-box; height: 84px; border: 1px solid %s; background: %s; border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.5; color: %s;">%s</div>' % (
+                 T['line'], T['subtle'], T['ink2'], SP['zh']), 4)
+    foot = row(icon('info', 13, T['ink4']) + nowrap('回复类型「进展回复」· 发出后结束这封来信的 SLA 计时（%s 截止）· 客户再来信不计重复联系' % SP['sla_due'], 11, T['ink3']), 5)
+    return '<div style="width: 640px; box-sizing: border-box; background: #ffffff; border: 1px solid %s; border-radius: 12px; box-shadow: %s; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px;">%s%s%s</div>' % (
+        T['line'], SHADOW_MD, head, grid(en + zh, 2, 12, extra='align-items: start;'), foot)
+
+
+def i27_card(st=None, on=True):
+    foot = act_foot(btn('提交审批', 'primary', 'md', icon_right='arrow_r', st='hover' if st == 'hover' else None) + progress_opt(on, 'open' if st == 'look' else None), note=SUBMIT_NOTE)
+    return draft_card(SARAH_AI['meta'], ver_tabs(SARAH_VERSIONS, 'A', huan()), '', '', '', check_row(), sarah_approval(compact=True) + sarah_todo(), foot, gap=6)
+
+
 def i27():
-    t = SARAH_T
-    foot = act_foot(btn('提交审批', 'primary', 'md', icon_right='arrow_r', st='hover'), note=SUBMIT_NOTE)
-    dc = draft_card(SARAH_AI['meta'], ver_tabs(SARAH_VERSIONS, 'A', huan()), '', '', '', check_row(), sarah_approval(compact=True) + sarah_todo(), foot, gap=6)
-    ts = toast('success', '已提交审批 · 周敏 %s 前处理' % P2_SUBMIT['deadline'], '撤销窗口结束后才建审批单与售后单、通知周敏；撤销不留痕迹', undo=5, remain=4)
-    a = '<div style="width: %dpx; height: 350px; position: relative; background: %s; overflow: hidden;"><div style="padding: 16px 20px;">%s</div><div style="position: absolute; right: 20px; bottom: 16px;">%s</div></div>' % (
-        VW, T['canvas'], dc, ts)
+    look = mini(col(progress_pop() + i27_card('look'), 8), VW, 540, pad='16px 20px')
+    ts = toast('success', '已提交审批 · 周敏 %s 前处理' % P2_SUBMIT['deadline'], '同时发出进展回复。撤销窗口结束后才建审批单与售后单、通知周敏、发出进展回复；撤销则都不发生', undo=5, remain=4)
+    a = '<div style="width: %dpx; height: 360px; position: relative; background: %s; overflow: hidden;"><div style="padding: 16px 20px;">%s</div><div style="position: absolute; right: 20px; bottom: 16px;">%s</div></div>' % (
+        VW, T['canvas'], i27_card('hover'), ts)
     ap = card(between(row(icon('approve', 15, T['warn'], 2) + nowrap('已提交审批', 12, T['ink3']) + nowrap('AP-20260911-005', 13, T['ink'], 700) + state('待审批') + sla('剩 3h 59m', 'warning'), 8),
                       row(nowrap('李婷 10:21 发起 · 等客服主管 周敏', 12, T['ink3']) + btn('撤回', 'secondary', 'sm'), 10)) +
               row(kvline('动作', '易仓创建售后出库单 · 易仓 US · V2 黑色 ×1') + kvline('报备', '快递费用 <b>$12.40</b>'), 28) +
               row(kvline('售后单', 'S-20260911-0024 · 寄配件 · 物流问题', 44) + kvline('发出后', '查件 · 李婷 · 绑定回复发出后 1 个工作日内', 44), 28),
               pad='10px 14px', gap=6, tone='warning')
-    b = mini(col(ap + muted('5 秒窗口结束（10:21:05）后：建审批单 AP-20260911-005 与售后单 S-20260911-0024，站内与钉钉通知周敏；工单转「待审批」，自动打开下一张。'
-                           '窗口内点「撤销」：什么都不建，周敏收不到通知，草稿卡回到提交前。', 12), 10), VW, 182, pad='16px 20px')
-    frame = stack(('① 点「提交审批」后：浮层倒计时 5 秒，可撤销（不再弹 I8 确认）', a), ('② 窗口结束后：草稿卡换成已提交的审批单卡，可撤回', b))
-    return variant('I27 提交审批与撤销（v2.46，D-37）',
+    sent = message('李婷', '经 amz-direct@forcome.com · %s · 进展回复' % SP['sent_at'], SP['en'], 'out', avatar('婷', 'grad', 28), ai_badge('进展回复 · 随审批发出', 10))
+    b = mini(col(ap + sent + muted('5 秒窗口结束（10:21:05）后：建审批单 AP-20260911-005 与售后单 S-20260911-0024，站内与钉钉通知周敏；进展回复经店铺邮箱发出，'
+                                 '结束这封来信的 SLA 计时（队列与标题区写「已回复」），由坐席确认发出，不算自动发送；工单转「待审批」，自动打开下一张。'
+                                 '窗口内点「撤销」：什么都不建、不发，周敏收不到通知，草稿卡回到提交前（勾选仍在）。', 12), 10), VW, 330, pad='16px 20px')
+    off = foot_strip(act_foot(btn('提交审批', 'primary', 'md', icon_right='arrow_r') + progress_opt(False), note=SUBMIT_NOTE), VW - 40)
+    d = mini(col(off + muted('取消勾选：只提交审批，不发进展回复；这封来信的 SLA 继续计时，剩 2 小时仍未回复时 ✦ 兜底起草一封进展回复（I30 ⑤）。', 12), 8), VW, 120, pad='16px 20px')
+    frame = stack(('① 赶不上 SLA：审批卡标「赶不上 SLA · %s 截止」，主按钮旁默认勾选「同时发出进展回复」；点「✦ 查看」看全文与中文对照，可改' % SP['sla_due'], look),
+                  ('② 点「提交审批」后：浮层倒计时 5 秒，可撤销（不再弹 I8 确认），进展回复同受撤销窗口', a),
+                  ('③ 窗口结束后：草稿卡换成已提交的审批单卡，进展回复已发出，可撤回审批', b),
+                  ('④ 取消勾选「同时发出进展回复」：只提交审批，SLA 剩 2 小时兜底（I30 ⑤）', d))
+    return variant('I27 提交审批与撤销（v2.46，D-37；v2.47 改，D-38）',
                    '草稿带出的审批项点「提交审批」直接提交，浮层带 5 秒撤销，写法同「指定店铺」：窗口结束后才建审批单与售后单并通知审批人，撤销不留痕迹。审批卡写明审批人与截止时刻（周敏 · 14:20 前）。'
+                   'SLA 剩余短于「审批剩余时限 + 所含动作的预计执行时长」时（R-SL-05），截止时刻旁标「赶不上 SLA」并写出 SLA 截止，主按钮旁出一行「同时发出进展回复」，默认勾选，'
+                   '✦ 已按 K24 模板起草，可点开看全文与中文对照、可改、可取消勾选；勾选时进展回复与审批一起提交，5 秒撤销窗口同样管它，窗口结束才发出，撤销则都不发生；'
+                   '发出后回复类型「进展回复」，结束这封来信的 SLA 计时，由坐席确认，不算自动发送。'
                    'I8 确认弹窗只留给 I20 人工提交；需要增删审批项时点审批卡上的「修改审批项」，打开已预填的 I20。',
-                   frame, VW, trigger='坐席在 P01 审完 Sarah Mitchell 的 A 版，点「提交审批」（10:21）。')
+                   frame, VW, trigger='坐席在 P01 审完 Sarah Mitchell 的 A 版（SLA 剩 5h 40m，16:00 截止），点「提交审批」（10:21）。')
 
 
 # ================================================================ I28 自动发送：排队、截下与抽检
@@ -290,10 +326,11 @@ def i30_unsure():
 
 
 def i30_progress():
-    """⑤ R-SL-05（v2.46，D-37）：待审草稿含审批项、SLA 剩 2 小时时 ✦ 自动起草进展回复，作为一版加在版本页签最前；不影响 A–C 版与审批项。"""
+    """⑤ R-SL-05 的 2 小时兜底（v2.46，D-37；v2.47 D-38）：草稿含审批项仍未提交（或提交时取消了「同时发出进展回复」）、SLA 剩 2 小时仍未回复时
+    ✦ 自动起草进展回复，作为一版加在版本页签最前；不影响 A–C 版与审批项。正文与提交时那封同一模板（SARAH_PROGRESS）。"""
     tabs_html = ver_tabs([('P', '进展回复', ai_badge('自动起草', 11)), ('A', 'A 先补发', ''), ('B', 'B 先查件再定', ''), ('C', 'C 部分退款', '')], 'P', huan(width=130))
-    why = ai_reason('SLA 剩 2 小时，A 版要等审批与积加补发，来不及在 SLA 内发出；先发这封不含承诺的进展回复', 'K24 模板')
-    body = body_box(text("Hi Sarah, thanks for your patience. We're looking into order 113-4567890-1234567 with UPS and will update you with the next step as soon as we can.", 13), pad='8px 12px')
+    why = ai_reason('SLA 剩 2 小时，草稿还没提交，A 版要等审批与积加补发，来不及在 SLA 内发出；先发这封不含承诺的进展回复', 'K24 模板')
+    body = body_box(text(SARAH_PROGRESS['en'], 13), pad='8px 12px')
     foot = row(btn('发送进展回复', 'primary', 'sm', 'send') + nowrap('发出后只结束这封来信的 SLA 计时；回复类型「进展回复」，客户再来信不计重复联系', 11, T['ink4']), 8)
     return card(tabs_html + why + body + foot, pad='10px 14px', gap=6)
 
@@ -325,10 +362,10 @@ def i30():
                   ('② 依据缺失：物流轨迹暂不可用（E-33），依据行标黄，不承诺补发、只给 1 版（Sarah Mitchell，17TRACK 中断时）', mini(i30_missing(), VW, 150, pad='16px 20px')),
                   ('③ AI 没有把握：不显示置信度数字，写明缺什么、下一步点什么（Emily Chen · 产品咨询）', mini(i30_unsure(), VW, 175, pad='16px 20px')),
                   ('④「发出后 · 不需审批」的几种写法：正文那句与它联动高亮', mini(i30_after(), VW, 490, pad='16px 20px')),
-                  ('⑤ SLA 剩 2 小时自动起草进展回复（Sarah Mitchell 的草稿到 09-11 14:00 仍未提交）', mini(i30_progress(), VW, 210, pad='16px 20px')))
-    return variant('I30 草稿的特殊情形（v2.46，D-37）',
+                  ('⑤ SLA 剩 2 小时兜底起草进展回复：草稿含审批项仍未提交，或提交时取消了「同时发出进展回复」（本例 Sarah Mitchell 的草稿到 09-11 14:00 仍未提交）', mini(i30_progress(), VW, 210, pad='16px 20px')))
+    return variant('I30 草稿的特殊情形（v2.46，D-37；v2.47 改，D-38）',
                    '①只有一种合理方案时只给 1 版并说明原因（R-DF-01）；②订单或物流取不到时依据行标黄写原因，草稿不承诺依赖它的事（E-14、E-33）；③AI 没把握（置信度低于 60%，R-KB-04）时不显示数字，'
-                   '草稿卡顶部写缺什么、下一步，没有依据的句子标「无依据」；④正文里会做的事都有对应的一行，要人做的生成人工操作清单或等外部；⑤草稿含审批项、SLA 剩 2 小时仍未发出时 ✦ 自动起草进展回复，作为一版加在版本页签最前（R-SL-05）；转人工工单预填在回复框（P03）。',
+                   '草稿卡顶部写缺什么、下一步，没有依据的句子标「无依据」；④正文里会做的事都有对应的一行，要人做的生成人工操作清单或等外部；⑤草稿含审批项仍未提交（或提交时取消了「同时发出进展回复」，I27 ④）、SLA 剩 2 小时仍未回复时 ✦ 兜底起草进展回复，作为一版加在版本页签最前（R-SL-05）；转人工工单预填在回复框（P03）。',
                    frame, VW, trigger='草稿生成时只有一种方案、依据取不到、或 AI 没把握；④ 取自四张不同工单的草稿；⑤ SLA 剩 2 小时。')
 
 

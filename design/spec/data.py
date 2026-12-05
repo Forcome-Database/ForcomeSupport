@@ -128,8 +128,8 @@ TICKETS = [
      'last_in': '09-11 07:52', 'order': '305-1122334-4455667', 'tags': [], 'lang': '西班牙语', 'aftersales': ['S-20260911-0019']},
     {'no': 'T-20260909-0142', 'customer': 'Ana Souza', 'store': 'forcome.com', 'channel': '邮件', 'site': 'US',
      'subject': 'Wholesale pricing for 200 units?', 'intent': '批发与合作', 'sentiment': '中性', 'priority': '普通',
-     'status': '等内部', 'reason': '已转销售', 'owner': '陈晨', 'sla_left': '已回复', 'sla_level': 'none',
-     'last_in': '09-09 14:00', 'order': None, 'tags': ['批发'], 'lang': '英语'},
+     'status': '已解决', 'reason': '已转销售', 'owner': '陈晨', 'sla_left': '—', 'sla_level': 'none',
+     'last_in': '09-09 14:00', 'order': None, 'tags': ['批发'], 'lang': '英语'},  # 18-8：「批发与合作」回复发出后转已解决（原因「已转销售」，票 20 补充修改）
     {'no': 'T-20260904-0098', 'customer': 'Oliver Grant', 'store': 'Forcome Direct', 'channel': '亚马逊', 'site': 'CA',
      'subject': 'Charger cable not working', 'intent': '产品故障与使用问题', 'sentiment': '正面', 'priority': '普通',
      'status': '已解决', 'reason': '预计 09-17 自动关闭', 'owner': '李婷', 'sla_left': '—', 'sla_level': 'none',
@@ -538,13 +538,12 @@ BADGES = {
     'liuyang':  {},
 }
 # 收件箱队列计数（团队队列，全部店铺）
-QUEUE_COUNTS = {'待审草稿': 3, '转人工': 1, '待审批': 2, '等待中': 5, '全部': 11}
+QUEUE_COUNTS = {'待审草稿': 3, '转人工': 1, '待审批': 2, '等待中': 4, '全部': 10}
 
 # ---------------------------------------------------------------- 收件箱队列与工单列表顺序
 # 收件箱左栏「全部」分段的行顺序（prd_c P01：按 SLA 剩余升序，无 SLA 的按到达时间）
 INBOX_QUEUE_ORDER = ['T-20260902-0071', 'T-20260910-0176', 'T-20260910-0192', 'T-20260910-0195', 'T-20260911-0031',
-                     'T-20260910-0170', 'T-20260911-0035', 'T-20260910-0201', 'T-20260910-0188', 'T-20260909-0142',
-                     'T-20260909-0128']
+                     'T-20260910-0170', 'T-20260911-0035', 'T-20260910-0201', 'T-20260910-0188', 'T-20260909-0128']
 # 默认分段「需处理」= 待审草稿 + 转人工（按 SLA 升序）；计数由 QUEUE_COUNTS 推出
 INBOX_NEED_ORDER = [n for n in INBOX_QUEUE_ORDER if {t['no']: t for t in TICKETS}[n]['status'] in ('待审草稿', '转人工')]
 INBOX_SEG_COUNTS = dict(QUEUE_COUNTS, 需处理=QUEUE_COUNTS['待审草稿'] + QUEUE_COUNTS['转人工'])
@@ -608,7 +607,7 @@ DRAFTS = {
     'sarah_new': 'Thanks for checking in, Sarah. Your replacement ships today via UPS Next Day Air and arrives Monday, Sep 14, before your Tuesday trip.',
 }
 
-# ---------------------------------------------------------------- 票 20（D-37）收件箱 AI 状态小样的示例数据（StatesInbox I26 起）
+# ---------------------------------------------------------------- 票 20（D-37）收件箱 AI 状态小样的示例数据（StatesInboxAI I26 起）
 # A 版正文的中文对照（草稿正文「并排 / 译文」，只读；✦ 生成时间 · 依据）
 DRAFTS_ZH = {
     'sarah_A': ('Sarah 您好：\n\n很抱歉物流一直没有更新。UPS 显示订单 113-4567890-1234567 于 9 月 5 日离开路易斯维尔转运中心后再无扫描，'
@@ -1519,6 +1518,19 @@ P2_SUBMIT = {
     'bound_en': ("Hi Sarah, I'm sorry the tracking still hasn't updated. We're sending you a free replacement V2 via UPS Next Day Air, "
                  "arriving Monday, Sep 14, in time for your Tuesday trip. We're also opening a trace with UPS on the original package."),
     'err_refund': 59.99,  # 校验态：另加的「亚马逊部分退款」误填 $59.99，超过订单金额 $49.99（E-25）
+}
+
+# 提交审批时一并发出进展回复（R-SL-05，票 20 补充修改，D-38）：草稿带出的审批项在提交时判断 SLA 剩余是否短于「审批剩余时限 + 动作预计执行时长」；
+# Sarah Mitchell 剩 5h 40m，短于 4 小时审批加积加补发 4 个工作小时，命中：审批卡写「赶不上 SLA」，主按钮旁默认勾选「同时发出进展回复」。
+# 正文取 K24「进展回复 · 英语」模板（不含承诺、金额与具体时刻，也不写动作）；I30 ⑤ 的 2 小时兜底用同一封
+SARAH_PROGRESS = {
+    'sla_due': '16:00',  # 09-10 16:00 来信 + 亚马逊 24 小时；演示时刻 10:20 剩 5h 40m
+    'template': '进展回复 · 英语',
+    'late_why': '审批 %s 截止，再加积加补发 4 个工作小时，晚于 SLA 截止 16:00；承诺补发的回复来不及在 SLA 内发出（R-SL-05）' % P2_SUBMIT['deadline'],
+    'en': "Hi Sarah, thanks for your patience. We've received your message about order 113-4567890-1234567 and are working on it. "
+          "We'll update you with the next step as soon as we can.",
+    'zh': 'Sarah 您好，感谢您的耐心等待。您关于订单 113-4567890-1234567 的来信我们已经收到，正在处理，有进一步进展会尽快告诉您。',
+    'sent_at': '10:21',  # 10:21 提交，5 秒撤销窗口结束后与审批单一起生效（I27）
 }
 
 # ---------------------------------------------------------------- 转售后确认（StatesInbox I21）
