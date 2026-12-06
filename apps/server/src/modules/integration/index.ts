@@ -262,8 +262,11 @@ export {
   fixtureMailboxProvider,
   fixtureNoReplyMarks,
   reportAcceptanceMails,
+  riskSampleKinds,
+  riskSampleMail,
   type ReplayMail,
   type ReplayNoReplyMark,
+  type RiskSampleKind,
 } from './fixture-mails';
 export {
   FAKE_IMAP_REJECTED_AUTH_CODES,

@@ -5,7 +5,7 @@ import {
   type MailProvider,
   type Role,
 } from '@forcome/contracts';
-import type { DemoFixture, FixtureTicket } from '@forcome/fixtures';
+import type { DemoFixture, FixtureStore, FixtureTicket } from '@forcome/fixtures';
 import { toMilliseconds } from '../core';
 import { fixtureCustomerAddress } from './fixture-customers';
 import type { FakeMailInput } from './gmail-mime';
@@ -166,24 +166,73 @@ export function shiftedMail(mail: FakeMailInput, ms: number): FakeMailInput {
   return ms === 0 ? mail : { ...mail, at: new Date(new Date(mail.at).getTime() + ms) };
 }
 
+/** 示例工单的店铺 */
+function ticketStore(fixture: DemoFixture, ticket: FixtureTicket): FixtureStore {
+  const store = fixture.stores.find((s) => s.key === ticket.storeKey);
+  if (!store) throw new Error(`示例工单 ${ticket.no} 的店铺 ${ticket.storeKey} 不在夹具里`);
+  return store;
+}
+
+/** 示例工单的客户：夹具写明发件地址的照用，否则由客户名推出（亚马逊用站点的买家消息中转域名，其余用 example.com） */
+function ticketCustomer(ticket: FixtureTicket): { name: string; address: string } {
+  const domain = ticket.channel === '亚马逊' ? amazonDomains[ticket.site].relay : 'example.com';
+  return {
+    name: ticket.customer,
+    address: ticket.from ?? fixtureCustomerAddress(ticket.customer, domain),
+  };
+}
+
+/** 一张工单的邮件在店铺邮箱里是同一个 Gmail 线程 */
+const threadIdOf = (ticket: FixtureTicket) => `demo-${ticket.no}`;
+
+/**
+ * 示例工单的一封客户来信（见文件头）：正文按渠道照平台的写法带上订单号（P05 时间线那张的每封来信都带，按订单归并到同一张，14）；
+ * 渠道为 Shopify 的做成联系表单通知
+ */
+function ticketLetter(
+  store: FixtureStore,
+  ticket: FixtureTicket,
+  letter: {
+    readonly subject: string;
+    readonly body: string;
+    readonly at: string | Date;
+    readonly messageId: string;
+    readonly gmailId: string;
+  },
+): ReplayMail {
+  const from = ticketCustomer(ticket);
+  const { body, ...rest } = letter;
+  return {
+    mailbox: store.mailbox,
+    sent: false,
+    mail: {
+      to: store.mailbox,
+      ...(ticket.channel === 'Shopify'
+        ? {
+            from: { name: store.name, address: SHOPIFY_CONTACT_FORM_SENDER },
+            headers: { 'Reply-To': from.address },
+            text: contactFormText(from, ticket.site, body, ticket.order),
+          }
+        : {
+            from,
+            text:
+              ticket.channel === '亚马逊'
+                ? amazonRelayText(body, ticket.order)
+                : ticket.order
+                  ? `${body}\n\nOrder: ${ticket.order}`
+                  : body,
+          }),
+      ...rest,
+      threadId: threadIdOf(ticket),
+    },
+  };
+}
+
 function ticketMails(fixture: DemoFixture): ReplayMail[] {
-  const storeOf = new Map(fixture.stores.map((s) => [s.key, s]));
   const timeline = fixture.ticketTimeline;
   return fixture.tickets.flatMap((ticket) => {
-    const store = storeOf.get(ticket.storeKey);
-    if (!store) throw new Error(`示例工单 ${ticket.no} 的店铺 ${ticket.storeKey} 不在夹具里`);
-    const domain = ticket.channel === '亚马逊' ? amazonDomains[ticket.site].relay : 'example.com';
-    const from = {
-      name: ticket.customer,
-      address: ticket.from ?? fixtureCustomerAddress(ticket.customer, domain),
-    };
-    // 来信的正文按渠道照平台的写法带上订单号（见文件头）；P05 时间线那张的每封来信都带，按订单归并到同一张（14）
-    const letterText = (body: string) =>
-      ticket.channel === '亚马逊'
-        ? amazonRelayText(body, ticket.order)
-        : ticket.order
-          ? `${body}\n\nOrder: ${ticket.order}`
-          : body;
+    const store = ticketStore(fixture, ticket);
+    const from = ticketCustomer(ticket);
     const entries =
       ticket.no === timeline.ticket
         ? timeline.entries.map((e) => ({ at: e.at, direction: e.direction, body: e.body }))
@@ -203,9 +252,7 @@ function ticketMails(fixture: DemoFixture): ReplayMail[] {
                 ]
               : []),
           ];
-    const contactForm = ticket.channel === 'Shopify';
-    // 一张工单的邮件在店铺邮箱里是同一个 Gmail 线程
-    const threadId = `demo-${ticket.no}`;
+    const threadId = threadIdOf(ticket);
     const letters: string[] = [];
     const mails: ReplayMail[] = [];
     /** 店铺邮箱「已发送」里的一封：回复到此为止的最后一封来信，References 列出之前的来信，同一线程 */
@@ -234,25 +281,15 @@ function ticketMails(fixture: DemoFixture): ReplayMail[] {
       if (entry.direction === 'inbound') {
         const index = letters.length + 1;
         const messageId = messageIdOf(ticket.no, String(index));
-        mails.push({
-          mailbox: store.mailbox,
-          sent: false,
-          mail: {
-            to: store.mailbox,
-            ...(contactForm
-              ? {
-                  from: { name: store.name, address: SHOPIFY_CONTACT_FORM_SENDER },
-                  headers: { 'Reply-To': from.address },
-                  text: contactFormText(from, ticket.site, entry.body, ticket.order),
-                }
-              : { from, text: letterText(entry.body) }),
+        mails.push(
+          ticketLetter(store, ticket, {
             subject: index === 1 ? ticket.subject : `Re: ${ticket.subject}`,
+            body: entry.body,
             at: entry.at,
             messageId,
             gmailId: `demo-${ticket.no}-${index}`,
-            threadId,
-          },
-        });
+          }),
+        );
         letters.push(messageId);
       } else {
         const index = mails.filter((m) => m.sent).length + 1;
@@ -337,4 +374,54 @@ export function reportAcceptanceMails(fixture: DemoFixture): ReplayMail[] {
       },
     };
   });
+}
+
+/** 风险样例来信的种类（合并期待办 16）：平台风险、安全事故、高价值各一封 */
+export const riskSampleKinds = ['platform_risk', 'safety_incident', 'high_value'] as const;
+export type RiskSampleKind = (typeof riskSampleKinds)[number];
+
+/**
+ * 风险样例来信（合并期待办 16，P03 转人工原因横幅与系统标签的验收、截图）：示例来信的留言是主题，不含风险关键词，所以给三张转人工的
+ * 示例工单各补一封客户的跟进来信，照原工单的写法（同一发件人、同一线程、带订单号），按订单归并进原工单、进分诊中、照常走一遍流水线：
+ * - 平台风险：Mateo Rivas 的工单（原型 TicketEscalated），正文是原型里他的来信（data.py mateo_in_es），含「dejar una reseña negativa」；
+ * - 安全事故：Olivia Turner 的工单（吸力变弱），按原型 I29 ① 与 AC-AI-35 写「it started to smoke」；
+ * - 高价值：Marcus Lee 的工单（发错颜色），正文不含关键词；示例订单都不到 $300，用的人先把 K15 阈值改到订单金额以下再投。
+ * Message-ID 与 Gmail 消息 ID 按种类固定，重复投递去重；到达时间取投递时刻。
+ */
+const RISK_SAMPLES: Record<RiskSampleKind, { readonly ticket: string; readonly body: string }> = {
+  platform_risk: {
+    ticket: 'T-20260902-0071',
+    body:
+      'El aspirador dejó de funcionar en menos de una semana. Me prometieron una batería de repuesto y lleva más de una ' +
+      'semana sin llegar. Quiero que me devuelvan mi dinero; si no, voy a dejar una reseña negativa.',
+  },
+  safety_incident: {
+    ticket: 'T-20260911-0031',
+    body: 'I cleaned the filter like you suggested, but when I turned the vacuum back on it started to smoke. I unplugged it right away.',
+  },
+  high_value: {
+    ticket: 'T-20260910-0195',
+    body: 'Just checking in: I still have the grey one here. When will the black V2 ship?',
+  },
+};
+
+/** 一种风险样例来信：落到原工单店铺邮箱的跟进来信，与原工单的客户名 */
+export function riskSampleMail(
+  fixture: DemoFixture,
+  kind: RiskSampleKind,
+  at: Date,
+): { readonly customer: string; readonly mail: ReplayMail } {
+  const sample = RISK_SAMPLES[kind];
+  const ticket = fixture.tickets.find((t) => t.no === sample.ticket);
+  if (!ticket) throw new Error(`风险样例来信的示例工单 ${sample.ticket} 不在夹具里`);
+  return {
+    customer: ticket.customer,
+    mail: ticketLetter(ticketStore(fixture, ticket), ticket, {
+      subject: `Re: ${ticket.subject}`,
+      body: sample.body,
+      at,
+      messageId: `<risk-sample-${kind}@demo.forcome.invalid>`,
+      gmailId: `risk-sample-${kind}`,
+    }),
+  };
 }
