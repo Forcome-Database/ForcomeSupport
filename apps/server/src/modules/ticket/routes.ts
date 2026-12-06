@@ -58,10 +58,12 @@ import {
   inboxTicketDetail,
 } from './inbox';
 import { markNoReply, NoReplyRefusedError, undoNoReply } from './no-reply';
+import { registerTicketOpsRoutes, type OwnedTicketLookup } from './ops-routes';
+import { repeatContactCountOf } from './repeat-contact';
 import { confirmSentReply, myOutbounds, retryReplyNow } from './outbound-replies';
 import { findTicketByNumber, listTickets, type TicketRow } from './queries';
 import { replyComposer } from './reply-composer';
-import { getRepeatContactCount, removeSafetyTag, SafetyTagNotFoundError } from './risk';
+import { removeSafetyTag, SafetyTagNotFoundError } from './risk';
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
   description,
@@ -426,27 +428,39 @@ export function createTicketRoutes(deps: {
     );
   }
 
+  /** 按工单号取出范围内的工单：范围外的记越权审计并带上工单所属店铺的名字（G7），没有的为 missing */
+  async function lookupOwnedTicket(
+    c: Context<{ Variables: AccessVariables }>,
+    number: string,
+  ): Promise<OwnedTicketLookup> {
+    let storeId: string | null = null;
+    try {
+      const found = await findOwnedTicket(c.get('access'), number, (id) => (storeId = id));
+      return found ? { kind: 'found', row: found } : { kind: 'missing' };
+    } catch (error) {
+      if (!(error instanceof AccessDeniedError) || storeId === null) throw error;
+      const names = await storeNamesById(runtime.db, [storeId]);
+      return {
+        kind: 'forbidden',
+        message: error.message,
+        store: { name: names.get(storeId) ?? '' },
+      };
+    }
+  }
+
   /** 按工单号取出范围内的工单再组织返回体；范围外的 403 带店铺名（G7），没有的 404 */
   async function ownedTicketResponse<T extends object>(
     c: Context<{ Variables: AccessVariables }>,
     number: string,
     body: (found: TicketRow) => Promise<T>,
   ) {
-    const access = c.get('access');
-    let storeId: string | null = null;
-    let found: Awaited<ReturnType<typeof findOwnedTicket>>;
-    try {
-      found = await findOwnedTicket(access, number, (id) => (storeId = id));
-    } catch (error) {
-      if (!(error instanceof AccessDeniedError) || storeId === null) throw error;
-      const names = await storeNamesById(runtime.db, [storeId]);
-      return c.json(
-        { error: 'forbidden', message: error.message, store: { name: names.get(storeId) ?? '' } },
-        403,
-      );
+    const owned = await lookupOwnedTicket(c, number);
+    if (owned.kind === 'forbidden') {
+      return c.json({ error: 'forbidden', message: owned.message, store: owned.store }, 403);
     }
-    if (!found) return c.json({ error: 'not_found', message: '没有这张工单' }, 404);
-    return c.json(await body(found), 200);
+    if (owned.kind === 'missing')
+      return c.json({ error: 'not_found', message: '没有这张工单' }, 404);
+    return c.json(await body(owned.row), 200);
   }
 
   routes.openapi(listRoute, async (c) => {
@@ -490,7 +504,7 @@ export function createTicketRoutes(deps: {
       head: {
         owner: await inboxOwnerOf(runtime.db, found),
         priority: found.priority,
-        repeatContactCount: await transaction(runtime, (tx) => getRepeatContactCount(tx, found.id)),
+        repeatContactCount: await repeatContactCountOf(runtime.db, found.id),
       },
       orderAdminUrl: await inboxOrderAdminUrl(runtime.db, stores, found),
       handoff: await inboxHandoffOf(runtime.db, found, detail),
@@ -706,6 +720,9 @@ export function createTicketRoutes(deps: {
   routes.openapi(undoRoute, (c) =>
     noReplyAction(c, c.req.valid('param'), undoNoReply, [400, 404] as const),
   );
+
+  // 工单操作：认领、改派、转客服主管、撤销改派，标记解决与撤销，来信附件（合并期待办 14）
+  registerTicketOpsRoutes(routes, { runtime, lookupOwnedTicket });
 
   return routes;
 }

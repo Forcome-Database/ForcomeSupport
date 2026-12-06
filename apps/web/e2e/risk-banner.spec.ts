@@ -20,7 +20,8 @@ import { expect, test, type Page } from '@playwright/test';
  *   优先级紧急；
  * - 高价值（Marcus Lee）：示例订单都不到 $300，客服主管先把 K15 的阈值改到 $50 再投（用完改回原值），横幅「高价值 · 已转人工」
  *   「累计消费 $59.99，超过阈值 $50」，优先级高。
- * 模型一侧的判定随第 18 张，来源只有「关键词规则」；重复联系的计数随第 14 张，接上前横幅没有「另：重复联系 N 次」。
+ * 模型一侧的判定随第 18 张，来源只有「关键词规则」。重复联系是真实计数（第 14 张接上）：「另：重复联系 N 次」按工单头的次数断言——
+ * 全量跑时前面的用例可能已在这张工单上发过结论性回复（重复联系两遍的联调见 repeat-contact.spec.ts）。
  * 可在开发测试环境重复执行：样例来信按种类去重，处理过的直接比对；阈值与开关取当时的值，用完改回。
  */
 
@@ -98,7 +99,12 @@ test('平台风险：Mateo Rivas 的跟进来信含「reseña negativa」→ 转
   await expect(banner(page)).toHaveAttribute('data-tone', 'danger');
   await expect(banner(page)).toContainText('命中风险信号：平台风险 · 差评威胁 · 已转人工');
   await expect(banner(page)).toContainText(`原文「${hit.excerpt}」· 关键词规则 · `);
-  await expect(banner(page)).not.toContainText('另：');
+  // 重复联系是真实计数：前面的用例（全量跑时如 approvals.spec.ts）在这张工单上发过结论性回复，这封就计一次，横幅末尾写
+  // 「；另：重复联系 N 次」；没回过（单独跑）为 0，不写「另：」
+  const repeat = ticket.head.repeatContactCount;
+  await expect(banner(page)).toHaveText(
+    repeat > 0 ? new RegExp(`；另：重复联系 ${repeat} 次$`) : /^(?![\s\S]*另：)/,
+  );
   await expect(meta(page)).toContainText('转人工');
   await expect(meta(page)).toContainText('紧急');
   // 横幅引的原文就在会话里那封来信中（片段两头的「…」是省略号）

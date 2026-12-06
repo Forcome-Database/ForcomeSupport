@@ -101,6 +101,9 @@ describe('来信到工单', () => {
         lastInboundAt: '2026-09-10T00:15:00.000Z',
         // P04 的 SLA 剩余（18）：直邮是内部目标，截止为到达 + 24 小时
         sla: { target: 'internal', dueAt: '2026-09-11T00:15:00.000Z' },
+        // 不在等外部、没有执行失败（I24 ①，合并期待办 14）
+        waiting: null,
+        executionFailed: false,
       },
     ]);
   });

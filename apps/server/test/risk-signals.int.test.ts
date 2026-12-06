@@ -1,7 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import {
+  handoffBanner,
   inboxTicketSchema,
+  replyCheckResultSchema,
   riskSignalCodes,
   riskSignalSettingsSchema,
+  type ReplySendRequest,
   type RiskSignalSettings,
   type RiskSignalSettingsUpdate,
 } from '@forcome/contracts';
@@ -37,8 +41,8 @@ import { startTestHarness, type TestHarness } from './harness';
 /*
  * 代码风险信号（合并期待办 16；规格 4.1 ②、4.0，PRD 7.4、R-TK-03、S-12、18-6、18-7、18-12，AC-AI-35、36、37）：来信真实走一遍
  * 流水线（Fake Gmail 收信 → 归并 → ai.pipeline 的计算 ① 判风险信号 → 提交段写回与通知），断言工单、来信上的命中、系统标签、审计、
- * 通知与收件箱工单头；K15（P19「风险信号」页签）的读写与生效。重复联系次数在第 14 张写（本张的 getRepeatContactCount 先返回 0），
- * 它的提交段效果由测试的计算段按快照造（计算 ① 是纯函数，C-4）。来信与订单都是示例店铺的合成数据。
+ * 通知与收件箱工单头；K15（P19「风险信号」页签）的读写与生效。重复联系照真实流程走：坐席经回复接口发结论性回复、Fake Gmail 发出，
+ * 客户再来信归入原工单时计数（第 14 张的 getRepeatContactCount），流水线据此判（两张对接后的联调）。来信与订单都是示例店铺的合成数据。
  */
 
 const fixture = getDemoFixture();
@@ -481,50 +485,98 @@ describe('平台风险与要求真人、优先级只升不降（7.4「优先级�
   });
 });
 
-describe('重复联系（R-TK-03、AC-TK-05、E-11；次数在第 14 张写，这里按快照造）', () => {
-  it('次数 ≥ 2：转人工、紧急、通知客服主管「重复联系 N 次，已升为紧急」；次数 1：升一级、不转人工', async () => {
-    let count = 2;
-    compute = async (context) => {
-      const { inputs } = await loadRiskInputs(context.runtime, context.run);
-      const risk = await context.step('risk_signals', () =>
-        Promise.resolve(assessRiskSignals({ ...inputs, repeatContactCount: count })),
-      );
-      if (risk.handoff) return { kind: 'handoff', reason: 'risk_signal', risk };
-      return { ...(await skeletonCompute(context)), risk };
-    };
+/** 坐席李婷检查并发送一封结论性回复，跑完任务（Fake Gmail 真正发出）；返回发出时刻 */
+async function conclusiveReply(number: string): Promise<string> {
+  const body =
+    'Hi, the charger fits your car. Just plug it into the 12V socket and it is ready to use.';
+  const checked = await agent.post(`/api/ai/tickets/${number}/reply-check`, { body });
+  expect(checked.status, await checked.clone().text()).toBe(200);
+  const { token } = replyCheckResultSchema.parse(await checked.json());
+  const request: ReplySendRequest = {
+    requestId: randomUUID(),
+    memberId: memberId('liting'),
+    body,
+    checkToken: token,
+    acknowledged: [],
+    replyType: 'conclusive',
+  };
+  const res = await agent.post(`/api/ai/tickets/${number}/replies`, request);
+  expect(res.status, await res.clone().text()).toBe(200);
+  await t.runJobs();
+  const { rows } = await t.runtime.db.execute<{ status: string; sent_at: Date | null }>(sql`
+    SELECT o.status, o.sent_at FROM channel.outbound o JOIN ticket.ticket k ON k.id = o.ticket_id
+     WHERE k.number = ${number} ORDER BY o.created_at DESC LIMIT 1`);
+  expect(rows[0]?.status).toBe('sent');
+  return new Date(rows[0]!.sent_at!).toISOString();
+}
+
+// 两张对接后的联调（合并期待办 14 的验收项）：真实来信、真实结论性回复，计数由归并写、流水线读
+describe('重复联系（R-TK-03、AC-TK-05、E-11；结论性回复 → 客户再来信，走两遍）', () => {
+  it('第一遍（次数 1）：只升一级、不转人工；第二遍（次数 2）：转人工、紧急、通知客服主管「重复联系 2 次，已升为紧急」', async () => {
     await deliver(
-      amazonLetter('Ray Repeat', 1, '2026-10-13T19:00:00+08:00', 'Still waiting for an answer.'),
+      amazonLetter('Ray Repeat', 1, '2026-10-13T19:00:00+08:00', 'Does the V2 fit my car?'),
     );
     const first = await letterOf(rfcOf('Ray Repeat', 1));
+    // 第一封：骨架转人工（pipeline_stub），普通
     expect(await ticketRow(first.ticketId)).toMatchObject({
+      handoff_reason: 'pipeline_stub',
+      priority: 'normal',
+    });
+
+    // 第一遍：结论性回复 → 客户再来信，重复联系 1 次：普通升到高，不拦截，照常往下（骨架转人工），不通知
+    await conclusiveReply(first.number);
+    await deliver(
+      amazonLetter('Ray Repeat', 2, '2026-10-13T19:30:00+08:00', 'It still does not work.'),
+    );
+    const second = await letterOf(rfcOf('Ray Repeat', 2));
+    expect(second.ticketId).toBe(first.ticketId);
+    expect(await ticketRow(first.ticketId)).toMatchObject({
+      handoff_reason: 'pipeline_stub',
+      priority: 'high',
+    });
+    expect(await hitsOf(second.messageId)).toEqual([]);
+    expect((await lastRunOf(second.messageId)).result).toMatchObject({
+      kind: 'handoff',
+      reason: 'pipeline_stub',
+      risk: { hits: [], priority: 'high', bumped: true, repeatContactCount: 1 },
+    });
+    expect(await inAppNotices('repeat_contact_urgent', first.ticketId)).toEqual([]);
+    expect((await inboxTicket(supervisor, first.number)).head.repeatContactCount).toBe(1);
+
+    // 第二遍：再一封结论性回复 → 客户再来信，重复联系 2 次：转人工（risk_signal）、紧急，站内通知客服主管
+    const repliedAt = await conclusiveReply(first.number);
+    await deliver(
+      amazonLetter('Ray Repeat', 3, '2026-10-13T20:00:00+08:00', 'Still waiting for an answer.'),
+    );
+    const third = await letterOf(rfcOf('Ray Repeat', 3));
+    expect(third.ticketId).toBe(first.ticketId);
+    expect(await ticketRow(first.ticketId)).toMatchObject({
+      status: 'handoff',
       handoff_reason: 'risk_signal',
       priority: 'urgent',
     });
-    const notices = await inAppNotices('repeat_contact_urgent', first.ticketId);
-    expect(notices).toEqual([
+    expect(await inAppNotices('repeat_contact_urgent', first.ticketId)).toEqual([
       expect.objectContaining({
         recipient_id: ZHOU_MIN,
         title: '重复联系 2 次，已升为紧急',
         body: 'Ray Repeat · 结论性回复后第 2 次来信',
       }),
     ]);
-    expect((await inboxTicket(supervisor, first.number)).handoff?.signals).toEqual([
-      { code: 'repeat_contact', excerpt: '', source: 'code', repeatCount: 2 },
-    ]);
 
-    // 次数 1（另一位客户）：不拦截，普通升到高，照常往下（骨架转人工）
-    count = 1;
-    await deliver(amazonLetter('Rita Once', 1, '2026-10-13T19:30:00+08:00', 'Any update on this?'));
-    const once = await letterOf(rfcOf('Rita Once', 1));
-    expect(await ticketRow(once.ticketId)).toMatchObject({
-      handoff_reason: 'pipeline_stub',
-      priority: 'high',
+    // 收件箱：工单头的次数与横幅（I29 ①「同一问题第 3 次来信（上次结论性回复 10-13）」，括注是第二封结论性回复的日期）
+    const inbox = await inboxTicket(supervisor, first.number);
+    expect(inbox.head.repeatContactCount).toBe(2);
+    expect(inbox.handoff).toEqual({
+      reason: 'risk_signal',
+      sender: 'Ray Repeat',
+      at: '2026-10-13T12:00:00.000Z',
+      signals: [{ code: 'repeat_contact', excerpt: '', source: 'code', repeatCount: 2 }],
+      lastConclusiveReplyAt: repliedAt,
     });
-    expect(await inAppNotices('repeat_contact_urgent', once.ticketId)).toEqual([]);
-    expect((await lastRunOf(once.messageId)).result).toMatchObject({
-      kind: 'handoff',
-      reason: 'pipeline_stub',
-      risk: { hits: [], priority: 'high', bumped: true, repeatContactCount: 1 },
+    expect(handoffBanner(inbox.handoff!, inbox.head)).toEqual({
+      tone: 'warning',
+      title: '重复联系 2 次 · 已转人工',
+      detail: '同一问题第 3 次来信（上次结论性回复 10-13）',
     });
   });
 });

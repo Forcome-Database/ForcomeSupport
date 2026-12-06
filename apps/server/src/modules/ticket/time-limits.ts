@@ -22,6 +22,7 @@ import { expireWaitingReplies, REPLY_WAIT_HOURS } from './replies';
 import { pendingReply, ticket, ticketMessage } from './schema';
 import { markOverdue, missUnrepliedOnClose } from './sla';
 import { applyTransition, settleStatusChanges, ticketsWithUnsettledChanges } from './ticket-status';
+import { remindAwaitingExternal } from './waiting-reminders';
 
 /*
  * 每分钟的时限扫描（规格 ticket「时限扫描」，ADR 0008：时限靠每分钟扫描与表里的时间列，不挂延迟任务；PRD 6.1、R-SL-07，待办 16）：
@@ -38,6 +39,8 @@ import { applyTransition, settleStatusChanges, ticketsWithUnsettledChanges } fro
  *    每轮最多 SETTLE_LIMIT 张，剩下的下一分钟接着来。
  * 5. 编辑锁 5 分钟无操作释放（R-TK-06，合并期待办 10）：删掉最后一次用户操作满 5 分钟的锁并推送变化（读时本来就按时刻判，
  *    这一步让别人的只读横幅及时消失）。
+ * 6. 等外部每满 3 个工作日提醒负责人（没有负责人提醒客服主管），不自动关闭（R-SL-09，合并期待办 14，waiting-reminders.ts）。
+ * 7. 发信结果对账：失败、结果不明、未发出的发信记录补上漏掉的标记与通知（规格 1.8，待办 11，outbound-replies.ts）。
  * 接收显式的「当前时间」（回放时注入为邮件时间，ADR 0008）：状态变更记录的时刻即它——关闭的业务时刻，R-TK-01 的 30 天重开按它判断。
  * 第一期不产生 SLA 提醒。一张工单一个事务，锁住后按当时的状态与最近来信再判断一次（并发的归并可能刚追加了来信）。
  */
@@ -132,6 +135,8 @@ export interface TimeLimitScan {
   readonly settledChanges: number;
   /** 5 分钟无操作释放的编辑锁把数 */
   readonly releasedLocks: number;
+  /** 等外部满 3 个工作日提醒了的工单张数 */
+  readonly waitingReminders: number;
   /** 按发信记录对账补上的标记与通知条数（失败、结果不明、未发出，规格 1.8，待办 11） */
   readonly outboundOutcomes: number;
 }
@@ -224,6 +229,7 @@ export async function scanTimeLimits(
 
   const { marks: settledMarks, changes: settledChanges } = await settleUndoable(runtime, now);
   const releasedLocks = await transaction(at, (tx) => releaseIdleEditLocks(tx));
+  const waitingReminders = await remindAwaitingExternal(runtime, now);
   const outboundOutcomes = await reconcileOutboundOutcomes(runtime, now, logger);
   if (
     overdue +
@@ -233,6 +239,7 @@ export async function scanTimeLimits(
       settledMarks +
       settledChanges +
       releasedLocks +
+      waitingReminders +
       outboundOutcomes >
     0
   ) {
@@ -245,9 +252,10 @@ export async function scanTimeLimits(
         settledMarks,
         settledChanges,
         releasedLocks,
+        waitingReminders,
         outboundOutcomes,
       },
-      '时限扫描：SLA 到期、按时关闭（与等来信看全的）、不再等的回复、留痕迹操作的 settle、编辑锁超时释放、发信结果对账',
+      '时限扫描：SLA 到期、按时关闭（与等来信看全的）、不再等的回复、留痕迹操作的 settle、编辑锁超时释放、等外部跟进提醒、发信结果对账',
     );
   }
   return {
@@ -258,6 +266,7 @@ export async function scanTimeLimits(
     settledMarks,
     settledChanges,
     releasedLocks,
+    waitingReminders,
     outboundOutcomes,
   };
 }

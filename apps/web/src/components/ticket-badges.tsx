@@ -4,14 +4,16 @@ import {
   ticketChannelLabels,
   ticketPriorityLabels,
   ticketStatusLabels,
+  ticketWaitingOnLabels,
   type Site,
   type SlaTarget,
   type TicketChannel,
   type TicketPriority,
   type TicketSource,
   type TicketStatus,
+  type TicketWaitingOn,
 } from '@forcome/contracts';
-import { Factory, Truck } from 'lucide-react';
+import { CircleAlert, Factory, Truck } from 'lucide-react';
 import { TimeLeftBadge } from '@/components/time-left-badge';
 import { Badge, ChannelBadge, type BadgeTone } from '@/components/ui/badge';
 
@@ -47,15 +49,25 @@ export function TicketPriorityBadge({ priority }: { priority: TicketPriority }) 
 
 /**
  * 状态徽标。quietHandoff：收件箱 P01–P03 的转人工改用中性底 + 6px 红点（原型 Main 的队列行与标题区：风险由左侧红条表示，
- * 徽标不再整块标红；待办 06），其余状态照常
+ * 徽标不再整块标红；待办 06），其余状态照常。waitingOn：队列行与工单标题区的等外部写「等外部 · 承运商查件」（I24 ①，合并期待办 14）；
+ * P04 状态列只写「等外部」，不传
  */
 export function TicketStatusBadge({
   status,
   quietHandoff = false,
+  waitingOn = null,
 }: {
   status: TicketStatus;
   quietHandoff?: boolean;
+  waitingOn?: TicketWaitingOn | null;
 }) {
+  if (status === 'awaiting_external' && waitingOn) {
+    return (
+      <Badge tone={STATUS_TONE[status]} dot>
+        {`${ticketStatusLabels[status]} · ${ticketWaitingOnLabels[waitingOn]}`}
+      </Badge>
+    );
+  }
   if (quietHandoff && status === 'handoff') {
     return (
       <Badge tone="neutral">
@@ -67,6 +79,19 @@ export function TicketStatusBadge({
   return (
     <Badge tone={STATUS_TONE[status]} dot>
       {ticketStatusLabels[status]}
+    </Badge>
+  );
+}
+
+/**
+ * 「执行失败」标（原型 fail_tag()，I24 ①；E-05、A5）：审批通过但动作执行失败，工单保持原状态并带此标，危险色浅底带警示图标；
+ * 队列行、工单标题区与 P04 状态列共用（合并期待办 14）
+ */
+export function ExecutionFailedBadge() {
+  return (
+    <Badge tone="danger" data-testid="execution-failed">
+      <CircleAlert aria-hidden className="size-3" strokeWidth={2} />
+      执行失败
     </Badge>
   );
 }

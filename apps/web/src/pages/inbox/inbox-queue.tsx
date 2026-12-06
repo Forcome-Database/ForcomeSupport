@@ -9,7 +9,12 @@ import {
 import { CircleCheck, Inbox, ListFilter } from 'lucide-react';
 import { EmptyState } from '@/components/empty-state';
 import { LoadError } from '@/components/load-error';
-import { SlaBadge, TicketChannelBadge, TicketStatusBadge } from '@/components/ticket-badges';
+import {
+  ExecutionFailedBadge,
+  SlaBadge,
+  TicketChannelBadge,
+  TicketStatusBadge,
+} from '@/components/ticket-badges';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
@@ -141,8 +146,15 @@ function QueueRow({
             {item.customer.name}
           </span>
         </div>
-        {item.sla && (
+        {item.sla ? (
           <SlaBadge dueAt={item.sla.dueAt} now={now} target={item.sla.target} withTarget={false} />
+        ) : (
+          // 等外部的行没有 SLA 计时时写「已回复」（I24 ①，待办 14）
+          item.status === 'awaiting_external' && (
+            <span className="text-11 whitespace-nowrap text-subtle-foreground">
+              {QUEUE.replied}
+            </span>
+          )
         )}
       </div>
       <div className="truncate text-body text-ink-2" title={item.subject}>
@@ -150,8 +162,11 @@ function QueueRow({
       </div>
       <div className="flex items-center justify-between gap-3">
         {/* 第三行左侧：意图 · 状态 · 负面；意图与「负面」随分诊写入（待办 18）接上 */}
-        <div className="flex items-center gap-1.5">
-          <TicketStatusBadge status={item.status} quietHandoff />
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-0 items-center gap-1">
+            <TicketStatusBadge status={item.status} quietHandoff waitingOn={item.waitingOn} />
+            {item.executionFailed && <ExecutionFailedBadge />}
+          </span>
         </div>
         {slaTargetOf(item.channel) === 'internal' && (
           <span className="text-11 whitespace-nowrap text-subtle-foreground">

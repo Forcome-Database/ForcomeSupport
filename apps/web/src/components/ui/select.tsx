@@ -80,11 +80,16 @@ function SelectContent({
   );
 }
 
+/**
+ * 选项。description：选项下方一句 11 号次要色说明（原型 reply_type_menu()：回复类型每项一句对重复联系计数的影响，合并期待办 14），
+ * 不进触发器里显示的值；有说明时选项名加粗
+ */
 function SelectItem({
   className,
   children,
+  description,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Item>) {
+}: React.ComponentProps<typeof SelectPrimitive.Item> & { description?: React.ReactNode }) {
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -94,7 +99,16 @@ function SelectItem({
       )}
       {...props}
     >
-      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      {description === undefined ? (
+        <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      ) : (
+        <span className="flex min-w-0 flex-col gap-px">
+          <span className="font-semibold text-foreground">
+            <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+          </span>
+          <span className="text-11 leading-normal text-muted-foreground">{description}</span>
+        </span>
+      )}
       <span className="pointer-events-none absolute right-2.5 flex size-3.5 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
           <Check className="size-3.5 text-primary" strokeWidth={2.2} />

@@ -45,7 +45,7 @@ import { customerTriggerEvent, statusChange, ticket, ticketMessage } from './sch
  *   回复晚同步进来时不把客户的 7 天往后推，示例回放把几天的邮件压在几秒内处理时也与邮件时间一致；
  * - 转人工原因与说明：迁入转人工时写（迁移表定死的原因，或调用方给的）；坐席从等待类状态、已解决提交审批转进来的为空；
  * - AI 未处理：迁移表标上或去掉；
- * - 等外部的在等谁与进入时间：迁入等外部时写（坐席发送时选的）；
+ * - 等外部的在等谁与进入时间：迁入等外部时写（坐席发送时选的）；下一次跟进提醒时刻迁入时留空、由 ticket.time_limits 补算（待办 14）；
  *   以上三项离开该状态时清空，只有能撤销的操作（全部标记无需回复、标记解决、关闭工单）离开时留着，撤销回去原样有效——读这几列的
  *   一律带状态条件（例如恢复补跑取「转人工 且 AI 未处理」）；
  * - 合并到：迁入已合并时写（调用方给的合并目标）。
@@ -354,11 +354,16 @@ async function transitionTicket(
     : { handoffReason, handoffNote: handoffReason ? (cause.handoffNote ?? null) : null };
   const aiUnprocessed =
     result.aiUnprocessed ?? (keep || to === 'handoff' ? row.aiUnprocessed : false);
+  // 等外部的下一次跟进提醒时刻：迁入时留空，由 ticket.time_limits 按进入时刻与那一刻的工作日历补算（R-SL-09，time-limits.ts）
   const waiting = keep
-    ? { waitingOn: row.waitingOn, waitingSince: row.waitingSince }
+    ? {
+        waitingOn: row.waitingOn,
+        waitingSince: row.waitingSince,
+        waitingRemindAt: row.waitingRemindAt,
+      }
     : to === 'awaiting_external'
-      ? { waitingOn: cause.waitingOn ?? null, waitingSince: tx.now }
-      : { waitingOn: null, waitingSince: null };
+      ? { waitingOn: cause.waitingOn ?? null, waitingSince: tx.now, waitingRemindAt: null }
+      : { waitingOn: null, waitingSince: null, waitingRemindAt: null };
 
   const updated = await updateWithVersion(
     tx,
@@ -636,4 +641,28 @@ export function customerTriggerEvents(
  */
 export async function clearStatusChanges(tx: Tx): Promise<void> {
   await tx.db.delete(statusChange);
+}
+
+/**
+ * 工单最近一次没被撤销的某种迁移（撤销「标记解决」前核对是谁、什么时候标的，合并期待办 14）：操作人与发生时刻；没有为 null。
+ * 状态变更记录只由本文件读写
+ */
+export async function latestChangeOf(
+  tx: Tx,
+  ticketId: string,
+  event: TicketEvent,
+): Promise<{ actorId: string | null; occurredAt: Date } | null> {
+  const [row] = await tx.db
+    .select({ actorId: statusChange.actorId, occurredAt: statusChange.occurredAt })
+    .from(statusChange)
+    .where(
+      and(
+        eq(statusChange.ticketId, ticketId),
+        eq(statusChange.event, event),
+        isNull(statusChange.undoneAt),
+      ),
+    )
+    .orderBy(desc(statusChange.id))
+    .limit(1);
+  return row ?? null;
 }

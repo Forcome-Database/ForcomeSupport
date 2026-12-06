@@ -1,12 +1,19 @@
-import { can, contactAdmins, DEFAULT_INBOX_SEGMENT, type InboxSegment } from '@forcome/contracts';
+import {
+  can,
+  contactAdmins,
+  DEFAULT_INBOX_SEGMENT,
+  type InboxSegment,
+  type InboxTicket,
+} from '@forcome/contracts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { Inbox, Search } from 'lucide-react';
+import { Inbox, Search, User } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DataScopeBanner } from '@/components/data-scope-banner';
 import { DATA_SCOPE } from '@/components/data-scope-copy';
 import { EmptyState } from '@/components/empty-state';
 import { LoadError } from '@/components/load-error';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiRequestError, OutOfScopeError } from '@/lib/api';
 import { useCurrentMember } from '@/lib/current-member';
@@ -17,13 +24,18 @@ import { adminContactsQuery } from '@/lib/session';
 import { useServerNow } from '@/lib/tickets';
 import { useTopbarScope } from '@/lib/topbar-store';
 import { useWaiting } from '@/lib/use-waiting';
+import { useMarkNoReply } from '@/pages/tickets/no-reply';
 import { MISSING } from '@/pages/tickets/p05-copy';
 import { InboxContextPanel } from './inbox-context';
 import { InboxQueuePanel } from './inbox-queue';
 import { inboxSearchSchema, nextSelection, queueQueryOf, segmentOf } from './inbox-search';
 import { InboxTicketPanel } from './inbox-ticket';
+import { OWNER } from './ops-copy';
 import { NO_SELECTION } from './p01-copy';
 import { ReplyComposer } from './reply-composer';
+import { heldAfter, useSelectionHold, type SelectionHold } from './selection-hold';
+import { TicketMoreMenu, ToSupervisorButton } from './ticket-more-menu';
+import { useTicketOps } from './ticket-ops';
 
 /*
  * 收件箱 P01–P03（PRD P01–P03，原型 Main、TicketEmail、TicketEscalated 与状态板 I1、I2、I9；合并期规格第 5 片，待办 06）：
@@ -32,6 +44,9 @@ import { ReplyComposer } from './reply-composer';
  *
  * 选中（协调者 2026-12-05）：进来时自动选当前分段的第一行；选中按工单号保持，列表刷新、重新排序时不跳，只有选中的离开了当前分段才改选
  * 这时的第一行（nextSelection）。
+ * 自己的操作不跳（待办 14，协调者定 B，原型 I23 ①）：因用户自己在这张工单上的操作（标记解决、标记无需回复、改派、转客服主管）
+ * 而离开当前分段时，中栏留在这张、显示新状态，直到用户自己切走，撤销窗口过去也不自动跳；队列里这一行照常移出。别人的操作、
+ * 新来信等外部变化让它离开时仍改选第一行。操作提交前留住这张（selection-hold.ts），「发送后自动打开下一张」照原型不变。
  * 自动选中不能有副作用：自动选中只改地址栏（replace）、按工单号读取工单（GET /api/inbox/tickets/{number} 只读），不加编辑锁、
  * 不记「查看」类的审计、不改已读状态。这些只在用户自己点开或开始操作时发生——接手的第 9 片编辑锁（待办 10）与工单操作（待办 14）
  * 照这条做：挂在用户的点击与输入上，不挂在「选中的工单变了」上。
@@ -122,17 +137,18 @@ function OutOfScope({ storeName }: { storeName: string }) {
   );
 }
 
-/** 中栏与右栏：选中的工单；onSent 为回复发出后打开下一张（待办 10） */
+/** 中栏与右栏：选中的工单；onSent 为回复发出后打开下一张（待办 10），hold 为自己的操作不跳（待办 14） */
 function SelectedTicket({
   number,
   now,
   onSent,
+  hold,
 }: {
   number: string;
   now: Date;
   onSent: () => void;
+  hold: SelectionHold;
 }) {
-  const member = useCurrentMember();
   const ticket = useQuery(inboxTicketQuery(number));
   const [attempt, setAttempt] = useState(0);
   const { slow, failed } = useWaiting(ticket.isPending, `${number}#${attempt}`);
@@ -175,26 +191,84 @@ function SelectedTicket({
       <MiddleFrame>{null}</MiddleFrame>
     );
   }
+  return <LoadedTicket detail={ticket.data} now={now} onSent={onSent} hold={hold} />;
+}
+
+/**
+ * 取到的工单：中栏会话与右栏。工单操作（待办 14）：标题区「更多」菜单、负责人为空时「认领」、来信卡「标记无需回复」、
+ * 转人工工单（P03）回复框底栏「转客服主管」，只给有处理工单能力（ticket.handle）、标记无需回复能力的成员
+ */
+function LoadedTicket({
+  detail,
+  now,
+  onSent,
+  hold,
+}: {
+  detail: InboxTicket;
+  now: Date;
+  onSent: () => void;
+  hold: SelectionHold;
+}) {
+  const member = useCurrentMember();
+  const number = detail.ticket.number;
+  const ops = useTicketOps(number, hold);
+  const { mark, pending } = useMarkNoReply(number, hold);
+  const handles = can(member.roles, 'ticket.handle');
   return (
     <>
       <MiddleFrame>
         <InboxTicketPanel
-          detail={ticket.data}
+          detail={detail}
           now={now}
+          noReply={
+            can(member.roles, 'ticket.mark_no_reply')
+              ? { marking: pending, onMark: (message) => void mark(message, detail.ticket.status) }
+              : undefined
+          }
           canSupervise={can(member.roles, 'ticket.supervise')}
           slots={{
+            headActions: (
+              <TicketMoreMenu
+                number={number}
+                status={detail.ticket.status}
+                storeName={detail.ticket.store.name}
+                ops={ops}
+              />
+            ),
+            claim: handles && (
+              <Button
+                variant="accent-outline"
+                size="sm"
+                loading={ops.pending === 'claim'}
+                onClick={() => void ops.claim()}
+                data-testid="claim"
+              >
+                {ops.pending !== 'claim' && <User />}
+                {OWNER.claim}
+              </Button>
+            ),
             composer: (
               <ReplyComposer
                 number={number}
                 autoNext
                 onSent={onSent}
+                actions={
+                  handles &&
+                  detail.ticket.status === 'handoff' && (
+                    <ToSupervisorButton
+                      number={number}
+                      storeName={detail.ticket.store.name}
+                      ops={ops}
+                    />
+                  )
+                }
                 className="bg-muted px-5 pt-1.5 pb-3"
               />
             ),
           }}
         />
       </MiddleFrame>
-      <InboxContextPanel detail={ticket.data} />
+      <InboxContextPanel detail={detail} />
     </>
   );
 }
@@ -205,7 +279,8 @@ export function InboxPage() {
   const { store } = useTopbarScope();
   const segment = segmentOf(search);
   const query = queueQueryOf(search, store);
-  const queue = useQuery({ ...inboxQueueQuery(query), placeholderData: keepPreviousData });
+  const queueOptions = inboxQueueQuery(query);
+  const queue = useQuery({ ...queueOptions, placeholderData: keepPreviousData });
   const [attempt, setAttempt] = useState(0);
   // 换了条件、新的还没返回时 data 是上一次条件的：分段计数照旧，列表按加载中
   const list = queue.isPlaceholderData ? undefined : queue.data;
@@ -214,12 +289,16 @@ export function InboxPage() {
   const queueFailed = (queue.isError && !list) || queueTimer.failed;
   const now = useServerNow(queue.data?.now ?? null);
 
-  // 选中：见文件头。上一次显示的队列用来判断选中的工单是不是离开了当前分段
+  // 选中：见文件头。上一次显示的队列用来判断选中的工单是不是离开了当前分段；held 为因自己的操作留在中栏的工单
   const previous = useRef<readonly string[] | null>(null);
+  const { held, setHeld, hold } = useSelectionHold(queueOptions.queryKey);
+  const listAt = queue.dataUpdatedAt;
   useEffect(() => {
     if (!list) return;
     const numbers = list.items.map((item) => item.number);
-    const next = nextSelection(search.ticket, numbers, previous.current);
+    const kept = heldAfter(held, search.ticket, numbers, listAt);
+    if (kept !== held) setHeld(kept);
+    const next = nextSelection(search.ticket, numbers, previous.current, kept?.number ?? null);
     previous.current = numbers;
     if (next !== search.ticket) {
       void navigate({
@@ -228,7 +307,7 @@ export function InboxPage() {
         replace: true,
       });
     }
-  }, [list, search.ticket, navigate]);
+  }, [list, listAt, held, setHeld, search.ticket, navigate]);
 
   // G8：本机存的回复草稿过了 7 天的，打开收件箱时清掉
   useEffect(() => purgeExpiredReplyDrafts(), []);
@@ -259,7 +338,13 @@ export function InboxPage() {
   let rest: ReactNode;
   if (search.ticket) {
     rest = (
-      <SelectedTicket key={search.ticket} number={search.ticket} now={now} onSent={openNext} />
+      <SelectedTicket
+        key={search.ticket}
+        number={search.ticket}
+        now={now}
+        onSent={openNext}
+        hold={hold}
+      />
     );
   } else if (list) {
     rest = (

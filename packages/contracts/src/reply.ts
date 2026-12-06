@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { outboundStatusSchema } from './channel';
-import { ticketStatusSchema } from './ticket';
+import { outboundStatusSchema, replyTypeSchema, type ReplyType } from './channel';
+import { ticketStatusSchema, ticketWaitingOnSchema } from './ticket';
 
 /*
  * 回复框（合并期第 9 片 ①，待办 10；PRD R-TK-06、7.5 R-CK 手写回复部分、E-12，原型 I6、I31、G7、G8）：编辑锁、手写回复的检查与
@@ -221,9 +221,13 @@ export function ruleCheckFailed(result: Pick<ReplyCheckResult, 'items'>): boolea
 
 // ---------------------------------------------------------------- 发送
 
+/** 手写回复的回复类型默认值（R-TK-03：手写回复由坐席发送时选择，默认结论性回复） */
+export const DEFAULT_HANDWRITTEN_REPLY_TYPE: ReplyType = 'conclusive';
+
 /**
  * 坐席发送手写回复（ai.sendReply）：客户端 request_id 幂等（同一个 request_id 再来返回第一次的结果）；点下时的成员与会话不一致 403；
- * 带检查凭证与勾选了「已核对」的模型项
+ * 带检查凭证与勾选了「已核对」的模型项。另带回复类型（R-TK-03，工具行右端「回复类型」下拉，不带按结论性回复）与发送后转「等外部」
+ * 时在等谁（I24 ②、6.1 补充说明 5；不勾选为空，按 6.1 转等客户或等内部；待办 14）
  */
 export const replySendRequestSchema = z.object({
   requestId: z.uuid(),
@@ -231,6 +235,8 @@ export const replySendRequestSchema = z.object({
   body: z.string().trim().min(1).max(REPLY_BODY_MAX),
   checkToken: z.string().min(1),
   acknowledged: z.array(replyCheckModelItemSchema).default([]),
+  replyType: replyTypeSchema.default(DEFAULT_HANDWRITTEN_REPLY_TYPE),
+  waitingOn: ticketWaitingOnSchema.nullable().default(null),
 });
 export type ReplySendRequest = z.input<typeof replySendRequestSchema>;
 

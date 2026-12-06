@@ -2,6 +2,7 @@ import { SYSTEM_ACTOR_NAME, type NoReplyRule, type RiskSignalHit } from '@forcom
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import { systemActor, type DbExecutor, type Tx } from '../core';
 import { ticketNoReplyMarkedEvent } from './events';
+import { excludeFromRepeatContact } from './repeat-contact';
 import { ticketMessage } from './schema';
 import { applyTransition } from './ticket-status';
 
@@ -10,24 +11,11 @@ import { applyTransition } from './ticket-status';
  * - 系统按规则标记无需回复（markNoReplyByRule）：致谢与确认（流水线提交段）、客户的自动回复（归并时）。标记人 id 为空、姓名「系统」、
  *   记是哪条规则（ticket_message.no_reply_rule，「标记人 id 为空 ⇔ 系统标记」由表约束保证）；不给撤销窗口，标记即 settle、
  *   同一事务里发 ticket.no_reply_marked（协调者 2026-12-06 定）。应回复来信的 SLA 结果改为无需回复（不计 SLA）。
- *   致谢与确认（R-TK-03）、客户的自动回复（6.1）都不计重复联系：同一事务里把这封撤出重复联系计数（第 14 张的
- *   excludeFromRepeatContact，见下）。
+ *   致谢与确认（R-TK-03）、客户的自动回复（6.1）都不计重复联系：同一事务里把这封撤出重复联系计数（repeat-contact.ts 的
+ *   excludeFromRepeatContact，第 14 张；全系统只此一份，ticket/index.ts 导出的也是它）。
  * - 致谢与确认（resolveThanks）：标记无需回复，工单按迁移表 thanks_detected 转已解决（7 天无来信自动关闭，AC-TK-31）。
  * - 无法处理的内容（recordLetterSignals）：在来信上记命中的风险信号（逐项带原文片段）与判出的语言（P03 横幅读它们）。
  */
-
-/**
- * 把一封来信撤出重复联系计数（R-TK-03、6.1）。第 14 张在归并的同一事务里逐封计重复联系，并导出
- * ticket.excludeFromRepeatContact(tx, ticketId, messageId)；它合入之前这里是空的挂点，谁后合入谁把这里换成那一个
- * （协调者 2026-12-06 定）
- */
-async function excludeFromRepeatContact(
-  _tx: Tx,
-  _ticketId: string,
-  _messageId: string,
-): Promise<void> {
-  // 第 14 张合入后换成 ticket.excludeFromRepeatContact(tx, ticketId, messageId)
-}
 
 /** 系统按规则把一封来信标记为无需回复（同一事务；已标记的不动），返回是否标上了 */
 export async function markNoReplyByRule(

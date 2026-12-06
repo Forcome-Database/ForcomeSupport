@@ -12,23 +12,12 @@ import { customer, customerIdentity, tag, ticket, ticketMessage, ticketTag } fro
 
 /*
  * 风险信号在 ticket 一侧的读写（规格 3.6、4.1 ②，PRD 7.4、R-TK-03；合并期待办 16）：
- * - getRepeatContactCount：与第 14 张约定的接口（review-05 第二档 ②），返回工单当前的重复联系次数（已含本封）。计数在第 14 张写，
- *   本张先合入时函数体返回 0（待第 14 张接上）；签名以待办 16「约定的接口」为准。
+ * - 重复联系次数不在这里：与第 14 张约定的接口 getRepeatContactCount（review-05 第二档 ②）在 repeat-contact.ts（第 14 张合入时接上）。
  * - riskFactsOf：计算 ① 前置快照要的工单事实（店铺、客户、订单号、客户的渠道身份与客户名下工单关联的订单）。
  * - recordRiskAnalysis：流水线提交段写本封的风险信号、工单优先级（调用方按只升不降算好）与注入嫌疑（S-12）。
  * - 系统标签「安全事故」：命中时由系统打（不占 5 个名额，18-7）；误报时只有客服主管能去掉，原因必填、记审计（AC-AI-36）。
  * - countInjectionHits：同一发件人 24 小时内命中疑似提示注入的封数（按来信的风险信号计数，不另建表，规格 3.6）。
  */
-
-/**
- * 工单当前的重复联系次数（R-TK-03：我方上一封是结论性回复时客户再来信 +1，只增不减；计数在来信归入的同一事务里加，流水线取数时
- * 读到的已含本封）。待第 14 张接上：计数列与加一的逻辑在第 14 张，接上之前一律为 0
- */
-export function getRepeatContactCount(tx: Tx, ticketId: string): Promise<number> {
-  void tx;
-  void ticketId;
-  return Promise.resolve(0);
-}
 
 /** 计算 ① 要的工单事实 */
 export interface TicketRiskFacts {

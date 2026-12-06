@@ -380,12 +380,8 @@ describe('收件箱队列：分段、计数、排序与角标（R-SL-04）', () 
     const res = await agent.get(`/api/inbox/tickets/${tickets.get('Tie Urgent')!.number}`);
     expect(res.status).toBe(200);
     const body = inboxTicketSchema.parse(await res.json());
-    // 合并期待办 16 在工单头加了重复联系次数（转人工原因横幅的数据在 handoff，第 15 张起）
-    expect(body.head).toEqual({
-      owner: null,
-      priority: 'urgent',
-      repeatContactCount: 0,
-    });
+    // 重复联系次数随合并期待办 14（R-TK-03；转人工原因横幅的数据在 handoff，第 15 张起）
+    expect(body.head).toEqual({ owner: null, priority: 'urgent', repeatContactCount: 0 });
     expect(body.ticket.customer.name).toBe('Tie Urgent');
     expect(body.messages).toHaveLength(1);
 

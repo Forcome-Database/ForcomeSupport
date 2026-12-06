@@ -2,6 +2,7 @@ import {
   handoffReasons,
   messageDirections,
   noReplyActions,
+  ownerChangeKinds,
   noReplyRules,
   sites,
   systemTagCodes,
@@ -119,6 +120,12 @@ export const ticket = ticketSchema.table(
     /** 等外部（R-SL-09）：在等谁与进入时间，迁入等外部时写，离开时清空（同转人工原因） */
     waitingOn: text('waiting_on', { enum: ticketWaitingOn }),
     waitingSince: timestamptz('waiting_since'),
+    /**
+     * 等外部的下一次跟进提醒时刻（R-SL-09，合并期待办 14）：迁入等外部时写「进入时刻 + 3 个工作日」（按进入那一刻生效的工作日历，
+     * 规格 1.5：算出的时刻落在对象上，改了工作时间不重算），ticket.time_limits 到点提醒后推到下一个「满 3 个工作日」；离开时清空，
+     * 能撤销的操作离开时留着（同在等谁）
+     */
+    waitingRemindAt: timestamptz('waiting_remind_at'),
     /** 挂着的、来源为工单的未结束审批单（approval.approval 的 id，跨模块不设外键；补充说明 1、R-TK-04，由 approval 维护） */
     openApprovalId: uuid('open_approval_id'),
     /** 有进行中的关联售后单（补充说明 5，由 aftersales 维护） */
@@ -169,6 +176,10 @@ export const ticket = ticketSchema.table(
     index('ticket_open_last_inbound_idx')
       .on(t.status, t.lastInboundAt)
       .where(sql`${t.status} NOT IN ('closed', 'merged')`),
+    // 每分钟的时限扫描：等外部到了跟进提醒时刻的（R-SL-09）
+    index('ticket_waiting_remind_idx')
+      .on(t.waitingRemindAt)
+      .where(sql`${t.status} = 'awaiting_external'`),
     // 每分钟的时限扫描：等客户、已解决按进入时刻 + 7 天到期的
     index('ticket_status_change_due_idx')
       .on(t.statusChangeDueAt)
@@ -268,10 +279,24 @@ export const ticketMessage = ticketSchema.table(
      * （迁移 0043）。工单的「最后一封」「新来信」一律按它排，同一时刻归入的按到达时刻排
      */
     attachedAt: timestamptz('attached_at').notNull(),
+    /**
+     * 这封客户来信计了一次重复联系（R-TK-03，合并期待办 14）：归入工单的同一事务里判——它之前我方最近一封回复是结论性回复就计
+     * （排查步骤、索要信息、进展回复与没有回复类型的回复不计）。致谢与确认、客户的自动回复由流水线（第 15 张）在同一事务里经
+     * excludeFromRepeatContact 撤出。工单的重复联系次数 = 计了的来信封数（不另存计数器），之后我方再回复也不清零
+     */
+    repeatContact: boolean('repeat_contact').notNull().default(false),
     createdAt: timestamptz('created_at').notNull(),
   },
   (t) => [
     uniqueIndex('ticket_message_channel_message_key').on(t.channelMessageId),
+    // 重复联系次数（getRepeatContactCount）按工单数计了的来信
+    index('ticket_message_repeat_contact_idx')
+      .on(t.ticketId)
+      .where(sql`${t.repeatContact}`),
+    check(
+      'ticket_message_repeat_contact_inbound',
+      sql`NOT ${t.repeatContact} OR ${t.direction} = 'inbound'`,
+    ),
     index('ticket_message_ticket_idx').on(t.ticketId, t.receivedAt),
     // 报表与 P04 下钻按到达时间取客户来信（customer_letter、customer_trigger_event 视图，24）
     index('ticket_message_customer_received_idx')
@@ -500,6 +525,58 @@ export const editLock = ticketSchema.table(
     check('edit_lock_activity_after_acquired', sql`${t.lastActivityAt} >= ${t.acquiredAt}`),
   ],
 );
+
+/**
+ * 负责人变更（认领、改派、转客服主管与撤销；PRD P01、I22 ②③、D-32 ⑦，合并期待办 14）：每次一行，P05 全程记录与撤销按它。
+ * 改派与转客服主管点了即生效，5 秒内（服务端多留 5 秒宽限，规格 1.3）由操作的人撤销：撤销追加一行 undo（undoes_id 指向被撤销的那次）
+ * 并在原行记 undone_at，负责人回到变更前的人。改派没有对外的事件与通知，不需要 settle；之后负责人又变过的撤销返回 409。
+ */
+export const ownerChange = ticketSchema.table(
+  'owner_change',
+  {
+    id: primaryId(),
+    ticketId: uuid('ticket_id')
+      .notNull()
+      .references(() => ticket.id),
+    kind: text('kind', { enum: ownerChangeKinds }).notNull(),
+    /** 变更前后的负责人（org.member 的 id，跨模块不设外键）；未分配为空 */
+    fromOwnerId: uuid('from_owner_id'),
+    toOwnerId: uuid('to_owner_id'),
+    /** 操作的成员与姓名快照 */
+    actorId: uuid('actor_id').notNull(),
+    actorName: text('actor_name').notNull(),
+    /** 撤销行：撤销的是哪一次 */
+    undoesId: uuid('undoes_id'),
+    /** 这次被撤销的时刻；没被撤销为空 */
+    undoneAt: timestamptz('undone_at'),
+    occurredAt: timestamptz('occurred_at').notNull(),
+  },
+  (t) => [
+    index('owner_change_ticket_idx').on(t.ticketId, t.occurredAt),
+    foreignKey({
+      name: 'owner_change_undoes_id_fkey',
+      columns: [t.undoesId],
+      foreignColumns: [t.id],
+    }),
+    // 只有撤销行指向被撤销的那次；认领一定有接手人
+    check('owner_change_undoes', sql`(${t.kind} = 'undo') = (${t.undoesId} IS NOT NULL)`),
+    check('owner_change_claim_to', sql`${t.kind} <> 'claim' OR ${t.toOwnerId} IS NOT NULL`),
+  ],
+);
+
+/**
+ * 发信记录的后续事项（PRD 6.1 补充说明 5、I24 ②，合并期待办 14）：坐席发送时勾选「发送后转『等外部』」并写了在等谁，与发信记录
+ * 在 ticket.sendReply 的同一事务里写；回复真正发出（channel.outbound_sent）时按它迁移到等外部。发信记录在 channel，跨模块不设外键
+ */
+export const outboundFollowUp = ticketSchema.table('outbound_follow_up', {
+  /** channel.outbound 的 id */
+  outboundId: uuid('outbound_id').primaryKey(),
+  ticketId: uuid('ticket_id')
+    .notNull()
+    .references(() => ticket.id),
+  waitingOn: text('waiting_on', { enum: ticketWaitingOn }).notNull(),
+  createdAt: timestamptz('created_at').notNull(),
+});
 
 /**
  * 标签（规格 3.6 ticket.tag，R-TG-01）：合并期待办 16 先建表、只放系统标签「安全事故」（system_code = safety_incident，迁移里写入）；

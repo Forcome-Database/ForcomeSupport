@@ -65,6 +65,55 @@ export async function composeMail(mail: OutgoingMail): Promise<Uint8Array> {
   return new Uint8Array(info.message as Buffer);
 }
 
+/** 开发投信的一封（客户来信或店铺邮箱「已发送」里的系统外回复，可带附件；只给非生产环境的开发接口用） */
+export interface DevMail {
+  readonly from: { readonly name?: string; readonly address: string };
+  readonly to: readonly string[];
+  readonly subject: string;
+  readonly text: string;
+  /** Message-ID（带尖括号） */
+  readonly messageId: string;
+  readonly inReplyTo?: string;
+  readonly references?: readonly string[];
+  /** 另加的头字段（如 Auto-Submitted、List-Unsubscribe），值为原文 */
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly attachments?: readonly {
+    readonly filename: string;
+    readonly contentType: string;
+    readonly content: Uint8Array;
+  }[];
+  readonly date: Date;
+}
+
+/**
+ * 拼开发投信的原文（RFC 822，CRLF 换行；同 composeMail 用 MailComposer）：带附件时为 multipart/mixed。
+ * 只给开发接口 POST /api/dev/fake-mail 用（channel/dev-fake-mail.ts，合并期待办 14），把信投进 Fake 邮箱
+ */
+export async function composeDevMail(mail: DevMail): Promise<Uint8Array> {
+  const info = await composer.sendMail({
+    from: mail.from.name ? { name: mail.from.name, address: mail.from.address } : mail.from.address,
+    to: [...mail.to],
+    subject: mail.subject,
+    text: mail.text,
+    messageId: mail.messageId,
+    date: mail.date,
+    ...(mail.inReplyTo ? { inReplyTo: mail.inReplyTo } : {}),
+    ...(mail.references?.length ? { references: [...mail.references] } : {}),
+    ...(mail.headers ? { headers: { ...mail.headers } } : {}),
+    ...(mail.attachments?.length
+      ? {
+          attachments: mail.attachments.map((a) => ({
+            filename: a.filename,
+            contentType: a.contentType,
+            content: Buffer.from(a.content),
+          })),
+        }
+      : {}),
+    xMailer: false,
+  });
+  return new Uint8Array(info.message as Buffer);
+}
+
 /** 退信报告的写法（Gmail 与网易的退信都是 multipart/report; report-type=delivery-status） */
 export interface BounceMailInput {
   /** 退信落进的邮箱（发信的店铺邮箱） */

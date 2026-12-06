@@ -108,16 +108,15 @@ test('坐席打开 Oliver Grant 的工单：全程记录、工单信息、订单
   // 可回复（合并期待办 10，第一期的只读随之删掉）：未关闭的工单在全程记录卡下方出回复框，已解决照出，已关闭的不出
   await expect(page.getByTestId('reply-composer')).toHaveCount(oliver.status === 'closed' ? 0 : 1);
 
-  // 全程记录：三封来信（亚马逊买家消息）、两封我方回复（经亚马逊买家消息）；第三封被李婷标记
+  // 全程记录：三封来信（亚马逊买家消息）、两封我方回复；第三封被李婷标记。示例的我方回复是回放「已发送」识别到的、没有发信记录，
+  // 我方回复卡（合并期待办 14，I24 ③）写邮箱地址与灰色「系统外回复」，不再写「我方 · 经亚马逊买家消息」
   await expect(inboundCards(page)).toHaveCount(3);
   await expect(inboundCards(page).first()).toContainText(/亚马逊买家消息 · 10:12/);
   await expect(inboundCards(page).first()).toContainText("Hi, the charger cable doesn't work.");
   await expect(inboundCards(page).first()).not.toContainText('Order');
   const outbound = timeline(page).getByTestId('timeline-outbound');
   await expect(outbound).toHaveCount(2);
-  await expect(outbound.first()).toContainText(
-    '我方amz-direct@forcome.com · 经亚马逊买家消息 · 10:40',
-  );
+  await expect(outbound.first()).toContainText('amz-direct@forcome.com10:40系统外回复');
   await expect(inboundCards(page).nth(2)).toContainText('Thanks, the new cable works!');
   await expect(inboundCards(page).nth(2).getByTestId('no-reply-mark')).toHaveText(
     '无需回复 · 李婷 · 09:05',

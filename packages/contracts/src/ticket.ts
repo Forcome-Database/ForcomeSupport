@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { siteSchema } from './channel';
+import { replyTypeSchema, siteSchema } from './channel';
 import { slaResultSchema, slaTargetSchema } from './sla';
 
 /*
@@ -348,6 +348,15 @@ export const ticketListItemSchema = z.object({
    * 已关闭、已合并为空（SLA 照待审批计时，不停，6.1）
    */
   sla: z.object({ target: slaTargetSchema, dueAt: z.iso.datetime({ offset: true }) }).nullable(),
+  /**
+   * 等外部在等谁与进入等外部的时刻（6.1 补充说明 5、R-SL-09；I24 ①：队列行与工单标题区写「等外部 · 在等谁」，P04 的 SLA 列写
+   * 「在等：X · 已等 N 天」，N 按自然日）。只在等外部时有，其余状态为空（能撤销的操作离开等外部时库里留着，这里不给）
+   */
+  waiting: z
+    .object({ on: ticketWaitingOnSchema, since: z.iso.datetime({ offset: true }) })
+    .nullable(),
+  /** 审批通过但动作执行失败（E-05、A5）：工单保持原状态，队列行与标题区加红色「执行失败」标（I24 ①） */
+  executionFailed: z.boolean(),
 });
 export type TicketListItem = z.infer<typeof ticketListItemSchema>;
 
@@ -361,6 +370,77 @@ export const ticketMessageSlaSchema = z.object({
   result: slaResultSchema,
 });
 export type TicketMessageSla = z.infer<typeof ticketMessageSlaSchema>;
+
+/**
+ * 我方回复卡（PRD P01「我方回复卡」、I24 ③，待办 14）：
+ * - 经本系统发出的（发信记录对得上）：发送人（成员姓名；系统替人发的自动发送为空）与回复类型（R-TK-03；随草稿给出或坐席发送时选）；
+ *   卡头写「发送人 · 经〈进线邮箱〉· 时刻 · 回复类型」；
+ * - 系统外发出的（有人直接在店铺邮箱里回、回放时识别到的）：outside 为 true，没有发送人与回复类型，卡头写邮箱地址与灰色「系统外回复」，
+ *   不计为结论性回复（D-27），照旧结束对应来信的 SLA 计时（D-26 ④）
+ */
+export const ourReplySchema = z.object({
+  outside: z.boolean(),
+  sender: z.object({ name: z.string() }).nullable(),
+  replyType: replyTypeSchema.nullable(),
+});
+export type OurReply = z.infer<typeof ourReplySchema>;
+
+/** 附件的种类（I24 ③ 附件条第二行「照片 · 1.2 MB」）：图片、视频按 MIME 判，其余为文件 */
+export const attachmentKinds = ['photo', 'video', 'file'] as const;
+export const attachmentKindSchema = z.enum(attachmentKinds);
+export type AttachmentKind = z.infer<typeof attachmentKindSchema>;
+export const attachmentKindLabels: Record<AttachmentKind, string> = {
+  photo: '照片',
+  video: '视频',
+  file: '文件',
+};
+
+/**
+ * 可以在页面里直接预览的 MIME 白名单（待办 14 验收：「只对白名单内的图片、视频 MIME 内联预览」）：其余一律只能下载
+ * （Content-Disposition: attachment），不在页面里打开。SVG 能带脚本，不在白名单
+ */
+export const previewableAttachmentTypes = [
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+] as const;
+
+/** 来信附件的种类：图片、视频按 MIME 大类判（预览另看白名单），其余为文件 */
+export function attachmentKindOf(contentType: string): AttachmentKind {
+  const type = contentType.toLowerCase();
+  if (type.startsWith('image/')) return 'photo';
+  if (type.startsWith('video/')) return 'video';
+  return 'file';
+}
+
+/** 能不能在页面里预览（白名单内的图片、视频） */
+export function isPreviewableAttachment(contentType: string): boolean {
+  return (previewableAttachmentTypes as readonly string[]).includes(contentType.toLowerCase());
+}
+
+/** 附件大小的写法（附件条第二行）：1023 B · 120 KB · 1.2 MB */
+export function formatAttachmentSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * 来信的一个附件（附件条一项）：position 是它在这封信里的序号（下载与预览接口按它取）；文件名悬停显示原文件名（协调者 ⑤）
+ */
+export const messageAttachmentSchema = z.object({
+  position: z.int().nonnegative(),
+  filename: z.string(),
+  contentType: z.string(),
+  size: z.int().nonnegative(),
+  kind: attachmentKindSchema,
+  previewable: z.boolean(),
+});
+export type MessageAttachment = z.infer<typeof messageAttachmentSchema>;
 
 /** 来信被「标记无需回复」（PRD P05、6.1，待办 17）：操作人与时刻；来信卡写「无需回复 · 李婷 · 09:05」 */
 export const noReplyMarkSchema = z.object({
@@ -408,6 +488,10 @@ export const ticketMessageSchema = z.object({
   body: z.string(),
   /** 来信被「标记无需回复」（17）；没有标记与我方发出的消息为空 */
   noReply: noReplyMarkSchema.nullable(),
+  /** 我方回复卡（D-31 ⑤、I24 ③）要的：经本系统发出的带发送人与回复类型，系统外发出的标 outside；来信为空 */
+  reply: ourReplySchema.nullable(),
+  /** 来信附件条（I24 ③）：正文下方的照片、视频、文件（含正文里内嵌的图片：正文按纯文本显示，内嵌的图片只在这里看得到）；我方发出的为空数组 */
+  attachments: z.array(messageAttachmentSchema),
 });
 export type TicketMessage = z.infer<typeof ticketMessageSchema>;
 
