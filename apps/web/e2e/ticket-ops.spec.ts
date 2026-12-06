@@ -5,6 +5,7 @@ import {
   type InboxQueueItem,
   type InboxTicket,
 } from '@forcome/contracts';
+import { getDemoFixture } from '@forcome/fixtures';
 import { expect, test, type Page } from '@playwright/test';
 
 /*
@@ -22,14 +23,20 @@ import { expect, test, type Page } from '@playwright/test';
  * worker 启动后陆续回放示例来信、归并成工单，先等收件箱「全部」稳定下来。
  */
 
-/** 别的用例按状态与往来断言的示例工单 */
+/** 别的用例按状态与往来断言的示例工单（Ethan Brooks：repeat-contact.spec.ts 的重复联系联调） */
 const RESERVED = new Set([
   'James Walker',
   'Oliver Grant',
   'Emily Chen',
   'FQD 品质部',
   'Priya Raman',
+  'Ethan Brooks',
 ]);
+/**
+ * 只在示例数据的工单里挑：报表验收夹具（AC-P1-14，reports.spec.ts 投递）另造的 73 张来信在验收日（示例的 09-10），
+ * P04 默认「最近来信：近 30 天」看不到它们
+ */
+const DEMO_CUSTOMERS = new Set(getDemoFixture().tickets.map((t) => t.customer));
 const RESOLVABLE = new Set([
   'handoff',
   'awaiting_customer',
@@ -69,7 +76,9 @@ async function waitForReplay(page: Page): Promise<void> {
 
 async function pick(page: Page, match: (item: InboxQueueItem) => boolean): Promise<InboxQueueItem> {
   const all = await queueOf(page, '?segment=all');
-  const found = all.items.find((i) => !RESERVED.has(i.customer.name) && match(i));
+  const found = all.items.find(
+    (i) => DEMO_CUSTOMERS.has(i.customer.name) && !RESERVED.has(i.customer.name) && match(i),
+  );
   expect(found, '没有合适的示例工单').toBeDefined();
   return found!;
 }
