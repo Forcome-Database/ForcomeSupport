@@ -12,6 +12,7 @@ import {
   shipperSchema,
 } from './aftersales';
 import { actionExecutorSchema, actionPlatformSchema, unifiedActionSchema } from './actions';
+import { archivedReasonSchema } from './archived-mail';
 import { memberStatusSchema, sessionOriginSchema, storeScopeSchema } from './auth';
 import { connectionStatusSchema, mailProviderSchema, platformSchema, siteSchema } from './channel';
 import { financeField } from './finance';
@@ -20,7 +21,7 @@ import { modelThinkingSchema } from './models';
 import { replyLanguageSchema, templatePurposeSchema } from './reply-assist';
 import { reportPeriodSchema } from './report';
 import { roleSchema } from './roles';
-import { ticketChannelSchema, ticketStatusSchema } from './ticket';
+import { messageSourceSchema, ticketChannelSchema, ticketStatusSchema } from './ticket';
 import { recipientHeaderSchema } from './unassigned-mail';
 
 /**
@@ -269,7 +270,7 @@ export const accessDeniedAuditSnapshotSchema = z.object({
  * channel 写是哪个渠道（决定「补拉」的单位）；待办 09 写下的记录没有它，是 Gmail
  */
 /** 渠道连接记录的渠道（快照的 channel） */
-export const auditChannels = ['gmail', 'qiye163', 'shopify', 'amazon', 'jijia'] as const;
+export const auditChannels = ['gmail', 'qiye163', 'shopify', 'amazon', 'jijia', 'track17'] as const;
 export type AuditChannel = (typeof auditChannels)[number];
 
 export const channelAuditSnapshotSchema = z.object({
@@ -297,6 +298,18 @@ export const messageStoreAuditSnapshotSchema = z.object({
   recipient: z.string(),
   recipientHeader: recipientHeaderSchema,
   subject: z.string(),
+});
+
+/**
+ * 恢复已归档来信（合并期待办 15，I33 ②）：坐席、客服主管在 P04「已归档来信」把被规则归档的来信恢复成工单时记，对象是来信。
+ * 前后值为发件人、主题、归档原因（前后相同）、来源（恢复后按客户来信处理）与是否在已归档来信里
+ */
+export const messageArchiveAuditSnapshotSchema = z.object({
+  sender: z.string(),
+  subject: z.string(),
+  reason: archivedReasonSchema,
+  source: messageSourceSchema,
+  archived: z.boolean(),
 });
 
 /**
@@ -381,6 +394,7 @@ export const auditSnapshotSchemas = {
   accessDenied: accessDeniedAuditSnapshotSchema,
   channel: channelAuditSnapshotSchema,
   messageStore: messageStoreAuditSnapshotSchema,
+  messageArchive: messageArchiveAuditSnapshotSchema,
   ticketNoReply: ticketNoReplyAuditSnapshotSchema,
   actionMapping: actionMappingAuditSnapshotSchema,
   messageInjection: messageInjectionAuditSnapshotSchema,
@@ -478,6 +492,12 @@ export const auditActions = {
   // 未归属店铺的来信（待办 15，协调者 2026-10-07 决定）：客服主管指定店铺；登记新店铺或进线邮箱后收件地址匹配的自动归位（操作人「系统」）
   'message.assign_store': { label: '指定店铺', objectType: 'message', snapshot: 'messageStore' },
   'message.auto_place': { label: '自动归位', objectType: 'message', snapshot: 'messageStore' },
+  // 已归档来信（合并期待办 15，I33 ②）：坐席、客服主管把被规则归档的来信恢复成工单（「归档规则误判已记入审计」）
+  'message.restore_archived': {
+    label: '恢复成工单',
+    objectType: 'message',
+    snapshot: 'messageArchive',
+  },
   // 疑似提示注入（S-12、AC-AI-37）：由第 16 张在识别命中时写入（操作人「系统」）；第 59 张先登记，管理员通知的落点按它筛
   'message.injection_suspected': {
     label: '疑似提示注入',

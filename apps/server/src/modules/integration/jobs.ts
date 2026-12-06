@@ -5,6 +5,7 @@ import { purgeCallRecords } from './call-records';
 import type { IntegrationClients } from './clients';
 import { modelAvailabilityWatchJob, watchModelAvailability } from './model-availability';
 import { purgeModelCallBodies } from './model-gateway';
+import { pollTracking, trackingPollJob, type TrackingStore } from './tracking-poll';
 
 /**
  * 调用记录清理（规格 3.2、1.4 周期任务表；合并期第 7 片）：每天 03:30 删 90 天前的外部调用记录与 30 天前的模型调用正文（第 6 片，规格 1.6；
@@ -18,13 +19,19 @@ export const purgeCallRecordsJob = definePeriodicJob('integration.purge_call_rec
 
 /**
  * integration 的后台任务处理器（由 apps/server/src/jobs.ts 汇总）：外部客户端由组装根给（测试里是 Fake），
- * 店铺（Feeds 是店铺级客户端）来自 channel 的店铺配置（integration 不依赖 channel）
+ * 店铺（Feeds 是店铺级客户端）来自 channel 的店铺配置（integration 不依赖 channel）；运单表（17TRACK 轮询写入轨迹）来自 order
  */
 export function createIntegrationJobHandlers(deps: {
   readonly clients: IntegrationClients;
   readonly stores: ActionStoreSource;
+  readonly tracking: TrackingStore;
 }): AnyJobHandler[] {
   return [
+    // 17TRACK 的轨迹与连接状态（每 4 小时，第 17 张）
+    handleJob(trackingPollJob, async (_payload, { runtime, logger }) => {
+      const result = await pollTracking(runtime, deps.clients, deps.tracking, logger);
+      logger.info(result, '17TRACK 轮询完成');
+    }),
     // 积加补单的回执与积加的连接状态（每 5 分钟，待办 23）
     handleJob(jijiaPollJob, async (_payload, { runtime, logger }) => {
       const result = await pollJijia(runtime, deps.clients, logger);

@@ -218,7 +218,7 @@ export function createApp(deps: AppDeps) {
     '/',
     createChannelRoutes({ runtime, appEnv: config.appEnv, clients, logger, storeOverrides }),
   );
-  app.route('/', createTicketRoutes({ runtime, appEnv: config.appEnv }));
+  app.route('/', createTicketRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
   // 素材库的图（K14 选择器与回复框的图片卡，合并期待办 12）：登录成员都能看
   app.route('/', createKnowledgeRoutes({ runtime, appEnv: config.appEnv }));
   // 回复框的检查与发送（合并期待办 10）：模型项经网关、发信经 ticket，所以在 ai

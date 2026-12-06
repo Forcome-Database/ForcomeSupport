@@ -227,8 +227,20 @@ describe('Admin GraphQL 订单查询', () => {
                     countryCodeV2: 'US',
                     phone: null,
                   },
+                  // 履约与退款带平台时间（待办 17：订单事实按来信时刻截断）
                   fulfillments: [
-                    { trackingInfo: [{ company: 'UPS', number: '1Z9X4E770377712345' }] },
+                    {
+                      id: 'gid://shopify/Fulfillment/7770001',
+                      createdAt: '2026-08-06T01:10:00Z',
+                      trackingInfo: [{ company: 'UPS', number: '1Z9X4E770377712345' }],
+                    },
+                  ],
+                  refunds: [
+                    {
+                      id: 'gid://shopify/Refund/8880001',
+                      createdAt: '2026-08-09T08:40:00Z',
+                      totalRefundedSet: { shopMoney: { amount: '10.00', currencyCode: 'USD' } },
+                    },
                   ],
                 },
               ],
@@ -247,6 +259,8 @@ describe('Admin GraphQL 订单查询', () => {
       query: "updated_at:>='2026-09-11T02:18:00Z'",
     });
     expect(body?.query).toContain('sortKey: UPDATED_AT');
+    expect(body?.query).toContain('fulfillments(first: 10) { id createdAt trackingInfo');
+    expect(body?.query).toContain('refunds(first: 50) { id createdAt totalRefundedSet');
     expect(page.nextCursor).toBe('cursor-2');
     expect(page.orders).toEqual([
       {
@@ -271,6 +285,21 @@ describe('Admin GraphQL 订单查询', () => {
           phone: null,
         },
         tracking: [{ company: 'UPS', number: '1Z9X4E770377712345' }],
+        fulfillments: [
+          {
+            id: 'gid://shopify/Fulfillment/7770001',
+            createdAt: new Date('2026-08-06T01:10:00Z'),
+            tracking: [{ company: 'UPS', number: '1Z9X4E770377712345' }],
+          },
+        ],
+        refunds: [
+          {
+            id: 'gid://shopify/Refund/8880001',
+            createdAt: new Date('2026-08-09T08:40:00Z'),
+            amount: '10.00',
+            currency: 'USD',
+          },
+        ],
       },
     ]);
   });

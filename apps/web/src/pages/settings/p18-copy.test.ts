@@ -50,6 +50,7 @@ import {
   SIMULATED,
   STORE_SECTION,
   STORE_TABLE,
+  TRACK17_ISSUE_LINES,
   WRITE_SCOPE_LINE,
   YICANG_CARD,
 } from './p18-copy';
@@ -96,7 +97,8 @@ describe('expectIn 本身', () => {
 describe('P18 第一期参照页', () => {
   it('页头、设置菜单、两个区块的小标题与 ⓘ 短标题、「新增店铺」逐字一致', () => {
     expectText(P18, PAGE_TITLE);
-    expectIn(P18, PAGE_DESCRIPTION);
+    // 页头说明换成原型 Settings 的完整版（待办 17）
+    expectIn(SETTINGS, PAGE_DESCRIPTION);
     expectText(P18, MENU_TITLE);
     expectText(P18, pages.settingsChannels.label);
     expectText(P18, pages.settingsTeam.label);
@@ -438,6 +440,37 @@ describe('积加 ERP 卡的异常写法与「测试连接」（待办 23）', ()
     expectIn(
       PRD,
       `浮层「${CONNECTION_TEST.writeUnauthorized.title(['forcome.mx'])}」+「${CONNECTION_TEST.writeUnauthorized.description}」`,
+    );
+  });
+});
+
+describe('17TRACK 物流轨迹卡（待办 17，原型 Settings 与 K7 的 track_card()）', () => {
+  const quota = { used: 3100, total: 10_000 };
+
+  it('已连接：卡名、一行轮询方式与本月额度（千分位）、最近同步', () => {
+    expectText(SETTINGS, CHANNEL_CARDS.track17.name);
+    expectText(SETTINGS, CHANNEL_CARDS.track17.line(quota));
+    expectIn(SETTINGS, LAST_SYNC('10:10'));
+    // 还没查到额度时只写前两段（原型没画；同一行去掉额度）
+    expect(CHANNEL_CARDS.track17.line(null)).toBe('每 4 小时一轮 · 工单打开时即时查询');
+  });
+
+  it('同步延迟与连接异常：一行说明（延迟阈值 5 小时；异常写原因与恢复指引）、一行去向；延迟时照写已连接那一行（K7）', () => {
+    expectText(STATES_ADMIN, TRACK17_ISSUE_LINES.delayed('04:10'));
+    expectText(STATES_ADMIN, TRACK17_ISSUE_LINES.failed('10:05', 3));
+    expectText(STATES_ADMIN, TRACK17_ISSUE_LINES.held);
+    expectText(STATES_ADMIN, CHANNEL_CARDS.track17.line(quota));
+    expectIn(
+      PRD,
+      `17TRACK 同步延迟写「${TRACK17_ISSUE_LINES.delayed('04:10')}」，连接异常写「${TRACK17_ISSUE_LINES.failed('10:05', 3)}」，两种都写「${TRACK17_ISSUE_LINES.held}」`,
+    );
+  });
+
+  it('「测试连接」的结果浮层（原型没画，照 PRD P18「操作」）：成功带本月额度，失败写恢复指引', () => {
+    expectIn(PRD, `/「${CONNECTION_TEST.ok.track17(quota)}」`);
+    expectIn(
+      PRD,
+      `/「${CONNECTION_TEST.failedAction}失败：17TRACK 无法访问」+「${CONNECTION_TEST.failedDescription.track17}」`,
     );
   });
 });

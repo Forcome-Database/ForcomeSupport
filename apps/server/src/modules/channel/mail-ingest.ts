@@ -1,5 +1,5 @@
 import {
-  isArchivedSource,
+  archivedReasonOfSource,
   type AdapterMode,
   type MailProvider,
   type MessageDirection,
@@ -10,6 +10,7 @@ import { and, eq, isNull, not, sql } from 'drizzle-orm';
 import type { Address, Email } from 'postal-mime';
 import { advisoryLock, transaction, type DbExecutor, type Logger, type Runtime } from '../core';
 import { ClientNotConfiguredError, ExternalServiceError } from '../integration';
+import { archiveMessage } from './archive';
 import { storeMessageAttachments } from './attachments';
 import { bounceReportOf, linkBounce } from './bounces';
 import { inboundReceivedEvent, outboundSyncedEvent } from './events';
@@ -189,12 +190,14 @@ export async function isStored(
  * - 同方向、Message-ID 相同的信已在别的店铺邮箱入库：只记「同时发送到」，不识别店铺、不发事件；
  * - 来信：按收件地址识别店铺（recognition.ts 的 storeForMail，R-ST-02：写给落到的店铺邮箱的按它，否则 Delivered-To、To、Cc 里
  *   第一个登记过的进线邮箱，一个收件地址都没有的信按落到的邮箱），
- *   识别渠道、站点、来源与客户渠道身份（recognition.ts）；来源是平台通知或营销的只入库归档（PRD 1.4），
+ *   识别渠道、站点、来源与客户渠道身份（recognition.ts）；来源是平台通知或营销的只入库归档（PRD 1.4，记归档原因与保留至，
+ *   P04「已归档来信」可查可恢复，archive.ts，合并期待办 15），
  *   其余识别出店铺的在同一事务里发出「来信已接收」，识别不出的进未归属店铺队列并通知客服主管（E-13，unassigned.ts）；
  * - 我方发出（「已发送」）：店铺就是发件邮箱的店铺，不识别来源；在同一事务里发出「我方发信已同步」（ticket 识别回复，16）；
  *   是系统发出的（Message-ID 对上发信记录，规格 3.5「同步回来按 message_id 关联回发信记录」）记下这封的 id；
- * - 退信（bounces.ts）对上我方的发信记录：发信记录转失败、标退信，这封不建客户工单（AC-TK-30）；
- * - 其余来信（不含归档的平台通知与营销）把附件存进 channel.attachment（按内容哈希去重，记 MIME 类型与大小）。
+ * - 退信（bounces.ts）对上我方的发信记录：发信记录转失败、标退信，这封不建客户工单（AC-TK-30）；对不上的（坐席在邮箱里直接回的、
+ *   上线前发的）同样不建客户工单，按原因「退信」归档（PRD 7.3，合并期待办 15）；
+ * - 其余来信（含归档的，恢复成工单后要带着附件）把附件存进 channel.attachment（按内容哈希去重，记 MIME 类型与大小）。
  */
 export async function ingestMessage(
   runtime: Runtime,
@@ -316,14 +319,26 @@ export async function ingestMessage(
       );
       return 'created';
     }
-    if (recognized && isArchivedSource(recognized.source)) {
+    // 归档的来信也存附件：恢复成工单后（I33 ②）与客户来信一样带着附件
+    await storeMessageAttachments(tx, runtime.attachmentDir, row.id, parsed.attachments);
+    if (bounce) {
+      // 对不上发信记录的退信（坐席在邮箱里直接回的、上线前发的）：不建客户工单（PRD 7.3），归档、可在「已归档来信」恢复（待办 15）
+      await archiveMessage(tx, row.id, 'bounce');
       logger.info(
-        { mailbox: target.address, messageId: row.id, source: recognized.source },
+        { mailbox: target.address, messageId: row.id },
+        '退信对不上我方的发信记录，已归档，不建工单（PRD 7.3）',
+      );
+      return 'created';
+    }
+    const archivedReason = recognized ? archivedReasonOfSource(recognized.source) : null;
+    if (archivedReason) {
+      await archiveMessage(tx, row.id, archivedReason);
+      logger.info(
+        { mailbox: target.address, messageId: row.id, source: archivedReason },
         '平台通知或营销邮件，已归档，不建工单',
       );
       return 'created';
     }
-    await storeMessageAttachments(tx, runtime.attachmentDir, row.id, parsed.attachments);
     if (recognized && !recognizedStore) {
       await notifyUnassignedMail(tx, {
         id: row.id,

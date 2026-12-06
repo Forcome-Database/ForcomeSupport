@@ -471,6 +471,22 @@ AMAZON_ORDERS_P1 = {
                             'ship_by': '09-05 23:59', 'deliver_by': '09-10 23:59', 'ship_to': ('Chicago', 'IL', None, 'US'),
                             'tracking': ('UPS', '1Z4R28830369981234')},
 }
+# 物流轨迹的示例（第 17 张，Fake 17TRACK 回放，经夹具）：单号 → 承运商、轨迹事件（时间, 描述, 地点, 17TRACK 事件阶段，从旧到新）、
+# 承运商预计送达（起, 止；没有为 None）。注册仍由系统按需发起（来信关联到订单、打开订单卡时，协调者 2026-12-06 定 Q1）。
+# 原型 Main 订单卡「最后扫描 09-05 Louisville, KY」与依据芯片「17TRACK · 09-10 15:58 查询 · 最后扫描 09-05 Louisville, KY」；
+# TicketEscalated 订单卡折叠摘要「MX$889.00 · 08-27 签收」。亚马逊订单的「预计送达」取平台承诺送达（Q2），这里的承运商预计送达只进事实
+TRACKING_P2 = {
+    '1Z4R28830358229017': {'carrier': 'UPS', 'estimate': None, 'events': [
+        ('09-04 18:20', 'Shipper created a label, UPS has not received the package yet', 'Ontario, CA', 'InfoReceived'),
+        ('09-04 21:45', 'Pickup Scan', 'Ontario, CA', 'PickedUp'),
+        ('09-05 14:10', 'Arrived at Facility', 'Louisville, KY', 'Arrival'),
+        ('09-05 19:35', 'Departed from Facility', 'Louisville, KY', 'Departure')]},
+    '8055123450001': {'carrier': 'Estafeta', 'estimate': ('08-27 00:00', '08-28 23:59'), 'events': [
+        ('08-22 10:05', 'Envío recolectado', 'Ciudad de México, CDMX', 'PickedUp'),
+        ('08-24 07:40', 'En tránsito', 'Querétaro, QRO', 'Departure'),
+        ('08-26 09:15', 'En ruta de entrega', 'Monterrey, NL', 'OutForDelivery'),
+        ('08-27 13:05', 'Entregado', 'Monterrey, NL', 'Delivered')]},
+}
 # 生产厂报价（StatesFactory F3、F7、F9 用的「提交后」画面；S-20260911-0019 在演示时刻 NOW 仍为待报价）
 QUOTES = {
     'S-20260911-0019': {'product': 5.20, 'freight': 12.80, 'carrier': '云途专线', 'ship_date': '2026-09-14', 'at': '10:22',

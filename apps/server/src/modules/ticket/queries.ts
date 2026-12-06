@@ -51,8 +51,8 @@ const ticketColumns = {
 const statusRank = sql`CASE WHEN ${ticket.status} IN ('closed', 'merged') THEN 2
   WHEN ${ticket.status} = 'resolved' THEN 1 ELSE 0 END`;
 
-/** 列 SLA 剩余的状态：开着、且不是已解决（已解决、已关闭、已合并不计时） */
-function slaShownFor(status: TicketRow['status']): boolean {
+/** 列 SLA 剩余的状态：开着、且不是已解决（已解决、已关闭、已合并不计时）；ai.triage_watchdog ② 同一口径（pipeline-facts.ts） */
+export function slaShownFor(status: TicketRow['status']): boolean {
   return status !== 'resolved' && status !== 'closed' && status !== 'merged';
 }
 

@@ -84,6 +84,8 @@ describe('worker 每分钟自检', () => {
       ['qiye163', 'not_connected'],
       // 积加 ERP（待办 23）：jijia_poll 每 5 分钟调一次，本文件没跑过，未连接；不在 worker 自检的数据源里
       ['jijia', 'not_connected'],
+      // 17TRACK（待办 17）：tracking_poll 每 4 小时一轮，本文件没跑过，未连接；同积加，不在 worker 自检的数据源里
+      ['track17', 'not_connected'],
       ['dingtalk', 'connected'],
     ]);
 

@@ -1,5 +1,6 @@
 import {
   adapterModes,
+  archivedReasons,
   mailProviders,
   messageDirections,
   messageSources,
@@ -249,9 +250,28 @@ export const message = channelSchema.table(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    /**
+     * 被规则直接归档的来信（PRD 7.3 表下、P04「已归档来信」、I33 ②，合并期待办 15）：归档原因与保留至。平台通知、营销与垃圾、对不上
+     * 发信记录的退信在入库时归档，找不到原工单的客户自动回复在归并时归档；「保留至」= 归档时刻 + 30 天，只决定「已归档来信」里能不能
+     * 查到与恢复，原文长期保留（规格 1.6 规-16、ADR 0004）。没归档为空。迁移 0059 加列，并把之前入库的平台通知与营销按入库时刻回填。
+     * 规格原写在 ticket.ticket_message 上：归档的来信没有工单，放不进那张表（第 10 片落地改到这里，ADR 0014 修订）
+     */
+    archivedReason: text('archived_reason', { enum: archivedReasons }),
+    archivedUntil: timestamptz('archived_until'),
+    /** 从「已归档来信」恢复成工单的时刻（不留痕迹一类，提交即生效；谁恢复的记在审计）；没恢复为空。恢复后归档两列保留 */
+    restoredAt: timestamptz('restored_at'),
     createdAt: timestamptz('created_at').notNull(),
   },
   (t) => [
+    // 归档原因与保留至同时有或同时没有；只有归档过的才能恢复
+    check(
+      'message_archived_pair',
+      sql`(${t.archivedReason} IS NULL) = (${t.archivedUntil} IS NULL) AND (${t.restoredAt} IS NULL OR ${t.archivedReason} IS NOT NULL)`,
+    ),
+    // P04「已归档来信」：还没恢复的按保留至取
+    index('message_archived_idx')
+      .on(t.archivedUntil)
+      .where(sql`${t.archivedReason} IS NOT NULL AND ${t.restoredAt} IS NULL`),
     unique('message_mailbox_provider_id_key').on(t.mailbox, t.providerMessageId),
     // 163 企业邮箱的 UIDVALIDITY 变了以后同一封信的标识也变了：入库前按「同一邮箱 + 方向 + Message-ID」认出已收过的（ADR 0015）
     index('message_mailbox_rfc_message_id_idx').on(t.mailbox, t.direction, t.rfcMessageId),

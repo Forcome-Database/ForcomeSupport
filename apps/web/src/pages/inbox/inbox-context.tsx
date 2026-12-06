@@ -1,14 +1,23 @@
 import { slaTargetOf, type InboxTicket } from '@forcome/contracts';
+import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { channelLabel } from '@/components/ticket-badges';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
+import { api } from '@/lib/api';
+import { inboxTicketQuery } from '@/lib/inbox';
+import { cn } from '@/lib/utils';
 import { EMPTY_VALUE, INFO, ORDER } from '@/pages/tickets/p05-copy';
 import { orderWords } from '@/pages/tickets/p05-words';
 import { KeyValue } from '@/pages/tickets/ticket-side';
 import { initialsOf } from '@/pages/tickets/ticket-timeline';
-import { infoSummary, orderSummary } from './inbox-words';
+import {
+  infoSummary,
+  orderLogisticsWords,
+  orderSummary,
+  type OrderLogisticsValue,
+} from './inbox-words';
 import { A11Y, CONTEXT, HEAD } from './p01-copy';
 
 /*
@@ -16,7 +25,10 @@ import { A11Y, CONTEXT, HEAD } from './p01-copy';
  * 三页统一顺序 客户 → 订单 → 关联售后 / 审批 → 工单信息 → 本页特有（✦ AI 分析等）。本张画客户、订单、工单信息三张卡（协调者 2026-12-05）：
  * - 客户：头像、名字、渠道身份（首封客户来信的发件地址）。✦ 历史摘要随待办 18、「客户档案」链接随待办 57（P06）加。
  * - 订单：订单号与平台状态、商品 · 金额、承运商（订单镜像，同 P05）；标题右侧「卖家后台」「Shopify 后台」外链（新标签页）。
- *   P03（转人工）默认折叠，标题行写「金额 · 平台状态」（PRD P03；原型的「08-27 签收」与最后扫描、预计送达等物流轨迹随待办 17 加）。
+ *   P03（转人工）默认折叠，标题行写「金额 · 平台状态」，17TRACK 已签收的写「MX$889.00 · 08-27 签收」（PRD P03）。
+ *   物流（待办 17，原型 Main）：承运商之后「最后扫描」「预计送达」两行，超了的状态旁加「超预计送达」、预计送达标黄；已签收的状态写
+ *   「已签收」；17TRACK 还没取回写「轨迹查询中」，连接异常写「轨迹暂不可用」（inbox-words.ts orderLogisticsWords）。订单卡显示时
+ *   即时查一次轨迹（协调者 Q1 ②：没注册的注册，15 分钟内查过的不再查），查到了重新取工单。
  * - 工单信息：默认折叠，标题行摘要「SLA 口径 · 负责人」；展开为店铺、渠道、负责人、进线邮箱（重复联系次数随待办 14）。
  * 「关联售后 / 审批」（待办 24、29）与「✦ AI 分析」（待办 18）只留位置、不画空卡（slots）。标题右侧的面板图标行为未定义，
  * 不画（prototype.md「原型画了、行为未定义」）。
@@ -114,7 +126,34 @@ function AdminLink({ detail }: { detail: InboxTicket }) {
   );
 }
 
+/**
+ * 订单卡显示时即时查一次物流轨迹（待办 17）：订单上有单号才查；查到了重新取这张工单。失败不打扰（订单卡照显示已有的轨迹，
+ * 17TRACK 连接异常另有横幅）
+ */
+function useTrackingRefresh(detail: InboxTicket) {
+  const queryClient = useQueryClient();
+  const number = detail.ticket.number;
+  const tracked = (detail.order?.tracking.length ?? 0) > 0;
+  useEffect(() => {
+    if (!tracked) return;
+    api
+      .refreshTracking(number)
+      .then((result) => {
+        if (result.refreshed) {
+          void queryClient.invalidateQueries({ queryKey: inboxTicketQuery(number).queryKey });
+        }
+      })
+      .catch(() => undefined);
+  }, [number, tracked, queryClient]);
+}
+
+/** 物流行的值：标黄的（超预计送达、轨迹暂不可用）用警示色 */
+function LogisticsValue({ value }: { value: OrderLogisticsValue }) {
+  return <span className={cn(value.warning && 'text-warning-text')}>{value.text}</span>;
+}
+
 function OrderCard({ detail }: { detail: InboxTicket }) {
+  useTrackingRefresh(detail);
   const order = detail.order;
   if (!order) {
     return (
@@ -124,6 +163,7 @@ function OrderCard({ detail }: { detail: InboxTicket }) {
     );
   }
   const words = orderWords(order, new Date(detail.now));
+  const logistics = orderLogisticsWords(order);
   return (
     <ContextCard
       title={CONTEXT.order}
@@ -143,17 +183,42 @@ function OrderCard({ detail }: { detail: InboxTicket }) {
             {order.number}
           </span>
           <span className="flex items-center gap-1">
-            <Badge tone={order.cancelled ? 'muted' : 'neutral'} dot>
-              {words.status}
+            <Badge
+              tone={order.cancelled ? 'muted' : logistics.state.delivered ? 'success' : 'neutral'}
+              dot
+            >
+              {logistics.state.text}
             </Badge>
+            {logistics.overdue && <Badge tone="warning">{CONTEXT.logistics.overdue}</Badge>}
           </span>
         </div>
         <div className="flex flex-col gap-1">
           <KeyValue
             label={ORDER.items}
-            value={words.amount === EMPTY_VALUE ? words.items : `${words.items} · ${words.amount}`}
+            value={
+              words.amount === EMPTY_VALUE ? (
+                words.items
+              ) : (
+                // 金额与括号里的约合美元整体不断开：放不下时整段换到下一行（「MX$889.00（≈ $49.39）」不在括号中间折行）
+                <>
+                  {words.items} · <span className="whitespace-nowrap">{words.amount}</span>
+                </>
+              )
+            }
           />
           {order.tracking.length > 0 && <KeyValue label={ORDER.carrier} value={words.carrier} />}
+          {logistics.lastScan && (
+            <KeyValue
+              label={CONTEXT.logistics.lastScan}
+              value={<LogisticsValue value={logistics.lastScan} />}
+            />
+          )}
+          {logistics.expected && (
+            <KeyValue
+              label={CONTEXT.logistics.expected}
+              value={<LogisticsValue value={logistics.expected} />}
+            />
+          )}
         </div>
       </div>
     </ContextCard>

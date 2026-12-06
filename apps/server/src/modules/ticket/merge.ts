@@ -8,7 +8,12 @@ import {
   type Site,
 } from '@forcome/contracts';
 import { and, desc, eq, isNull, notInArray } from 'drizzle-orm';
-import { findInboundMessage, findOrderStore, type InboundMessage } from '../channel';
+import {
+  archiveInboundMail,
+  findInboundMessage,
+  findOrderStore,
+  type InboundMessage,
+} from '../channel';
 import {
   advisoryLock,
   nextBusinessNumber,
@@ -29,12 +34,14 @@ import {
   findOrder,
   findOrdersByEmail,
   orderNumberOf,
+  requestTrackingRegistration,
   type MirroredOrder,
   type OrderStore,
 } from '../order';
 import { ticketsChanged } from './changes';
 import { ticketInboundReadyEvent } from './events';
 import { lockReplyLinks, retryWaitingReplies } from './replies';
+import { markNoReplyByRule } from './short-circuit';
 import { customer, customerIdentity, ticket, ticketMessage } from './schema';
 import { firstReplyAfter, inboundSlaColumns } from './sla';
 import { applyTransition, closedTimes, createTicket } from './ticket-status';
@@ -51,9 +58,15 @@ import { applyTransition, closedTimes, createTicket } from './ticket-status';
  * 3. 新建的工单站点：Shopify 店铺关联到订单时按订单收件国家（不是 US / CA / MX 时取识别出的站点，即店铺默认站点）；
  *    其余取 channel 识别出的站点（亚马逊按发件域）。工单的来源取首封来信，追加与重开都不改（11.1 Ticket）。
  * 4. 回复与 SLA（R-SL-08，16）：来信记来源、渠道与首次回复，应回复来信（来源为客户）另记 SLA 截止与结果（sla.ts）。
- *    晚到的来信若早于工单里已归属的我方回复，按 internalDate 判为已被该回复结束计时：它不是未回复来信，追加时状态不变；
- *    其余新建、追加与重开按迁移表进分诊中。状态变更记下触发的来信（工单量只计客户来信触发的新建与重开）。
+ *    晚到的来信若早于工单里已归属的系统外回复，按 internalDate 判为已被该回复结束计时：它不是未回复来信，追加时状态不变；
+ *    经本系统发出的回复（「已发送」副本，对上发信记录）不算——它只覆盖提交时已归入本工单的来信（M-2），晚归并的照新来信处理
+ *    （待办 13 核对、协调者 2026-12-06 定）。其余新建、追加与重开按迁移表进分诊中。状态变更记下触发的来信（工单量只计客户来信触发的新建与重开）。
  *    归并后找等着这封来信的我方回复（回复先于来信入库），排任务重新识别（replies.ts）。
+ * 4a. 客户的自动回复（PRD 7.3 表下、AC-TK-29，合并期待办 15；channel 的 isCustomerAutoReply 认）：追加到原工单、系统标记无需回复
+ *    （no_reply_rule = auto_reply），状态不变、不重开、不计 SLA 与重复联系，不发 ticket.inbound_ready。原工单开着的追加；只有 30 天内
+ *    关闭的归进那张、不重开（同「已被回复的晚到来信」；没有订单号的已关闭工单也算，同店铺同客户、按 R-TK-01 的 30 天）；都没有（或没见过这位客户）的不建工单、按原因「自动回复」归档（channel，
+ *    P04「已归档来信」可恢复；协调者 2026-12-06 定），也不为它建客户。回放不走这条（回放来信一律按显式行处理）；从「已归档来信」
+ *    恢复过的照普通来信归并。放在归并而不是流水线：流水线在来信进了分诊中之后才跑，那时已经迁移过、重开过了（ADR 0014 第 10 片修订）。
  * 5. 历史回放（tx.replay，D-36、14 节）：新建、追加与重开都按回放的显式行进「转人工 · 上线前来信」（replay_inbound、replay_reopen），
  *    回放期间不跑 AI、不发 ticket.inbound_ready。实时归并进分诊中后在同一事务里发 ticket.inbound_ready（ai 订阅启动流水线；
  *    流水线接上之前由 ai 的流水线桩直接转人工，原因 pipeline_stub）。
@@ -79,6 +92,17 @@ async function alreadyMerged(tx: Tx, channelMessageId: string): Promise<boolean>
     .where(eq(ticketMessage.channelMessageId, channelMessageId))
     .limit(1);
   return Boolean(row);
+}
+
+/** 客户渠道身份已有的客户（不新建；客户的自动回复用：找不到原工单的归档，不为它建客户） */
+async function existingCustomerOf(tx: Tx, address: string): Promise<string | null> {
+  await advisoryLock(tx, `ticket.customer:${address}`);
+  const [identity] = await tx.db
+    .select({ customerId: customerIdentity.customerId })
+    .from(customerIdentity)
+    .where(eq(customerIdentity.address, address))
+    .limit(1);
+  return identity?.customerId ?? null;
 }
 
 /**
@@ -285,6 +309,30 @@ async function targetForCustomer(
   return { kind: 'create' };
 }
 
+/**
+ * 客户的自动回复找原工单的最后一步（4a）：回的是我方最近发的信，没有订单号的已关闭工单（R-TK-02 本来新建、不重开）也算原工单——
+ * 同店铺同客户 30 天内关闭的（同 R-TK-01 的 30 天）归进去、不重开；都没有为新建（调用方改为归档）
+ */
+async function closedTargetForAutoReply(
+  tx: Tx,
+  storeId: string,
+  customerId: string,
+  receivedAt: Date,
+): Promise<Target> {
+  const closed = await tx.db
+    .select()
+    .from(ticket)
+    .where(
+      and(
+        eq(ticket.storeId, storeId),
+        eq(ticket.customerId, customerId),
+        eq(ticket.status, 'closed'),
+      ),
+    )
+    .for('update');
+  return reopenOrCreate(tx, closed, receivedAt);
+}
+
 const MERGED_LOG: Record<Target['kind'], string> = {
   append: '来信已追加到工单',
   reopen: '来信已重开工单',
@@ -312,9 +360,9 @@ export async function mergeInbound(
   }
   // 以上与下面的识别结果、客户渠道身份几条，是 channel 的 listMergeableInboundIds 的条件（按时关闭等「要归并的来信」，待办 33），改一处要改另一处
   const { channel, site, source, sender } = recognition;
-  if (!isTicketSource(source)) {
-    // channel 不会为归档的来信发「来信已接收」；万一收到也不建工单
-    logger.warn({ messageId, source }, '平台通知或营销邮件已归档，不归并');
+  if (!isTicketSource(source) || mail.archived) {
+    // channel 不会为归档的来信发「来信已接收」；万一收到（或按时关闭前补归并、客户自动回复已归档后重投）也不建工单
+    logger.warn({ messageId, source }, '来信已归档，不归并');
     return;
   }
   // 客户渠道身份：亚马逊中转地址、Shopify 联系表单的回复邮箱，其余为发件地址（channel 识别，R-TK-08）
@@ -332,7 +380,11 @@ export async function mergeInbound(
 
   await transaction(runtime, async (tx) => {
     if (await alreadyMerged(tx, messageId)) return;
-    const customerId = await customerOf(tx, sender);
+    // 客户的自动回复（见文件头 4a）：回放不走，恢复过的照普通来信
+    const autoReply = mail.autoReply && !mail.restored && !tx.replay;
+    const customerId = autoReply
+      ? await existingCustomerOf(tx, sender.address)
+      : await customerOf(tx, sender);
     await advisoryLock(
       tx,
       orderNumber
@@ -348,21 +400,33 @@ export async function mergeInbound(
       threadId: mail.threadId,
     });
 
-    const target = orderNumber
+    let target: Target = orderNumber
       ? await targetForOrder(tx, SYSTEM_STORE_SCOPE, storeId, orderNumber, mail.receivedAt, logger)
-      : await targetForCustomer(
-          tx,
-          SYSTEM_STORE_SCOPE,
-          storeId,
-          customerId,
-          mail.receivedAt,
-          logger,
-        );
+      : customerId
+        ? await targetForCustomer(
+            tx,
+            SYSTEM_STORE_SCOPE,
+            storeId,
+            customerId,
+            mail.receivedAt,
+            logger,
+          )
+        : { kind: 'create' };
+    if (autoReply && target.kind === 'create' && customerId) {
+      target = await closedTargetForAutoReply(tx, storeId, customerId, mail.receivedAt);
+    }
+    if (autoReply && target.kind === 'create') {
+      // 找不到原工单的客户自动回复：不建工单，归档（P04「已归档来信」可恢复）
+      await archiveInboundMail(tx, messageId, 'auto_reply');
+      logger.info({ messageId }, '客户的自动回复找不到原工单，已归档，不建工单（PRD 7.3）');
+      return;
+    }
     const options = { actor: systemActor, cause: { messageId } };
     let merged: { id: string; number: string };
-    // 工单里已有、晚于这封信的第一封我方回复（乱序时才有）：有就说明它已被回复，不是未回复来信
+    // 工单里已有、晚于这封信的第一封系统外回复（乱序时才有，系统发出的不算，见文件头第 4 点）：有就说明它已被回复，不是未回复来信
     let firstReplyAt: Date | null = null;
     if (target.kind === 'create') {
+      if (!customerId) throw new Error(`来信 ${messageId} 没有客户，不能新建工单`);
       merged = await createTicket(
         tx,
         {
@@ -393,9 +457,11 @@ export async function mergeInbound(
         : reopen
           ? 'inbound_reopen'
           : 'inbound';
-      const current = firstReplyAt
-        ? target.ticket
-        : await applyTransition(tx, target.ticket.id, event, options);
+      // 客户的自动回复同样不迁移：追加不变、已关闭的不重开（4a）
+      const current =
+        firstReplyAt || autoReply
+          ? target.ticket
+          : await applyTransition(tx, target.ticket.id, event, options);
       const latest =
         mail.receivedAt > current.lastInboundAt ? mail.receivedAt : current.lastInboundAt;
       merged = await updateWithVersion(tx, ticket, current, {
@@ -420,10 +486,15 @@ export async function mergeInbound(
       attachedAt: tx.now,
       createdAt: tx.now,
     });
+    if (autoReply) {
+      await markNoReplyByRule(tx, { ticketId: merged.id, messageId, rule: 'auto_reply' });
+    }
     await ticketsChanged(tx);
     await retryWaitingReplies(tx, mail);
-    // 来信已归并到工单（新建、重开或追加）：ai 订阅启动流水线；回放期间不发，已被回复的晚到来信不用处理
-    if (!tx.replay && !firstReplyAt) {
+    // 来信已归并到工单（新建、重开或追加）：ai 订阅启动流水线；回放期间不发，已被回复的晚到来信、客户的自动回复不用处理
+    if (!tx.replay && !firstReplyAt && !autoReply) {
+      // 关联到了订单：没注册过的单号按需注册 17TRACK（排在流水线之前；还没取回的轨迹事实写「轨迹查询中」，第 17 张，协调者 Q1）
+      if (order) await requestTrackingRegistration(tx, order);
       await tx.publish(ticketInboundReadyEvent, { ticketId: merged.id, messageId });
     }
     if (autoPlaced) {
@@ -446,8 +517,13 @@ export async function mergeInbound(
         orderNumber,
         merged: target.kind,
         answered: !!firstReplyAt,
+        autoReply,
       },
-      firstReplyAt ? '已被回复的晚到来信归进工单，状态不变' : MERGED_LOG[target.kind],
+      autoReply
+        ? '客户的自动回复归进工单，标记无需回复，状态不变（PRD 7.3）'
+        : firstReplyAt
+          ? '已被回复的晚到来信归进工单，状态不变'
+          : MERGED_LOG[target.kind],
     );
   });
 }

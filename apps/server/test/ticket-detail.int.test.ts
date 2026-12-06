@@ -495,6 +495,15 @@ describe('P05 按示例夹具（P1_OLIVER）渲染', () => {
       promisedDeliveryBy: iso('2026-08-27T23:59:00+08:00'),
       shipTo: { city: 'Toronto', province: 'ON', country: 'CA' },
       tracking: [{ company: 'Canada Post', number: '7316204855219087' }],
+      // 物流（待办 17）：来信关联订单时按需注册了这个单号，示例数据里 17TRACK 没有它的轨迹（还是 NotFound）——「轨迹查询中」；
+      // 预计送达取平台承诺（协调者 Q2）
+      logistics: {
+        tracking: 'querying',
+        lastScan: null,
+        deliveredAt: null,
+        expectedDelivery: { at: iso('2026-08-27T23:59:00+08:00'), source: 'platform' },
+        overdueDays: null,
+      },
     });
   });
 

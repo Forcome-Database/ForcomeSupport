@@ -447,7 +447,7 @@ describe('乱序：回复先于它所回复的来信入库（R-SL-08）', () => 
     expect(outbound(detail)).toHaveLength(1);
   });
 
-  it('晚到的来信早于工单内已归属的回复：按 internalDate 判为已被该回复结束计时，工单仍是等客户', async () => {
+  it('晚到的来信早于工单内已归属的系统外回复（店铺邮箱里直接回的，没有发信记录）：照旧按 internalDate 判为已被该回复结束计时，工单仍是等客户（经本系统发出的回复不这样算，见 outbound.int.test.ts）', async () => {
     t.clock.set('2026-09-10T11:00:00+08:00');
     gmail.deliver(amazonLetter('Ben Ford', '<early-2@buyer.example>', '2026-09-10T10:00:00+08:00'));
     await t.runJobs();
@@ -631,7 +631,7 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     at,
   });
 
-  it('AC-P1-04：生产厂来信建工单（流水线桩转人工）但不计 SLA；之后 24 小时、14 天的扫描都不给它记未达标，转人工也不按时关闭', async () => {
+  it('AC-P1-04：生产厂来信建工单（流水线 ① 短路转人工）但不计 SLA；之后 24 小时、14 天的扫描都不给它记未达标，转人工也不按时关闭', async () => {
     await travel('2026-08-01T10:01:00+08:00');
     amazon.put(AUTO.id, {
       orderId: '113-2000001-0000001',
@@ -656,7 +656,7 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     expect(inbound(later)[0]!.sla).toBeNull();
   });
 
-  it('AC-P1-04：等客户的工单收到同一订单的生产厂来信 → 回到分诊中、流水线桩转人工（客户又来信那一行，不论来源）', async () => {
+  it('AC-P1-04：等客户的工单收到同一订单的生产厂来信 → 回到分诊中（客户又来信那一行，不论来源），流水线 ① 短路按生产厂来信转人工（合并期待办 15）', async () => {
     await travel('2026-09-01T10:01:00+08:00');
     amazon.put(AUTO.id, {
       orderId: '113-2000002-0000002',
@@ -695,7 +695,7 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
       ['triage_handoff', 'handoff'],
       ['reply_detected', 'awaiting_customer'],
       ['inbound', 'triage'],
-      ['triage_handoff', 'handoff'],
+      ['supplier_source', 'handoff'],
     ]);
     // 离开等客户，7 天计时取消；转人工不按时关闭，客户来信已达标，不受影响
     await scanAt('2026-09-16T09:00:00+08:00');
@@ -866,7 +866,7 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     ]);
   });
 
-  it('晚到的来信早于已关闭工单里已归属的回复：已被回复，不重开，只归进这张工单（不记工单量事件）', async () => {
+  it('晚到的来信早于已关闭工单里已归属的系统外回复：已被回复，不重开，只归进这张工单（不记工单量事件）', async () => {
     await travel('2026-10-10T10:01:00+08:00');
     amazon.put(AUTO.id, {
       orderId: '113-2000003-0000003',

@@ -205,6 +205,13 @@ export const actionAttempt = integrationSchema.table(
   ],
 );
 
+/** 额度：本月总额、已用与读到的时刻（ISO） */
+export interface ConnectionQuota {
+  readonly total: number;
+  readonly used: number;
+  readonly checkedAt: string;
+}
+
 /**
  * 积加与 17TRACK 的连接状态（规格 3.2、6.2「连接状态」第五轮，PRD 6.9、E-01；ADR 0009 修订第 7 片落地）：按「平台 × 店铺」一行，
  * 17TRACK 不分店铺（店铺为空）。只看该数据源自己已有的周期调用（积加 integration.jijia_poll、17TRACK integration.tracking_poll，
@@ -224,6 +231,11 @@ export const connectionHealth = integrationSchema.table(
     failingSince: timestamptz('failing_since'),
     /** 最近一次失败的原因（排错用） */
     lastError: text('last_error'),
+    /**
+     * 最近一轮周期调用顺带读到的额度（只有 17TRACK，第 17 张：tracking_poll 每轮查一次；P18 卡「本月额度 3,100 / 10,000」，
+     * P26 配额随第 60 张）。查额度失败时保留上一次的
+     */
+    quota: jsonb('quota').$type<ConnectionQuota>(),
     createdAt: timestamptz('created_at').notNull(),
     updatedAt: timestamptz('updated_at').notNull(),
   },

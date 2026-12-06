@@ -267,6 +267,26 @@ export const fixtureAmazonOrderSchema = z.object({
 });
 
 /**
+ * 物流轨迹（待办 17，data.py 的 TRACKING_P2）：Fake 17TRACK 回放它们（注册仍由系统按需发起）。事件从旧到新，阶段为 17TRACK 的事件阶段；
+ * 承运商预计送达没有为 null
+ */
+export const fixtureTrackingSchema = z.object({
+  number: z.string(),
+  carrier: z.string(),
+  events: z
+    .array(
+      z.object({
+        at: instant,
+        description: z.string(),
+        location: z.string().nullable(),
+        stage: z.string(),
+      }),
+    )
+    .min(1),
+  estimate: z.object({ from: instant.nullable(), to: instant.nullable() }).nullable(),
+});
+
+/**
  * 未归属店铺来信（I17，待办 15，data.py 的 UNASSIGNED_MAIL）：Fake Gmail 回放它们。信落在同步的店铺邮箱 mailbox 里，
  * 收件地址 to 没有登记在任何店铺（它是该邮箱的别名或转发）；toHeader 为识别依据取自的头字段——Delivered-To 时这个头写 to，
  * To 时信里没有 Delivered-To 头
@@ -387,6 +407,7 @@ export const demoFixtureSchema = z.object({
   /** 示例 Shopify 应用开通了 read_all_orders 没有（K19、K20 的示例没开通：Shopify 订单只回补 60 天，待办 13） */
   shopifyReadAllOrders: z.boolean(),
   amazonOrders: z.array(fixtureAmazonOrderSchema),
+  trackings: z.array(fixtureTrackingSchema),
   unassignedMail: z.array(fixtureUnassignedMailSchema),
   /**
    * AC-P1-14 的验收日（待办 24）：P17「每日工单量」下钻示例那天与两组渠道的单数（亚马逊 52、Shopify 与邮件 21，共 73）。

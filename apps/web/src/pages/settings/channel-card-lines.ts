@@ -11,6 +11,7 @@ import {
   ORDER_BACKFILL_LINE,
   QIYE_ISSUE_LINES,
   SHOPIFY_ISSUE_LINES,
+  TRACK17_ISSUE_LINES,
   WRITE_SCOPE_LINE,
 } from './p18-copy';
 
@@ -26,7 +27,9 @@ import {
  *   来信暂存（异常的邮箱都只是发信坏了时不写）与回复进待发队列，同步延迟的邮箱排在后面；只有同步延迟时，每个延迟的邮箱一行，其余说明行照常；
  * - 钉钉：同步延迟与连接异常时第一行换成未同步成功的说明（从没同步成功过写「尚未同步成功」），其后两行固定；
  * - 积加 ERP（待办 23，不分店铺）：连接异常时一行原因与恢复指引、一行去向（原型 jijia_card(err=True)）；同步延迟时一行未同步成功的
- *   说明，其余说明行照常；Shopify 卡另有「写权限 write_orders」行（writeScopeLine，画在订单回补行之前）。
+ *   说明，其余说明行照常；Shopify 卡另有「写权限 write_orders」行（writeScopeLine，画在订单回补行之前）；
+ * - 17TRACK（待办 17，不分店铺，原型 track_card()）：已连接一行轮询方式与本月额度；同步延迟一行未同步成功的说明、一行去向，再照写
+ *   已连接那一行；连接异常一行原因与恢复指引、一行去向。
  */
 
 const EMPTY = '—';
@@ -129,6 +132,21 @@ function jijiaLines(card: ChannelCard): string[] {
   return [...CHANNEL_CARDS.jijia.lines];
 }
 
+function track17Lines(card: ChannelCard): string[] {
+  const issue = card.issues[0];
+  const line = CHANNEL_CARDS.track17.line(card.quota);
+  if (card.status === 'error' && issue) {
+    return [
+      TRACK17_ISSUE_LINES.failed(clockOf(issue.failingSince), issue.failures),
+      TRACK17_ISSUE_LINES.held,
+    ];
+  }
+  if (card.status === 'delayed') {
+    return [TRACK17_ISSUE_LINES.delayed(clockOf(card.lastSyncAt)), TRACK17_ISSUE_LINES.held, line];
+  }
+  return [line];
+}
+
 /** 一张渠道卡的说明行（按数据与连接状态写） */
 export function channelCardLines(card: ChannelCard, stores: readonly Store[]): string[] {
   switch (card.kind) {
@@ -140,6 +158,8 @@ export function channelCardLines(card: ChannelCard, stores: readonly Store[]): s
       return mailLines(card.kind, card, stores);
     case 'jijia':
       return jijiaLines(card);
+    case 'track17':
+      return track17Lines(card);
     case 'dingtalk':
       return dingtalkLines(card);
   }
@@ -210,7 +230,7 @@ export function writeScopeLine(card: ChannelCard): BadgeLine | null {
 }
 
 /**
- * Gmail、163 企业邮箱卡有连接异常的邮箱、Shopify 与亚马逊卡有连接异常的店铺、积加连接异常时，卡底给「重新检测」（K7、K20 补充小样；
+ * Gmail、163 企业邮箱卡有连接异常的邮箱、Shopify 与亚马逊卡有连接异常的店铺、积加或 17TRACK 连接异常时，卡底给「重新检测」（K7、K20 补充小样；
  * 立即重测并补拉）。
  * 只是订单通知队列拉取失败不算（Q7：只影响 SQS 那一行）
  */

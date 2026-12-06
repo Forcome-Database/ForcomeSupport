@@ -12,6 +12,7 @@ import {
   ticketListQuerySchema,
   ticketListSchema,
   ticketNumberSchema,
+  trackingRefreshResultSchema,
 } from '@forcome/contracts';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
@@ -21,11 +22,13 @@ import {
   narrowStoreScope,
   transaction,
   type AppEnv,
+  type Logger,
   type Runtime,
   type Tx,
 } from '../core';
+import type { IntegrationClients } from '../integration';
 import { requireCapability, requireSession, type Access, type AccessVariables } from '../org';
-import { ticketDetail } from './detail';
+import { refreshTicketTracking, ticketDetail } from './detail';
 import {
   EditLockRefusedError,
   editLockOf,
@@ -34,7 +37,13 @@ import {
   releaseEditLock,
   touchEditLock,
 } from './edit-lock';
-import { inboxOrderAdminUrl, inboxOwnerOf, inboxQueue, inboxTicketDetail } from './inbox';
+import {
+  inboxHandoffOf,
+  inboxOrderAdminUrl,
+  inboxOwnerOf,
+  inboxQueue,
+  inboxTicketDetail,
+} from './inbox';
 import { markNoReply, NoReplyRefusedError, undoNoReply } from './no-reply';
 import { findTicketByNumber, listTickets, type TicketRow } from './queries';
 import { addReplyAssistRoutes } from './reply-assist-routes';
@@ -160,6 +169,23 @@ const inboxTicketRoute = createRoute({
   },
 });
 
+const trackingRefreshRoute = createRoute({
+  method: 'post',
+  path: '/api/inbox/tickets/{number}/tracking-refresh',
+  summary:
+    'P01–P03 右栏订单卡打开时即时查一次物流轨迹（规格 3.4 refreshTracking，协调者 Q1 ②，第 17 张）：工单关联了订单才查；没注册过的单号注册 17TRACK，15 分钟内没查过的查一次（17TRACK 限流内）；17TRACK 不可用时不报错、照显示已有的轨迹',
+  request: numberParam,
+  responses: {
+    200: json(trackingRefreshResultSchema, '查到了没有（查到了界面重新取工单）'),
+    401: unauthenticated,
+    403: json(
+      outOfScopeErrorSchema.partial({ store: true }),
+      '没有处理工单的能力；或工单不在店铺范围内（E-24，记审计）',
+    ),
+    404: json(apiErrorSchema, '没有这张工单'),
+  },
+});
+
 const composerRoute = createRoute({
   method: 'get',
   path: '/api/inbox/tickets/{number}/reply',
@@ -238,7 +264,13 @@ const takeOverRoute = createRoute({
  * ticket 的接口：P04 工单列表、P05 工单详情（有「查看工单」能力的成员）与标记无需回复（坐席、客服主管）；P01–P03 收件箱的队列与
  * 中栏工单（有「处理工单」能力的成员：坐席、客服主管、售后负责人）
  */
-export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
+export function createTicketRoutes(deps: {
+  runtime: Runtime;
+  appEnv: AppEnv;
+  /** 订单卡打开时即时查轨迹（17TRACK） */
+  clients: IntegrationClients;
+  logger: Logger;
+}) {
   const { runtime, appEnv } = deps;
   const routes = new OpenAPIHono<{ Variables: AccessVariables }>();
   routes.use('/api/tickets', requireSession(runtime, appEnv), requireCapability('ticket.view'));
@@ -343,10 +375,32 @@ export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
    * 自动选中不能有副作用；编辑锁（第 9 片，待办 10）与工单操作（待办 14）只在用户自己点开或开始操作时发生，接手时照这条做）
    */
   routes.openapi(inboxTicketRoute, (c) =>
+    ownedTicketResponse(c, c.req.valid('param').number, async (found) => {
+      const detail = await inboxTicketDetail(
+        runtime.db,
+        c.get('access').stores,
+        found,
+        runtime.clock.now(),
+      );
+      return {
+        ...detail,
+        head: { owner: await inboxOwnerOf(runtime.db, found), priority: found.priority },
+        orderAdminUrl: await inboxOrderAdminUrl(runtime.db, c.get('access').stores, found),
+        handoff: await inboxHandoffOf(runtime.db, found, detail),
+      };
+    }),
+  );
+
+  // 订单卡打开时即时查一次轨迹：只在用户点开工单时由界面发起（自动选中第一行时也发：只读外部状态，不改工单，不记审计）
+  routes.openapi(trackingRefreshRoute, (c) =>
     ownedTicketResponse(c, c.req.valid('param').number, async (found) => ({
-      ...(await inboxTicketDetail(runtime.db, c.get('access').stores, found, runtime.clock.now())),
-      head: { owner: await inboxOwnerOf(runtime.db, found), priority: found.priority },
-      orderAdminUrl: await inboxOrderAdminUrl(runtime.db, c.get('access').stores, found),
+      refreshed: await refreshTicketTracking(
+        runtime,
+        deps.clients,
+        c.get('access').stores,
+        found,
+        deps.logger,
+      ),
     })),
   );
 

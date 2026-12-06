@@ -72,6 +72,25 @@ export interface ShopifyOrder {
   readonly lineItems: readonly ShopifyLineItem[];
   readonly shippingAddress: ShopifyAddress | null;
   readonly tracking: readonly ShopifyTracking[];
+  /** 履约（Fulfillment，带平台时间与这次发出的单号）：订单历史按它记履约的时刻（第 17 张） */
+  readonly fulfillments: readonly ShopifyFulfillment[];
+  /** 退款（Refund，带平台时间与金额）：订单历史按它记退款的时刻（第 17 张） */
+  readonly refunds: readonly ShopifyOrderRefund[];
+}
+
+/** 订单上的一次履约 */
+export interface ShopifyFulfillment {
+  readonly id: string;
+  readonly createdAt: Date;
+  readonly tracking: readonly ShopifyTracking[];
+}
+
+/** 订单上的一笔退款（镜像用：时间与金额） */
+export interface ShopifyOrderRefund {
+  readonly id: string;
+  readonly createdAt: Date;
+  readonly amount: string;
+  readonly currency: string;
 }
 
 /** 订单上的一笔退款（refunds；note 里有我们的 FS-ref） */
@@ -185,9 +204,14 @@ export type FakeShopifyOrderInput = Partial<ShopifyOrder> & {
 /** Fake 一页的默认条数（真实现每页 100） */
 const FAKE_PAGE_SIZE = 50;
 
+/**
+ * 没给履约记录时按单号推出一次履约（时间取这一版的更新时间，id 按订单与单号推出、同一单号每次相同），同真实订单「有单号就有履约」
+ */
 function fakeOrder(input: FakeShopifyOrderInput): ShopifyOrder {
+  const id = input.id ?? `gid://shopify/Order/${input.name.replace(/\D/g, '') || input.name}`;
+  const tracking = input.tracking ?? [];
   return {
-    id: input.id ?? `gid://shopify/Order/${input.name.replace(/\D/g, '') || input.name}`,
+    id,
     email: null,
     createdAt: input.updatedAt,
     cancelledAt: null,
@@ -196,7 +220,13 @@ function fakeOrder(input: FakeShopifyOrderInput): ShopifyOrder {
     total: { amount: '54.99', currency: 'USD' },
     lineItems: [{ title: 'V2 车载吸尘器', sku: null, quantity: 1 }],
     shippingAddress: null,
-    tracking: [],
+    tracking,
+    fulfillments: tracking.map((t) => ({
+      id: `gid://shopify/Fulfillment/${id.replace(/\D/g, '')}${t.number ?? ''}`,
+      createdAt: input.updatedAt,
+      tracking: [t],
+    })),
+    refunds: [],
     ...input,
   };
 }

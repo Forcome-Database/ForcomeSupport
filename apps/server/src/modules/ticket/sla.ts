@@ -1,5 +1,6 @@
 import { slaDueAt, slaResultOf, type SlaResult, type TicketSource } from '@forcome/contracts';
-import { and, eq, gt, isNull, lt, lte, min, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lt, lte, sql } from 'drizzle-orm';
+import { systemSentMessageIds } from '../channel';
 import type { Tx } from '../core';
 import { ticketsChanged } from './changes';
 import { ticketMessage } from './schema';
@@ -14,7 +15,7 @@ import { ticketMessage } from './schema';
  *   撤销时按 slaResultOf 恢复。
  */
 
-/** 新归并的一封来信的首次回复与 SLA 列（firstReplyAt：工单里已有、晚于它的第一封我方回复，乱序时才有） */
+/** 新归并的一封来信的首次回复与 SLA 列（firstReplyAt：工单里已有、晚于它的第一封系统外回复，乱序时才有，firstReplyAfter） */
 export function inboundSlaColumns(input: {
   readonly source: TicketSource;
   readonly receivedAt: Date;
@@ -28,12 +29,15 @@ export function inboundSlaColumns(input: {
 }
 
 /**
- * 工单里晚于某一时刻的第一封我方回复（不含自动回复）的发出时间：晚到的来信若早于已归属的回复，按 internalDate 判为
- * 已被该回复结束计时（R-SL-08 乱序）
+ * 工单里晚于某一时刻的第一封系统外回复（不含自动回复）的发出时间：晚到的来信若早于已归属的系统外回复，按 internalDate 判为
+ * 已被该回复结束计时（R-SL-08 乱序）。
+ * 经本系统发出的回复（「已发送」副本，Message-ID 对上发信记录）不算：它覆盖哪几封只由「回复已发出」按发信记录建立时已归入本工单的
+ * 来信定（M-2，endTimersForSentReply），晚归并的来信归入时刻一定晚于那封回复的提交，即使到达早于它发出也不被它结束计时，
+ * 照新来信处理（待办 13 核对、协调者 2026-12-06 定）
  */
 export async function firstReplyAfter(tx: Tx, ticketId: string, at: Date): Promise<Date | null> {
-  const [row] = await tx.db
-    .select({ at: min(ticketMessage.receivedAt) })
+  const replies = await tx.db
+    .select({ channelMessageId: ticketMessage.channelMessageId, at: ticketMessage.receivedAt })
     .from(ticketMessage)
     .where(
       and(
@@ -42,8 +46,14 @@ export async function firstReplyAfter(tx: Tx, ticketId: string, at: Date): Promi
         eq(ticketMessage.autoReply, false),
         gt(ticketMessage.receivedAt, at),
       ),
-    );
-  return row?.at ?? null;
+    )
+    .orderBy(asc(ticketMessage.receivedAt), asc(ticketMessage.id));
+  if (replies.length === 0) return null;
+  const systemSent = await systemSentMessageIds(
+    tx.db,
+    replies.map((reply) => reply.channelMessageId),
+  );
+  return replies.find((reply) => !systemSent.has(reply.channelMessageId))?.at ?? null;
 }
 
 /**

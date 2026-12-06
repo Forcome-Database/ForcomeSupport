@@ -2,6 +2,7 @@ import {
   handoffReasons,
   messageDirections,
   noReplyActions,
+  noReplyRules,
   platforms,
   replyLanguages,
   sites,
@@ -16,6 +17,7 @@ import {
   ticketTriggers,
   ticketUrgencies,
   ticketWaitingOn,
+  type LetterRiskSignal,
 } from '@forcome/contracts';
 import { desc, sql } from 'drizzle-orm';
 import {
@@ -226,6 +228,11 @@ export const ticketMessage = ticketSchema.table(
     noReplyByName: text('no_reply_by_name'),
     noReplyAt: timestamptz('no_reply_at'),
     /**
+     * 系统按规则标记的（合并期待办 15，PRD 7.3 表下）：致谢与确认（流水线 ① 短路）、客户的自动回复（归并时）。系统标记时标记人 id 为空、
+     * 姓名为「系统」，这一列写是哪条规则；成员标记的为空。系统标记不给撤销窗口，标记即 settle（no_reply_settled_at 同一时刻）
+     */
+    noReplyRule: text('no_reply_rule', { enum: noReplyRules }),
+    /**
      * 标记的 settle 时刻（规格 1.3 留痕迹的撤销，合并期待办 04）：标记立即生效、这一列留空；生效满 10 秒（5 秒窗口 + 5 秒宽限）后由
      * 每分钟的 ticket.time_limits 置上，同一事务里发 ticket.no_reply_marked。撤销的条件更新带「这一列为空」，已 settle 的返回 409；
      * 撤销清掉标记时它本来就是空的。迁移 0045 加列，0046 把已有的标记按标记时刻回填（不补发事件）
@@ -241,7 +248,7 @@ export const ticketMessage = ticketSchema.table(
     language: text('language'),
     urgency: text('urgency', { enum: ticketUrgencies }),
     dueDate: date('due_date', { mode: 'string' }),
-    riskSignals: jsonb('risk_signals').$type<readonly { code: string; excerpt: string }[]>(),
+    riskSignals: jsonb('risk_signals').$type<readonly LetterRiskSignal[]>(),
     analysisCertain: boolean('analysis_certain'),
     analysisRunId: uuid('analysis_run_id'),
     /*
@@ -253,9 +260,6 @@ export const ticketMessage = ticketSchema.table(
     translationSourceLanguage: text('translation_source_language'),
     translatedAt: timestamptz('translated_at'),
     translationFailedAt: timestamptz('translation_failed_at'),
-    /** 被规则直接归档的来信（I33）：归档原因与保留至（30 天内可恢复成工单）；没归档为空 */
-    archivedReason: text('archived_reason'),
-    archivedUntil: timestamptz('archived_until'),
     /**
      * 归入本工单的时刻（规格 3.6、4.0）：新建、追加、重开时为归并时刻，合并并入的为合并时刻；第一期已有的消息按 created_at 回填
      * （迁移 0043）。工单的「最后一封」「新来信」一律按它排，同一时刻归入的按到达时刻排
@@ -275,12 +279,12 @@ export const ticketMessage = ticketSchema.table(
       .on(t.slaDueAt)
       .where(sql`${t.slaResult} = 'pending'`),
     check('ticket_message_sla_pair', sql`(${t.slaDueAt} IS NULL) = (${t.slaResult} IS NULL)`),
-    // 标记的三列同时有或同时没有，只有来信能被标记
+    // 标记的几列同时有或同时没有，只有来信能被标记；标记人 id 为空 ⇔ 系统按规则标记（规则一列有值，合并期待办 15）
     check(
       'ticket_message_no_reply',
-      sql`(${t.noReplyById} IS NULL AND ${t.noReplyByName} IS NULL AND ${t.noReplyAt} IS NULL)
-        OR (${t.noReplyById} IS NOT NULL AND ${t.noReplyByName} IS NOT NULL AND ${t.noReplyAt} IS NOT NULL
-          AND ${t.direction} = 'inbound')`,
+      sql`(${t.noReplyById} IS NULL AND ${t.noReplyByName} IS NULL AND ${t.noReplyAt} IS NULL AND ${t.noReplyRule} IS NULL)
+        OR (${t.noReplyByName} IS NOT NULL AND ${t.noReplyAt} IS NOT NULL AND ${t.direction} = 'inbound'
+          AND (${t.noReplyById} IS NULL) = (${t.noReplyRule} IS NOT NULL))`,
     ),
     // 只有标记着的来信才有 settle 时刻，且不早于标记时刻
     check(

@@ -175,7 +175,7 @@ status: accepted
 
 ## 修订（第 9 片落地，2026-12-06，合并期待办 12）
 
-依据：合并期规格 3.5 `channel`、3.6 `ticket`、3.7 `knowledge.asset`，协调者 2026-12-06 的决定（图片不存 bytea）。实现在迁移 0057（号在合并时定）。
+依据：合并期规格 3.5 `channel`、3.6 `ticket`、3.7 `knowledge.asset`，协调者 2026-12-06 的决定（图片不存 bytea）。实现在迁移 0061（原 0057，合入主线时改号）。
 
 - **新表**：`knowledge.asset`（图片素材只记内容哈希、类型与大小，文件按哈希存在附件卷；检查约束：图片必有哈希、不带网址，链接素材必有网址、不带哈希；匹配词与适用意图用 `text[]`）、`knowledge.link_whitelist`（域名一律小写的检查约束）、`ticket.template`（乐观锁 `version`，冲突走 G7）。
 - **适用范围两列**：三张表都是 `platform`（null 为全部渠道）加 `store_ids uuid[]`（空数组为全部店铺），不用 jsonb、不另建关联表——一条配置的适用店铺随条目整体读写，取出后用 core 的 `scopeCovers` 判。

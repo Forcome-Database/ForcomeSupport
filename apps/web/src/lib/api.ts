@@ -3,6 +3,7 @@ import {
   adminContactsSchema,
   approvalTabCountsSchema,
   aftersalesDetailSchema,
+  archivedMailListSchema,
   assignStoreResultSchema,
   auditLogOptionsSchema,
   auditLogSchema,
@@ -44,6 +45,7 @@ import {
   searchResultSchema,
   sourceTicketSchema,
   storeOptionsSchema,
+  restoreArchivedResultSchema,
   storeSchema,
   teamCandidatesSchema,
   teamHandoverSchema,
@@ -53,12 +55,14 @@ import {
   ticketListSchema,
   ticketReportSchema,
   costReportSchema,
+  trackingRefreshResultSchema,
   unassignedMailListSchema,
   type ActionMapping,
   type ActionMappingUpdate,
   type AdminContacts,
   type ApprovalTabCounts,
   type AftersalesDetail,
+  type ArchivedMailList,
   type AssignStoreInput,
   type AssignStoreResult,
   type AuditLog,
@@ -98,6 +102,8 @@ import {
   type Preferences,
   type RegistrationOptions,
   type RegistrationUpdate,
+  type RestoreArchivedInput,
+  type RestoreArchivedResult,
   type SearchResult,
   type SourceTicket,
   type Store,
@@ -131,6 +137,7 @@ import {
   type TicketListQuery,
   type ReportQuery,
   type TicketReport,
+  type TrackingRefreshResult,
   type UnassignedMailList,
 } from '@forcome/contracts';
 import type { z } from 'zod';
@@ -458,6 +465,21 @@ export const api = {
     call(`/api/inbox/tickets/${encodeURIComponent(number)}`, inboxTicketSchema, modeInit(mode)),
 
   /**
+   * 收件箱右栏订单卡打开时即时查一次物流轨迹（待办 17，协调者 Q1 ②）：没注册的单号注册 17TRACK、15 分钟内没查过的查一次；
+   * 打开工单时自动发出、不是人的操作，按后台请求发（不续期会话）。refreshed 为查到了（界面重新取工单）
+   */
+  refreshTracking: (number: string): Promise<TrackingRefreshResult> =>
+    call(
+      `/api/inbox/tickets/${encodeURIComponent(number)}/tracking-refresh`,
+      trackingRefreshResultSchema,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', [BACKGROUND_REQUEST_HEADER]: '1' },
+        body: '{}',
+      },
+    ),
+
+  /**
    * 回复框的状态（P01–P03 与 P05 同一个组件，待办 10）：编辑锁、发信邮箱、最近一封我方回复的发信状态、编辑期间又来的信。只读取，没有副作用
    */
   replyComposer: (number: string, mode?: FetchMode): Promise<ReplyComposer> =>
@@ -614,6 +636,26 @@ export const api = {
     return options.keepalive
       ? callKeepalive(path, assignStoreResultSchema, input)
       : call(path, assignStoreResultSchema, jsonBody('POST', input));
+  },
+
+  /** P04「已归档来信」（I33 ②）：还在 30 天内、没恢复过的，按到达时间倒序，成员的店铺范围内 */
+  archivedMail: (mode?: FetchMode): Promise<ArchivedMailList> =>
+    call('/api/inbox/archived', archivedMailListSchema, modeInit(mode)),
+
+  /**
+   * 恢复成工单（I33 ②，5 秒撤销窗口结束后才调用；不留痕迹的撤销窗口，规格 1.3）：请求体带 request_id 与点下时的成员 id，同一个
+   * request_id 再来返回第一次的结果；已不在「已归档来信」里（已恢复、过了 30 天）抛 409 not_archived，点下时的成员与会话不一致抛
+   * 403 member_mismatch。keepalive 为离开页面时发出
+   */
+  restoreArchived: (
+    mailId: string,
+    input: RestoreArchivedInput,
+    options: { readonly keepalive?: boolean } = {},
+  ): Promise<RestoreArchivedResult> => {
+    const path = `/api/inbox/archived/${encodeURIComponent(mailId)}/restore`;
+    return options.keepalive
+      ? callKeepalive(path, restoreArchivedResultSchema, input)
+      : call(path, restoreArchivedResultSchema, jsonBody('POST', input));
   },
 
   /** P13 登记台账（店铺范围内；坐席拿到的没有财务字段） */
