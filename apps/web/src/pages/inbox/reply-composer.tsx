@@ -7,6 +7,7 @@ import {
   replyCheckItemLabels,
   ruleCheckFailed,
   type AssetCard,
+  ticketStatusLabels,
   type CurrentMember,
   type EditLock,
   type ReplyCheckModelItem,
@@ -28,11 +29,13 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import { api, ApiRequestError, NetworkError } from '@/lib/api';
 import { avatarText } from '@/lib/avatar';
+import { invalidateInBackground } from '@/lib/background-fetch';
 import { useCurrentMember } from '@/lib/current-member';
 import { useEditLock } from '@/lib/edit-lock';
 import { replyComposerQuery } from '@/lib/inbox';
 import { showError, showNeutral, showSuccess, showWarning } from '@/lib/notify';
 import { clearReplyDraft, loadReplyDraft, saveReplyDraft } from '@/lib/reply-draft';
+import { watchOutbound } from '@/lib/send-outcome-watch';
 import { TICKETS_QUERY_KEY, useServerNow } from '@/lib/tickets';
 import { cn } from '@/lib/utils';
 import { AssetPickerDialog } from './asset-picker';
@@ -44,7 +47,23 @@ import {
   withImage,
   withLink,
 } from './reply-assist-state';
-import { CHECK, COMPOSER, CONCURRENCY, DRAFT_SAVED, EDIT_LOCK, SENT } from './reply-copy';
+import {
+  CHECK,
+  COMPOSER,
+  CONCURRENCY,
+  DRAFT_SAVED,
+  EDIT_LOCK,
+  SEND_FAILURE,
+  SENT,
+} from './reply-copy';
+import {
+  CopyButton,
+  HeldCard,
+  ResendDialog,
+  SendStateButtons,
+  SendStatusBoxView,
+  UnknownNote,
+} from './reply-send-state';
 import { useReplyTranslation } from './use-reply-translation';
 import {
   checkedSendBlock,
@@ -52,6 +71,9 @@ import {
   clockWords,
   dayClockWords,
   outboundStatusWords,
+  sendStateOf,
+  sendStatusBox,
+  type SendStateKind,
 } from './reply-words';
 
 /*
@@ -70,6 +92,10 @@ import {
  *   15 秒没返回按模型不可用，勾「我确认这封回复没有超出政策」后可发（I4）。都通过的直接发出。检查与发送期间正文只读。
  * - 发出后：浮层「回复已提交 · 正在从 〈进线邮箱〉 发出」或「回复已进入待发队列 · 恢复后按提交顺序自动发出」，底栏一行写这封的
  *   发信状态（时刻 + 09 的状态名）；P01–P03 自动打开下一张（onSent），P05 不打开。没有撤销窗口（PRD D-20 ① 不含「发送」）。
+ * - I5 发送失败（待办 11，reply-send-state.tsx）：① 失败等自动重试、② 待发队列、③ 失败、④ 结果不明时正文框显示保留的那封（只读），
+ *   底栏换成那种情形的按钮与状态框；⑤ 未发出 · 客户又来信在回复框上方出卡片（只给发送人，别人底栏写「未发出 · 客户又来信」）。
+ *   那封还在排队、发送中时每 5 秒在后台重新取一次回复框（发信状态没有推送）；① 的倒计时每秒走。离开页面后的浮层见
+ *   lib/send-outcome-watch.ts（发送、重新发送、立即重试成功后登记）。
  * - G8：正文随输入存在本机（lib/reply-draft.ts），这次打开改过内容又没发出就离开时弹「草稿已保存」，下次打开恢复。
  */
 
@@ -84,6 +110,18 @@ type CheckState =
     };
 
 const IDLE: CheckState = { kind: 'idle' };
+
+/** 发信状态还会变（排队、发送中）时多久在后台重新取一次回复框 */
+const OUTBOUND_POLL_MS = 5_000;
+
+/** I5 ⑤「查看新来信」：会话里那封来信滚到可见处（找不到时滚到最新处） */
+function scrollToMessage(messageId: string) {
+  const letter = document.querySelector<HTMLElement>(
+    `[data-message-id="${CSS.escape(messageId)}"]`,
+  );
+  if (letter) letter.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  else scrollToLatest();
+}
 
 /** 会话的滚动容器（P01–P03 的中栏会话、P05 的全程记录）滚到最新处 */
 function scrollToLatest() {
@@ -275,9 +313,19 @@ function ComposerCard({
   className?: string;
 }) {
   const queryClient = useQueryClient();
-  const now = useServerNow(composer.now);
+  const last = composer.lastOutbound;
+  const sendState = sendStateOf(last, member.id);
+  // ① 的倒计时每秒走
+  const now = useServerNow(composer.now, sendState === 'retrying' ? 1000 : undefined);
   const lock = useEditLock(number, composer.editLock, member.id);
-  const [body, setBody] = useState(() => loadReplyDraft(member.id, number) ?? '');
+  const [body, setBody] = useState(
+    () =>
+      loadReplyDraft(member.id, number) ?? (sendState === 'permanent' ? last?.body : null) ?? '',
+  );
+  /** 不可重试的失败：正文已填进回复框的是哪一封（每封只填一次） */
+  const [prefilledFrom, setPrefilledFrom] = useState(() =>
+    sendState === 'permanent' ? (last?.id ?? null) : null,
+  );
   const [check, setCheck] = useState<CheckState>(IDLE);
   const [acknowledged, setAcknowledged] = useState<ReadonlySet<ReplyCheckModelItem>>(new Set());
   const [sending, setSending] = useState(false);
@@ -292,12 +340,21 @@ function ComposerCard({
   const [images, setImages] = useState<AssetCard[]>([]);
   const [links, setLinks] = useState<ReplyLink[]>([]);
   const [picking, setPicking] = useState(false);
+  /** I5 的动作进行中（立即重试、已发出、重新发送） */
+  const [acting, setActing] = useState<'retry' | 'confirm' | 'resend' | null>(null);
+  const [resendOpen, setResendOpen] = useState(false);
+  /** 同一封、同一种动作的重试带同一个 request_id */
+  const action = useRef<{ readonly key: string; readonly requestId: string } | null>(null);
   /** 同一次检查结果的发送重试带同一个 request_id */
   const attempt = useRef<{ readonly token: string; readonly requestId: string } | null>(null);
   /** 这次打开改过内容（离开时才弹「草稿已保存」） */
   const dirty = useRef(false);
   /** 正文的最新值（在事件里同步写；卸载时与发送重试读它） */
   const bodyRef = useRef(body);
+  // 不是坐席输入改的正文（不可重试的失败填回那封）也跟上
+  useEffect(() => {
+    bodyRef.current = body;
+  }, [body]);
 
   useEffect(
     () => () => {
@@ -306,12 +363,33 @@ function ComposerCard({
     [],
   );
 
+  // 那封还在排队、发送中：发信状态没有推送，定时在后台重新取（不续期会话）
+  const settling = last !== null && (last.status === 'queued' || last.status === 'sending');
+  useEffect(() => {
+    if (!settling) return;
+    const { queryKey } = replyComposerQuery(number);
+    const timer = setInterval(
+      () => void invalidateInBackground(queryClient, queryKey),
+      OUTBOUND_POLL_MS,
+    );
+    return () => clearInterval(timer);
+  }, [settling, number, queryClient]);
+
   const held =
     composer.editLock && composer.editLock.holder.id !== member.id ? composer.editLock : null;
   const takenOver = held?.takenOverFrom?.id === member.id;
   const supervisor = can(member.roles, 'ticket.supervise');
   const busy = check.kind === 'checking' || sending;
-  const readOnly = held !== null || busy;
+  // ①–④：正文框显示保留的那封（只读），底栏换成那种情形的按钮与状态框。不可重试的失败也把草稿留在回复框里（I5「草稿原样保留」），
+  // 但可以改、「发送」照常：原因修好后再点「发送」；底栏「发送」旁加「复制草稿」，状态框写原因与怎么办，没有「立即重试」
+  const kept =
+    last !== null && sendState !== null && sendState !== 'held' && sendState !== 'permanent'
+      ? last
+      : null;
+  const keptKind = kept ? (sendState as Exclude<SendStateKind, 'held' | 'permanent'>) : null;
+  const permanent = sendState === 'permanent' ? last : null;
+  const readOnly = held !== null || busy || kept !== null;
+  const shownBody = kept ? (kept.body ?? '') : body;
   /** 检查或发送被拒：别人持锁、工单已关闭时刷新回复框（横幅或回复框消失说明原因），其余给失败浮层 */
   const refused = (error: unknown) =>
     error instanceof ApiRequestError && (error.status === 409 || error.code === 'ticket_closed');
@@ -338,6 +416,17 @@ function ComposerCard({
   });
   const key = contentKey(content);
   const checked = check.kind === 'checked' && check.key === key ? check.result : null;
+
+  // 不可重试的失败：那封正文填进回复框。像恢复本机草稿一样只是显示——不加锁（改正文或点「发送」时才加）、不算改过（离开不弹
+  // 「草稿已保存」）；本机存着别的草稿时不覆盖。这次打开里每封只填一次：坐席清空后不再填回
+  if (permanent && permanent.id !== prefilledFrom) {
+    setPrefilledFrom(permanent.id);
+    if (body.trim() === '' && permanent.body !== null) {
+      setBody(permanent.body);
+      // 用中文写发出的：填进来的是发出去的译文，回到直接写才看得到（发出后中文稿已清空）
+      setChineseMode(false);
+    }
+  }
 
   const edit = (value: string) => {
     dirty.current = true;
@@ -372,6 +461,7 @@ function ComposerCard({
         acknowledged: [...ack],
       });
       attempt.current = null;
+      watchOutbound(member.id, sent.outboundId, number);
       dirty.current = false;
       clearReplyDraft(member.id, number);
       bodyRef.current = '';
@@ -465,6 +555,80 @@ function ComposerCard({
     }
   };
 
+  /** I5 的动作：同一封、同一种动作的重试带同一个 request_id；成功后重新取回复框 */
+  const act = async (
+    kind: 'retry' | 'confirm' | 'resend',
+    outbound: NonNullable<typeof last>,
+    run: (requestId: string) => Promise<unknown>,
+  ) => {
+    const key = `${kind}:${outbound.id}`;
+    if (action.current?.key !== key) {
+      action.current = { key, requestId: crypto.randomUUID() };
+    }
+    const { requestId } = action.current;
+    setActing(kind);
+    try {
+      await run(requestId);
+      action.current = null;
+      setResendOpen(false);
+    } catch (error) {
+      if (refused(error)) {
+        // 别人持锁、工单已关闭、这封已经变了（别人已选「已发出」或重新发送）：刷新后横幅或底栏说明原因
+        action.current = null;
+        setResendOpen(false);
+        void lock.refresh();
+      }
+      const name =
+        kind === 'retry'
+          ? SEND_FAILURE.retryAction
+          : kind === 'confirm'
+            ? SEND_FAILURE.confirmAction
+            : SEND_FAILURE.resendAction;
+      showError({ id: `reply-${kind}-${number}`, action: name, error, description: SENT.kept });
+    } finally {
+      setActing(null);
+      void queryClient.invalidateQueries({ queryKey: TICKETS_QUERY_KEY });
+    }
+  };
+
+  const onRetry = (outbound: NonNullable<typeof last>) =>
+    act('retry', outbound, async (requestId) => {
+      await api.retrySend(number, outbound.id, { requestId, memberId: member.id });
+      watchOutbound(member.id, outbound.id, number);
+    });
+
+  const onConfirmSent = (outbound: NonNullable<typeof last>) =>
+    act('confirm', outbound, (requestId) =>
+      api.confirmSent(number, outbound.id, { requestId, memberId: member.id }),
+    );
+
+  const onResend = (outbound: NonNullable<typeof last>) =>
+    act('resend', outbound, async (requestId) => {
+      const sent = await api.resendReply(number, outbound.id, {
+        requestId,
+        memberId: member.id,
+        confirmedResend: true,
+      });
+      watchOutbound(member.id, sent.outboundId, number);
+      if (sent.outbox) {
+        showWarning({
+          id: `reply-outbox-${sent.outboundId}`,
+          title: SENT.outboxTitle,
+          description: SENT.outbox,
+        });
+      } else {
+        showSuccess({ title: SENT.submittedTitle, description: SENT.submitted(sent.mailbox) });
+      }
+    });
+
+  /** ⑤「填回回复框」：正文填回（同输入一样存草稿、加锁），别人持锁时不填 */
+  const onFillBack = (outbound: NonNullable<typeof last>) => {
+    if (held || outbound.body === null) return;
+    edit(outbound.body);
+    // 填回的是发出去的正文（用中文写时是译文）：回到直接写
+    setChineseMode(false);
+  };
+
   const onTakeOver = async () => {
     setTakingOver(true);
     try {
@@ -494,8 +658,16 @@ function ComposerCard({
   }
   const empty = (chineseMode ? chinese : body).trim() === '';
 
+  const box =
+    kept && keptKind
+      ? sendStatusBox(keptKind, kept, composer.ticketStatus, now)
+      : permanent
+        ? sendStatusBox('permanent', permanent, composer.ticketStatus, now)
+        : null;
   let right: ReactNode = null;
-  if (held) {
+  if (box) {
+    right = <SendStatusBoxView box={box} />;
+  } else if (held) {
     right = (
       <span className="flex items-center gap-1.5" data-testid="reply-lock-holder">
         <Avatar size="2xs">
@@ -519,6 +691,34 @@ function ComposerCard({
     );
   }
 
+  const controls =
+    kept && keptKind ? (
+      <SendStateButtons
+        kind={keptKind}
+        last={kept}
+        now={now}
+        lockReason={held ? blocked : null}
+        acting={acting !== null}
+        onRetry={() => void onRetry(kept)}
+        onConfirmSent={() => void onConfirmSent(kept)}
+        onResend={() => setResendOpen(true)}
+      />
+    ) : (
+      <>
+        <DisabledReason reason={blocked}>
+          <Button
+            onClick={() => void onSend()}
+            disabled={blocked !== null || busy || empty || !composer.mailbox}
+            data-testid="reply-send"
+          >
+            {busy ? <Loader2 className="animate-spin" /> : <Send />}
+            {check.kind === 'checking' ? CHECK.checking : sending ? CHECK.sending : COMPOSER.send}
+          </Button>
+        </DisabledReason>
+        {permanent && <CopyButton text={permanent.body ?? ''} label={SEND_FAILURE.copyDraft} />}
+      </>
+    );
+
   return (
     <div className={cn('flex shrink-0 flex-col gap-2.5', className)} data-testid="reply-composer">
       <LockBanner
@@ -536,6 +736,17 @@ function ComposerCard({
           scrollToLatest();
         }}
       />
+      {sendState === 'held' && last && (
+        <HeldCard
+          last={last}
+          triage={composer.ticketStatus === 'triage'}
+          now={now}
+          onFillBack={() => onFillBack(last)}
+          onViewNew={() => {
+            if (last.heldBy) scrollToMessage(last.heldBy.messageId);
+          }}
+        />
+      )}
       <Card className="gap-2 px-4 py-2.5">
         <AssistToolbar
           language={language}
@@ -551,7 +762,7 @@ function ComposerCard({
             setBackOpen(false);
           }}
           viaAmazon={composer.viaAmazon}
-          locked={held ? (blocked ?? true) : busy}
+          locked={held ? (blocked ?? true) : busy || kept !== null}
           imagesFull={insertsFull(images.length)}
           linksFull={insertsFull(links.length)}
           domains={domains.data ?? null}
@@ -564,7 +775,7 @@ function ComposerCard({
             setLinks((prev) => withLink(prev, link));
           }}
         />
-        {chineseMode ? (
+        {chineseMode && !kept ? (
           <ChinesePanes
             chinese={chinese}
             onChinese={editChinese}
@@ -587,14 +798,15 @@ function ComposerCard({
             )}
             <Textarea
               aria-label={COMPOSER.ariaLabel}
-              value={body}
+              value={shownBody}
               readOnly={readOnly}
               rows={4}
               maxLength={REPLY_BODY_MAX}
-              counter={COMPOSER.counter(body.length)}
+              counter={COMPOSER.counter(shownBody.length)}
               className={cn(
                 'field-sizing-content max-h-[40vh] min-h-27.5 resize-none',
                 held && 'bg-muted pt-7',
+                kept && 'bg-muted',
               )}
               onChange={(event) => edit(event.target.value)}
               onClick={() => {
@@ -617,7 +829,7 @@ function ComposerCard({
             setLinks((prev) => prev.filter((link) => link.url !== url));
           }}
         />
-        {checked && (
+        {checked && !kept && (
           <CheckPanel
             result={checked}
             acknowledged={acknowledged}
@@ -640,29 +852,49 @@ function ComposerCard({
               : COMPOSER.viaMail(composer.mailbox)}
           </div>
         )}
-        <div className="flex items-center gap-2 border-t border-border-soft pt-2">
-          <DisabledReason reason={blocked}>
-            <Button
-              onClick={() => void onSend()}
-              disabled={blocked !== null || busy || empty || !composer.mailbox}
-              data-testid="reply-send"
-            >
-              {busy ? <Loader2 className="animate-spin" /> : <Send />}
-              {check.kind === 'checking' ? CHECK.checking : sending ? CHECK.sending : COMPOSER.send}
-            </Button>
-          </DisabledReason>
-          {composer.lastOutbound && (
-            <span
-              className="min-w-0 truncate text-12 text-muted-foreground"
-              data-testid="reply-outbound-status"
-            >
-              {outboundStatusWords(composer.lastOutbound, now)}
-            </span>
+        {/* 有状态框时（I5 ①–④、不可重试的失败）按钮一组、状态框一组：放得下同一行（状态框靠右），放不下时状态框换到按钮上方独占一行 */}
+        <div
+          className={cn(
+            'flex items-center gap-2 border-t border-border-soft pt-2',
+            box && 'flex-wrap-reverse justify-between',
           )}
-          <div className="flex-1" />
-          {right}
+          data-testid="reply-footer"
+        >
+          {box ? (
+            <>
+              <div className="flex items-center gap-2">{controls}</div>
+              {right}
+            </>
+          ) : (
+            <>
+              {controls}
+              {last && sendState !== 'held' && (
+                <span
+                  className="min-w-0 truncate text-12 text-muted-foreground"
+                  data-testid="reply-outbound-status"
+                >
+                  {outboundStatusWords(last, now)}
+                </span>
+              )}
+              <div className="flex-1" />
+              {right}
+            </>
+          )}
         </div>
       </Card>
+      {kept && keptKind === 'unknown' && (
+        <>
+          <UnknownNote mailbox={kept.mailbox} status={ticketStatusLabels[composer.ticketStatus]} />
+          <ResendDialog
+            open={resendOpen}
+            last={kept}
+            now={now}
+            pending={acting === 'resend'}
+            onOpenChange={setResendOpen}
+            onConfirm={() => void onResend(kept)}
+          />
+        </>
+      )}
       {!composer.viaAmazon && (
         <AssetPickerDialog
           number={number}

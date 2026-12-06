@@ -1,3 +1,4 @@
+import type { ManualSyncWait } from './modules/channel';
 import type { IntegrationClients } from './modules/integration';
 import type { AppConfig, Logger, Runtime } from './modules/core';
 
@@ -13,4 +14,9 @@ export interface ServerDeps {
     Partial<Pick<AppConfig, 'alerts'>>;
   /** 外部客户端（真实现或 Fake，ADR 0009 修订） */
   readonly clients: IntegrationClients;
+  /**
+   * 坐席手动发送开头等邮箱同步的节奏（规格 3.5，channel 的 MANUAL_SYNC_WAIT：最多 5 秒、每 0.5 秒）；不给用默认值。
+   * 测试换成不等（任务是串行跑的，等的时候同步任务跑不了），只有专测这段等待的用例给假的 sleep（待办 11）
+   */
+  readonly outboundSyncWait?: ManualSyncWait;
 }

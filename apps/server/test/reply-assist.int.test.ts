@@ -22,6 +22,7 @@ import { sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import PostalMime from 'postal-mime';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { SENT_CHECK_AFTER, sendOutboundJob } from '../src/modules/channel';
 import {
   gmailClient,
   modelClient,
@@ -38,7 +39,8 @@ import { startTestHarness, type TestHarness } from './harness';
  * - 带插入图片与链接的回复：检查（亚马逊不支持图片和链接、邮件链接只在白名单、图片只来自素材库）、凭证绑定插入、发信组装
  *   （正文 → 图片 → 链接 → 签名，图片 CID 内联）；
  * - 用中文写：两次 translate 调用出译文与回译，坐席确认后把译文当正文检查、发出；没生成出来 503；
- * - 模板（K24）与按工单取模板的三层取值（店铺 > 平台 > 全局）、K16 链接白名单的读写与店铺覆盖、P18 签名与「覆盖项」。
+ * - 模板（K24）与按工单取模板的三层取值（店铺 > 平台 > 全局）、K16 链接白名单的读写与店铺覆盖、P18 签名与「覆盖项」；
+ * - 与发信状态（待办 11）的组合：「重新发送」照原样带回复内容与内联图片，回复框保留的草稿是坐席写的正文（不含图片、链接与签名）。
  * 模型一律是 Fake。
  */
 
@@ -381,6 +383,57 @@ describe('插入的图片与链接（E-22、AC-AI-06、AC-AI-07）', () => {
     expect(Buffer.from(mail.attachments[0]!.content as ArrayBuffer)).toEqual(
       Buffer.from(readDemoAssetImage(FILTER.image)),
     );
+  });
+});
+
+describe('与发信状态的组合（待办 11 的 I5）', () => {
+  it('带插入的回复结果不明：回复框保留的草稿是坐席写的正文（不含图片、链接与签名）；「重新发送」照原样带回复内容与内联图片', async () => {
+    const number = await letter(COM, 'Rex Resend', 'Hi, my V2 lost suction.');
+    const content: ReplyContent = {
+      body: 'Hi Rex,\n\nPlease rinse the filter first.',
+      assetIds: [FILTER.id],
+      links: [GUIDE],
+    };
+    const result = await check(liting, number, content);
+    gmail.faults.failNext({ kind: 'timeout' }, { operation: 'users.messages.send' });
+    const sent = await send(liting, number, content, result);
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    const { outboundId } = replySendResultSchema.parse(sent.body);
+    await t.runJobs({ allowFailures: true });
+    t.clock.advance(SENT_CHECK_AFTER);
+    await t.enqueue(sendOutboundJob, { outboundId });
+    await t.runJobs({ allowFailures: true });
+
+    const composer = replyComposerSchema.parse(
+      await (await liting.get(`/api/inbox/tickets/${number}/reply`)).json(),
+    );
+    expect(composer.lastOutbound).toMatchObject({
+      id: outboundId,
+      status: 'unknown',
+      body: content.body,
+    });
+    const original = await outboundOf(outboundId);
+    expect(original.text_body).toContain(COM.signature);
+
+    const sentBefore = gmail.sentMessages.length;
+    const resend = await liting.post(`/api/ai/tickets/${number}/outbounds/${outboundId}/resend`, {
+      requestId: randomUUID(),
+      memberId: LI_TING.id,
+      confirmedResend: true,
+    });
+    expect(resend.status, await resend.clone().text()).toBe(200);
+    const fresh = replySendResultSchema.parse(await resend.json()).outboundId;
+    const copy = await outboundOf(fresh);
+    expect(copy).toEqual(original);
+    await t.runJobs();
+    expect(gmail.sentMessages).toHaveLength(sentBefore + 1);
+    const mail = await PostalMime.parse(gmail.sentMessages.at(-1)!.raw);
+    expect(mail.attachments).toHaveLength(1);
+    expect(mail.attachments[0]).toMatchObject({
+      filename: 'IMG-V2-014.png',
+      disposition: 'inline',
+      contentId: `<${original.inline_images![0]!.cid}>`,
+    });
   });
 });
 

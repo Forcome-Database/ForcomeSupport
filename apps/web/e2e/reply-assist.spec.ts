@@ -61,6 +61,15 @@ async function waitForReplay(page: Page): Promise<void> {
   }).toPass({ intervals: [3_000], timeout: 90_000 });
 }
 
+/**
+ * 离开回复框并等编辑锁释放：输入、插入会给这张工单加锁，用例结束时浏览器上下文直接关掉，keepalive 的释放请求可能送不到，锁要等
+ * 5 分钟空闲才释放，会影响后面用同一张示例工单的用例（reply-send-failure.spec 断言「只是显示，不加编辑锁」）
+ */
+async function leaveComposer(page: Page, number: string): Promise<void> {
+  await page.goto('about:blank');
+  await expect.poll(async () => (await composerOf(page, number)).editLock).toBeNull();
+}
+
 /** 打开收件箱里的一张工单，返回它的回复框 */
 async function openComposer(page: Page, number: string) {
   await page.goto(`/inbox?segment=all&ticket=${number}`);
@@ -146,6 +155,7 @@ test.describe('收件箱的回复框', () => {
     await linkCard.getByRole('button', { name: /移除/ }).click();
     await imageCard.getByRole('button', { name: /移除/ }).click();
     await expect(composer.getByTestId('reply-inserts')).toHaveCount(0);
+    await leaveComposer(page, target!.number);
   });
 
   test('用中文写：停输后生成译文与回译；改了中文稿马上点「发送」先生成、展开回译、不发出，再点一次才发出译文（AC-AI-09）', async ({
@@ -280,6 +290,7 @@ test.describe('收件箱的回复框', () => {
     await toggle.click();
     await expect(toggle).toBeChecked();
     await expect(chinese).toHaveValue(`${draft}有消息第一时间告诉您。`);
+    await leaveComposer(page, target!.number);
   });
 });
 

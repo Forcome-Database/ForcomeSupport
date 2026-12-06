@@ -39,6 +39,7 @@ import {
   findActionStore,
   flushOutboxJob,
   listOrderStores,
+  outboundWatchdogJob,
   placeUnassignedJob,
   reportAcceptanceJob,
   sendOutboundJob,
@@ -101,8 +102,11 @@ import {
   createTicketJobHandlers,
   onInboundReceived,
   onOutboundFailed,
+  onOutboundHeld,
   onOutboundSent,
   onOutboundSynced,
+  onOutboundUnknown,
+  ticketOutboundGate,
   ticketTimeLimitsJob,
 } from './modules/ticket';
 
@@ -117,6 +121,9 @@ export const eventRegistry = createEventRegistry([
   // channel「回复已发出」→ 结束 SLA、按「回复已发出」迁移；「回复发送失败」→ 通知发送人（合并期待办 09；ai、approval 的订阅随后续待办）
   onOutboundSent,
   onOutboundFailed,
+  // channel「回复发送结果不明」→ 标记工单、通知发送人；「回复未发出」→ 客户又来信的手动发送通知发送人（待办 11；ai、approval 的订阅随后续待办）
+  onOutboundUnknown,
+  onOutboundHeld,
   // org「成员已停用」→ 售后单进入改派队列（待办 23）
   onMemberDisabled,
   // ticket「来信已归并到工单」→ 译文与摘要、AI 流水线（第 13 张接手第 02 张流水线桩的订阅）
@@ -145,6 +152,7 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   imapPollJob,
   sendOutboundJob,
   flushOutboxJob,
+  outboundWatchdogJob,
   attributeReplyJob,
   ticketTimeLimitsJob,
   aftersalesTimeLimitsJob,
@@ -212,7 +220,8 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
       stores: findActionStore,
       tracking: orderTrackingStore,
     }),
-    ...createChannelJobHandlers(deps),
+    // 发出前复核新来信的端口由 ticket 实现（规格 3.5 OutboundGate，同 MemberHandover 的写法；待办 11）
+    ...createChannelJobHandlers({ ...deps, gate: ticketOutboundGate }),
     // 「成员已停用」→ 售后单进入改派队列（待办 23）
     ...createAftersalesJobHandlers(),
     // 审批的每分钟时限扫描（待办 23 起：人工操作清单的到时提醒）

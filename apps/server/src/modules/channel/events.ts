@@ -78,10 +78,42 @@ export const outboundFailedEvent = defineEvent(
 );
 
 /**
- * 领域事件「回复发送结果不明」（规格 3.5 M-05、E-35）：超时、事务中途断线等分不出对方收没收的，发信记录置结果不明的同一事务发，
- * 不自动重发。订阅方（ticket 标「发送结果不明」并通知、ai、approval）随第 11 张接上
+ * 领域事件「回复发送结果不明」（规格 3.5 M-05、E-35，待办 11）：超时、连接在提交后断开等分不出对方收没收的，先在「已发送」里按
+ * Message-ID 查，查不到（或一直查不成）才置结果不明，同一事务发；不自动重发。ticket 订阅：标「发送结果不明」并通知发送人
+ * （自动发送的通知工单负责人，没有负责人通知客服主管）；ai、approval 的订阅随各自的待办
  */
 export const outboundUnknownEvent = defineEvent(
   'channel.outbound_unknown',
   z.object({ ...outboundRef, error: z.string() }),
+);
+
+/**
+ * 发出前复核没过的原因（规格 3.5 OutboundGate，待办 11）：提交之后客户又来信（new_inbound，所有发信），或系统替人发的回复
+ * 等邮箱同步到参照时刻满 15 分钟（mailbox_unsynced）
+ */
+export const outboundHeldReasons = ['new_inbound', 'mailbox_unsynced'] as const;
+export type OutboundHeldReason = (typeof outboundHeldReasons)[number];
+
+/**
+ * 领域事件「回复未发出」（规格 3.5 OutboundGate、5.3「发出前复核」，待办 11）：发信记录置 held_new_inbound / held_unsynced 的同一事务发。
+ * newMessageId 为拦下它的那封新来信（channel.message；邮箱未同步的为空）。ticket 订阅：原因为客户又来信、发送人是坐席时通知发送人
+ * （11.4「回复未发出 · 客户又来信」）；自动发送与绑定回复由 ai、approval 订阅（4.7、5.1）
+ */
+export const outboundHeldEvent = defineEvent(
+  'channel.outbound_held',
+  z.object({
+    ...outboundRef,
+    reason: z.enum(outboundHeldReasons),
+    newMessageId: z.uuid().nullable(),
+  }),
+);
+
+/**
+ * 领域事件「邮箱已按需同步」（规格 3.5 requestMailboxSync，第五轮 C-3，待办 11）：有人在等（sync_requested_at）的那一轮同步成功才发，
+ * 定时与推送的同步没人等就不发。带邮箱地址与新水位（这一轮取清单的时刻）。ai、approval 订阅，只加速等邮箱同步的到点核对；
+ * channel 自己等这个邮箱的发信在同一事务里立即再排（不经订阅）
+ */
+export const mailboxSyncedEvent = defineEvent(
+  'channel.mailbox_synced',
+  z.object({ mailbox: z.string(), syncedThrough: z.iso.datetime({ offset: true }) }),
 );

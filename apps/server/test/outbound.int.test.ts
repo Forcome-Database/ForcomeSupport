@@ -541,7 +541,7 @@ ${COM.signature}`,
     expect((await detailOf(letter.number)).ticket.status).toBe('awaiting_customer');
   });
 
-  it('Fake 注入：连接断开（拿不到响应）分不出发没发出——结果不明，不自动重发，发 channel.outbound_unknown（之后的处理在第 11 张）', async () => {
+  it('Fake 注入：连接断开（拿不到响应）分不出发没发出——不自动重发；2 分钟后查「已发送」，查不到才记结果不明、发 channel.outbound_unknown（待办 11：原先当场记结果不明）', async () => {
     gmail.deliver(directLetter(COM, 'Fay Moss', t.clock.now()));
     await t.runJobs();
     const letter = await letterOf('<fay.moss-1@customer.example>');
@@ -549,12 +549,18 @@ ${COM.signature}`,
     try {
       const { outboundId } = await replyTo(letter, 'req-fay-1');
       await t.runJobs({ allowFailures: true });
+      expect(await outboundRow(outboundId)).toMatchObject({ status: 'sending', attempts: 1 });
+      expect(eventsOf(onOutboundUnknown.name, outboundId)).toHaveLength(0);
+      gmail.faults.reconnect();
+      const sentBefore = gmail.sentMessages.length;
+      // 不到 2 分钟不查
+      await retryAfter(outboundId, { minutes: 1 });
+      expect((await outboundRow(outboundId)).status).toBe('sending');
+      await retryAfter(outboundId, { minutes: 1 });
       expect(await outboundRow(outboundId)).toMatchObject({ status: 'unknown', attempts: 1 });
       expect(eventsOf(onOutboundUnknown.name, outboundId)).toHaveLength(1);
       // 不再自动尝试
-      gmail.faults.reconnect();
-      const sentBefore = gmail.sentMessages.length;
-      await retryAfter(outboundId, { minutes: 1 });
+      await retryAfter(outboundId, { minutes: 10 });
       expect(gmail.sentMessages).toHaveLength(sentBefore);
       expect((await outboundRow(outboundId)).status).toBe('unknown');
     } finally {
@@ -567,12 +573,13 @@ ${COM.signature}`,
     gmail.deliver(directLetter(COM, 'Gil Hart', at));
     await t.runJobs();
     const letter = await letterOf('<gil.hart-1@customer.example>');
-    gmail.faults.failNext({ kind: 'error', status: 503 }, { operation: 'users.messages.send' });
+    // 已发出、响应前断开：发送中，2 分钟后查「已发送」（排队等重试时客户又来信的，发出前复核拦下，见 outbound-gate.int.test.ts）
+    gmail.faults.failNext({ kind: 'lost_after_effect' }, { operation: 'users.messages.send' });
     const { outboundId } = await replyTo(letter, 'req-gil-1');
     await t.runJobs({ allowFailures: true });
-    expect((await outboundRow(outboundId)).status).toBe('queued');
+    expect((await outboundRow(outboundId)).status).toBe('sending');
 
-    // 等重试的这 1 分钟里客户又来信：工单回到分诊中（流水线还没接手，掐掉桩）
+    // 等查「已发送」的这 2 分钟里客户又来信：工单回到分诊中（流水线还没接手，掐掉桩）
     t.clock.advance({ seconds: 30 });
     gmail.deliver(
       directLetter(COM, 'Gil Hart', t.clock.now(), {
@@ -584,7 +591,7 @@ ${COM.signature}`,
     await t.dropJobs('ai.on_inbound_ready');
     expect((await detailOf(letter.number)).ticket.status).toBe('triage');
 
-    await retryAfter(outboundId, { seconds: 30 });
+    await retryAfter(outboundId, { seconds: 90 });
     expect((await outboundRow(outboundId)).status).toBe('sent');
     const detail = await detailOf(letter.number);
     expect(detail.ticket.status).toBe('triage');
@@ -1143,13 +1150,14 @@ describe('E-02：邮箱连接中断时进待发队列；收、发各记连续失
     await t.runJobs({ allowFailures: true });
     expect(await failureCounts(AUTO.mailbox)).toEqual({ receive: 0, send: 1 });
 
+    // 收信成功用别的客户的来信（同一客户又来信会被发出前复核拦下，待办 11）
     for (const [n, minutes] of [
-      [2, 1],
-      [3, 5],
+      [1, 1],
+      [2, 5],
     ] as const) {
-      imap.deliver(amazonLetter(AUTO, 'Ned Ortiz', t.clock.now(), n));
+      imap.deliver(amazonLetter(AUTO, 'Uma Reyes', t.clock.now(), n));
       await t.runJobs({ allowFailures: true });
-      await letterOf(`<ned.ortiz-${n}@buyer.example>`);
+      await letterOf(`<uma.reyes-${n}@buyer.example>`);
       expect((await failureCounts(AUTO.mailbox))!.receive).toBe(0);
       await retryAfter(outboundId, { minutes });
     }
