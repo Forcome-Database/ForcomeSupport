@@ -36,7 +36,7 @@
     "big.js": "^7.0.1",
     "drizzle-orm": "^0.45.3",
     "eld": "2.1.1",
-    "email-reply-parser": "3.0.0",
+    "email-reply-parser": "3.0.1",
     "exceljs": "^4.4.0",
     "fast-xml-parser": "^5.11.2",
     "hono": "^4.13.12",

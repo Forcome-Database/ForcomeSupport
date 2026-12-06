@@ -21,6 +21,9 @@ export {
   type PipelineRunView,
 } from './pipeline';
 export { reassessSendMode, type SendMode, type SendModeInput } from './send-mode';
+export { withShortCircuit } from './short-circuit-step';
+export { visibleReply } from './short-circuit';
+export { detectLetterLanguage, SUPPORTED_LETTER_LANGUAGES, type LetterLanguage } from './language';
 // 代码风险信号（合并期待办 16）：第 15 张（无法处理的内容）、第 18 张（模型信号取并集、③b 冲突）、第 21 张（预先起草）从这里接
 export {
   assessRiskSignals,
@@ -37,7 +40,6 @@ export { RISK_KEYWORD_LIST_VERSION, RISK_KEYWORDS, scanKeywords } from './risk-k
 export {
   INJECTION_NOTICE_AT,
   INJECTION_WINDOW_MS,
-  letterBodyForRisk,
   loadRiskInputs,
   RISK_NOTICES,
   withRiskSignals,

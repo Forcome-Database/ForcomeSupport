@@ -70,7 +70,7 @@ const SETTINGS: RiskSignalSettings = {
       handoffs30d: null,
     },
     {
-      code: 'unprocessable_content',
+      code: 'unprocessable',
       priority: 'normal',
       locked: true,
       enabled: true,

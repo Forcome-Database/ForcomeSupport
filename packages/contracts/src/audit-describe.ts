@@ -16,6 +16,7 @@ import {
   shipperLabels,
 } from './aftersales';
 import { actionExecutorLabel, actionPlatformLabels, unifiedActionLabels } from './actions';
+import { archivedReasonLabels } from './archived-mail';
 import {
   ACCESS_DENIED_ACTION,
   SYSTEM_ACTOR_NAME,
@@ -56,7 +57,7 @@ import { apiGroupOfPath, PORTAL_GROUPS } from './portal';
 import { replyCheckItemLabels } from './reply';
 import { roleLabels, roles } from './roles';
 import { storeScopeWords } from './team';
-import { ticketChannelLabels, ticketStatusLabels } from './ticket';
+import { messageSourceLabels, ticketChannelLabels, ticketStatusLabels } from './ticket';
 import { reportPeriodLabels } from './report';
 import { riskHitSourceLabels, riskSignalLabels } from './risk-signals';
 import { recipientHeaderLabels } from './unassigned-mail';
@@ -233,6 +234,14 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
     field('channel', '渠道', 'text', ticketChannelLabels),
     field('recipient', '收件地址'),
     field('recipientHeader', '识别依据', 'text', recipientHeaderLabels),
+    field('subject', '主题'),
+  ],
+  // 恢复已归档来信（合并期待办 15，I33 ②）：在已归档来信里（是 → 否）、来源（平台通知 → 客户）在前，其后是归档原因、发件人与主题
+  messageArchive: [
+    field('archived', '在已归档来信里', 'boolean'),
+    field('source', '来源', 'text', messageSourceLabels),
+    field('reason', '归档原因', 'text', archivedReasonLabels),
+    field('sender', '发件人'),
     field('subject', '主题'),
   ],
   // 来信的「标记无需回复」（待办 17，Q4）：来信（客户 · 到达时刻）、工单状态、无需回复（操作人 · 时刻）；

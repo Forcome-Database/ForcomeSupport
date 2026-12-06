@@ -48,7 +48,7 @@ export const RISK = {
     repeat_contact: '重复联系 2 次（1 次只升优先级）',
     high_value: '订单或累计消费超过阈值',
     human_requested: '客户明确要求与人沟通',
-    unprocessable_content: '不支持的语言、乱码、只有附件',
+    unprocessable: '不支持的语言、乱码、只有附件',
   } satisfies Record<RiskSignalCode, string>,
   highValueBefore: '订单或累计消费超过',
   highValueAfter: '改阈值需二次确认，记入审计日志',

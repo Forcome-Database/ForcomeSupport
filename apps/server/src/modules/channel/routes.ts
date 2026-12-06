@@ -1,5 +1,6 @@
 import {
   apiErrorSchema,
+  archivedMailListSchema,
   assignStoreInputSchema,
   assignStoreMessages,
   assignStoreResultSchema,
@@ -11,6 +12,9 @@ import {
   mailboxTestFailureSchema,
   mailboxTestInputSchema,
   mailboxTestResultSchema,
+  restoreArchivedInputSchema,
+  restoreArchivedMessages,
+  restoreArchivedResultSchema,
   storeInputSchema,
   storeOptionsSchema,
   storeSchema,
@@ -50,6 +54,7 @@ import {
   shopifyWriteSummary,
   TRACK17_TARGET,
 } from './connections';
+import { listArchivedMail, restoreArchived, restoreArchivedOutcomeSchema } from './archived-mail';
 import { testGmailConnection } from './gmail-sync';
 import { testImapConnection, testMailboxRow } from './imap-sync';
 import {
@@ -230,7 +235,48 @@ const assignStoreRoute = createRoute({
   },
 });
 
-/** channel 的接口：P18 渠道与店铺（管理员）与店铺选项、全站横幅（所有登录成员）、未归属店铺来信队列（客服主管） */
+const archivedListRoute = createRoute({
+  method: 'get',
+  path: '/api/inbox/archived',
+  summary:
+    'P04「已归档来信」（I33 ②、AC-TK-21）：规则直接归档、不建工单的来信（平台通知、营销与垃圾、对不上的退信、找不到原工单的客户自动回复），还在 30 天内、没恢复过的；按到达时间倒序，成员的店铺范围内。过了 30 天的不再列出，原文照旧保留（规格 1.6 规-16）',
+  responses: {
+    200: json(archivedMailListSchema, '已归档来信（按到达时间倒序）'),
+    401: unauthenticated,
+    403: json(apiErrorSchema, '没有「查看与恢复已归档来信」的权限'),
+  },
+});
+
+const restoreArchivedRoute = createRoute({
+  method: 'post',
+  path: '/api/inbox/archived/{id}/restore',
+  summary:
+    '恢复成工单（I33 ②、AC-TK-32；5 秒撤销窗口结束后才调用，离开页面时 keepalive 立即发出、下次打开补交）：来源改按客户、记审计（归档规则误判），交回归并——新建、追加或重开都进分诊中、按五步重新处理；没有店铺的进未归属店铺队列。按 (操作, request_id) 幂等：同一个 request_id 再来返回第一次的结果；请求里点下时的成员与会话不一致时 403 member_mismatch',
+  request: {
+    params: z.object({ id: z.uuid() }),
+    body: {
+      content: { 'application/json': { schema: restoreArchivedInputSchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: json(restoreArchivedResultSchema, '已交回归并（归并是异步的，返回时还没有工单号）'),
+    401: unauthenticated,
+    403: json(
+      apiErrorSchema,
+      '没有「查看与恢复已归档来信」的权限，或请求里点下时的成员与会话的成员不一致（member_mismatch）',
+    ),
+    409: json(
+      apiErrorSchema,
+      '来信已不在「已归档来信」里（已恢复、过了 30 天、不在店铺范围内或没有这封来信）',
+    ),
+  },
+});
+
+/**
+ * channel 的接口：P18 渠道与店铺（管理员）与店铺选项、全站横幅（所有登录成员）、未归属店铺来信队列（客服主管）、
+ * 已归档来信（客服主管与坐席，规格 3.5 的 /api/inbox/archived）
+ */
 export function createChannelRoutes(deps: {
   runtime: Runtime;
   appEnv: AppEnv;
@@ -252,6 +298,16 @@ export function createChannelRoutes(deps: {
   });
   routes.use('/api/channel/unassigned-mail', requireCapability('ticket.assign_store'));
   routes.use('/api/channel/unassigned-mail/*', requireCapability('ticket.assign_store'));
+  // 已归档来信（I33）：恢复同样是撤销窗口结束后的提交，先核对点下时的成员与会话
+  routes.use('/api/inbox/archived', session, requireCapability('ticket.archived_mail'));
+  routes.use('/api/inbox/archived/*', session, async (c, next) => {
+    const { actor } = c.get('access');
+    if (c.req.method === 'POST' && c.req.path.endsWith('/restore') && actor.kind === 'member') {
+      assertSameMember(await c.req.json().catch(() => null), actor.memberId);
+    }
+    await next();
+  });
+  routes.use('/api/inbox/archived/*', requireCapability('ticket.archived_mail'));
   for (const path of [
     '/api/channel/settings',
     '/api/channel/stores',
@@ -374,6 +430,39 @@ export function createChannelRoutes(deps: {
       return c.json({ error: 'not_in_queue', message }, 409);
     }
     return c.json({ id, store: { id: outcome.store.id, name: outcome.store.name } }, 200);
+  });
+
+  routes.openapi(archivedListRoute, async (c) =>
+    c.json(
+      {
+        mails: await listArchivedMail(runtime.db, c.get('access').stores, runtime.clock.now()),
+      },
+      200,
+    ),
+  );
+
+  routes.openapi(restoreArchivedRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { requestId, memberId } = c.req.valid('json');
+    const access = c.get('access');
+    if (access.actor.kind !== 'member') throw new Error('恢复成工单要由成员操作');
+    // 不留痕迹的撤销窗口（规格 1.3）：同一个 request_id 再来返回第一次的结果
+    const { result: outcome } = await runClientRequest(
+      runtime,
+      {
+        operation: 'channel.restore_archived',
+        requestId,
+        memberId,
+        sessionMemberId: access.actor.memberId,
+      },
+      restoreArchivedOutcomeSchema,
+      (tx) =>
+        restoreArchived(tx, { actor: access.actor, scope: access.stores, messageId: id }, logger),
+    );
+    if (outcome.kind === 'not_archived') {
+      return c.json({ error: 'not_archived', message: restoreArchivedMessages.notArchived }, 409);
+    }
+    return c.json({ id: outcome.id }, 200);
   });
 
   routes.openapi(alertsRoute, async (c) => {

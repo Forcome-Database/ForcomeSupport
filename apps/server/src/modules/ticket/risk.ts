@@ -5,7 +5,7 @@ import {
   type SystemTagCode,
   type TicketPriority,
 } from '@forcome/contracts';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { lockForUpdate, recordAudit, type Actor, type DbExecutor, type Tx } from '../core';
 import { ticketsChanged } from './changes';
 import { customer, customerIdentity, tag, ticket, ticketMessage, ticketTag } from './schema';
@@ -165,7 +165,7 @@ export async function countInjectionHits(
 
 async function systemTagId(db: DbExecutor, code: SystemTagCode): Promise<string> {
   const [row] = await db.select({ id: tag.id }).from(tag).where(eq(tag.systemCode, code));
-  if (!row) throw new Error(`系统标签 ${code} 没有登记（迁移 0059 写入）`);
+  if (!row) throw new Error(`系统标签 ${code} 没有登记（迁移 0061 写入）`);
   return row.id;
 }
 
@@ -239,51 +239,4 @@ export async function removeSafetyTag(
     after: { tagged: false, reason: input.reason },
   });
   await ticketsChanged(tx);
-}
-
-// ---------------------------------------------------------------- 收件箱工单头
-
-/**
- * 收件箱工单头里风险信号的那几项（P03 转人工原因横幅，合并期待办 16）：工单因风险信号转人工时，按归入顺序最近一封有命中的来信的命中
- * 与到达时刻；重复联系次数（横幅「另：重复联系 1 次」）。系统标签在工单详情里（ticketDetail 的 systemTags）
- */
-export async function inboxRiskHead(
-  tx: Tx,
-  row: { readonly id: string; readonly status: string; readonly handoffReason: string | null },
-): Promise<{
-  readonly riskHandoff: {
-    readonly messageId: string;
-    readonly at: string;
-    readonly hits: RiskSignalHit[];
-  } | null;
-  readonly repeatContactCount: number;
-}> {
-  const repeatContactCount = await getRepeatContactCount(tx, row.id);
-  let riskHandoff = null;
-  if (row.status === 'handoff' && row.handoffReason === 'risk_signal') {
-    const [letter] = await tx.db
-      .select({
-        messageId: ticketMessage.channelMessageId,
-        receivedAt: ticketMessage.receivedAt,
-        hits: ticketMessage.riskSignals,
-      })
-      .from(ticketMessage)
-      .where(
-        and(
-          eq(ticketMessage.ticketId, row.id),
-          eq(ticketMessage.direction, 'inbound'),
-          sql`jsonb_array_length(coalesce(${ticketMessage.riskSignals}, '[]'::jsonb)) > 0`,
-        ),
-      )
-      .orderBy(desc(ticketMessage.attachedAt), desc(ticketMessage.receivedAt))
-      .limit(1);
-    if (letter?.hits && letter.hits.length > 0) {
-      riskHandoff = {
-        messageId: letter.messageId,
-        at: letter.receivedAt.toISOString(),
-        hits: [...letter.hits],
-      };
-    }
-  }
-  return { riskHandoff, repeatContactCount };
 }

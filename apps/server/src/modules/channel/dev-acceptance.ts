@@ -1,7 +1,14 @@
 import { getDemoFixture } from '@forcome/fixtures';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { inArray } from 'drizzle-orm';
-import { defineJob, transaction, type AppEnv, type JobContext, type Runtime } from '../core';
+import {
+  defineJob,
+  defineObjectJob,
+  transaction,
+  type AppEnv,
+  type JobContext,
+  type Runtime,
+} from '../core';
 import {
   fixtureMailboxProvider,
   gmailClient,
@@ -34,10 +41,14 @@ export const reportAcceptanceJob = defineJob('channel.report_acceptance', z.obje
   retryLimit: 0,
 });
 
-/** 投一封风险样例来信（只在非生产环境由开发接口排入） */
-export const riskSampleJob = defineJob(
+/**
+ * 投一封风险样例来信（只在非生产环境由开发接口排入）。本期新加的队列一律经预设定义：按样例种类单张执行，同一种连点两次排队、
+ * 由 Gmail 消息 ID 去重；不重试
+ */
+export const riskSampleJob = defineObjectJob(
   'channel.risk_sample',
   z.object({ kind: z.enum(riskSampleKinds) }),
+  ({ kind }) => kind,
   { retryLimit: 0 },
 );
 

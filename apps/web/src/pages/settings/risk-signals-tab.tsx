@@ -42,7 +42,7 @@ type Confirm =
 
 function KeywordList({ row }: { row: RiskSignalRow }) {
   const [open, setOpen] = useState(false);
-  const unprocessable = row.code === 'unprocessable_content';
+  const unprocessable = row.code === 'unprocessable';
   if (!row.keywords && !unprocessable) return null;
   const label = unprocessable ? RISK.judging : RISK.keywords(row.keywords?.length ?? 0);
   const words = unprocessable

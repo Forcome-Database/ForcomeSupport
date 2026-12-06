@@ -9,7 +9,9 @@ import { ticketPrioritySchema, type TicketPriority } from './ticket';
  * - 「锁定」的信号不能关（17-6）；只有重复联系、高价值可关（关闭二次确认、记审计）；高价值阈值可改（默认 $300）。
  * - 平台风险、重复联系、高价值、要求真人四类有「命中后预先起草」开关（默认开）；其余三类不起草（参考草稿随第 21 张）。
  * - 命中记录（riskSignalHitSchema）记在来信上（ticket.ticket_message.risk_signals）：信号、原文片段、命中来源；关键词命中另带
- *   命中的那段在片段里的位置（横幅加粗）与类别（平台风险的「差评威胁」等）；重复联系、高价值由代码判，带判定用的数。
+ *   命中的那段在片段里的位置（横幅加粗）与类别（平台风险的「差评威胁」等）；重复联系、高价值由代码判，带判定用的数；无法处理的内容
+ *   （第 15 张，① 短路判）带是哪种情形与判出的语言。来信上的风险信号只有这一种写法（第 15、16 张合并时统一；「无法处理的内容」的键
+ *   沿用第 15 张先落库的 unprocessable）。
  */
 
 /** 7 个风险信号的键，顺序照原型 K15 */
@@ -20,10 +22,18 @@ export const riskSignalCodes = [
   'repeat_contact',
   'high_value',
   'human_requested',
-  'unprocessable_content',
+  'unprocessable',
 ] as const;
 export const riskSignalCodeSchema = z.enum(riskSignalCodes);
 export type RiskSignalCode = z.infer<typeof riskSignalCodeSchema>;
+
+/** 风险信号「无法处理的内容」的键（① 短路判，第 15 张） */
+export const UNPROCESSABLE_SIGNAL = 'unprocessable' satisfies RiskSignalCode;
+
+/** 「无法处理的内容」的三种情形（PRD 7.4、E-16、R-LG-02） */
+export const unprocessableKinds = ['attachments_only', 'garbled', 'unsupported_language'] as const;
+export const unprocessableKindSchema = z.enum(unprocessableKinds);
+export type UnprocessableKind = z.infer<typeof unprocessableKindSchema>;
 
 /** 中文名（PRD 7.4「信号」列） */
 export const riskSignalLabels: Record<RiskSignalCode, string> = {
@@ -33,7 +43,7 @@ export const riskSignalLabels: Record<RiskSignalCode, string> = {
   repeat_contact: '重复联系',
   high_value: '高价值',
   human_requested: '要求真人',
-  unprocessable_content: '无法处理的内容',
+  unprocessable: '无法处理的内容',
 };
 
 /** 命中后的优先级（PRD 7.4「优先级」列；重复联系 v2.54 由「高」改「紧急」） */
@@ -44,7 +54,7 @@ export const riskSignalPriorities: Record<RiskSignalCode, TicketPriority> = {
   repeat_contact: 'urgent',
   high_value: 'high',
   human_requested: 'high',
-  unprocessable_content: 'normal',
+  unprocessable: 'normal',
 };
 
 /** 可以关的信号（二次确认、记审计）；其余锁定，写「不可关闭」（17-6） */
@@ -114,7 +124,8 @@ export const riskSignalHitSchema = z.object({
   code: riskSignalCodeSchema,
   /** 原文片段（剥掉引用后的正文里命中的那一句的一段；代码判的为空串） */
   excerpt: z.string(),
-  source: riskHitSourceSchema,
+  /** 命中来源；第 15 张先落库的「无法处理的内容」没有这一项，读时按代码判的算 */
+  source: riskHitSourceSchema.default('code'),
   /** 命中的那段在片段里的位置 [起, 止)（横幅里加粗）；模型给的片段没有 */
   highlight: z.tuple([z.int().nonnegative(), z.int().nonnegative()]).nullable().optional(),
   /** 关键词的类别（平台风险的「A-to-Z」「差评威胁」等，横幅标题里写）；没有为空 */
@@ -129,6 +140,10 @@ export const riskSignalHitSchema = z.object({
       thresholdUsd: z.int(),
     })
     .optional(),
+  /** 无法处理的内容：是哪种情形 */
+  detail: unprocessableKindSchema.optional(),
+  /** 无法处理的内容：判出的语言（英西以外的语言时，ISO 639-1） */
+  language: z.string().optional(),
 });
 export type RiskSignalHit = z.infer<typeof riskSignalHitSchema>;
 

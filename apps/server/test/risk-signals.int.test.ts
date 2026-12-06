@@ -290,14 +290,14 @@ describe('安全事故（AC-AI-35、18-6、18-7）', () => {
     await t.enqueue(sendWorkNotificationsJob, {});
     await t.runJobs();
 
-    // 收件箱工单头：系统标签与转人工原因横幅要的命中
-    const { head, systemTags } = await inboxTicket(supervisor, safety.number);
+    // 收件箱：系统标签与转人工原因横幅要的命中（原因、那封来信的到达时刻）
+    const { head, systemTags, handoff } = await inboxTicket(supervisor, safety.number);
     expect(systemTags).toEqual(['safety_incident']);
     expect(head.priority).toBe('urgent');
-    expect(head.riskHandoff).toMatchObject({
-      messageId: safety.messageId,
+    expect(handoff).toMatchObject({
+      reason: 'risk_signal',
       at: new Date('2026-10-12T10:00:00+08:00').toISOString(),
-      hits: [{ code: 'safety_incident', source: 'keyword' }],
+      signals: [{ code: 'safety_incident', source: 'keyword' }],
     });
   });
 
@@ -423,8 +423,8 @@ describe('平台风险与要求真人、优先级只升不降（7.4「优先级�
       handoff_reason: 'risk_signal',
       priority: 'urgent',
     });
-    const head = (await inboxTicket(supervisor, ticket.number)).head;
-    expect(head.riskHandoff?.hits.map((h) => [h.code, h.topic ?? null])).toEqual([
+    const { handoff } = await inboxTicket(supervisor, ticket.number);
+    expect(handoff?.signals.map((h) => [h.code, h.topic ?? null])).toEqual([
       ['platform_risk', '差评威胁'],
       ['human_requested', null],
     ]);
@@ -447,10 +447,9 @@ describe('平台风险与要求真人、优先级只升不降（7.4「优先级�
       priority: 'urgent',
     });
     // 横幅取最近一封有命中的来信
-    const head = (await inboxTicket(supervisor, ticket.number)).head;
-    expect(head.riskHandoff).toMatchObject({
-      messageId: second.messageId,
-      hits: [{ code: 'human_requested' }],
+    expect((await inboxTicket(supervisor, ticket.number)).handoff).toMatchObject({
+      reason: 'risk_signal',
+      signals: [{ code: 'human_requested' }],
     });
   });
 
@@ -474,7 +473,11 @@ describe('平台风险与要求真人、优先级只升不降（7.4「优先级�
       priority: 'normal',
     });
     expect(await hitsOf(third.messageId)).toEqual([]);
-    expect((await inboxTicket(supervisor, ticket.number)).head.riskHandoff).toBeNull();
+    // 不是因风险信号转人工：横幅数据是这封（没有命中），风险信号的横幅不出
+    expect((await inboxTicket(supervisor, ticket.number)).handoff).toMatchObject({
+      reason: 'pipeline_stub',
+      signals: [],
+    });
   });
 });
 
@@ -505,7 +508,7 @@ describe('重复联系（R-TK-03、AC-TK-05、E-11；次数在第 14 张写，�
         body: 'Ray Repeat · 结论性回复后第 2 次来信',
       }),
     ]);
-    expect((await inboxTicket(supervisor, first.number)).head.riskHandoff?.hits).toEqual([
+    expect((await inboxTicket(supervisor, first.number)).handoff?.signals).toEqual([
       { code: 'repeat_contact', excerpt: '', source: 'code', repeatCount: 2 },
     ]);
 
@@ -609,7 +612,7 @@ describe('K15 风险信号页签（P19；PRD 7.4、规格 3.8 ai.risk_signal_con
       ['repeat_contact', 'urgent', false, true],
       ['high_value', 'high', false, true],
       ['human_requested', 'high', true, true],
-      ['unprocessable_content', 'normal', true, true],
+      ['unprocessable', 'normal', true, true],
     ]);
     expect(current.highValueThresholdUsd).toBe(300);
     const row = (code: string) => current.signals.find((s) => s.code === code)!;

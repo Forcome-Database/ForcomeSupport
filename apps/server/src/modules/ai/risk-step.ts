@@ -1,5 +1,4 @@
 import type { RiskSignalHit } from '@forcome/contracts';
-import EmailReplyParser from 'email-reply-parser';
 import {
   advisoryLock,
   recordAudit,
@@ -31,6 +30,7 @@ import {
   type RiskAssessment,
   type RiskInputs,
 } from './risk-signals';
+import { visibleReply } from './short-circuit';
 
 /*
  * 代码风险信号接进流水线（规格 4.1 ②、4.0；合并期待办 16）：
@@ -42,14 +42,6 @@ import {
  *   P20 另加的人）；疑似提示注入记审计「疑似提示注入」，同一发件人 24 小时内第 3 封时站内通知管理员一次；重复联系提醒客服主管。
  */
 
-const replyParser = new EmailReplyParser();
-
-/** 本封正文剥掉引用的往来邮件与签名（email-reply-parser）；剥完为空（整封都像引用）时用原文 */
-export function letterBodyForRisk(body: string): string {
-  const visible = replyParser.parseReply(body).trim();
-  return visible.length > 0 ? visible : body.trim();
-}
-
 /** 计算 ① 的前置快照（风险信号那几项）与工单事实（提交段写通知要用） */
 export async function loadRiskInputs(
   runtime: Runtime,
@@ -58,6 +50,10 @@ export async function loadRiskInputs(
   const { db } = runtime;
   // 逐项取：计算段每个任务只占一个连接（流水线并发 4 + 2 不超过连接池的一半，M-07）
   const letter = await messageForAi(db, run.messageId);
+  // 本封正文剥掉引用的往来邮件与签名：与 ① 短路同一个 visibleReply（全系统只这一处解析）；剥完为空（整封都像引用）时扫原文，
+  // 免得漏判（① 短路要的是「剥完有没有字」，不回退，所以回退放在这里）
+  const raw = letter?.body ?? '';
+  const visible = visibleReply(raw);
   const facts = await riskFactsOf(db, run.ticketId);
   if (!facts) throw new Error(`工单 ${run.ticketId} 不在`);
   const config = await loadRiskSignalConfig(db);
@@ -72,7 +68,7 @@ export async function loadRiskInputs(
   return {
     facts,
     inputs: {
-      body: letterBodyForRisk(letter?.body ?? ''),
+      body: visible.length > 0 ? visible : raw.trim(),
       repeatContactCount,
       orderAmountUsd: spend.orderUsd,
       lifetimeSpendUsd: spend.lifetimeUsd,

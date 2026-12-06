@@ -7,6 +7,7 @@ import {
   slaTargetOf,
   ticketPriorities,
   ticketUrgencies,
+  type InboxHandoff,
   type InboxOwner,
   type InboxQueue,
   type InboxQueueItem,
@@ -206,6 +207,45 @@ export async function inboxTicketDetail(
     detail.messages.map((message) => message.mailbox),
   );
   return { ...detail, mailboxProviders: Object.fromEntries(providers) };
+}
+
+/**
+ * 中栏顶部的转人工原因横幅要的数据（I29 ①，合并期待办 15、16）：工单在转人工时，转人工原因、引起它的来信的发件人（客户渠道身份的
+ * 显示名，没有时为地址）、到达时刻与命中的风险信号。引起它的来信：转人工时工单最后归入的一封（流水线只为最后一封提交，之后再来信工单
+ * 就回到分诊中）；因风险信号转人工的取最后一封有命中的来信——晚到、状态不变的来信（R-SL-08）归在它后面时横幅照样引判它转人工的那封。
+ * 其余状态为空
+ */
+export async function inboxHandoffOf(
+  db: DbExecutor,
+  row: TicketRow,
+  detail: Pick<TicketDetail, 'messages'>,
+): Promise<InboxHandoff | null> {
+  if (row.status !== 'handoff' || !row.handoffReason) return null;
+  const [latest] = await db
+    .select({
+      messageId: ticketMessage.channelMessageId,
+      receivedAt: ticketMessage.receivedAt,
+      riskSignals: ticketMessage.riskSignals,
+    })
+    .from(ticketMessage)
+    .where(
+      and(
+        eq(ticketMessage.ticketId, row.id),
+        eq(ticketMessage.direction, 'inbound'),
+        ...(row.handoffReason === 'risk_signal'
+          ? [sql`jsonb_array_length(coalesce(${ticketMessage.riskSignals}, '[]'::jsonb)) > 0`]
+          : []),
+      ),
+    )
+    .orderBy(desc(ticketMessage.attachedAt), desc(ticketMessage.receivedAt))
+    .limit(1);
+  const letter = latest && detail.messages.find((message) => message.id === latest.messageId);
+  return {
+    reason: row.handoffReason,
+    sender: letter ? letter.from.name || letter.from.address : '',
+    at: latest ? latest.receivedAt.toISOString() : null,
+    signals: [...(latest?.riskSignals ?? [])],
+  };
 }
 
 /** 左栏队列：当前分段的全部行（已排好）、各分段计数与服务端当前时刻 */

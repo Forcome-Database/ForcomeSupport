@@ -39,11 +39,17 @@ import {
   releaseEditLock,
   touchEditLock,
 } from './edit-lock';
-import { inboxOrderAdminUrl, inboxOwnerOf, inboxQueue, inboxTicketDetail } from './inbox';
+import {
+  inboxHandoffOf,
+  inboxOrderAdminUrl,
+  inboxOwnerOf,
+  inboxQueue,
+  inboxTicketDetail,
+} from './inbox';
 import { markNoReply, NoReplyRefusedError, undoNoReply } from './no-reply';
 import { findTicketByNumber, listTickets, type TicketRow } from './queries';
 import { replyComposer } from './reply-composer';
-import { inboxRiskHead, removeSafetyTag, SafetyTagNotFoundError } from './risk';
+import { getRepeatContactCount, removeSafetyTag, SafetyTagNotFoundError } from './risk';
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
   description,
@@ -393,17 +399,22 @@ export function createTicketRoutes(deps: {
    * 中栏工单：只读取，没有副作用——不加编辑锁、不记「查看」类的审计、不改已读状态（协调者 2026-12-05：收件箱进来时自动选中第一行，
    * 自动选中不能有副作用；编辑锁（第 9 片，待办 10）与工单操作（待办 14）只在用户自己点开或开始操作时发生，接手时照这条做）
    */
-  /** 中栏工单的返回体：工单详情 + 工单头（负责人、优先级、系统标签、转人工原因横幅要的风险命中、重复联系次数）+ 订单后台链接 */
+  /**
+   * 中栏工单的返回体：工单详情（含系统标签）+ 工单头（负责人、优先级、重复联系次数）+ 订单后台链接 + 转人工原因横幅（第 15 张起，
+   * 风险信号的写法第 16 张补进）
+   */
   async function inboxTicketBody(c: Context<{ Variables: AccessVariables }>, found: TicketRow) {
     const stores = c.get('access').stores;
+    const detail = await inboxTicketDetail(runtime.db, stores, found, runtime.clock.now());
     return {
-      ...(await inboxTicketDetail(runtime.db, stores, found, runtime.clock.now())),
+      ...detail,
       head: {
         owner: await inboxOwnerOf(runtime.db, found),
         priority: found.priority,
-        ...(await transaction(runtime, (tx) => inboxRiskHead(tx, found))),
+        repeatContactCount: await transaction(runtime, (tx) => getRepeatContactCount(tx, found.id)),
       },
       orderAdminUrl: await inboxOrderAdminUrl(runtime.db, stores, found),
+      handoff: await inboxHandoffOf(runtime.db, found, detail),
     };
   }
 

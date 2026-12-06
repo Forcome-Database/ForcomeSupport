@@ -45,6 +45,13 @@ export { flushOutboxJob, sendOutboundJob } from './outbound-jobs';
 export { latestOutboundOf, outboundState, type OutboundState } from './outbound-status';
 export { ticketsWithLiveAutoSend } from './reply-facts';
 export { listMessageAttachments, type MessageAttachmentInfo } from './attachments';
+export { archiveMessage as archiveInboundMail } from './archive';
+export {
+  listArchivedMail,
+  restoreArchived,
+  restoreArchivedOutcomeSchema,
+  type RestoreArchivedOutcome,
+} from './archived-mail';
 export { type MailAddress, type Recognition, type SenderRule } from './recognition';
 export { mailboxHealths, mailSyncedThrough, type MailboxHealth } from './mailbox-health';
 export { channelSelfCheckProbe } from './self-check';

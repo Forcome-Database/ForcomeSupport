@@ -8,7 +8,7 @@ import {
 } from '@forcome/contracts';
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
 import { storeScopeCondition, type DbExecutor, type StoreScope } from '../core';
-import { autoReplyHeader, isAutoReply } from './auto-reply';
+import { autoReplyHeader, isAutoReply, isCustomerAutoReply } from './auto-reply';
 import { displayBody } from './body';
 import { extractOrderNumbers } from './order-numbers';
 import type { MailAddress, Recognition } from './recognition';
@@ -66,6 +66,18 @@ export interface InboundMessage {
    * 没有店铺时为空。候选要由归并交 order 校验
    */
   readonly orderNumbers: readonly string[];
+  /**
+   * 是客户的自动回复（auto-reply.ts 的 isCustomerAutoReply：Auto-Submitted 等头字段，或主题以 Automatic reply 等开头；合并期待办 15）：
+   * 归并时追加到原工单、系统标记无需回复，不重开；找不到原工单的归档
+   */
+  readonly autoReply: boolean;
+  /** 从「已归档来信」恢复过（I33 ②）：照普通来信归并，不再按自动回复追加 */
+  readonly restored: boolean;
+  /**
+   * 已归档、没恢复（入库时归档的平台通知、营销与对不上的退信，归并时归档的客户自动回复；archive.ts）：不归并。
+   * 平台通知与营销另有来源挡着；退信与自动回复的来源是客户，靠这一条挡住按时关闭前的补归并与重复的「来信已接收」
+   */
+  readonly archived: boolean;
 }
 
 export async function findInboundMessage(
@@ -87,6 +99,9 @@ export async function findInboundMessage(
       htmlBody: message.htmlBody,
       receivedAt: message.receivedAt,
       duplicateOfId: message.duplicateOfId,
+      headers: message.headers,
+      archivedReason: message.archivedReason,
+      restoredAt: message.restoredAt,
       platform: store.platform,
     })
     .from(message)
@@ -109,13 +124,18 @@ export async function findInboundMessage(
     orderNumbers: platform
       ? extractOrderNumbers(platform, { subject, text: row.textBody, html: row.htmlBody })
       : [],
+    autoReply:
+      direction === 'inbound' &&
+      isCustomerAutoReply({ headers: row.headers, subject, channel: row.channel }),
+    restored: row.restoredAt !== null,
+    archived: row.archivedReason !== null && row.restoredAt === null,
   };
 }
 
 /**
  * 一个店铺在 (after, before) 之间到达、ingestedAfter 之后入库、要归并成工单的来信（ticket 按时关闭前确认到期前的来信都已归并，
  * 待办 33、ADR 0008 修订）：条件同 ticket 归并的入口（merge.ts 的 mergeInbound，改一处要改另一处）——来信、不是别的邮箱已收过的副本、
- * 识别出店铺与客户渠道身份、来源要建工单（不是归档的平台通知与营销）。未归属店铺的来信不在内：它等客服主管指定店铺，不知道归哪个店铺。
+ * 识别出店铺与客户渠道身份、来源要建工单（不是归档的平台通知与营销）、没被归档（或已恢复）。未归属店铺的来信不在内：它等客服主管指定店铺，不知道归哪个店铺。
  * 系统操作，不受店铺范围限制
  */
 export async function listMergeableInboundIds(
@@ -136,6 +156,8 @@ export async function listMergeableInboundIds(
         eq(message.direction, 'inbound'),
         isNull(message.duplicateOfId),
         inArray(message.source, [...ticketSources]),
+        // 入库或归并时已归档、没恢复的（对不上的退信、找不到原工单的客户自动回复，来源是客户）不归并
+        or(isNull(message.archivedReason), isNotNull(message.restoredAt)),
         isNotNull(message.channel),
         isNotNull(message.site),
         ne(message.senderAddress, ''),

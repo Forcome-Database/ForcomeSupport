@@ -1,5 +1,6 @@
 import {
   inboxTicketSchema,
+  type InboxHandoff,
   type InboxTicket,
   type MessageTranslation,
   type TicketMessage,
@@ -49,7 +50,11 @@ function message(
 function detailWith(
   messages: TicketMessage[],
   translations: MessageTranslation[] = [],
-  extra: { head?: Partial<InboxTicket['head']>; systemTags?: InboxTicket['systemTags'] } = {},
+  extra: {
+    head?: Partial<InboxTicket['head']>;
+    systemTags?: InboxTicket['systemTags'];
+    handoff?: InboxHandoff | null;
+  } = {},
 ): InboxTicket {
   return inboxTicketSchema.parse({
     ticket: {
@@ -80,12 +85,12 @@ function detailWith(
     head: {
       owner: null,
       priority: 'urgent',
-      riskHandoff: null,
       repeatContactCount: 0,
       ...extra.head,
     },
     orderAdminUrl: null,
     mailboxProviders: {},
+    handoff: extra.handoff ?? null,
   });
 }
 
@@ -185,21 +190,20 @@ describe('来信卡的「并排 / 原文 / 译文」切换（待办 07，R-LG-01
 describe('转人工原因横幅与系统标签（合并期待办 16：TicketEscalated、I29 ①、AC-AI-36）', () => {
   const safety = detailWith([LATEST], [], {
     systemTags: ['safety_incident'],
-    head: {
-      riskHandoff: {
-        messageId: LATEST.id,
-        at: LATEST.arrivedAt,
-        hits: [
-          {
-            code: 'platform_risk',
-            excerpt: '…dejar una reseña negativa',
-            highlight: [1, 26],
-            source: 'both',
-            topic: '差评威胁',
-          },
-        ],
-      },
-      repeatContactCount: 1,
+    head: { repeatContactCount: 1 },
+    handoff: {
+      reason: 'risk_signal',
+      sender: 'Mateo Rivas',
+      at: LATEST.arrivedAt,
+      signals: [
+        {
+          code: 'platform_risk',
+          excerpt: '…dejar una reseña negativa',
+          highlight: [1, 26],
+          source: 'both',
+          topic: '差评威胁',
+        },
+      ],
     },
   });
   const render = (canSupervise: boolean) =>
@@ -211,17 +215,17 @@ describe('转人工原因横幅与系统标签（合并期待办 16：TicketEsca
 
   it('因风险信号转人工：会话最前出横幅，标题与原因行照 P03 画板，命中的词加粗', () => {
     const html = render(false);
-    expect(html).toContain('data-testid="risk-banner" data-tone="danger"');
+    expect(html).toContain('data-testid="handoff-banner" data-tone="danger"');
     expect(html).toContain('命中风险信号：平台风险 · 差评威胁 · 已转人工');
     expect(html).toContain(
       '原文「…<b class="font-bold">dejar una reseña negativa</b>」· 关键词规则与模型 · 09-10 11:15；另：重复联系 1 次',
     );
-    expect(html.indexOf('risk-banner')).toBeLessThan(html.indexOf(LATEST.body));
+    expect(html.indexOf('handoff-banner')).toBeLessThan(html.indexOf(LATEST.body));
   });
 
   it('没有风险命中：不出横幅、不出标签行', () => {
     const html = panel(detailWith([LATEST]));
-    expect(html).not.toContain('risk-banner');
+    expect(html).not.toContain('handoff-banner');
     expect(html).not.toContain('data-testid="inbox-tags"');
   });
 
@@ -235,5 +239,34 @@ describe('转人工原因横幅与系统标签（合并期待办 16：TicketEsca
     const supervisor = render(true);
     expect(supervisor).toContain('aria-label="去掉系统标签「安全事故」"');
     expect(supervisor).not.toContain('系统标签，坐席不能去掉');
+  });
+});
+
+describe('转人工原因横幅（I29 ①、TicketEscalated，待办 15）', () => {
+  it('短路转人工：横幅在会话最前（历史折叠条与来信之前），标题一行、原因一行', () => {
+    const html = panel(
+      detailWith([FIRST, REPLY, LATEST], [], {
+        handoff: { reason: 'producer', sender: 'FQD 品质部', at: null, signals: [] },
+      }),
+    );
+    const banner = html.indexOf('data-testid="handoff-banner"');
+    expect(banner).toBeGreaterThan(-1);
+    expect(html).toContain('>生产厂来信 · FQD 品质部<');
+    expect(html).toContain(
+      '>已登记生产厂的邮件，请提醒对方改用工厂工作台；不解析其中的报价与单号<',
+    );
+    expect(banner).toBeLessThan(html.indexOf('data-testid="inbox-history"'));
+    expect(banner).toBeLessThan(html.indexOf(LATEST.body));
+  });
+
+  it('不转人工、或原因还没有写法（pipeline_stub，随第 18 张）：不出横幅', () => {
+    expect(panel(detailWith([LATEST]))).not.toContain('handoff-banner');
+    expect(
+      panel(
+        detailWith([LATEST], [], {
+          handoff: { reason: 'pipeline_stub', sender: 'Mateo Rivas', at: null, signals: [] },
+        }),
+      ),
+    ).not.toContain('handoff-banner');
   });
 });

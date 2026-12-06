@@ -71,12 +71,12 @@ async function deliverSample(page: Page, kind: Sample, code: RiskSignalCode): Pr
   await expect(async () => {
     ticket = await inboxTicket(page, number!);
     expect(ticket.ticket.status).toBe('handoff');
-    expect(ticket.head.riskHandoff?.hits.map((hit) => hit.code)).toEqual([code]);
+    expect(ticket.handoff?.signals.map((hit) => hit.code)).toEqual([code]);
   }).toPass({ intervals: [3_000], timeout: 120_000 });
   return ticket!;
 }
 
-const banner = (page: Page) => page.getByTestId('risk-banner');
+const banner = (page: Page) => page.getByTestId('handoff-banner');
 const meta = (page: Page) => page.getByTestId('inbox-meta');
 
 async function openInInbox(page: Page, number: string): Promise<void> {
@@ -89,7 +89,7 @@ test('平台风险：Mateo Rivas 的跟进来信含「reseña negativa」→ 转
 }) => {
   await loginAs(page, '李婷');
   const ticket = await deliverSample(page, 'platform_risk', 'platform_risk');
-  const hit = ticket.head.riskHandoff!.hits[0]!;
+  const hit = ticket.handoff!.signals[0]!;
   expect(hit).toMatchObject({ source: 'keyword', topic: '差评威胁' });
   expect(hit.excerpt).toContain('reseña negativa');
   expect(ticket.head.priority).toBe('urgent');
@@ -110,7 +110,7 @@ test('安全事故：Olivia Turner 的跟进来信含「it started to smoke」�
 }) => {
   await loginAs(page, '李婷');
   const ticket = await deliverSample(page, 'safety_incident', 'safety_incident');
-  const hit = ticket.head.riskHandoff!.hits[0]!;
+  const hit = ticket.handoff!.signals[0]!;
   expect(hit.excerpt).toContain('it started to smoke');
   expect(ticket.head.priority).toBe('urgent');
   expect(ticket.systemTags).toEqual(['safety_incident']);
@@ -174,7 +174,7 @@ test('高价值：客服主管把阈值改到 $50，Marcus Lee（累计消费 $5
   } finally {
     await saveRiskSettings(page, original);
   }
-  expect(ticket.head.riskHandoff!.hits[0]!.highValue).toEqual({
+  expect(ticket.handoff!.signals[0]!.highValue).toEqual({
     basis: 'lifetime',
     amountUsd: '59.99',
     thresholdUsd: 50,
