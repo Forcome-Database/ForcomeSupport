@@ -30,3 +30,16 @@ export function inboxTicketQuery(number: string) {
     retry: retryUnless4xx,
   });
 }
+
+/**
+ * 回复框的状态（待办 10；P01–P03 与 P05 同一个组件）：挂在工单这一组下，编辑锁、发信状态变了（实时推送）时在后台重新拉取。
+ * 只读取，没有副作用：自动选中时取它也不加锁
+ */
+export function replyComposerQuery(number: string) {
+  return queryOptions({
+    queryKey: [...TICKETS_QUERY_KEY, 'reply', number],
+    queryFn: ({ queryKey }) =>
+      api.replyComposer(number, { background: isBackgroundFetch(queryKey) }),
+    retry: retryUnless4xx,
+  });
+}

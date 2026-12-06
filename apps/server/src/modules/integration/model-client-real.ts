@@ -224,7 +224,11 @@ export function createRealModelClient(
       const result = streamText({
         ...call,
         onChunk: ({ chunk }) => {
-          if (firstTokenMs === null && chunk.type === 'text-delta')
+          // 首字：正文的第一个片段，结构化输出（工具参数）的第一个片段也算
+          if (
+            firstTokenMs === null &&
+            (chunk.type === 'text-delta' || chunk.type === 'tool-input-delta')
+          )
             firstTokenMs = Date.now() - started;
         },
         onError: ({ error }) => {

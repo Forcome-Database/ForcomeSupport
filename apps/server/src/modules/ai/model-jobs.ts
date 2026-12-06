@@ -101,7 +101,7 @@ export async function enqueueTranslateAndSummarize(
 }
 
 /** 一种用途在用版本的提示词与模式拼成一次请求 */
-function promptFrom<P extends string, T>(
+export function promptFrom<P extends string, T>(
   prompts: readonly Prompt<P>[],
   schemas: readonly OutputSchema<T>[],
   use: ChatModelUse,

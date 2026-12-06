@@ -10,6 +10,7 @@ import { LoadError } from '@/components/load-error';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiRequestError, OutOfScopeError } from '@/lib/api';
 import { inboxQueueQuery, inboxTicketQuery } from '@/lib/inbox';
+import { purgeExpiredReplyDrafts } from '@/lib/reply-draft';
 import { pages } from '@/lib/pages';
 import { adminContactsQuery } from '@/lib/session';
 import { useServerNow } from '@/lib/tickets';
@@ -21,6 +22,7 @@ import { InboxQueuePanel } from './inbox-queue';
 import { inboxSearchSchema, nextSelection, queueQueryOf, segmentOf } from './inbox-search';
 import { InboxTicketPanel } from './inbox-ticket';
 import { NO_SELECTION } from './p01-copy';
+import { ReplyComposer } from './reply-composer';
 
 /*
  * 收件箱 P01–P03（PRD P01–P03，原型 Main、TicketEmail、TicketEscalated 与状态板 I1、I2、I9；合并期规格第 5 片，待办 06）：
@@ -35,6 +37,7 @@ import { NO_SELECTION } from './p01-copy';
  *
  * 加载（I1）：超过 300ms 三栏出骨架，超过 10 秒转加载失败（原因 + 重试）。需处理为空（I2）：左栏空状态与出口，中栏「未选择工单」，
  * 没有右栏。其他店铺的工单（分享来的链接）：中栏 G7 数据范围横幅；找不到的工单：中栏 G3。
+ * 回复框（待办 10）在中栏会话下方（slots.composer）：开始输入才加编辑锁；发出后自动打开当前分段的下一张。
  */
 
 /** 中栏的外框（原型：白底、16 圆角、描边与 xs 阴影） */
@@ -118,8 +121,16 @@ function OutOfScope({ storeName }: { storeName: string }) {
   );
 }
 
-/** 中栏与右栏：选中的工单 */
-function SelectedTicket({ number, now }: { number: string; now: Date }) {
+/** 中栏与右栏：选中的工单；onSent 为回复发出后打开下一张（待办 10） */
+function SelectedTicket({
+  number,
+  now,
+  onSent,
+}: {
+  number: string;
+  now: Date;
+  onSent: () => void;
+}) {
   const ticket = useQuery(inboxTicketQuery(number));
   const [attempt, setAttempt] = useState(0);
   const { slow, failed } = useWaiting(ticket.isPending, `${number}#${attempt}`);
@@ -165,7 +176,20 @@ function SelectedTicket({ number, now }: { number: string; now: Date }) {
   return (
     <>
       <MiddleFrame>
-        <InboxTicketPanel detail={ticket.data} now={now} />
+        <InboxTicketPanel
+          detail={ticket.data}
+          now={now}
+          slots={{
+            composer: (
+              <ReplyComposer
+                number={number}
+                autoNext
+                onSent={onSent}
+                className="bg-muted px-5 pt-1.5 pb-3"
+              />
+            ),
+          }}
+        />
       </MiddleFrame>
       <InboxContextPanel detail={ticket.data} />
     </>
@@ -203,6 +227,18 @@ export function InboxPage() {
     }
   }, [list, search.ticket, navigate]);
 
+  // G8：本机存的回复草稿过了 7 天的，打开收件箱时清掉
+  useEffect(() => purgeExpiredReplyDrafts(), []);
+
+  // 回复发出后自动打开下一张（P01–P03 底栏「发送后自动打开下一张」）：当前分段里这一张的下一行，没有下一行取第一行；只有这一张时不动
+  const openNext = () => {
+    const numbers = (list ?? queue.data)?.items.map((item) => item.number) ?? [];
+    const at = numbers.indexOf(search.ticket ?? '');
+    const next = numbers[at + 1] ?? numbers.find((n) => n !== search.ticket);
+    if (!next) return;
+    void navigate({ to: pages.inbox.path, search: (prev) => ({ ...prev, ticket: next }) });
+  };
+
   const changeView = (change: { segment?: InboxSegment; mine?: boolean }) =>
     void navigate({
       to: pages.inbox.path,
@@ -219,7 +255,9 @@ export function InboxPage() {
 
   let rest: ReactNode;
   if (search.ticket) {
-    rest = <SelectedTicket key={search.ticket} number={search.ticket} now={now} />;
+    rest = (
+      <SelectedTicket key={search.ticket} number={search.ticket} now={now} onSent={openNext} />
+    );
   } else if (list) {
     rest = (
       <MiddleMessage>

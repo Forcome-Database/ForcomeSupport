@@ -1,9 +1,11 @@
 {
   "prompts": {
+    "check@v1": "370e1163d1a2ba9f81b55324b6adf64897ec5e832b6a364628e1208cb6b2c640",
     "summarize@v1": "d6b954a174bde5719428c243729978af27c850f63ee78d0da1b8288cdbf5ac9f",
     "translate@v1": "69e0fe504a4f803a745187d643cb9e346d53874a67097b76d388fb7745b5851f"
   },
   "schemas": {
+    "check@v1": "b713751c1a0d3742207f73eef231fb051ef25e71f6d8454bf05b384dcafd1a01",
     "summarize@v1": "deaf86b8522f0d997b841f3b16a97e157e2dabbe0fb6b00a08a1954e8b159eba",
     "translate@v1": "40895120b91b01c7ef82994f5a8107de1a20a3621cade7694debc1c19ef452b4"
   }
