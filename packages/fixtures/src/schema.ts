@@ -304,6 +304,20 @@ const fixtureModelsSchema = z.object({
   aiBacklog: z.object({ count: z.int().positive(), earliest: instant }),
 });
 
+/**
+ * G10 一个小样的示例面板（第 59 张）：① 周敏的完整面板与补充小样 ⑧⑨⑪–⑭，只给截图核对用（e2e 按它桩出面板接口，不灌进库）
+ */
+export const fixtureNotificationSampleSchema = z.object({
+  /** 小样编号（①、⑧、⑨、⑪–⑭） */
+  sample: z.string(),
+  /** 接收人（成员 key） */
+  recipientKey: z.string(),
+  /** 画面的当前时刻 */
+  now: instant,
+  /** 面板里的通知，新的在前 */
+  items: z.array(fixtureNotificationSchema),
+});
+
 export const demoFixtureSchema = z.object({
   meta: z.object({
     source: z.string(),
@@ -342,6 +356,7 @@ export const demoFixtureSchema = z.object({
   autoReply: fixtureAutoReplySchema,
   noReplyMarks: z.array(fixtureNoReplyMarkSchema),
   notifications: z.array(fixtureNotificationSchema),
+  notificationSamples: z.array(fixtureNotificationSampleSchema),
   shopifyOrders: z.array(fixtureShopifyOrderSchema),
   /** 示例 Shopify 应用开通了 read_all_orders 没有（K19、K20 的示例没开通：Shopify 订单只回补 60 天，待办 13） */
   shopifyReadAllOrders: z.boolean(),

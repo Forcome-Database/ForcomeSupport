@@ -2137,6 +2137,449 @@
       "read": false
     }
   ],
+  "notificationSamples": [
+    {
+      "sample": "①",
+      "recipientKey": "zhoumin",
+      "now": "2026-09-11T10:20:00+08:00",
+      "items": [
+        {
+          "id": "c53f4448-5b41-56bf-8b29-17097dd026bf",
+          "recipientKey": "zhoumin",
+          "type": "channel_recovered",
+          "title": "Gmail 已恢复",
+          "body": "support@forcome.mx 已重新连接，补拉 3 封来信",
+          "object": {
+            "type": "channel",
+            "id": "gmail",
+            "label": "P18 · Gmail"
+          },
+          "at": "2026-09-11T10:14:00+08:00",
+          "read": false
+        },
+        {
+          "id": "1459579f-51ef-52d3-85be-40c7374fa631",
+          "recipientKey": "zhoumin",
+          "type": "channel_disconnected",
+          "title": "Gmail 连接异常",
+          "body": "support@forcome.mx 连续 3 次失败，来信暂存",
+          "object": {
+            "type": "channel",
+            "id": "gmail",
+            "label": "P18 · Gmail"
+          },
+          "at": "2026-09-11T10:05:00+08:00",
+          "read": false
+        },
+        {
+          "id": "63c55de2-1400-590c-b608-52f5e3ff5ad8",
+          "recipientKey": "zhoumin",
+          "type": "unassigned_mail",
+          "title": "未归属店铺来信",
+          "body": "Tom Harris · amz-ca2@forcome.com 未登记",
+          "object": {
+            "type": "message",
+            "id": "dbce5184-e52f-5999-9bc2-84fd423193d1",
+            "label": "P04 · 未归属店铺"
+          },
+          "at": "2026-09-11T10:02:00+08:00",
+          "read": false
+        },
+        {
+          "id": "13cde161-00a4-5c49-95f8-f8657b66052c",
+          "recipientKey": "zhoumin",
+          "type": "approval_new",
+          "title": "新审批单",
+          "body": "AP-20260911-004 · 李婷 · Shopify 改地址",
+          "object": {
+            "type": "approval",
+            "id": "AP-20260911-004",
+            "label": "AP-20260911-004"
+          },
+          "at": "2026-09-11T09:48:00+08:00",
+          "read": true
+        },
+        {
+          "id": "edb72725-e226-5176-aedf-e746e1a4cfc5",
+          "recipientKey": "zhoumin",
+          "type": "unassigned_mail",
+          "title": "未归属店铺来信",
+          "body": "Lucía Herrera · info@forcome.mx 未登记",
+          "object": {
+            "type": "message",
+            "id": "c9d3c77b-219a-57b7-9ebb-69d9fe30ce82",
+            "label": "P04 · 未归属店铺"
+          },
+          "at": "2026-09-11T09:47:00+08:00",
+          "read": true
+        },
+        {
+          "id": "96517258-3e04-56e9-a39d-b32f23e554d5",
+          "recipientKey": "zhoumin",
+          "type": "approval_new",
+          "title": "新审批单",
+          "body": "AP-20260910-007 · 李婷 · 错发换发",
+          "object": {
+            "type": "approval",
+            "id": "AP-20260910-007",
+            "label": "AP-20260910-007"
+          },
+          "at": "2026-09-10T18:12:00+08:00",
+          "read": true
+        }
+      ]
+    },
+    {
+      "sample": "⑧",
+      "recipientKey": "zhoumin",
+      "now": "2026-09-11T13:15:00+08:00",
+      "items": [
+        {
+          "id": "aa88e9fb-9294-5e81-8780-f5ae0e06888a",
+          "recipientKey": "zhoumin",
+          "type": "repeat_contact_urgent",
+          "title": "重复联系 2 次，已升为紧急",
+          "body": "Sofía Márquez · 结论性回复后第 2 次来信",
+          "object": {
+            "type": "ticket",
+            "id": "T-20260909-0128",
+            "label": "T-20260909-0128"
+          },
+          "at": "2026-09-11T12:05:00+08:00",
+          "read": false
+        },
+        {
+          "id": "645cb92a-9f04-5a83-8a66-408df7d4e17c",
+          "recipientKey": "zhoumin",
+          "type": "sla_breached",
+          "title": "来信 SLA 已超时",
+          "body": "Mateo Rivas · 亚马逊来信 09-10 11:15 到达，24 小时未回复",
+          "object": {
+            "type": "ticket",
+            "id": "T-20260902-0071",
+            "label": "T-20260902-0071"
+          },
+          "at": "2026-09-11T11:15:00+08:00",
+          "read": false
+        }
+      ]
+    },
+    {
+      "sample": "⑧",
+      "recipientKey": "liting",
+      "now": "2026-09-11T13:15:00+08:00",
+      "items": [
+        {
+          "id": "49ee2a9c-35cc-5293-b399-7701d637579d",
+          "recipientKey": "liting",
+          "type": "aftersales_reply_needed",
+          "title": "售后单需要回复客户",
+          "body": "Laura Bennett · S-20260911-0018 单号已回传，已生成单号回复草稿",
+          "object": {
+            "type": "ticket",
+            "id": "T-20260910-0201",
+            "label": "T-20260910-0201"
+          },
+          "at": "2026-09-11T12:30:00+08:00",
+          "read": false
+        },
+        {
+          "id": "b197855c-f59d-5da4-ab54-f5130ce2e1fb",
+          "recipientKey": "liting",
+          "type": "reply_send_failed",
+          "title": "回复发送失败",
+          "body": "Sarah Mitchell · 3 次自动重试均失败，草稿已保留，请手动重试",
+          "object": {
+            "type": "ticket",
+            "id": "T-20260910-0192",
+            "label": "T-20260910-0192"
+          },
+          "at": "2026-09-11T10:42:00+08:00",
+          "read": false
+        }
+      ]
+    },
+    {
+      "sample": "⑨",
+      "recipientKey": "zhoumin",
+      "now": "2026-09-11T10:20:00+08:00",
+      "items": [
+        {
+          "id": "cb0c24e8-b12b-510e-b904-32ff01729f30",
+          "recipientKey": "zhoumin",
+          "type": "reassign_queue",
+          "title": "工单待改派",
+          "body": "李婷已停用（钉钉离职），Forcome Auto 有 2 张未关闭工单待分配负责人；一并转交审批单 AP-20260911-002",
+          "object": {
+            "type": "unassigned_tickets",
+            "id": "b6f7210f-1d82-55ff-9217-2c83ed0e80ee",
+            "label": "P04 · 未分配"
+          },
+          "at": "2026-09-11T10:12:00+08:00",
+          "read": false
+        },
+        {
+          "id": "9bca8671-675f-5338-9996-5f796c3e8b1f",
+          "recipientKey": "zhoumin",
+          "type": "reassign_queue",
+          "title": "售后单待改派",
+          "body": "李婷已停用（钉钉离职），Forcome Auto 有 1 张进行中的售后单待分配负责人",
+          "object": {
+            "type": "unassigned_aftersales",
+            "id": "b6f7210f-1d82-55ff-9217-2c83ed0e80ee",
+            "label": "P13 · 待分配"
+          },
+          "at": "2026-09-11T10:12:00+08:00",
+          "read": false
+        }
+      ]
+    },
+    {
+      "sample": "⑪",
+      "recipientKey": "zhoumin",
+      "now": "2026-09-11T10:20:00+08:00",
+      "items": [
+        {
+          "id": "de841e02-22d7-5d03-8a6b-0a460c67658b",
+          "recipientKey": "zhoumin",
+          "type": "action_tier_breaker",
+          "title": "动作分级已熔断 · 修改订单 × 改地址",
+          "body": "24 小时内确认人撤销 3 / 8 = 38%，超过 30%，已降回主管审批",
+          "object": {
+            "type": "action_tiers",
+            "id": "修改订单 × 改地址",
+            "label": "P19 · 动作分级"
+          },
+          "at": "2026-09-16T15:05:00+08:00",
+          "read": false
+        },
+        {
+          "id": "3d7a0f07-0c2d-5db0-af41-0c296e7e602b",
+          "recipientKey": "zhoumin",
+          "type": "auto_send_breaker",
+          "title": "自动发送已熔断 · 订单查询",
+          "body": "24 小时内需修改 4 / 11 = 36%，超过 30%，已降回待审草稿",
+          "object": {
+            "type": "intent",
+            "id": "订单查询",
+            "label": "P19 · 订单查询"
+          },
+          "at": "2026-09-11T10:05:00+08:00",
+          "read": false
+        },
+        {
+          "id": "79aef39a-be96-543d-86e9-5f162a7e8a7f",
+          "recipientKey": "zhoumin",
+          "type": "safety_incident",
+          "title": "安全事故 · Ryan Cooper",
+          "body": "原文「it started to smoke」· 已转人工，优先级紧急，请指派负责人",
+          "object": {
+            "type": "ticket",
+            "id": "T-20260911-0044",
+            "label": "T-20260911-0044"
+          },
+          "at": "2026-09-11T09:48:00+08:00",
+          "read": false
+        },
+        {
+          "id": "c6cf2242-0ad7-5f8b-9d45-28085045cd82",
+          "recipientKey": "zhoumin",
+          "type": "sampling_daily",
+          "title": "今日待抽检：自动发送 5 封",
+          "body": "昨天自动发送 31 封 · 一半随机，一半按 judge 低分等挑选",
+          "object": {
+            "type": "sampling",
+            "id": "2026-09-11",
+            "label": "P04 · 待抽检"
+          },
+          "at": "2026-09-11T09:30:00+08:00",
+          "read": false
+        },
+        {
+          "id": "326b4f21-759d-59cb-aa1a-29fd8869f0fa",
+          "recipientKey": "zhoumin",
+          "type": "sampling_insufficient",
+          "title": "抽检不足，请补抽",
+          "body": "发票与收据滚动 7 天只抽检 3 封，不足 5 封，暂不视为合格",
+          "object": {
+            "type": "sampling",
+            "id": "2026-09-11",
+            "label": "P04 · 待抽检"
+          },
+          "at": "2026-09-11T09:30:00+08:00",
+          "read": true
+        },
+        {
+          "id": "a254daee-a965-5492-a428-5a67d709a8fa",
+          "recipientKey": "zhoumin",
+          "type": "targeted_sampling_alert",
+          "title": "定向抽检连续 3 封需修改",
+          "body": "订单查询 · judge 低分挑中的 3 封都需修改，请看该意图的处理说明",
+          "object": {
+            "type": "intent",
+            "id": "订单查询",
+            "label": "P19 · 订单查询"
+          },
+          "at": "2026-09-10T15:10:00+08:00",
+          "read": true
+        },
+        {
+          "id": "fcc09393-8d27-577c-a4c0-be18f3dfb837",
+          "recipientKey": "zhoumin",
+          "type": "release_ready",
+          "title": "产品咨询已满足放开条件",
+          "body": "采纳率 91% · 样本 57 · 回归 5 / 5，可打开试运行",
+          "object": {
+            "type": "intent",
+            "id": "产品咨询",
+            "label": "P19 · 产品咨询"
+          },
+          "at": "2026-09-10T09:30:00+08:00",
+          "read": true
+        },
+        {
+          "id": "14bb641f-19e9-589b-9120-34c8ea709652",
+          "recipientKey": "zhoumin",
+          "type": "knowledge_entry_expiring",
+          "title": "知识条目 7 天后过期",
+          "body": "Q3 促销运费政策 · 2026-09-15 到期，请更新或延长有效期",
+          "object": {
+            "type": "knowledge_entry",
+            "id": "Q3 促销运费政策",
+            "label": "P16 · Q3 促销运费政策"
+          },
+          "at": "2026-09-08T09:30:00+08:00",
+          "read": true
+        }
+      ]
+    },
+    {
+      "sample": "⑫",
+      "recipientKey": "zhaoqian",
+      "now": "2026-09-11T10:20:00+08:00",
+      "items": [
+        {
+          "id": "b5a1a137-93be-5b8e-9320-f7ebc7a35eef",
+          "recipientKey": "zhaoqian",
+          "type": "knowledge_review_digest",
+          "title": "知识库待审核 4 条",
+          "body": "昨天新增 1 条 · FAQ 候选 2 条、✦ 缺口起草 1 条、✦ 种子起草 1 条",
+          "object": {
+            "type": "knowledge_review",
+            "id": "2026-09-11",
+            "label": "P16 · 待审核"
+          },
+          "at": "2026-09-11T09:30:00+08:00",
+          "read": false
+        },
+        {
+          "id": "86f595b3-f45b-5aa1-bff3-bf8e490f9432",
+          "recipientKey": "zhaoqian",
+          "type": "knowledge_gap_weekly",
+          "title": "上周新增知识缺口 5 个",
+          "body": "聚成 3 类 · 已 ✦ 自动起草 3 条",
+          "object": {
+            "type": "knowledge_gap",
+            "id": "2026-09-07",
+            "label": "P16 · 知识缺口"
+          },
+          "at": "2026-09-07T09:30:00+08:00",
+          "read": true
+        }
+      ]
+    },
+    {
+      "sample": "⑬",
+      "recipientKey": "chenchen",
+      "now": "2026-09-11T10:20:00+08:00",
+      "items": [
+        {
+          "id": "d13430dc-a0db-5d2a-affd-dd88e809d44b",
+          "recipientKey": "chenchen",
+          "type": "awaiting_external_due",
+          "title": "等外部已满 3 个工作日",
+          "body": "Daniel Brooks · 在等：平台申诉 · 已等 3 天",
+          "object": {
+            "type": "ticket",
+            "id": "T-20260907-0063",
+            "label": "T-20260907-0063"
+          },
+          "at": "2026-09-10T10:00:00+08:00",
+          "read": false
+        }
+      ]
+    },
+    {
+      "sample": "⑭",
+      "recipientKey": "liuyang",
+      "now": "2026-09-11T10:20:00+08:00",
+      "items": [
+        {
+          "id": "d26ca9b2-037c-5dc8-a338-a4eb389a3a36",
+          "recipientKey": "liuyang",
+          "type": "ai_recovered",
+          "title": "AI 起草已恢复",
+          "body": "已补出草稿 2 张",
+          "object": {
+            "type": "setting",
+            "id": "health",
+            "label": "P26 · 模型调用"
+          },
+          "at": "2026-09-10T16:41:00+08:00",
+          "read": true
+        },
+        {
+          "id": "7eb2bee8-4690-5323-af8e-ef2657656c17",
+          "recipientKey": "liuyang",
+          "type": "ai_unavailable",
+          "title": "AI 起草暂不可用",
+          "body": "自 16:02 起，新来信先排队重试，仍不成功的转人工",
+          "object": {
+            "type": "setting",
+            "id": "health",
+            "label": "P26 · 模型调用"
+          },
+          "at": "2026-09-10T16:12:00+08:00",
+          "read": true
+        }
+      ]
+    },
+    {
+      "sample": "⑭",
+      "recipientKey": "zhoumin",
+      "now": "2026-09-11T10:20:00+08:00",
+      "items": [
+        {
+          "id": "2d18a01b-ef74-5d74-ac10-252f57f5cb06",
+          "recipientKey": "zhoumin",
+          "type": "ai_recovered",
+          "title": "AI 起草已恢复",
+          "body": "已补出草稿 2 张",
+          "object": {
+            "type": "setting",
+            "id": "health",
+            "label": "P26 · 模型调用"
+          },
+          "at": "2026-09-10T16:41:00+08:00",
+          "read": true
+        },
+        {
+          "id": "372e7fd5-7b16-58a1-b9a5-7475cd751908",
+          "recipientKey": "zhoumin",
+          "type": "ai_unavailable",
+          "title": "AI 起草暂不可用",
+          "body": "自 16:02 起，新来信先排队重试，仍不成功的转人工",
+          "object": {
+            "type": "setting",
+            "id": "health",
+            "label": "P26 · 模型调用"
+          },
+          "at": "2026-09-10T16:12:00+08:00",
+          "read": true
+        }
+      ]
+    }
+  ],
   "reportAcceptance": {
     "date": "2026-09-10",
     "amazon": 52,

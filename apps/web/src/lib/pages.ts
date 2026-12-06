@@ -4,6 +4,8 @@ import { can, type Capability, type CurrentMember, type NavSection } from '@forc
  * 已有的页面（PRD 4.1、4.2）：路径、无权限页面 G2 里写的页面名、进入页面需要的能力（PRD 10.1）。
  * 没有能力时页面显示 G2，写明哪个角色能看；入口（顶栏导航）由后端按同一份能力矩阵算好（/api/me 的 nav）。
  * 审批、知识库两个入口在页面做出来之前落到开发占位页（待办 01；分别由待办 23、20 换成 P15、P16；收件箱已由待办 06 换成 P01）。
+ * 售后单详情、P14、P26 是站内通知的落点（第 59 张，lib/notification-landing.ts）：路径与能力先定在这里，路由与页面由各自的待办注册
+ * （见各项），注册之前跳过去是路由的「未找到」。
  */
 export interface PageDefinition {
   readonly path: string;
@@ -21,6 +23,18 @@ export const pages = {
   aftersalesLedger: {
     path: '/aftersales/ledger',
     label: '登记台账',
+    capability: 'aftersales.view',
+  },
+  /** 售后单详情（P08–P11 按环节显示，由第 29 张注册；协商见 aftersales-detail-search.ts）：与 P13 同一项能力「查看售后单」 */
+  aftersalesDetail: {
+    path: '/aftersales/$number',
+    label: '售后单',
+    capability: 'aftersales.view',
+  },
+  /** P14 内部结算（由第 41 张注册） */
+  settlement: {
+    path: '/aftersales/settlement',
+    label: '内部结算',
     capability: 'aftersales.view',
   },
   /** 审批（开发占位页，待办 23 换成 P15）：导航上的审批入口给坐席、客服主管、售后负责人，三者都有「提交审批单」 */

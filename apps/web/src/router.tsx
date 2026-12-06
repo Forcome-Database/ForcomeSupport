@@ -46,9 +46,11 @@ import { LedgerPage } from '@/pages/aftersales/ledger-page';
 import { ledgerSearchSchema } from '@/pages/aftersales/ledger-search';
 import { AuditPage } from '@/pages/audit/audit-page';
 import { auditSearchSchema } from '@/pages/audit/audit-search';
+import { approvalsSearchSchema } from '@/pages/approvals/approvals-search';
 import { DevLoginPage } from '@/pages/dev-login';
 import { DevPlaceholderPage } from '@/pages/dev-placeholder';
 import { InboxPage } from '@/pages/inbox/inbox-page';
+import { knowledgeSearchSchema } from '@/pages/knowledge/knowledge-search';
 import { inboxSearchSchema } from '@/pages/inbox/inbox-search';
 import { LogoutPage } from '@/pages/logout';
 import { LoginCallbackPage } from '@/pages/login/login-callback';
@@ -60,6 +62,7 @@ import { ChannelsPage, channelsSearchSchema } from '@/pages/settings/channels-pa
 import { HealthPage, healthSearchOf } from '@/pages/settings/health-page';
 import { ModelsPage } from '@/pages/settings/models-page';
 import { RulesPage } from '@/pages/settings/rules-page';
+import { rulesSearchSchema } from '@/pages/settings/rules-search';
 import { TeamPage, teamSearchSchema } from '@/pages/settings/team-page';
 import { TicketDetailPage } from '@/pages/tickets/ticket-detail-page';
 import { TicketsPage } from '@/pages/tickets/tickets-page';
@@ -282,10 +285,14 @@ const inboxRoute = createRoute({
   ),
 });
 
-/** 审批、知识库的开发占位页（待办 01）：照样按能力把关，没有时显示 G2 */
+/**
+ * 审批、知识库的开发占位页（待办 01）：照样按能力把关，没有时显示 G2。地址栏条件先按通知落点要用的定好（第 59 张），
+ * 页面做出来时照它读
+ */
 const approvalsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: pages.approvals.path,
+  validateSearch: approvalsSearchSchema,
   component: () => (
     <PageGate page={pages.approvals}>
       <DevPlaceholderPage page="approvals" />
@@ -295,6 +302,7 @@ const approvalsRoute = createRoute({
 const knowledgeRoute = createRoute({
   getParentRoute: () => appRoute,
   path: pages.knowledge.path,
+  validateSearch: knowledgeSearchSchema,
   component: () => (
     <PageGate page={pages.knowledge}>
       <DevPlaceholderPage page="knowledge" />
@@ -326,10 +334,11 @@ const channelsRoute = createRoute({
   ),
 });
 
-/** P19 处理规则（待办 05 搭页头框架，页签由后续待办接上）：客服主管 */
+/** P19 处理规则（待办 05 搭页头框架，页签由后续待办接上）：客服主管。地址栏的页签与意图先按通知落点定好（第 59 张） */
 const rulesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: pages.settingsRules.path,
+  validateSearch: rulesSearchSchema,
   component: () => (
     <PageGate page={pages.settingsRules}>
       <RulesPage />
