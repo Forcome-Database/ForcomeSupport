@@ -403,6 +403,107 @@ def notifications():
     return out
 
 
+# G10 各小样的示例通知（第 59 张）：① 周敏的完整面板（含第一期不转的「新审批单」）与补充小样 ⑧⑨⑪–⑭，只给截图核对用——
+# e2e 按它桩出面板接口，不灌进库（库里的 notifications 只有上面第一期的两条）。时刻、色调、图标照原型；通知类型按标题认，
+# 关联对象按原型的对象写法认（contracts 的 notificationObjectTypes）。意图、动作分级的格与知识条目还没有 contracts 的键，id 用名称
+NOTIFICATION_SAMPLE_TYPES = [
+    (r'Gmail 已恢复', 'channel_recovered'),
+    (r'Gmail 连接异常', 'channel_disconnected'),
+    (r'未归属店铺来信$', 'unassigned_mail'),
+    (r'新审批单', 'approval_new'),
+    (r'来信 SLA 已超时', 'sla_breached'),
+    (r'重复联系 2 次', 'repeat_contact_urgent'),
+    (r'售后单需要回复客户', 'aftersales_reply_needed'),
+    (r'回复发送失败', 'reply_send_failed'),
+    (r'(工单|售后单)待改派', 'reassign_queue'),
+    (r'动作分级已熔断', 'action_tier_breaker'),
+    (r'自动发送已熔断', 'auto_send_breaker'),
+    (r'安全事故', 'safety_incident'),
+    (r'今日待抽检', 'sampling_daily'),
+    (r'抽检不足', 'sampling_insufficient'),
+    (r'定向抽检', 'targeted_sampling_alert'),
+    (r'.+已满足放开条件', 'release_ready'),
+    (r'知识条目 7 天后过期', 'knowledge_entry_expiring'),
+    (r'知识库待审核', 'knowledge_review_digest'),
+    (r'上周新增知识缺口', 'knowledge_gap_weekly'),
+    (r'等外部已满', 'awaiting_external_due'),
+    (r'AI 起草已恢复', 'ai_recovered'),
+    (r'AI 起草暂不可用', 'ai_unavailable'),
+]
+# 改派队列的店铺：原型的说明里写店铺名（「…，Forcome Auto 有 2 张…」）
+REASSIGN_STORE = re.compile(r'，(.+?) 有 \d+ 张')
+
+
+def sample_type(title):
+    for pattern, kind in NOTIFICATION_SAMPLE_TYPES:
+        if re.match(pattern, title):
+            return kind
+    raise ValueError('认不出的示例通知：%r' % title)
+
+
+def sample_object(label, title, desc, day):
+    """原型的对象写法 → 关联对象（类型与 id）"""
+    if label.startswith('T-'):
+        return 'ticket', label
+    if label.startswith('AP-'):
+        return 'approval', label
+    if label in NOTIFICATION_OBJECTS:
+        return NOTIFICATION_OBJECTS[label]
+    if label in ('P04 · 未分配', 'P13 · 待分配'):
+        store = entity_id('store', store_key(REASSIGN_STORE.search(desc).group(1)))
+        return ('unassigned_tickets' if label == 'P04 · 未分配' else 'unassigned_aftersales'), store
+    if label == 'P19 · 动作分级':
+        return 'action_tiers', title.split(' · ', 1)[1]
+    fixed = {
+        'P04 · 未归属店铺': ('message', entity_id('message', desc)),
+        'P04 · 待抽检': ('sampling', day),
+        'P16 · 待审核': ('knowledge_review', day),
+        'P16 · 知识缺口': ('knowledge_gap', day),
+        'P26 · 模型调用': ('setting', 'health'),
+    }
+    if label in fixed:
+        return fixed[label]
+    page, name = label.split(' · ', 1)
+    return {'P19': ('intent', name), 'P16': ('knowledge_entry', name)}[page]
+
+
+# (小样, 接收人, 画面的当前时刻, 原型的通知)；⑭ 另给客服主管一份：同一条对他是灰字（G10 ⑭）
+NOTIFICATION_SAMPLES = [
+    ('①', 'zhoumin', d.NOW[5:], d.NOTIFICATIONS),
+    ('⑧', 'zhoumin', '09-11 13:15', d.TICKET_NOTIFICATIONS['zhoumin']),
+    ('⑧', 'liting', '09-11 13:15', d.TICKET_NOTIFICATIONS['liting']),
+    ('⑨', 'zhoumin', d.NOW[5:], d.REASSIGN_NOTICES),
+    ('⑪', 'zhoumin', d.NOW[5:], d.AI_NOTIFICATIONS['zhoumin']),
+    ('⑫', 'zhaoqian', d.NOW[5:], d.AI_NOTIFICATIONS['zhaoqian']),
+    ('⑬', 'chenchen', d.NOW[5:], d.AI_NOTIFICATIONS['chenchen']),
+    ('⑭', 'liuyang', d.NOW[5:], d.AI_NOTIFICATIONS['outage']),
+    ('⑭', 'zhoumin', d.NOW[5:], d.AI_NOTIFICATIONS['outage']),
+]
+
+
+def notification_samples():
+    out = []
+    for sample, recipient, now, rows in NOTIFICATION_SAMPLES:
+        items = []
+        for hhmm, _tone, _icon, title, desc, label, read in rows:
+            when = at(hhmm if len(hhmm) > 5 else '%s %s' % (d.NOW[5:10], hhmm))
+            object_type, object_id = sample_object(label, title, desc, when[:10])
+            items.append({
+                'id': entity_id('notification-sample', '%s %s %s %s' % (sample, recipient, hhmm, title)),
+                'recipientKey': recipient,
+                'type': sample_type(title),
+                'title': title,
+                'body': desc,
+                'object': {'type': object_type, 'id': object_id, 'label': label},
+                'at': when,
+                'read': read,
+            })
+        # 面板新的在前（同接口的排序）
+        items.sort(key=lambda item: item['at'], reverse=True)
+        out.append({'sample': sample, 'recipientKey': recipient, 'now': at(now), 'items': items})
+    return out
+
+
 def report_acceptance():
     """AC-P1-14 的验收日（待办 24）：P17「每日工单量」下钻示例那天（P1_DRILL，09-10）两组渠道的单数（亚马逊 52、Shopify 与邮件 21）。
     示例工单里那天只有几张，验收时另按这两个数构造客户来信（apps/server 的 reportAcceptanceMails），每封新建一张工单。"""
@@ -440,6 +541,7 @@ def build():
         'amazonOrders': amazon_orders(),
         'unassignedMail': unassigned_mail(),
         'notifications': notifications(),
+        'notificationSamples': notification_samples(),
         'reportAcceptance': report_acceptance(),
     }
 
