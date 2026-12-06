@@ -86,6 +86,10 @@ const notificationLooks: Readonly<Partial<Record<NotificationType, NotificationL
   unassigned_mail: { icon: Store, tone: 'warning' },
   unassigned_mail_placed: { icon: Store, tone: 'success' },
   reassign_queue: { icon: Users, tone: 'warning' },
+  // AI 起草暂不可用与恢复（G10 ⑭：警示三角、绿勾）；实际型号变了原型没画，同 P25「实际 xxx」的黄色标用警示三角（合并期待办 07）
+  ai_unavailable: { icon: TriangleAlert, tone: 'warning' },
+  ai_recovered: { icon: CircleCheck, tone: 'success' },
+  model_drift: { icon: TriangleAlert, tone: 'warning' },
 };
 
 /** 还没定图标的通知类型用铃铛、灰色 */
@@ -108,6 +112,10 @@ const notificationTargets: Readonly<Partial<Record<NotificationType, PageDefinit
   unassigned_mail: pages.tickets,
   unassigned_mail_placed: pages.tickets,
   reassign_queue: pages.aftersalesLedger,
+  // 对象「P26 · 模型调用」落到 P26 的模型熔断卡（PRD P26 v2.52），「P25 · 模型」进 P25；两页只对管理员开放，客服主管点了只标为已读
+  ai_unavailable: pages.settingsHealth,
+  ai_recovered: pages.settingsHealth,
+  model_drift: pages.settingsModels,
 };
 
 /**

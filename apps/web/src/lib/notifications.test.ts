@@ -1,6 +1,6 @@
 import type { CurrentMember, Notification, Role } from '@forcome/contracts';
 import { describe, expect, it } from 'vitest';
-import { Bell, CircleCheck } from 'lucide-react';
+import { Bell, CircleCheck, TriangleAlert } from 'lucide-react';
 import {
   notificationLook,
   notificationOpenTarget,
@@ -93,6 +93,25 @@ describe('点一条跳到哪里', () => {
     expect(notificationTarget(notification('reassign_queue'), supervisor)).toBe(
       pages.aftersalesLedger,
     );
+  });
+});
+
+describe('模型接入层的三种通知（合并期待办 07）', () => {
+  it('AI 起草暂不可用与已恢复进 P26，实际型号变了进 P25：管理员能打开，客服主管只标为已读', () => {
+    for (const [type, page] of [
+      ['ai_unavailable', pages.settingsHealth],
+      ['ai_recovered', pages.settingsHealth],
+      ['model_drift', pages.settingsModels],
+    ] as const) {
+      expect(notificationTarget(notification(type), member('admin'))).toBe(page);
+      expect(notificationTarget(notification(type), member('supervisor'))).toBeNull();
+    }
+  });
+
+  it('图标：暂不可用与型号变了为警示三角，已恢复为绿勾（G10 ⑭）', () => {
+    expect(notificationLook('ai_unavailable')).toEqual({ icon: TriangleAlert, tone: 'warning' });
+    expect(notificationLook('ai_recovered')).toEqual({ icon: CircleCheck, tone: 'success' });
+    expect(notificationLook('model_drift')).toEqual({ icon: TriangleAlert, tone: 'warning' });
   });
 });
 
