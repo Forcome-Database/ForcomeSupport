@@ -252,7 +252,10 @@ export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
   for (const path of ['/api/inbox/queue', '/api/inbox/tickets/*']) {
     routes.use(path, requireSession(runtime, appEnv), requireCapability('ticket.handle'));
   }
-  routes.use('/api/inbox/tickets/:number/edit-lock/take-over', requireCapability('ticket.supervise'));
+  routes.use(
+    '/api/inbox/tickets/:number/edit-lock/take-over',
+    requireCapability('ticket.supervise'),
+  );
 
   /**
    * 按工单号取工单；范围外的记越权审计并 403（findOwned），没有为 null。onStore 拿到工单的店铺（取出就给，不论在不在范围内）
@@ -372,10 +375,7 @@ export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
       if (error.reason === 'closed') {
         return c.json({ error: 'ticket_closed', message: error.message }, 400);
       }
-      return c.json(
-        { error: 'edit_locked', message: error.message, editLock: error.lock },
-        409,
-      );
+      return c.json({ error: 'edit_locked', message: error.message, editLock: error.lock }, 409);
     }
   }
 

@@ -221,7 +221,10 @@ export async function scanTimeLimits(
 
   const { marks: settledMarks, changes: settledChanges } = await settleUndoable(runtime, now);
   const releasedLocks = await transaction(at, (tx) => releaseIdleEditLocks(tx));
-  if (overdue + closed + held + expiredReplies + settledMarks + settledChanges + releasedLocks > 0) {
+  if (
+    overdue + closed + held + expiredReplies + settledMarks + settledChanges + releasedLocks >
+    0
+  ) {
     logger.info(
       { overdue, closed, held, expiredReplies, settledMarks, settledChanges, releasedLocks },
       '时限扫描：SLA 到期、按时关闭（与等来信看全的）、不再等的回复、留痕迹操作的 settle、编辑锁超时释放',

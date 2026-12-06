@@ -67,7 +67,11 @@ async function acquire(client: ApiClient, number: string) {
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
 
-async function heartbeat(client: ApiClient, number: string, idleMs: number): Promise<EditLockState> {
+async function heartbeat(
+  client: ApiClient,
+  number: string,
+  idleMs: number,
+): Promise<EditLockState> {
   const res = await client.post(`${lockPath(number)}/heartbeat`, { idleMs });
   expect(res.status, await res.clone().text()).toBe(200);
   return editLockStateSchema.parse(await res.json());

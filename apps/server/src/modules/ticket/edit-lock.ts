@@ -1,4 +1,9 @@
-import { EDIT_LOCK_IDLE_MS, editLockMessages, isOpenStatus, type EditLock } from '@forcome/contracts';
+import {
+  EDIT_LOCK_IDLE_MS,
+  editLockMessages,
+  isOpenStatus,
+  type EditLock,
+} from '@forcome/contracts';
 import { and, eq, gt, lte, sql } from 'drizzle-orm';
 import { memberNamesById } from '../org';
 import { lockForUpdate, recordAudit, type Actor, type DbExecutor, type Tx } from '../core';
@@ -100,11 +105,7 @@ async function lockTicket(tx: Tx, ticketId: string): Promise<TicketRow> {
  * （自己的续期加锁时刻不变）；别人持着 → EditLockRefusedError('held')；工单已关闭、已合并 → EditLockRefusedError('closed')。
  * 新加上的锁推送变化（别人的只读横幅随之出现）
  */
-export async function touchEditLock(
-  tx: Tx,
-  ticketId: string,
-  memberId: string,
-): Promise<EditLock> {
+export async function touchEditLock(tx: Tx, ticketId: string, memberId: string): Promise<EditLock> {
   const current = await lockTicket(tx, ticketId);
   if (!isOpenStatus(current.status)) throw new EditLockRefusedError('closed', null);
   const row = await lockRowOf(tx.db, ticketId);
@@ -180,7 +181,10 @@ export async function forceTakeOver(
   const current = await lockTicket(tx, ticketId);
   const row = await lockRowOf(tx.db, ticketId);
   if (!row || !alive(row, tx.now) || row.holderId === actor.memberId) {
-    throw new EditLockRefusedError('nobody', row && alive(row, tx.now) ? await viewOf(tx.db, row) : null);
+    throw new EditLockRefusedError(
+      'nobody',
+      row && alive(row, tx.now) ? await viewOf(tx.db, row) : null,
+    );
   }
   const previous = await viewOf(tx.db, row);
   const [saved] = await tx.db

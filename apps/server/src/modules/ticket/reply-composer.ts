@@ -1,4 +1,9 @@
-import { isOpenStatus, type ReplyComposer, type TicketChannel } from '@forcome/contracts';
+import {
+  isOpenStatus,
+  type ReplyComposer,
+  type Site,
+  type TicketChannel,
+} from '@forcome/contracts';
 import { and, count, desc, eq, gt, max } from 'drizzle-orm';
 import { findInboundMessage, latestOutboundOf, storeNamesById } from '../channel';
 import { SYSTEM_STORE_SCOPE, type DbExecutor, type StoreScope } from '../core';
@@ -29,6 +34,8 @@ export interface ReplyTicket {
   readonly number: string;
   readonly storeId: string;
   readonly channel: TicketChannel;
+  /** 工单的站点（规则项判电话号码的默认国家） */
+  readonly site: Site;
   readonly open: boolean;
   readonly customerName: string;
   /** 要回复的来信；没有来信为 null */
@@ -71,6 +78,7 @@ async function replyTicketOf(db: DbExecutor, row: TicketRow): Promise<ReplyTicke
     number: row.number,
     storeId: row.storeId,
     channel: row.channel,
+    site: row.site,
     open: isOpenStatus(row.status),
     customerName: row.customerName,
     letter: await replyLetterOf(db, row.id),

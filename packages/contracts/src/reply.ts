@@ -118,7 +118,10 @@ export const replyCheckItemKinds: Record<ReplyCheckItem, 'rule' | 'model'> = {
 export const replyCheckRuleItems = replyCheckItems.filter(
   (item) => replyCheckItemKinds[item] === 'rule',
 );
-export const replyCheckModelItems = ['facts', 'policy'] as const satisfies readonly ReplyCheckItem[];
+export const replyCheckModelItems = [
+  'facts',
+  'policy',
+] as const satisfies readonly ReplyCheckItem[];
 export type ReplyCheckModelItem = (typeof replyCheckModelItems)[number];
 export const replyCheckModelItemSchema = z.enum(replyCheckModelItems);
 
@@ -140,7 +143,9 @@ export const replyCheckItemResultSchema = z.object({
 });
 export type ReplyCheckItemResult = z.infer<typeof replyCheckItemResultSchema>;
 
-export const replyCheckRequestSchema = z.object({ body: z.string().trim().min(1).max(REPLY_BODY_MAX) });
+export const replyCheckRequestSchema = z.object({
+  body: z.string().trim().min(1).max(REPLY_BODY_MAX),
+});
 export type ReplyCheckRequest = z.infer<typeof replyCheckRequestSchema>;
 
 /** 检查结果与检查凭证（服务端签名，不落库；发送时带上，S-15、N-S4） */
@@ -167,9 +172,7 @@ export function acknowledgementsNeeded(
 
 /** 规则项有不通过的：禁用发送 */
 export function ruleCheckFailed(result: Pick<ReplyCheckResult, 'items'>): boolean {
-  return result.items.some(
-    (r) => replyCheckItemKinds[r.item] === 'rule' && r.status === 'failed',
-  );
+  return result.items.some((r) => replyCheckItemKinds[r.item] === 'rule' && r.status === 'failed');
 }
 
 // ---------------------------------------------------------------- 发送

@@ -1,0 +1,172 @@
+import {
+  apiErrorSchema,
+  editLockStateSchema,
+  replyCheckRequestSchema,
+  replyCheckResultSchema,
+  replySendRequestSchema,
+  replySendResultSchema,
+} from '@forcome/contracts';
+import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
+import { randomBytes } from 'node:crypto';
+import { assertSameMember, type AppEnv, type Logger, type Runtime } from '../core';
+import type { IntegrationClients } from '../integration';
+import { requireCapability, requireSession, type Access, type AccessVariables } from '../org';
+import { EditLockRefusedError, findReplyTicket } from '../ticket';
+import { CheckTokenSigner } from './check-token';
+import { checkReply } from './reply-check';
+import { ReplySendRefusedError, sendCheckedReply } from './reply-send';
+
+/*
+ * ai 的接口（合并期待办 10）：P01–P03 与 P05 回复框的「检查」与「发送」（规格 3.8 ai.checkReply、ai.sendReply）。路径放在
+ * /api/ai/tickets/* 下（不放 /api/inbox/tickets/*：那组前缀由 ticket 挂了会话与能力的中间件，子应用的中间件会作用到同前缀的路由上，
+ * 重复把关）。有「处理工单」能力的成员（坐席、客服主管、售后负责人）可调，工单按店铺范围取（范围外 403 并记越权审计，E-24）。
+ * 检查凭证的签名密钥在这里（api 进程启动时）随机生成、只在内存，见 check-token.ts。
+ */
+
+const json = <T extends z.ZodType>(schema: T, description: string) => ({
+  description,
+  content: { 'application/json': { schema } },
+});
+
+const numberParam = { params: z.object({ number: z.string().min(1) }) };
+const unauthenticated = json(apiErrorSchema, '未登录或会话已失效');
+const notFound = json(apiErrorSchema, '没有这张工单');
+const lockRefused = json(
+  apiErrorSchema.extend({ editLock: editLockStateSchema.shape.editLock }),
+  '别人正持编辑锁（message「陈晨正在处理这张工单」，带当前的锁）',
+);
+
+const checkRoute = createRoute({
+  method: 'post',
+  path: '/api/ai/tickets/{number}/reply-check',
+  summary:
+    '检查手写回复（R-CK，AC-AI-20、AC-AI-21）：先加锁或续期编辑锁；规则项由代码判，模型项经网关 check 用途（界面一档、15 秒，超时按模型不可用）；返回逐项结果与检查凭证（10 分钟）',
+  request: {
+    ...numberParam,
+    body: { content: { 'application/json': { schema: replyCheckRequestSchema } } },
+  },
+  responses: {
+    200: json(replyCheckResultSchema, '逐项结果与检查凭证'),
+    400: json(apiErrorSchema, '工单已关闭或已合并，不能回复；或请求参数不对'),
+    401: unauthenticated,
+    403: json(apiErrorSchema, '没有处理工单的能力，或工单不在店铺范围内（E-24，记审计）'),
+    404: notFound,
+    409: lockRefused,
+  },
+});
+
+const sendRoute = createRoute({
+  method: 'post',
+  path: '/api/ai/tickets/{number}/replies',
+  summary:
+    '发送手写回复（S-15、N-S4）：request_id 幂等；核对检查凭证（正文哈希、工单、渠道、店铺、成员、规则版本、10 分钟），规则项不通过或要勾的项没勾全拒绝；持编辑锁发出，发出后释放；没有撤销窗口',
+  request: {
+    ...numberParam,
+    body: { content: { 'application/json': { schema: replySendRequestSchema } } },
+  },
+  responses: {
+    200: json(replySendResultSchema, '已提交：发信记录、发信邮箱、是否进了待发队列'),
+    400: json(
+      apiErrorSchema,
+      '请重新检查（凭证与正文、工单、成员等对不上或过期）；规则项不通过；要勾的项没勾全；没有可回复的来信；工单已关闭',
+    ),
+    401: unauthenticated,
+    403: json(
+      apiErrorSchema,
+      '请求里点下时的成员与会话不一致（member_mismatch）；没有处理工单的能力，或工单不在店铺范围内（E-24，记审计）',
+    ),
+    404: notFound,
+    409: lockRefused,
+  },
+});
+
+export function createAiRoutes(deps: {
+  runtime: Runtime;
+  appEnv: AppEnv;
+  clients: IntegrationClients;
+  logger: Logger;
+}) {
+  const { runtime, appEnv, clients, logger } = deps;
+  const signer = new CheckTokenSigner(randomBytes(32));
+  const routes = new OpenAPIHono<{ Variables: AccessVariables }>();
+  routes.use('/api/ai/tickets/*', requireSession(runtime, appEnv));
+  // 点下时的成员先于能力与店铺范围核对（换上来的成员不拿他的能力与范围去判，core/client-request.ts）
+  routes.use('/api/ai/tickets/:number/replies', async (c, next) => {
+    const { actor } = c.get('access');
+    if (actor.kind === 'member') {
+      assertSameMember(await c.req.json().catch(() => null), actor.memberId);
+    }
+    await next();
+  });
+  routes.use('/api/ai/tickets/*', requireCapability('ticket.handle'));
+
+  function findOwnedTicket(access: Access, number: string) {
+    return access.findOwned(
+      (scope) => findReplyTicket(runtime.db, scope, number),
+      (row) => ({
+        storeIds: [row.storeId],
+        objectType: 'ticket',
+        objectId: row.id,
+        objectLabel: row.number,
+      }),
+    );
+  }
+
+  /** 编辑锁被拒：工单已关闭 400，别人持着 409（与 ticket 的锁接口同一种响应） */
+  function lockRefusal(c: Context<{ Variables: AccessVariables }>, error: EditLockRefusedError) {
+    if (error.reason === 'closed') {
+      return c.json({ error: 'ticket_closed', message: error.message }, 400);
+    }
+    return c.json({ error: 'edit_locked', message: error.message, editLock: error.lock }, 409);
+  }
+
+  function memberOf(access: Access) {
+    if (access.actor.kind !== 'member') throw new Error('手写回复要由成员操作');
+    return access.actor;
+  }
+
+  routes.openapi(checkRoute, async (c) => {
+    const access = c.get('access');
+    const actor = memberOf(access);
+    const found = await findOwnedTicket(access, c.req.valid('param').number);
+    if (!found) return c.json({ error: 'not_found', message: '没有这张工单' }, 404);
+    try {
+      const result = await checkReply(
+        { runtime, clients, logger, signer },
+        found,
+        actor.memberId,
+        c.req.valid('json').body,
+        c.req.raw.signal,
+      );
+      return c.json(result, 200);
+    } catch (error) {
+      if (error instanceof EditLockRefusedError) return lockRefusal(c, error);
+      throw error;
+    }
+  });
+
+  routes.openapi(sendRoute, async (c) => {
+    const access = c.get('access');
+    const actor = memberOf(access);
+    const found = await findOwnedTicket(access, c.req.valid('param').number);
+    if (!found) return c.json({ error: 'not_found', message: '没有这张工单' }, 404);
+    try {
+      const result = await sendCheckedReply(
+        { runtime, logger, signer },
+        actor,
+        found,
+        c.req.valid('json'),
+      );
+      return c.json(result, 200);
+    } catch (error) {
+      if (error instanceof EditLockRefusedError) return lockRefusal(c, error);
+      if (error instanceof ReplySendRefusedError) {
+        return c.json({ error: error.code, message: error.message }, 400);
+      }
+      throw error;
+    }
+  });
+
+  return routes;
+}

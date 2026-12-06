@@ -157,6 +157,8 @@ async function replyTo(
       replyType: 'conclusive',
       senderId: liTing.id,
       idempotencyKey: key,
+      // 系统侧的发信通道测试：不经编辑锁（坐席手动发送的锁核对见 reply-send.int.test.ts）
+      manual: false,
     }),
   );
 }
@@ -833,6 +835,7 @@ describe('R-ST-03：同一店铺身份发出，禁止跨店铺', () => {
           replyType: null,
           senderId: liTing.id,
           idempotencyKey: 'req-cross-2',
+          manual: false,
         }),
       ),
     ).rejects.toThrow('回复的来信不在这张工单里');
