@@ -5,6 +5,7 @@ import { channelCardLines, needsRecheck, orderBackfillLine } from './channel-car
 /*
  * 渠道卡的说明行（K20 补充小样，待办 09）：Gmail 卡已连接、同步延迟、连接异常、几个邮箱同时异常又有延迟；钉钉卡同步延迟、
  * 连接异常、从没同步成功过。时刻按北京时间写「时:分」。画面上的布局另由 e2e（channel-status.spec.ts）与截图覆盖。
+ * Gmail 与 163 企业邮箱卡为发信上线后的 K7 完整版（合并期待办 09）：已连接写怎么收发，连接异常另写回复进待发队列。
  */
 
 const store = (
@@ -22,6 +23,8 @@ const store = (
     provider,
     imapHost: provider === 'qiye163' ? 'imap.qiye.163.com' : null,
     imapPort: provider === 'qiye163' ? 993 : null,
+    smtpHost: provider === 'qiye163' ? 'smtp.qiye.163.com' : null,
+    smtpPort: provider === 'qiye163' ? 465 : null,
     authCodeSaved: provider === 'qiye163',
   })),
   platformId: 'x',
@@ -59,10 +62,10 @@ const issue = (overrides: Partial<ChannelIssue>): ChannelIssue => ({
 });
 
 describe('Gmail 卡', () => {
-  it('已连接：邮箱数与「已发送」', () => {
+  it('已连接：邮箱数与怎么收取', () => {
     expect(channelCardLines(card({}), STORES)).toEqual([
       '4 个邮箱：2 个亚马逊买家消息、2 个 Shopify 客服',
-      '收件与「已发送」：识别到我方回复即转等客户',
+      '新邮件推送，实时收取',
     ]);
     expect(needsRecheck(card({}))).toBe(false);
   });
@@ -82,16 +85,17 @@ describe('Gmail 卡', () => {
     expect(channelCardLines(delayed, STORES)).toEqual([
       'support@forcome.mx 10:05 后未同步成功，超过 10 分钟',
       '4 个邮箱：2 个亚马逊买家消息、2 个 Shopify 客服',
-      '收件与「已发送」：识别到我方回复即转等客户',
+      '新邮件推送，实时收取',
     ]);
     expect(needsRecheck(delayed)).toBe(false);
   });
 
-  it('连接异常：原因与恢复指引、来信暂存，卡底「重新检测」（Q2）', () => {
+  it('连接异常：原因与恢复指引、来信暂存、回复进待发队列，卡底「重新检测」（Q2；K7 完整版）', () => {
     const failed = card({ status: 'error', issues: [issue({})] });
     expect(channelCardLines(failed, STORES)).toEqual([
       'support@forcome.mx 访问失败（10:05 起连续 3 次）：请检查全域委派范围与邮箱状态',
       '该邮箱来信暂存，恢复后自动补拉',
+      '回复进入待发队列，恢复后按提交顺序自动发出',
     ]);
     expect(needsRecheck(failed)).toBe(true);
   });
@@ -115,8 +119,18 @@ describe('Gmail 卡', () => {
       'amz-auto@forcome.com 访问失败（10:12 起连续 3 次）：请检查全域委派范围与邮箱状态',
       'support@forcome.mx 访问失败（10:05 起连续 5 次）：请检查全域委派范围与邮箱状态',
       '该邮箱来信暂存，恢复后自动补拉',
+      '回复进入待发队列，恢复后按提交顺序自动发出',
       'support@forcome.com 10:06 后未同步成功，超过 10 分钟',
     ]);
+  });
+
+  it('只有发信异常（sendOnly，收、发各记连续失败）：写「发信失败」，恢复指引同收信（全域委派范围已含发信），不写来信暂存（PRD P18，协调者 2026-12-05）', () => {
+    const sendOnly = card({ status: 'error', issues: [issue({ sendOnly: true })] });
+    expect(channelCardLines(sendOnly, STORES)).toEqual([
+      'support@forcome.mx 发信失败（10:05 起连续 3 次）：请检查全域委派范围与邮箱状态',
+      '回复进入待发队列，恢复后按提交顺序自动发出',
+    ]);
+    expect(needsRecheck(sendOnly)).toBe(true);
   });
 });
 
@@ -130,10 +144,10 @@ describe('163 企业邮箱卡（D-28，待办 36：写法同 Gmail 卡，恢复�
   ];
   const qiye = (overrides: Partial<ChannelCard>) => card({ kind: 'qiye163', ...overrides });
 
-  it('已连接：只数 163 企业邮箱的邮箱（Gmail 卡只数 Gmail 的），「已发送」同 Gmail 卡', () => {
+  it('已连接：只数 163 企业邮箱的邮箱（Gmail 卡只数 Gmail 的），IMAP 收、SMTP 发', () => {
     expect(channelCardLines(qiye({}), MIXED)).toEqual([
       '1 个邮箱：1 个亚马逊买家消息',
-      '收件与「已发送」：识别到我方回复即转等客户',
+      'IMAP 常驻连接，新邮件实时收取；SMTP 发送回复',
     ]);
     expect(channelCardLines(card({}), MIXED)[0]).toBe(
       '3 个邮箱：1 个亚马逊买家消息、2 个 Shopify 客服',
@@ -157,17 +171,42 @@ describe('163 企业邮箱卡（D-28，待办 36：写法同 Gmail 卡，恢复�
     expect(channelCardLines(delayed, MIXED)).toEqual([
       'amz-auto@forcome.com 10:05 后未同步成功，超过 10 分钟',
       '1 个邮箱：1 个亚马逊买家消息',
-      '收件与「已发送」：识别到我方回复即转等客户',
+      'IMAP 常驻连接，新邮件实时收取；SMTP 发送回复',
     ]);
   });
 
-  it('连接异常：原因与恢复指引（客户端授权码与网易后台设置）、来信暂存，卡底「重新检测」', () => {
+  it('连接异常：原因与恢复指引（客户端授权码与网易后台的 IMAP、SMTP 设置，K7 完整版）、来信暂存、回复进待发队列，卡底「重新检测」', () => {
     const failed = qiye({ status: 'error', issues: [issue({ target: 'amz-auto@forcome.com' })] });
     expect(channelCardLines(failed, MIXED)).toEqual([
-      'amz-auto@forcome.com 访问失败（10:05 起连续 3 次）：请检查客户端授权码，以及网易企业邮箱是否开启 IMAP 与客户端登录',
+      'amz-auto@forcome.com 访问失败（10:05 起连续 3 次）：请检查客户端授权码，以及网易企业邮箱是否开启 IMAP、SMTP 与客户端登录',
       '该邮箱来信暂存，恢复后自动补拉',
+      '回复进入待发队列，恢复后按提交顺序自动发出',
     ]);
     expect(needsRecheck(failed)).toBe(true);
+  });
+
+  it('只有发信异常（sendOnly）：写「发信失败」接按行测试 SMTP 一行的指引（K8），不写来信暂存（K7 补充小样）；另一个邮箱收信也坏了的照写暂存', () => {
+    const sendOnly = qiye({
+      status: 'error',
+      issues: [issue({ target: 'amz-auto@forcome.com', sendOnly: true })],
+    });
+    expect(channelCardLines(sendOnly, MIXED)).toEqual([
+      'amz-auto@forcome.com 发信失败（10:05 起连续 3 次）：请检查客户端授权码，以及网易企业邮箱是否开启 SMTP',
+      '回复进入待发队列，恢复后按提交顺序自动发出',
+    ]);
+    const both = qiye({
+      status: 'error',
+      issues: [
+        issue({ target: 'amz-auto@forcome.com', sendOnly: true }),
+        issue({ target: 'amz-direct@forcome.com', failures: 4 }),
+      ],
+    });
+    expect(channelCardLines(both, MIXED)).toEqual([
+      'amz-auto@forcome.com 发信失败（10:05 起连续 3 次）：请检查客户端授权码，以及网易企业邮箱是否开启 SMTP',
+      'amz-direct@forcome.com 访问失败（10:05 起连续 4 次）：请检查客户端授权码，以及网易企业邮箱是否开启 IMAP、SMTP 与客户端登录',
+      '该邮箱来信暂存，恢复后自动补拉',
+      '回复进入待发队列，恢复后按提交顺序自动发出',
+    ]);
   });
 });
 

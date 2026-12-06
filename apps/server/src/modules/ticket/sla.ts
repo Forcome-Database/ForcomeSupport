@@ -1,5 +1,5 @@
 import { slaDueAt, slaResultOf, type SlaResult, type TicketSource } from '@forcome/contracts';
-import { and, eq, gt, isNull, lt, min, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt, lte, min, sql } from 'drizzle-orm';
 import type { Tx } from '../core';
 import { ticketsChanged } from './changes';
 import { ticketMessage } from './schema';
@@ -69,6 +69,36 @@ export async function endTimersBefore(tx: Tx, ticketId: string, replyAt: Date): 
         eq(ticketMessage.direction, 'inbound'),
         lt(ticketMessage.receivedAt, replyAt),
         sql`(${ticketMessage.firstReplyAt} IS NULL OR ${ticketMessage.firstReplyAt} > ${replyAt.toISOString()}::timestamptz)`,
+      ),
+    );
+}
+
+/**
+ * 系统发出的回复结束计时（「回复已发出」，规格 3.6 M-03、合并期待办 09）：覆盖的是提交这封回复（发信记录建立）之前归入本工单的来信
+ * （M-2：按归入本工单的时刻核对），首次回复时刻记真正发出的时刻；提交之后才来的（期间客户又来信）不算被它回复
+ */
+export async function endTimersForSentReply(
+  tx: Tx,
+  ticketId: string,
+  submittedAt: Date,
+  sentAt: Date,
+): Promise<void> {
+  await tx.db
+    .update(ticketMessage)
+    .set({
+      firstReplyAt: sentAt,
+      slaResult: sql`CASE
+        WHEN ${ticketMessage.slaResult} IS NULL OR ${ticketMessage.slaResult} = 'not_required'
+          THEN ${ticketMessage.slaResult}
+        WHEN ${sentAt.toISOString()}::timestamptz <= ${ticketMessage.slaDueAt} THEN 'met'
+        ELSE 'missed' END`,
+    })
+    .where(
+      and(
+        eq(ticketMessage.ticketId, ticketId),
+        eq(ticketMessage.direction, 'inbound'),
+        lte(ticketMessage.attachedAt, submittedAt),
+        sql`(${ticketMessage.firstReplyAt} IS NULL OR ${ticketMessage.firstReplyAt} > ${sentAt.toISOString()}::timestamptz)`,
       ),
     );
 }

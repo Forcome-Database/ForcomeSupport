@@ -3,6 +3,12 @@ import { handleJob, subscribe, type AnyJobHandler, type AppEnv } from '../core';
 import type { IntegrationClients, ReplayNoReplyMark } from '../integration';
 import { applyFixtureMark } from './fixture-marks';
 import { mergeInbound } from './merge';
+import {
+  handleOutboundFailed,
+  handleOutboundSent,
+  onOutboundFailed,
+  onOutboundSent,
+} from './outbound-replies';
 import { attributeReply, attributeReplyJob } from './replies';
 import { scanTimeLimits, ticketTimeLimitsJob } from './time-limits';
 
@@ -17,6 +23,7 @@ export const onOutboundSynced = subscribe(outboundSyncedEvent, 'ticket');
  * - channel「来信已接收」→ 归并成工单。按订单归并要在订单镜像里查不到时去平台补拉（order 的 findOrder），
  *   外部客户端由组装根给出（测试里是 Fake）；示例回放里被标记无需回复的来信归并后随即标记（fixtureMarks，非生产环境，17）；
  * - channel「我方发信已同步」与等着的回复重新识别 → 回复识别（16）；
+ * - channel「回复已发出」→ 结束 SLA、按「回复已发出」规则迁移、发 ticket.reply_sent；「回复发送失败」→ 通知发送人（合并期待办 09）；
  * - 每分钟的时限扫描：SLA 到期、按时关闭、不再等的回复（16），「当前时间」取运行时的时钟。
  */
 export function createTicketJobHandlers(deps: {
@@ -31,6 +38,8 @@ export function createTicketJobHandlers(deps: {
     }),
     handleJob(onOutboundSynced, (payload, context) => attributeReply(payload, context)),
     handleJob(attributeReplyJob, (payload, context) => attributeReply(payload, context, true)),
+    handleJob(onOutboundSent, (payload, context) => handleOutboundSent(payload, context)),
+    handleJob(onOutboundFailed, (payload, context) => handleOutboundFailed(payload, context)),
     handleJob(ticketTimeLimitsJob, async (_payload, { runtime, logger }) => {
       await scanTimeLimits(runtime, deps.appEnv, runtime.clock.now(), logger);
     }),

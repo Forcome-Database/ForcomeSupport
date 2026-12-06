@@ -3,11 +3,19 @@
 export {
   ticketInboundReadyEvent,
   ticketNoReplyMarkedEvent,
+  ticketReplySentEvent,
   ticketStatusChangedEvent,
 } from './events';
 export { applyFixtureMark } from './fixture-marks';
 export { createTicketJobHandlers, onInboundReceived, onOutboundSynced } from './jobs';
 export { IllegalTransitionError } from './lifecycle';
+export {
+  onOutboundFailed,
+  onOutboundSent,
+  outboundFailureNotices,
+  sendReply,
+  type TicketReplyInput,
+} from './outbound-replies';
 export { findTicketReference, ticketNumbersOfMessages, type TicketReference } from './queries';
 export { attributeReplyJob } from './replies';
 export { clearTickets } from './reset';

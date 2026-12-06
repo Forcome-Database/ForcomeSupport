@@ -2,7 +2,9 @@ import {
   adapterModeLabels,
   mailProviderLabels,
   ORDER_QUEUE_NAME,
+  QIYE_CARD_GUIDE,
   QIYE_GUIDE,
+  QIYE_SMTP_GUIDE,
 } from '@forcome/contracts';
 
 /*
@@ -68,33 +70,51 @@ export const CHANNEL_CARDS = {
   dingtalk: { name: '钉钉' },
 } as const;
 
-/** 渠道卡的固定说明行（Gmail 与 163 企业邮箱卡同一句「已发送」，原型 QIYE_LINES_P1） */
+/**
+ * 渠道卡的固定说明行：Gmail 与 163 企业邮箱卡为发信上线后的完整版（原型 Settings 的 gmail_card()、qiye_card()，合并期待办 09；
+ * 第一期不发信时两张卡同写「收件与『已发送』：识别到我方回复即转等客户」，随过渡板 K20 删掉）
+ */
 export const CARD_LINES = {
-  mailSent: '收件与「已发送」：识别到我方回复即转等客户',
+  gmailSync: '新邮件推送，实时收取',
+  qiyeSync: 'IMAP 常驻连接，新邮件实时收取；SMTP 发送回复',
   dingtalk: ['通讯录：成员与部门每小时同步', '工作通知推送；扫码登录'],
 } as const;
 
 /**
  * Gmail 卡的异常说明行（K20 补充小样，待办 09 Q2、Q3 用户确认、E2、E3 协调者决定）：每个连接异常的邮箱一行原因与恢复指引
- * （次数为实际的连续失败次数），再写一次来信暂存，底部「重新检测」；每个同步延迟的邮箱一行，排在异常行之后。
- * 第一阶段不发信、没有错误日志页：不写「回复进入待发队列」、没有「查看错误日志」
+ * （次数为实际的连续失败次数），再写一次来信暂存与回复的去向（K7 完整版：发信上线后回复进待发队列，合并期待办 09），
+ * 底部「重新检测」；每个同步延迟的邮箱一行，排在异常行之后。卡底「查看调用记录」随第 60 张
  */
+const GMAIL_GUIDE = '请检查全域委派范围与邮箱状态';
 export const GMAIL_ISSUE_LINES = {
   failed: (mailbox: string, since: string, failures: number) =>
-    `${mailbox} 访问失败（${since} 起连续 ${failures} 次）：请检查全域委派范围与邮箱状态`,
+    `${mailbox} 访问失败（${since} 起连续 ${failures} 次）：${GMAIL_GUIDE}`,
+  /**
+   * 只有发信异常（sendOnly，收、发各记连续失败；PRD P18 渠道卡细则，协调者 2026-12-05）：写「发信失败」，指引照写（全域委派范围已含发信），
+   * 不写来信暂存（channel-card-lines.ts）
+   */
+  sendFailed: (mailbox: string, since: string, failures: number) =>
+    `${mailbox} 发信失败（${since} 起连续 ${failures} 次）：${GMAIL_GUIDE}`,
   held: '该邮箱来信暂存，恢复后自动补拉',
+  /** 原型 data.MAIL_SEND_QUEUE（与 G4 横幅、I5 ② 同一写法） */
+  sendQueue: '回复进入待发队列，恢复后按提交顺序自动发出',
   delayed: (mailbox: string, last: string) => `${mailbox} ${last} 后未同步成功，超过 10 分钟`,
   recheck: '重新检测',
 } as const;
 
 /**
- * 163 企业邮箱卡的异常说明行（K20 补充小样，D-28，待办 34；原型 qiye_card_p1()）：写法同 Gmail 卡，恢复指引按服务商——
- * 检查客户端授权码与网易后台的 IMAP、客户端登录设置（contracts 的 QIYE_GUIDE）；来信暂存与延迟行同 Gmail
+ * 163 企业邮箱卡的异常说明行（K20 补充小样，D-28，待办 34；K7 完整版 qiye_card(err=True)，合并期待办 09）：写法同 Gmail 卡，恢复指引按
+ * 服务商——检查客户端授权码与网易后台的 IMAP、SMTP、客户端登录设置（contracts 的 QIYE_CARD_GUIDE：发信上线后 SMTP 登录失败也计入连接异常，
+ * 协调者 2026-12-05）；只有发信异常（sendOnly，收、发各记连续失败）时写「发信失败」，恢复指引用按行测试 SMTP 一行的那句（K8 小样，
+ * QIYE_SMTP_GUIDE），不写来信暂存（K7 补充小样，协调者 2026-12-05）。来信暂存、回复去向与延迟行同 Gmail
  */
 export const QIYE_ISSUE_LINES = {
   failed: (mailbox: string, since: string, failures: number) =>
-    `${mailbox} 访问失败（${since} 起连续 ${failures} 次）：${QIYE_GUIDE}`,
+    `${mailbox} 访问失败（${since} 起连续 ${failures} 次）：${QIYE_CARD_GUIDE}`,
+  sendFailed: (mailbox: string, since: string, failures: number) =>
+    `${mailbox} 发信失败（${since} 起连续 ${failures} 次）：${QIYE_SMTP_GUIDE}`,
   held: GMAIL_ISSUE_LINES.held,
+  sendQueue: GMAIL_ISSUE_LINES.sendQueue,
   delayed: GMAIL_ISSUE_LINES.delayed,
 } as const;
 
@@ -275,15 +295,21 @@ export const MAILBOX_ROWS = {
   add: '添加进线邮箱',
   authCode: '客户端授权码',
   authCodePlaceholder: '粘贴客户端授权码',
+  /** 完整版（发信上线后授权码也用来登录 SMTP，原型 mb_row(smtp=True)，待办 09） */
   authCodeHint:
-    '不是登录密码：管理员在网易企业邮箱开启 IMAP 与客户端登录后，为这个邮箱生成；保存后不再显示',
+    '不是登录密码：管理员在网易企业邮箱开启 IMAP、SMTP 与客户端登录后，为这个邮箱生成；保存后不再显示',
   saved: '已保存',
   refill: '重新填写',
   imapHost: 'IMAP 服务器',
   imapPort: '端口',
+  /** K8 完整版的 SMTP 服务器与端口（待办 09）：占位为默认值，没手动改过时字段下方写怎么来的 */
+  smtpHost: 'SMTP 服务器',
+  smtpPort: '端口',
+  smtpDerived: '按 IMAP 服务器推出；手动改过就不再跟着变',
   test: '测试连接',
   testing: '测试中',
-  testingNote: '正在登录并检查收件箱与「已发送」',
+  /** 完整版同时登录 IMAP 与 SMTP（原型 mb_row 的 testing 分支；没有画出来的小样，取构建脚本里的写法） */
+  testingNote: '正在登录 IMAP 与 SMTP…',
   testIdle: '不保存也能测，用这一行当前填的内容',
 } as const;
 
@@ -317,5 +343,8 @@ export const A11Y = {
   removeMailbox: (mailbox: string) => (mailbox ? `移除 ${mailbox}` : '移除这个邮箱'),
   mailboxAddress: (index: number) => `进线邮箱 ${index + 1}`,
   mailboxProvider: (index: number) => `进线邮箱 ${index + 1} 的服务商`,
+  /** 163 企业邮箱的行里两个端口的标签都写「端口」（原型），读屏器另说是哪一种协议的（K8 完整版，待办 09） */
+  imapPort: 'IMAP 端口',
+  smtpPort: 'SMTP 端口',
   actionsColumn: '操作',
 } as const;

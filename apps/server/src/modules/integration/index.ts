@@ -2,6 +2,7 @@
 // 其他模块只能经本文件调用本模块，不能引用内部文件或读写本模块的表。
 export {
   actionSettledEvent,
+  ACCEPTED_RESUME_AFTER,
   approvalItemKey,
   ATTEMPT_STALE_GRACE,
   createActionRunner,
@@ -18,6 +19,8 @@ export {
   type ActionRiskLevel,
   type ActionRunner,
   type ActionRunResult,
+  type ActionStore,
+  type ActionStoreMailbox,
   type ActionStoreSource,
   type ActionSubject,
   type AnyActionDefinition,
@@ -103,6 +106,32 @@ export {
   type GmailRawMessage,
 } from './gmail';
 export { type FakeMailInput } from './gmail-mime';
+export {
+  buildBounceMail,
+  composeMail,
+  newMessageId,
+  rawHeader,
+  replySubject,
+  type BounceMailInput,
+  type OutgoingMail,
+} from './mail-compose';
+export {
+  mailboxAccessFailureOf,
+  mailTransportClient,
+  replyCustomerAction,
+  replyCustomerInputSchema,
+  ReplyMailboxMissingError,
+  type MailTransport,
+  type ReplyCustomerInput,
+} from './reply-action';
+export {
+  FakeSmtp,
+  SmtpRejectedError,
+  smtpClient,
+  type SmtpAccount,
+  type SmtpClient,
+  type SmtpOutgoing,
+} from './smtp';
 export {
   fixtureMailboxProvider,
   fixtureNoReplyMarks,

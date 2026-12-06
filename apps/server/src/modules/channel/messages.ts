@@ -12,7 +12,7 @@ import { autoReplyHeader, isAutoReply } from './auto-reply';
 import { displayBody } from './body';
 import { extractOrderNumbers } from './order-numbers';
 import type { MailAddress, Recognition } from './recognition';
-import { message, store } from './schema';
+import { message, outbound, store } from './schema';
 
 /*
  * 收取的邮件对外的读服务（ADR 0005：别的模块只经 index.ts 读 channel 的数据）：
@@ -162,6 +162,11 @@ export interface OutboundMessage {
   readonly duplicateOfId: string | null;
   /** 带 Auto-Submitted 或自动回复标记：不算回复 */
   readonly autoReply: boolean;
+  /**
+   * 系统发出的（Message-ID 对上发信记录，待办 09）：发信记录与它的工单。这种回信由「回复已发出」（channel.outbound_sent）结束计时与迁移，
+   * 回复识别只把它挂到工单上（全程记录）
+   */
+  readonly outbound: { readonly id: string; readonly ticketId: string } | null;
 }
 
 export async function findOutboundMessage(
@@ -181,13 +186,21 @@ export async function findOutboundMessage(
       receivedAt: message.receivedAt,
       duplicateOfId: message.duplicateOfId,
       headers: message.headers,
+      outboundId: outbound.id,
+      outboundTicketId: outbound.ticketId,
     })
     .from(message)
+    .leftJoin(outbound, eq(outbound.messageId, message.rfcMessageId))
     .where(and(eq(message.id, id), storeScopeCondition(scope, message.storeId)))
     .limit(1);
   if (!row) return null;
-  const { headers, ...rest } = row;
-  return { ...rest, autoReply: isAutoReply(headers) };
+  const { headers, outboundId, outboundTicketId, ...rest } = row;
+  return {
+    ...rest,
+    autoReply: isAutoReply(headers),
+    outbound:
+      outboundId && outboundTicketId ? { id: outboundId, ticketId: outboundTicketId } : null,
+  };
 }
 
 /** 一封我方回复可能回复的邮件：按 Message-ID 或同一 Gmail 线程找到的已入库邮件（不论方向） */

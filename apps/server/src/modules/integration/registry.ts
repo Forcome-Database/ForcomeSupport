@@ -6,7 +6,9 @@ import { dingtalkRobotClient } from './dingtalk-robot';
 import { exchangeRateClient } from './exchange-rate';
 import { gmailClient, gmailPushClient } from './gmail';
 import { imapClient } from './imap';
+import { mailTransportClient } from './reply-action';
 import { shopifyClient } from './shopify';
+import { smtpClient } from './smtp';
 
 /**
  * 登记的外部客户端（ADR 0009 修订）。各集成在自己的待办里用 defineClient 定义后加到这里：
@@ -17,6 +19,9 @@ export const clientDefinitions: readonly AnyClientDefinition[] = [
   gmailPushClient,
   gmailClient,
   imapClient,
+  // 163 企业邮箱 SMTP 与发信的组合客户端（第 09 张）
+  smtpClient,
+  mailTransportClient,
   exchangeRateClient,
   dingtalkClient,
   shopifyClient,

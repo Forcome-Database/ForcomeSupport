@@ -1,8 +1,10 @@
 import {
+  deriveSmtpHost,
   normalizeMailbox,
   qiyeMailboxMessages,
   normalizeStoreInput,
   QIYE_IMAP_DEFAULTS,
+  QIYE_SMTP_DEFAULTS,
   reusesSavedAuthCode,
   sites as allSites,
   type AdapterMode,
@@ -18,8 +20,11 @@ import {
 
 /*
  * 店铺抽屉（K8）的表单值与提交内容之间的换算，纯函数，便于单元测试。
- * 进线邮箱逐行登记（D-28，待办 34 原型、待办 36）：每行地址 + 服务商；163 企业邮箱的行另有客户端授权码、IMAP 服务器与端口。
+ * 进线邮箱逐行登记（D-28，待办 34 原型、待办 36）：每行地址 + 服务商；163 企业邮箱的行另有客户端授权码、IMAP 服务器与端口，
+ * 以及 SMTP 服务器与端口（K8 完整版，合并期待办 09）。
  * 每行都留着服务器与端口（Gmail 的行也预填默认值），在两种服务商之间切换时不丢；只有 163 企业邮箱的行提交它们。
+ * SMTP 服务器按 IMAP 服务器推出（deriveSmtpHost，原型「按 IMAP 服务器推出；手动改过就不再跟着变」）：没手动改过时改 IMAP 服务器
+ * 跟着变（smtpFollows）；已保存的行 SMTP 与按 IMAP 推出的一致时也算跟着，不一致的视为手动改过。
  * 客户端授权码只写不读：表单里只有这次新填的，没填就不带，由接口沿用已保存的（contracts 的 reusesSavedAuthCode 同一条规则）。
  */
 
@@ -30,6 +35,11 @@ export interface MailboxRow {
   imapHost: string;
   /** 端口按输入框里的文字留着，提交时由接口判断是不是 1–65535 的整数 */
   imapPort: string;
+  smtpHost: string;
+  /** 同 imapPort，按文字留着 */
+  smtpPort: string;
+  /** SMTP 服务器还跟着 IMAP 服务器推（没手动改过） */
+  smtpFollows: boolean;
   /** 这次新填的客户端授权码；没填为空 */
   authCode: string;
   /** 已保存授权码的行点了「重新填写」 */
@@ -59,7 +69,14 @@ export const FORM_FIELDS = [
 export type FormField = (typeof FORM_FIELDS)[number];
 
 /** 163 企业邮箱的行里报错的字段（地址的错误在 address） */
-export const MAILBOX_ROW_FIELDS = ['address', 'authCode', 'imapHost', 'imapPort'] as const;
+export const MAILBOX_ROW_FIELDS = [
+  'address',
+  'authCode',
+  'imapHost',
+  'imapPort',
+  'smtpHost',
+  'smtpPort',
+] as const;
 export type MailboxRowField = (typeof MAILBOX_ROW_FIELDS)[number];
 
 /** 新加的一行：默认 Gmail（K8「新加的行默认 Gmail」），服务器与端口预填 163 企业邮箱的默认值，改成 163 企业邮箱时直接可用 */
@@ -69,6 +86,9 @@ export function emptyMailboxRow(): MailboxRow {
     provider: 'gmail',
     imapHost: QIYE_IMAP_DEFAULTS.host,
     imapPort: String(QIYE_IMAP_DEFAULTS.port),
+    smtpHost: QIYE_SMTP_DEFAULTS.host,
+    smtpPort: String(QIYE_SMTP_DEFAULTS.port),
+    smtpFollows: true,
     authCode: '',
     refill: false,
   };
@@ -100,6 +120,13 @@ export function storeFormOf(store: Store): StoreFormValues {
       provider: mailbox.provider,
       ...(mailbox.imapHost ? { imapHost: mailbox.imapHost } : {}),
       ...(mailbox.imapPort ? { imapPort: String(mailbox.imapPort) } : {}),
+      ...(mailbox.smtpHost
+        ? {
+            smtpHost: mailbox.smtpHost,
+            smtpFollows: mailbox.smtpHost === deriveSmtpHost(mailbox.imapHost),
+          }
+        : {}),
+      ...(mailbox.smtpPort ? { smtpPort: String(mailbox.smtpPort) } : {}),
     })),
     platformId: store.platformId,
     adapterMode: store.adapterMode,
@@ -107,8 +134,16 @@ export function storeFormOf(store: Store): StoreFormValues {
 }
 
 /**
+ * 改了 IMAP 服务器之后的 SMTP 服务器：还跟着推的按新的 IMAP 服务器推出，手动改过的不动
+ */
+export function smtpHostAfterImap(row: MailboxRow, imapHost: string): string {
+  return row.smtpFollows ? deriveSmtpHost(imapHost) : row.smtpHost;
+}
+
+/**
  * 这一行在抽屉里写「已保存」+「重新填写」（K8 补充小样），而不是要填授权码：163 企业邮箱的行，店铺里同一地址原来就是 163 企业邮箱、
- * 保存过授权码，服务器与端口也没改，且没点「重新填写」。地址、服务器或端口改了就回到要填授权码的样子（待办 35 ⑦，PRD P18「校验」）
+ * 保存过授权码，IMAP 与 SMTP 的服务器与端口也没改，且没点「重新填写」。地址、服务器或端口改了就回到要填授权码的样子
+ * （待办 35 ⑦，PRD P18「校验」；SMTP 随 K8 完整版，待办 09）
  */
 export function authCodeSaved(row: MailboxRow, before: Store | null): boolean {
   if (row.provider !== 'qiye163' || row.refill) return false;
@@ -134,6 +169,8 @@ function mailboxInputOf(row: MailboxRow): StoreMailboxInput {
     provider: 'qiye163',
     imapHost: row.imapHost,
     imapPort: row.imapPort,
+    smtpHost: row.smtpHost,
+    smtpPort: row.smtpPort,
     ...newAuthCode(row),
   };
 }
@@ -151,7 +188,9 @@ export function storeInputOf(values: StoreFormValues, dataSourceEditable: boolea
   };
 }
 
-/** 按行「测试连接」提交的内容：这一行当前填的地址、服务器、端口，新填了授权码就带上；编辑时带店铺（没重填时用已保存的） */
+/**
+ * 按行「测试连接」提交的内容：这一行当前填的地址、IMAP 与 SMTP 的服务器与端口，新填了授权码就带上；编辑时带店铺（没重填时用已保存的）
+ */
 export function mailboxTestInputOf(
   row: MailboxRow,
   storeId: string | null,
@@ -161,6 +200,8 @@ export function mailboxTestInputOf(
     address: row.address,
     imapHost: row.imapHost,
     imapPort: row.imapPort,
+    smtpHost: row.smtpHost,
+    smtpPort: row.smtpPort,
     ...newAuthCode(row),
     ...(storeId ? { storeId } : {}),
     ...(adapterMode ? { adapterMode } : {}),
@@ -174,6 +215,8 @@ export function sameMailboxRow(a: MailboxRow, b: MailboxRow): boolean {
     a.provider === b.provider &&
     a.imapHost === b.imapHost &&
     a.imapPort === b.imapPort &&
+    a.smtpHost === b.smtpHost &&
+    a.smtpPort === b.smtpPort &&
     a.authCode === b.authCode &&
     a.refill === b.refill
   );
@@ -213,7 +256,7 @@ export function refillErrors(rows: readonly MailboxRow[]): FormError[] {
 
 /**
  * 把接口给出的字段错误换成表单上的错误。接口的序号按提交的行数（空着的 Gmail 行不提交），这里换回抽屉里的行：
- * mailboxes.<序号> 为这一行的地址，mailboxes.<序号>.<字段> 为 163 企业邮箱的授权码、服务器与端口；「至少填写一个进线邮箱」落在整个字段上。
+ * mailboxes.<序号> 为这一行的地址，mailboxes.<序号>.<字段> 为 163 企业邮箱的授权码、IMAP 与 SMTP 的服务器与端口；「至少填写一个进线邮箱」落在整个字段上。
  */
 export function formErrorsOf(errors: FieldErrors, rows: readonly MailboxRow[]): FormError[] {
   const rowOf = rows.flatMap((row, index) => (submitted(row) ? [index] : []));
@@ -234,7 +277,7 @@ export function formErrorsOf(errors: FieldErrors, rows: readonly MailboxRow[]): 
 }
 
 /**
- * 有错误的控件里最靠上的一个（保存后定位到它）：进线邮箱按行、行内按地址、授权码、服务器、端口的先后。
+ * 有错误的控件里最靠上的一个（保存后定位到它）：进线邮箱按行、行内按地址、授权码、IMAP 服务器与端口、SMTP 服务器与端口的先后。
  * 返回字段名，进线邮箱的行内错误返回 mailboxes.<行>.<字段>
  */
 export function firstErrorField(errors: readonly FormError[]): FormError['field'] | null {
@@ -306,7 +349,16 @@ function comparable(store: Store) {
     defaultSite: input.defaultSite,
     // 服务商、服务器与端口改了也算进线邮箱改了（授权码只写不读，比不出来）
     mailboxes: input.mailboxes
-      .map((m) => [m.address, m.provider, m.imapHost ?? '', m.imapPort ?? ''].join(' '))
+      .map((m) =>
+        [
+          m.address,
+          m.provider,
+          m.imapHost ?? '',
+          m.imapPort ?? '',
+          m.smtpHost ?? '',
+          m.smtpPort ?? '',
+        ].join(' '),
+      )
       .join(','),
     platformId: input.platformId,
     adapterMode: store.adapterMode,

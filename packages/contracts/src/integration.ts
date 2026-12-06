@@ -34,7 +34,8 @@ export const CALL_RECORD_PAGE_MAX = 200;
 
 /**
  * K26 的筛选（GET /api/system/call-records 的查询参数）：渠道按外部系统多选（逗号分隔，如 sp_api,amazon_sqs）、店铺、
- * 时间（默认近 24 小时）、只看失败；按时间倒序翻页（cursor 为上一页给的 nextCursor）。店铺邮箱一维随第 09 张（SMTP、IMAP 的调用记录加邮箱列）
+ * 时间（默认近 24 小时）、只看失败；按时间倒序翻页（cursor 为上一页给的 nextCursor）。店铺邮箱（规格 K26「店铺邮箱另带该邮箱」，第 09 张）：
+ * Gmail、IMAP、SMTP 的调用记录带邮箱地址，mailbox 按它筛（不分大小写）
  */
 export const callRecordQuerySchema = z.object({
   systems: z
@@ -42,6 +43,7 @@ export const callRecordQuerySchema = z.object({
     .regex(/^[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*$/, '外部系统名用小写、逗号分隔')
     .optional(),
   storeId: z.uuid().optional(),
+  mailbox: z.string().trim().min(1).optional(),
   since: z.iso.datetime({ offset: true }).optional(),
   until: z.iso.datetime({ offset: true }).optional(),
   failedOnly: z.enum(['true', 'false']).optional(),
@@ -62,6 +64,8 @@ export const callRecordSchema = z.object({
   status: z.number().int().nullable(),
   request: z.string(),
   response: z.string().nullable(),
+  /** 店铺邮箱的调用（Gmail、IMAP、SMTP）：哪个邮箱（小写）；别的为空（第 09 张） */
+  mailbox: z.string().nullable(),
   /** 统一动作里发的调用：意图记录的幂等键、工单、审批项 */
   idempotencyKey: z.string().nullable(),
   ticketId: z.uuid().nullable(),

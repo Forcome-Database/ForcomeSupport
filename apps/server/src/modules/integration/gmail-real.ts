@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { GoogleCredentials } from '../core';
 import type { RealClientContext } from './definition';
+import type { MailRecipientGuard } from './mail-recipient-guard';
 import {
   ClientNotConfiguredError,
   CursorExpiredError,
@@ -31,6 +32,8 @@ import { createHttpClient, type HttpClient, type RateLimit } from './http';
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users';
 const PUBSUB = 'https://pubsub.googleapis.com/v1';
 const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+/** 发信要另授 gmail.send（全域委派里加这个范围，先决条件 4b；规格 3.5，待办 09） */
+const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 const PUBSUB_SCOPE = 'https://www.googleapis.com/auth/pubsub';
 /** Gmail 每个接口每秒最多几次（整个进程、所有邮箱合计） */
 const GMAIL_RATE_LIMITS: Readonly<Record<string, RateLimit>> = { '*': { perSecond: 20 } };
@@ -63,6 +66,7 @@ const messageInfoSchema = z.object({
   internalDate: z.coerce.number(),
 });
 const rawMessageSchema = messageInfoSchema.extend({ raw: z.string() });
+const sentSchema = z.object({ id: z.string(), threadId: z.string() });
 const pullSchema = z.object({
   receivedMessages: z
     .array(z.object({ ackId: z.string(), message: z.object({ data: z.string().optional() }) }))
@@ -124,11 +128,12 @@ export function createRealGmailClient(
   http: HttpClient,
   tokens: GoogleTokens,
   topicName: string,
+  guard?: MailRecipientGuard,
 ): GmailClient {
   const user = (mailbox: string) => `${GMAIL}/${encodeURIComponent(mailbox)}`;
   const get = (mailbox: string, url: string, operation: string) =>
     authorized(tokens, GMAIL_SCOPE, mailbox, (headers) =>
-      http.getJson(url, { operation, headers }),
+      http.getJson(url, { operation, headers, mailbox }),
     );
 
   return {
@@ -136,7 +141,7 @@ export function createRealGmailClient(
       const operation = 'users.watch';
       const body = await authorized(tokens, GMAIL_SCOPE, mailbox, (headers) =>
         // 不写 labelIds：不按标签过滤，收件箱与「已发送」的变化都推送（ADR 0008）
-        http.postJson(`${user(mailbox)}/watch`, { topicName }, { operation, headers }),
+        http.postJson(`${user(mailbox)}/watch`, { topicName }, { operation, headers, mailbox }),
       );
       const watch = parse('gmail', operation, watchSchema, body);
       return { historyId: watch.historyId, expiration: new Date(watch.expiration) };
@@ -178,6 +183,42 @@ export function createRealGmailClient(
         pageToken = page.nextPageToken;
       } while (pageToken);
       return { messageIds, historyId };
+    },
+    async verifySend(mailbox) {
+      // 不用缓存：换得到 gmail.send 的新令牌即全域委派的发信授权还在
+      tokens.forget(GMAIL_SEND_SCOPE, mailbox);
+      await tokens.get(GMAIL_SEND_SCOPE, mailbox);
+    },
+    async send(mailbox, message) {
+      const operation = 'users.messages.send';
+      // 非生产环境只发往白名单（规格 1.7、ADR 0013 修订）：拦下的不发出、不写调用记录以外的东西
+      if (!guard) throw new Error('Gmail 发信的真实现没有带发信白名单守卫');
+      guard.assertAllowed(message.recipients);
+      const body = await authorized(tokens, GMAIL_SEND_SCOPE, mailbox, (headers) =>
+        http.postJson(
+          `${user(mailbox)}/messages/send`,
+          {
+            raw: Buffer.from(message.raw).toString('base64url'),
+            ...(message.threadId ? { threadId: message.threadId } : {}),
+          },
+          { operation, headers, mailbox },
+        ),
+      );
+      return parse('gmail', operation, sentSchema, body);
+    },
+    async findSent(mailbox, rfcMessageId) {
+      const operation = 'users.messages.list';
+      const query = new URLSearchParams({
+        q: `in:sent rfc822msgid:${rfcMessageId.replace(/^<|>$/g, '')}`,
+        maxResults: '1',
+      });
+      const page = parse(
+        'gmail',
+        operation,
+        messageListSchema,
+        await get(mailbox, `${user(mailbox)}/messages?${query.toString()}`, operation),
+      );
+      return page.messages?.[0]?.id ?? null;
     },
     async listMessages(mailbox, { after, before }) {
       const operation = 'users.messages.list';
@@ -336,9 +377,23 @@ export function createRealGmail(context: RealClientContext): GmailClient {
         storeId: context.storeId,
         rateLimits: GMAIL_RATE_LIMITS,
       });
-      return createRealGmailClient(http, tokensFor(credentials, context), credentials.pubsubTopic);
+      return createRealGmailClient(
+        http,
+        tokensFor(credentials, context),
+        credentials.pubsubTopic,
+        context.mailRecipientGuard,
+      );
     },
-    ['watch', 'profile', 'listHistory', 'listMessages', 'getMessageInfo', 'getMessage'],
+    [
+      'watch',
+      'profile',
+      'listHistory',
+      'listMessages',
+      'getMessageInfo',
+      'getMessage',
+      'send',
+      'findSent',
+    ],
   );
 }
 

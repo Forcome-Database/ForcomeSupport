@@ -3,14 +3,15 @@ import {
   mailboxError,
   mailboxTestFailureMessage,
   mailboxTestMessages,
-  normalizeImapPort,
-  normalizeMailbox,
+  normalizeStoreMailbox,
   qiyeMailboxMessages,
   reusesSavedAuthCode,
   type AdapterMode,
   type FieldErrors,
   type MailboxTestFailureReason,
   type MailboxTestInput,
+  type MailboxTestLine,
+  type MailboxTestProtocol,
   type MessageDirection,
 } from '@forcome/contracts';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -36,6 +37,7 @@ import {
   imapMessageId,
   MailboxAccessError,
   savedMailboxAuthCodes,
+  smtpClient,
   type ImapAccount,
   type ImapClient,
   type ImapFolderRole,
@@ -44,8 +46,10 @@ import {
   type ImapRawMessage,
   type ImapSession,
   type IntegrationClients,
+  type SmtpAccount,
 } from '../integration';
 import { liveMailOpen } from './mail-cutover';
+import { verifyMailboxSend } from './mailbox-send-check';
 import {
   firstMailbox,
   ingestMessage,
@@ -780,9 +784,10 @@ export function createImapIdleFeed(clients: IntegrationClients, appEnv: AppEnv):
 }
 
 /**
- * 渠道卡的「测试连接」（K20，PRD P18 第一阶段）：逐个 163 企业邮箱登录、看收件箱与「已发送」能否访问；不改连接状态（状态只看同步记录）。
- * 还没开始监听的当场开始监听（「重新检测」立即重测并补拉，不用等常驻拉取的退避），测完给每个已开始监听的邮箱排一次同步。
- * 找不到「已发送」也算访问不了（按行测试会写明原因）
+ * 渠道卡的「测试连接」（K20，PRD P18 第一阶段）：逐个 163 企业邮箱登录、看收件箱与「已发送」能否访问，再用已保存的授权码登录 SMTP
+ * （只登录，待办 09 验收返工）；收信一侧不改连接状态（状态只看同步记录），SMTP 登录成功清零发信一侧的连续失败（mailbox-send-check.ts，
+ * 只有发信坏了的随即恢复、冲刷待发队列）。还没开始监听的当场开始监听（「重新检测」立即重测并补拉，不用等常驻拉取的退避），
+ * 测完给每个已开始监听的邮箱排一次同步。找不到「已发送」、SMTP 登录不了也算访问不了（按行测试会写明原因）
  */
 export async function testImapConnection(
   runtime: Runtime,
@@ -806,7 +811,8 @@ export async function testImapConnection(
             if (session.sentFolder) await session.position('sent');
             return session.sentFolder;
           });
-      if (sentFolder) reachable.push(target.address);
+      const sendOk = await verifyMailboxSend(runtime, clients, target, logger);
+      if (sentFolder && sendOk) reachable.push(target.address);
       else unreachable.push(target.address);
     } catch (error) {
       logger.warn({ err: error, mailbox: target.address }, '测试连接：163 企业邮箱无法访问');
@@ -817,15 +823,16 @@ export async function testImapConnection(
   return { reachable, unreachable };
 }
 
-/** 按行测试的结果：通过（「已发送」的名字）或没通过（原因） */
-export type MailboxRowTestOutcome =
-  | {
-      readonly ok: true;
-      readonly address: string;
-      readonly sentFolder: string;
-      readonly message: string;
-    }
-  | { readonly ok: false; readonly reason: MailboxTestFailureReason; readonly message: string };
+/**
+ * 按行测试的结果：IMAP 与 SMTP 各一行（K8 完整版，待办 09）；两行都通过为 ok。sentFolder 为 IMAP 找到的「已发送」，IMAP 没通过为 null
+ */
+export interface MailboxRowTestOutcome {
+  readonly ok: boolean;
+  readonly address: string;
+  readonly sentFolder: string | null;
+  readonly imap: MailboxTestLine;
+  readonly smtp: MailboxTestLine;
+}
 
 /** 同一个地址同时只跑一个测试（连续登录失败可能让网易锁定账号）：后来的等前一个测完再测 */
 const runningTests = new Map<string, Promise<unknown>>();
@@ -853,9 +860,13 @@ function failureReason(error: unknown): MailboxTestFailureReason | null {
 }
 
 /**
- * 店铺抽屉里按行「测试连接」（K8，PRD P18，D-28）：用这一行当前填的地址、服务器、端口与授权码登录，看收件箱与「已发送」能否访问。
- * 不保存、不记同步记录、不改连接状态。没带授权码时用该地址已保存的——只认 storeId 给出的店铺里这个地址已登记为 163 企业邮箱、保存过、
- * 服务器与端口也没改的（新店铺、新加的行、从 Gmail 改来的、改了服务器或端口的都要带，reusesSavedAuthCode）。填错（地址、服务器、端口、授权码）抛 FieldValidationError（接口 400）。
+ * 店铺抽屉里按行「测试连接」（K8，PRD P18，D-28）：用这一行当前填的地址、服务器、端口与授权码，先登录 IMAP 看收件箱与「已发送」能否访问，
+ * 再登录 SMTP（只登录、不发信，K8 完整版，待办 09），两种协议各报一行。不保存、不记同步记录、不改连接状态（PRD P18：测的是抽屉里当前填的、
+ * 还没保存的配置，测通了也不能说已保存的邮箱恢复了；发信一侧只由发出成功、渠道卡「测试连接」/「重新检测」与店铺保存后的发信校验清零，
+ * 协调者 2026-12-05）。
+ * 没带授权码时用该地址已保存的——只认 storeId 给出的店铺里这个地址已登记为 163 企业邮箱、保存过、IMAP 与 SMTP 的服务器与端口也都没改的
+ * （新店铺、新加的行、从 Gmail 改来的、改了服务器或端口的都要带，reusesSavedAuthCode）。SMTP 两项没传时按 IMAP 推出。
+ * 填错（地址、服务器、端口、授权码）抛 FieldValidationError（接口 400）。
  * 数据来源：生产环境一律真实接口；其余按抽屉当前的选择，不给时按店铺，新店铺为模拟数据
  */
 export async function testMailboxRow(
@@ -865,14 +876,25 @@ export async function testMailboxRow(
   input: MailboxTestInput,
   logger: Logger,
 ): Promise<MailboxRowTestOutcome> {
-  const address = normalizeMailbox(input.address);
-  const host = input.imapHost.trim().toLowerCase();
-  const port = normalizeImapPort(input.imapPort);
-  const authCode = input.authCode?.trim() || undefined;
+  const row = normalizeStoreMailbox({
+    address: input.address,
+    provider: 'qiye163',
+    imapHost: input.imapHost,
+    imapPort: input.imapPort,
+    smtpHost: input.smtpHost ?? null,
+    smtpPort: input.smtpPort ?? null,
+    ...(input.authCode !== undefined ? { authCode: input.authCode } : {}),
+  });
+  const address = row.address;
+  const host = row.imapHost ?? '';
+  const port = row.imapPort ?? null;
+  const smtpHost = row.smtpHost ?? '';
+  const smtpPort = row.smtpPort ?? null;
+  const authCode = row.authCode;
   const errors: FieldErrors = {};
   const addressError = mailboxError(address, []);
   if (addressError) errors.address = addressError;
-  Object.assign(errors, imapServerErrors({ imapHost: host, imapPort: port }));
+  Object.assign(errors, imapServerErrors({ imapHost: host, imapPort: port, smtpHost, smtpPort }));
   const [storeRow] = input.storeId
     ? await runtime.db
         .select({ adapterMode: store.adapterMode })
@@ -886,6 +908,8 @@ export async function testMailboxRow(
           provider: storeMailbox.provider,
           imapHost: storeMailbox.imapHost,
           imapPort: storeMailbox.imapPort,
+          smtpHost: storeMailbox.smtpHost,
+          smtpPort: storeMailbox.smtpPort,
         })
         .from(storeMailbox)
         .where(and(eq(storeMailbox.storeId, input.storeId), eq(storeMailbox.address, address)))
@@ -894,48 +918,80 @@ export async function testMailboxRow(
   // 沿用已保存的授权码只限这一行的地址、服务器、端口都没改（同保存时的规则，免得把授权码发到别的主机）
   const savedUsable = reusesSavedAuthCode(
     owner,
-    { imapHost: host, imapPort: port },
+    { imapHost: host, imapPort: port, smtpHost, smtpPort },
     (await savedMailboxAuthCodes(runtime.db, [address])).has(address),
   );
   if (!authCode && !savedUsable) errors.authCode = qiyeMailboxMessages.authCodeMissing;
   if (Object.keys(errors).length > 0) throw new FieldValidationError(errors);
   const adapterMode: AdapterMode =
     appEnv === 'production' ? 'real' : (input.adapterMode ?? storeRow?.adapterMode ?? 'fake');
-  const imap = clients.forStore(imapClient, { id: input.storeId ?? null, adapterMode });
-  const account: ImapAccount = {
+  const scope = { id: input.storeId ?? null, adapterMode };
+  const imap = clients.forStore(imapClient, scope);
+  const smtp = clients.forStore(smtpClient, scope);
+  const credential = authCode ? { authCode } : {};
+  const account: ImapAccount = { address, host, port: port as number, ...credential };
+  const smtpAccount: SmtpAccount = {
     address,
-    host,
-    port: port as number,
-    ...(authCode ? { authCode } : {}),
+    host: smtpHost,
+    port: smtpPort as number,
+    ...credential,
   };
   return serialized(address, async () => {
+    let sentFolder: string | null = null;
+    let imapLine: MailboxTestLine;
     try {
-      const sentFolder = await withSession(imap, account, async (session) => {
+      sentFolder = await withSession(imap, account, async (session) => {
         await session.position('inbox');
         if (session.sentFolder) await session.position('sent');
         return session.sentFolder;
       });
-      if (!sentFolder) {
-        return {
-          ok: false,
-          reason: 'no_sent_folder',
-          message: mailboxTestFailureMessage('no_sent_folder', host, port as number),
-        };
-      }
-      return { ok: true, address, sentFolder, message: mailboxTestMessages.ok };
+      imapLine = sentFolder
+        ? { ok: true, reason: null, message: mailboxTestMessages.imap.ok }
+        : failedLine('imap', 'no_sent_folder', host, port as number);
     } catch (error) {
-      if (error instanceof ClientNotConfiguredError) {
-        // 保存过的授权码解不开（主密钥换了）：同没有保存，要重新填写
-        throw new FieldValidationError({ authCode: qiyeMailboxMessages.authCodeMissing });
-      }
-      const reason = failureReason(error);
-      if (!reason) throw error;
-      logger.info({ err: error, mailbox: address, reason }, '按行测试连接：没通过');
-      return {
-        ok: false,
-        reason,
-        message: mailboxTestFailureMessage(reason, host, port as number),
-      };
+      imapLine = lineOfError('imap', error, host, port as number, address, logger);
     }
+    let smtpLine: MailboxTestLine;
+    try {
+      await smtp.verify(smtpAccount);
+      smtpLine = { ok: true, reason: null, message: mailboxTestMessages.smtp.ok };
+    } catch (error) {
+      smtpLine = lineOfError('smtp', error, smtpHost, smtpPort as number, address, logger);
+    }
+    return {
+      ok: imapLine.ok && smtpLine.ok,
+      address,
+      sentFolder: imapLine.ok ? sentFolder : null,
+      imap: imapLine,
+      smtp: smtpLine,
+    };
   });
+}
+
+function failedLine(
+  protocol: MailboxTestProtocol,
+  reason: MailboxTestFailureReason,
+  host: string,
+  port: number,
+): MailboxTestLine {
+  return { ok: false, reason, message: mailboxTestFailureMessage(protocol, reason, host, port) };
+}
+
+/** 一种协议测试时的错误 → 行内结果；不是外部调用的错误照常抛出 */
+function lineOfError(
+  protocol: MailboxTestProtocol,
+  error: unknown,
+  host: string,
+  port: number,
+  address: string,
+  logger: Logger,
+): MailboxTestLine {
+  if (error instanceof ClientNotConfiguredError) {
+    // 保存过的授权码解不开（主密钥换了）：同没有保存，要重新填写
+    throw new FieldValidationError({ authCode: qiyeMailboxMessages.authCodeMissing });
+  }
+  const reason = failureReason(error);
+  if (!reason) throw error;
+  logger.info({ err: error, mailbox: address, protocol, reason }, '按行测试连接：没通过');
+  return failedLine(protocol, reason, host, port);
 }

@@ -28,3 +28,60 @@ export const outboundSyncedEvent = defineEvent(
   'channel.outbound_synced',
   z.object({ messageId: z.uuid() }),
 );
+
+/** 发信记录事件的公共部分（规格 3.5「事件」：带发信记录 id、草稿 id、审批单 id、自动发送记录 id；订阅方读不了 channel 的表，放进载荷） */
+const outboundRef = {
+  outboundId: z.uuid(),
+  ticketId: z.uuid(),
+  /** 回复的那封来信（channel.message） */
+  inboundMessageId: z.uuid(),
+  /** 发送人（成员 id）；系统替人发的为空 */
+  senderId: z.uuid().nullable(),
+  draftId: z.uuid().nullable(),
+  approvalId: z.uuid().nullable(),
+  autoSendId: z.uuid().nullable(),
+};
+
+/**
+ * 领域事件「回复已发出」（规格 3.5、3.6 M-03，待办 09）：发信记录置已发送的同一事务发。ticket 订阅：结束这封回复覆盖的来信的 SLA、
+ * 按「回复已发出」规则迁移（不当普通迁移）、发 ticket.reply_sent；ai 订阅随第 9、11 片（写草稿与自动发送记录的最终处置）。
+ * createdAt 是发信记录建立（提交）的时刻：在它之前归入工单的来信算这封回复覆盖的
+ */
+export const outboundSentEvent = defineEvent(
+  'channel.outbound_sent',
+  z.object({
+    ...outboundRef,
+    sentAt: z.iso.datetime({ offset: true }),
+    createdAt: z.iso.datetime({ offset: true }),
+  }),
+);
+
+/**
+ * 发信失败的原因：E-04 的 1、5、15 分钟重试用尽（exhausted）；不可重试的（permanent：发信白名单拦下、发件邮箱已不在店铺里）；
+ * 发出后被退信（bounced：AC-TK-30、E-31，退信关联回原发信记录，PRD E-04「或亚马逊中转退信」同属发送失败，不自动重发）
+ */
+export const outboundFailureCauses = ['exhausted', 'permanent', 'bounced'] as const;
+export type OutboundFailureCause = (typeof outboundFailureCauses)[number];
+
+/**
+ * 领域事件「回复发送失败」（规格 3.5、5.3 去向表「发信失败」，待办 09）：发信记录置失败的同一事务发。ticket 订阅：通知发送人
+ * （E-04 用尽为「回复发送失败」，退信为「回复被退信」，11.4）；ai（自动发送的草稿转待审草稿）、approval（绑定回复暂停待确认，
+ * send_failed）随第 9 片之后、第 27 张接上。error 为失败的说明（退信为拒收原因，E-31）
+ */
+export const outboundFailedEvent = defineEvent(
+  'channel.outbound_failed',
+  z.object({
+    ...outboundRef,
+    cause: z.enum(outboundFailureCauses),
+    error: z.string(),
+  }),
+);
+
+/**
+ * 领域事件「回复发送结果不明」（规格 3.5 M-05、E-35）：超时、事务中途断线等分不出对方收没收的，发信记录置结果不明的同一事务发，
+ * 不自动重发。订阅方（ticket 标「发送结果不明」并通知、ai、approval）随第 11 张接上
+ */
+export const outboundUnknownEvent = defineEvent(
+  'channel.outbound_unknown',
+  z.object({ ...outboundRef, error: z.string() }),
+);

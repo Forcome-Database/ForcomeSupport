@@ -65,6 +65,8 @@ export async function listCallRecords(
   const systems = query.systems?.split(',');
   if (systems) filters.push(inArray(callRecord.system, systems));
   if (query.storeId) filters.push(eq(callRecord.storeId, query.storeId));
+  // 店铺邮箱（K26「店铺邮箱另带该邮箱」，第 09 张）：调用记录里存小写
+  if (query.mailbox) filters.push(eq(callRecord.mailbox, query.mailbox.toLowerCase()));
   const failed = ne(callRecord.outcome, 'ok');
   if (query.failedOnly === 'true') filters.push(failed);
   const where = and(...filters);
@@ -109,6 +111,7 @@ export async function listCallRecords(
       status: row.status,
       request: row.request,
       response: row.response,
+      mailbox: row.mailbox,
       idempotencyKey: row.idempotencyKey,
       ticketId: row.ticketId,
       approvalItemId: row.approvalItemId,

@@ -21,7 +21,12 @@ import {
   type OrderBackfill,
   type OrderSyncHealth,
 } from '../order';
-import { mailboxHealths, mailboxStatus, type MailboxHealth } from './mailbox-health';
+import {
+  mailboxFailure,
+  mailboxHealths,
+  mailboxStatus,
+  type MailboxHealth,
+} from './mailbox-health';
 
 /*
  * 渠道连接状态（PRD 6.9、K20、K7、G4）：按店铺计算，渠道卡显示该渠道下最差的状态并列出异常的邮箱，店铺表「状态」列显示该店铺各连接的状态。
@@ -74,7 +79,14 @@ export async function loadConnections(db: DbExecutor, now: Date): Promise<Connec
 const NO_HEALTH = { lastSuccessAt: null, consecutiveFailures: 0, failingSince: null };
 
 function healthOf(snapshot: ConnectionSnapshot, address: string) {
-  return snapshot.mailboxes.get(address) ?? { address, ...NO_HEALTH };
+  return (
+    snapshot.mailboxes.get(address) ?? {
+      address,
+      ...NO_HEALTH,
+      sendFailures: 0,
+      sendFailingSince: null,
+    }
+  );
 }
 
 /** 一个店铺的订单同步记录（按店铺的平台；还没同步过为空记录） */
@@ -185,12 +197,15 @@ function mailboxCard(
     }
     const status = mailboxStatus(health, snapshot.now);
     if (status === 'delayed' || status === 'error') {
+      // 收、发各记连续失败（待办 09 验收返工）：只有发信一侧满 3 次的写发信那一串、标 sendOnly（卡上写发信那一侧的恢复指引）
+      const failure = mailboxFailure(health);
       issues.push({
         target: address,
         status,
         lastSuccessAt: health.lastSuccessAt?.toISOString() ?? null,
-        failingSince: health.failingSince?.toISOString() ?? null,
-        failures: health.consecutiveFailures,
+        failingSince: failure.failingSince?.toISOString() ?? null,
+        failures: failure.failures,
+        ...(status === 'error' && failure.sendOnly ? { sendOnly: true } : {}),
       });
     }
   }
@@ -258,7 +273,8 @@ function earliestFailure(
 }
 
 /**
- * 全站横幅（G4）：连接异常的渠道，钉钉除外（6.9）。Gmail 与 163 企业邮箱——该服务商任一进线邮箱连接异常就出，列出这些邮箱（各一条）；亚马逊（待办 12）与 Shopify
+ * 全站横幅（G4）：连接异常的渠道，钉钉除外（6.9）。Gmail 与 163 企业邮箱——该服务商任一进线邮箱连接异常就出，列出这些邮箱（各一条），
+ * 这些邮箱全都只是发信坏了时带 sendOnly（「发信中断，回复暂存待发队列」，待办 09 验收返工，协调者 2026-12-05）；亚马逊（待办 12）与 Shopify
  * （待办 11）——该平台任一店铺的订单同步连接异常就出，列出这些店铺。时刻取其中最早的一串连续失败的开始；几个渠道都异常时各一条，
  * 顺序 Gmail → 163 企业邮箱 → 亚马逊 → Shopify（contracts 的 channelAlertKinds；协调者 2026-10-06 决定，PRD G4 v2.37）。
  * 订单通知队列（SQS）不出横幅
@@ -275,10 +291,13 @@ export function channelAlerts(
       )
       .sort((a, b) => a.address.localeCompare(b.address));
     if (failingMailboxes.length > 0) {
+      const failures = failingMailboxes.map(mailboxFailure);
       alerts.push({
         kind: provider,
         targets: failingMailboxes.map((health) => health.address),
-        since: earliestFailure(failingMailboxes, snapshot.now),
+        since: earliestFailure(failures, snapshot.now),
+        // 全都只是发信坏了才写「发信中断」；有一个收信坏了出原来那条（正文已写回复进待发队列）
+        ...(failures.every((failure) => failure.sendOnly) ? { sendOnly: true } : {}),
       });
     }
   }

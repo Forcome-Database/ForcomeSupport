@@ -2,7 +2,7 @@ import { mailProviderLabels, SYNC_DELAY_MS, type Platform } from '@forcome/contr
 import { syncAlertProblem, type AlertFinding, type SelfCheckProbe } from '../core';
 import { orderSyncStatus } from '../order';
 import { loadConnections } from './connections';
-import { mailboxStatus } from './mailbox-health';
+import { mailboxFailure, mailboxStatus } from './mailbox-health';
 import { mailCutoverStatus } from './mail-cutover';
 import { listAllStores } from './stores';
 
@@ -31,7 +31,13 @@ export const channelSelfCheckProbe: SelfCheckProbe = {
         .sort((a, b) => a.address.localeCompare(b.address));
       for (const { address, provider } of mailboxes) {
         const health = snapshot.mailboxes.get(address) ?? NO_HEALTH;
-        const problem = syncAlertProblem(mailboxStatus(health, now), health, SYNC_DELAY_MS.gmail);
+        // 收、发各记连续失败：写到了连接异常的那一边（mailboxFailure）
+        const failure = mailboxFailure(health);
+        const problem = syncAlertProblem(
+          mailboxStatus(health, now),
+          { ...health, consecutiveFailures: failure.failures, failingSince: failure.failingSince },
+          SYNC_DELAY_MS.gmail,
+        );
         if (problem) {
           findings.push({
             key: `${provider}:${address}`,

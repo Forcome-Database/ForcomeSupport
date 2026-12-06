@@ -96,7 +96,7 @@ import {
   type UnassignedMailList,
 } from '@forcome/contracts';
 import type { z } from 'zod';
-import { jsonBody, send } from './http';
+import { jsonBody, MailboxTestFailedError, send } from './http';
 
 // 接口错误与发请求在 http.ts（公网入口共用，待办 36）；这里照旧导出，页面仍从 api.ts 取
 export {
@@ -104,6 +104,7 @@ export {
   failureReason,
   LoginDeniedError,
   LoginFailedError,
+  MailboxTestFailedError,
   NetworkError,
   OutOfScopeError,
 } from './http';
@@ -291,11 +292,17 @@ export const api = {
     call(`/api/channel/connection-tests/${kind}`, connectionTestResultSchema, jsonBody('POST', {})),
 
   /**
-   * 店铺抽屉里按行「测试连接」（K8，163 企业邮箱的行）：通过时返回行内结果；没通过抛 502 connection_test_failed，message 就是行内结果
-   * （登录失败、登录被拒、连不上、找不到「已发送」）；填错抛 400（fields 的键为 address、imapHost、imapPort、authCode）
+   * 店铺抽屉里按行「测试连接」（K8 完整版，163 企业邮箱的行）：同时登录 IMAP 与 SMTP，通过与没通过（502 connection_test_failed）都返回
+   * 两行结果（看 imap.ok、smtp.ok）；填错抛 400（fields 的键为 address、imapHost、imapPort、smtpHost、smtpPort、authCode），
+   * 其余失败照常抛
    */
   testMailbox: (input: MailboxTestInput): Promise<MailboxTestResult> =>
-    call('/api/channel/mailbox-tests', mailboxTestResultSchema, jsonBody('POST', input)),
+    call('/api/channel/mailbox-tests', mailboxTestResultSchema, jsonBody('POST', input)).catch(
+      (error: unknown) => {
+        if (error instanceof MailboxTestFailedError) return error.result;
+        throw error;
+      },
+    ),
 
   /** 新增店铺；字段填错时抛 ApiRequestError（fields 为各字段的错误） */
   createStore: (input: StoreInput): Promise<Store> =>

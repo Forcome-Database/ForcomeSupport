@@ -144,6 +144,17 @@ const MAILBOX_ACCESS_MESSAGES: Record<MailboxAccessFailure, string> = {
   unreachable: '连不上服务器',
 };
 
+/** 服务器在 SMTP 事务里拒收（4xx 暂时、5xx 永久，code 为回复码）：信没被接受，按 E-04 重试 */
+export class SmtpRejectedError extends ExternalServiceError {
+  override name = 'SmtpRejectedError';
+  readonly code: number;
+
+  constructor(operation: string, code: number, message: string, cause?: unknown) {
+    super('qiye163', operation, `服务器拒收（${code}）：${message}`, true, cause);
+    this.code = code;
+  }
+}
+
 /**
  * 安排给 Fake 的一种故障。lost_after_effect 是「调用已生效但响应前断开」（规格 1.2、6.1，M-05）：写动作的 Fake 先把效果做了，
  * 再在 afterEffect 处以断线结束——调用方拿不到响应，对方其实已经执行（结果不明的第二个窗口）

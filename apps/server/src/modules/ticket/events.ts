@@ -43,3 +43,23 @@ export const ticketNoReplyMarkedEvent = defineEvent(
   'ticket.no_reply_marked',
   z.object({ ticketId: z.uuid(), messageId: z.uuid() }),
 );
+
+/**
+ * 领域事件「回复已发出」（规格 3.6「回复已发出」M-03、「事件」，合并期待办 09）：订阅 channel.outbound_sent 后，结束该回复覆盖的来信的
+ * SLA、按迁移表能迁就迁（不能迁不迁、记日志），同一事务里一律发这一条——工单这时已转回分诊中也照发。带发信记录、回复的来信、草稿、
+ * 审批单、自动发送记录与发送人的 id。订阅方 approval（执行「发出后 · 不需审批」组，6.2）与 ai（写草稿处置）随对应的待办接上
+ */
+export const ticketReplySentEvent = defineEvent(
+  'ticket.reply_sent',
+  z.object({
+    ticketId: z.uuid(),
+    outboundId: z.uuid(),
+    inboundMessageId: z.uuid(),
+    senderId: z.uuid().nullable(),
+    draftId: z.uuid().nullable(),
+    approvalId: z.uuid().nullable(),
+    autoSendId: z.uuid().nullable(),
+    /** 真正发出的时刻（ISO，带时区） */
+    sentAt: z.iso.datetime({ offset: true }),
+  }),
+);

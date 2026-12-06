@@ -170,7 +170,7 @@ const EVENT = {
 export const notificationTypeDefinitions: Record<NotificationType, NotificationTypeDefinition> = {
   // E-01、E-02：Gmail、163 企业邮箱、SP-API、Shopify、积加、17TRACK 连续 3 次失败（6.9）；钉钉同步异常另是 dingtalk_sync_failed（E-32）
   channel_disconnected: {
-    event: '渠道连接异常（钉钉除外）',
+    event: '渠道连接异常（钉钉除外；店铺邮箱分收信异常与只有发信异常两种说明，见下方写法）',
     recipients: [admin, supervisor],
     objects: ['channel'],
     ...both,

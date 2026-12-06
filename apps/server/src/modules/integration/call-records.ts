@@ -23,6 +23,8 @@ export interface CallRecordEntry {
   readonly request: string;
   /** 响应体的前一段或错误说明 */
   readonly response: string | null;
+  /** 店铺邮箱的调用（Gmail、IMAP、SMTP）：哪个邮箱（小写，K26 按它筛，第 09 张）；别的不给 */
+  readonly mailbox?: string | null;
   /** 统一动作里发的调用：意图记录的幂等键、工单、审批项（规格 3.2，第 7 片）；别处的调用为空 */
   readonly idempotencyKey?: string | null;
   readonly ticketId?: string | null;
@@ -71,9 +73,11 @@ export function databaseCallRecorder(runtime: Runtime, logger: Logger): CallReco
   return {
     async record(entry) {
       try {
-        await runtime.db
-          .insert(callRecord)
-          .values({ ...entry, durationMs: Math.round(entry.durationMs) });
+        await runtime.db.insert(callRecord).values({
+          ...entry,
+          mailbox: entry.mailbox?.toLowerCase() ?? null,
+          durationMs: Math.round(entry.durationMs),
+        });
       } catch (error) {
         logger.warn(
           { err: error, system: entry.system, operation: entry.operation },
