@@ -43,7 +43,7 @@ test('K28：思考三段，选「开」时输出上限低于下限报错，「�
   await page.goto('/settings/models');
   await row(page, 'draft').getByRole('button', { name: '编辑草稿 draft' }).click();
   await expect(drawer(page).getByText('编辑用途 · 草稿 draft')).toBeVisible();
-  const thinking = drawer(page).getByRole('group');
+  const thinking = drawer(page).getByRole('radiogroup');
   await expect(thinking.getByRole('radio', { name: '关' })).toHaveAttribute('aria-checked', 'true');
 
   await thinking.getByRole('radio', { name: '开' }).click();

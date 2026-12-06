@@ -291,7 +291,8 @@ export function ModelDrawer({
                     <ToggleGroup
                       id={fieldId('thinking')}
                       type="single"
-                      className="self-start"
+                      // 原型的分段底色铺满这一栏，三段靠左
+                      className="flex w-full justify-start"
                       value={draft.thinking ?? undefined}
                       onValueChange={(value) => {
                         // 再点选中的那一项时 Radix 回调空串：保持原选

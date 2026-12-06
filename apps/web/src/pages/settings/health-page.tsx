@@ -100,13 +100,15 @@ function BreakerState({ row }: { row: ModelBreakerRow }) {
       : row.fallbackModel === null
         ? MODEL_CARD.noFallback
         : MODEL_CARD.fallbackUnusable;
+  const line = row.probeAt ? MODEL_CARD.probe(to, formatClock(row.probeAt)) : to;
   return (
     <div className="flex min-w-0 flex-col items-start gap-0.5">
       <Badge tone="danger" dot>
         {MODEL_CARD.open(formatClock(row.openedAt))}
       </Badge>
-      <span className="max-w-full truncate text-11 text-muted-foreground">
-        {row.probeAt ? MODEL_CARD.probe(to, formatClock(row.probeAt)) : to}
+      {/* 原型这一行不换行、越过本栏写进「近 24h 切换」栏的空白（该栏数字靠右）：最多越过 5rem，再长截断、悬停看全文 */}
+      <span title={line} className="max-w-[calc(100%+5rem)] truncate text-11 text-muted-foreground">
+        {line}
       </span>
     </div>
   );
