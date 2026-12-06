@@ -18,6 +18,9 @@ dist/
 coverage/
 *.tsbuildinfo
 
+# 开发与 e2e 环境收信落盘的来信附件（ATTACHMENT_DIR 不设时为进程当前目录下的 data/attachments）
+apps/server/data/
+
 # Playwright 的运行结果
 test-results/
 playwright-report/
