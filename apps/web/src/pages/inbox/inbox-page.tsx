@@ -1,4 +1,4 @@
-import { contactAdmins, DEFAULT_INBOX_SEGMENT, type InboxSegment } from '@forcome/contracts';
+import { can, contactAdmins, DEFAULT_INBOX_SEGMENT, type InboxSegment } from '@forcome/contracts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Inbox, Search } from 'lucide-react';
@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/empty-state';
 import { LoadError } from '@/components/load-error';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiRequestError, OutOfScopeError } from '@/lib/api';
+import { useCurrentMember } from '@/lib/current-member';
 import { inboxQueueQuery, inboxTicketQuery } from '@/lib/inbox';
 import { purgeExpiredReplyDrafts } from '@/lib/reply-draft';
 import { pages } from '@/lib/pages';
@@ -131,6 +132,7 @@ function SelectedTicket({
   now: Date;
   onSent: () => void;
 }) {
+  const member = useCurrentMember();
   const ticket = useQuery(inboxTicketQuery(number));
   const [attempt, setAttempt] = useState(0);
   const { slow, failed } = useWaiting(ticket.isPending, `${number}#${attempt}`);
@@ -179,6 +181,7 @@ function SelectedTicket({
         <InboxTicketPanel
           detail={ticket.data}
           now={now}
+          canSupervise={can(member.roles, 'ticket.supervise')}
           slots={{
             composer: (
               <ReplyComposer

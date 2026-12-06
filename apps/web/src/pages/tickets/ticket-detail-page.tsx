@@ -8,6 +8,7 @@ import { DATA_SCOPE } from '@/components/data-scope-copy';
 import { EmptyState } from '@/components/empty-state';
 import { Forbidden } from '@/components/forbidden';
 import { LoadError } from '@/components/load-error';
+import { SystemTagChips } from '@/components/system-tag';
 import { TicketChannelStore, TicketStatusBadge } from '@/components/ticket-badges';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -35,7 +36,7 @@ import { TicketTimeline } from './ticket-timeline';
  */
 
 /** 标题区（原型 ui.detail_head()）：20 / 600 主题 + 状态与渠道徽标；下一行 12 号元信息，用「·」隔开 */
-function DetailHead({ detail }: { detail: TicketDetail }) {
+function DetailHead({ detail, canSupervise }: { detail: TicketDetail; canSupervise: boolean }) {
   const { ticket } = detail;
   const meta = [
     ticket.number,
@@ -51,6 +52,7 @@ function DetailHead({ detail }: { detail: TicketDetail }) {
         </h1>
         <TicketStatusBadge status={ticket.status} />
         <TicketChannelStore channel={ticket.channel} site={ticket.site} store={ticket.store.name} />
+        <SystemTagChips number={ticket.number} tags={detail.systemTags} canRemove={canSupervise} />
       </div>
       <div
         className="flex flex-wrap items-center gap-3 text-12 text-muted-foreground"
@@ -168,7 +170,7 @@ function TicketDetailView({ detail }: { detail: TicketDetail }) {
   const { mark, pending } = useMarkNoReply(detail.ticket.number);
   return (
     <DetailLayout
-      head={<DetailHead detail={detail} />}
+      head={<DetailHead detail={detail} canSupervise={can(member.roles, 'ticket.supervise')} />}
       left={
         <>
           <TicketTimeline

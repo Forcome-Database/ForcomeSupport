@@ -10,7 +10,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { primaryId, timestamptz } from '../core';
+import { primaryId, timestamptz, version } from '../core';
 
 /** ai 模块的数据库 schema（一个模块一个 schema，ADR 0006）；表随各期待办加入 */
 export const aiSchema = pgSchema('ai');
@@ -125,6 +125,37 @@ export const pipelineRun = aiSchema.table(
     check(
       'pipeline_run_waiting_check',
       sql`${t.status} <> 'waiting_model' OR ${t.nextAttemptAt} IS NOT NULL`,
+    ),
+  ],
+);
+
+/**
+ * P19「风险信号」页签（K15）的设置（规格 3.8 ai.risk_signal_config，PRD 7.4；合并期待办 16）：只有一行（id 固定为 risk_signals，
+ * 迁移里写入出厂值）。可改的只有重复联系、高价值两个开关、高价值阈值（整美元，默认 300）与四类「命中后预先起草」；其余五个信号锁定，
+ * 不落库。保存带 version（别人先保存过时 409，G7），每次保存记审计「修改风险信号」。updated_by_id 为空表示出厂值
+ */
+export const riskSignalConfig = aiSchema.table(
+  'risk_signal_config',
+  {
+    /** 固定为 risk_signals */
+    id: text('id').primaryKey(),
+    repeatContactEnabled: boolean('repeat_contact_enabled').notNull().default(true),
+    highValueEnabled: boolean('high_value_enabled').notNull().default(true),
+    /** 高价值阈值（美元，整数；订单金额或累计消费超过它算高价值） */
+    highValueThresholdUsd: integer('high_value_threshold_usd').notNull().default(300),
+    predraftPlatformRisk: boolean('predraft_platform_risk').notNull().default(true),
+    predraftRepeatContact: boolean('predraft_repeat_contact').notNull().default(true),
+    predraftHighValue: boolean('predraft_high_value').notNull().default(true),
+    predraftHumanRequested: boolean('predraft_human_requested').notNull().default(true),
+    updatedAt: timestamptz('updated_at').notNull(),
+    updatedById: uuid('updated_by_id'),
+    version: version(),
+  },
+  (t) => [
+    check('risk_signal_config_singleton_check', sql`${t.id} = 'risk_signals'`),
+    check(
+      'risk_signal_config_threshold_check',
+      sql`${t.highValueThresholdUsd} BETWEEN 1 AND 100000`,
     ),
   ],
 );

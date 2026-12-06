@@ -48,6 +48,17 @@ export {
 export { findTicketReference, ticketNumbersOfMessages, type TicketReference } from './queries';
 export { hasOtherUnrepliedInbound, recordLetterSignals, resolveThanks } from './short-circuit';
 export { findReplyTicket, type ReplyLetter, type ReplyTicket } from './reply-composer';
+export {
+  addSystemTag,
+  countInjectionHits,
+  getRepeatContactCount,
+  recordRiskAnalysis,
+  removeSafetyTag,
+  riskFactsOf,
+  SafetyTagNotFoundError,
+  systemTagsOf,
+  type TicketRiskFacts,
+} from './risk';
 export { attributeReplyJob } from './replies';
 export { clearTickets } from './reset';
 export { searchTickets, type TicketSearchGroups } from './search';
@@ -56,6 +67,7 @@ export { createTicketRoutes } from './routes';
 export {
   applyTransition,
   publishStatusChanged,
+  reopenedFromClosedBy,
   type TransitionCause,
   type TransitionedTicket,
   type TransitionOptions,

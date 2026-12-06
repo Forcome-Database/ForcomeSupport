@@ -169,7 +169,17 @@ test('「设置」：客服主管落到处理规则（P19），没有 G2；管�
   await expect(page).toHaveURL((url) => url.pathname === '/settings/rules');
   await expect(page.getByText('没有访问权限')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '处理规则' })).toBeVisible();
-  await expect(page.getByTestId('rules-no-tabs')).toHaveText('本页的页签由后续待办接上');
+  // 合并期待办 16 接上页签容器：五个页签，默认「发送方式与阈值」（由待办 47 接上，先是开发占位）
+  await expect(page.getByRole('tab')).toHaveText([
+    '发送方式与阈值',
+    '风险信号7',
+    '渠道内容能力',
+    '处理说明',
+    '动作分级',
+  ]);
+  await expect(page.getByTestId('rules-tab-placeholder-send_mode')).toHaveText(
+    '本页签由待办 47 实现',
+  );
   // 动作映射 P22（待办 23）、模型 P25 与系统状态 P26（合并期待办 07）由管理员维护：客服主管看到的是带锁的项（原型 SETTINGS_MENU 的顺序）
   await expect(menu(page).getByRole('link')).toHaveText([
     '渠道与店铺',

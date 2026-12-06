@@ -66,6 +66,7 @@ export {
   type UnrecoverableReason,
 } from './facts';
 export { orderLogistics } from './logistics';
+export { customerSpend, type OrderSpend, type OrderSpendQuery } from './spend';
 export {
   findOrdersByEmail,
   orderNumberOf,

@@ -10,7 +10,12 @@ import {
   renewWatches,
   syncMailbox,
 } from './gmail-sync';
-import { deliverReportAcceptance, reportAcceptanceJob } from './dev-acceptance';
+import {
+  deliverReportAcceptance,
+  deliverRiskSample,
+  reportAcceptanceJob,
+  riskSampleJob,
+} from './dev-acceptance';
 import {
   createImapIdleFeed,
   imapPollJob,
@@ -110,6 +115,10 @@ export function createChannelJobHandlers(deps: {
     // AC-P1-14 的验收夹具（只在非生产环境由开发接口排入，待办 24）
     handleJob(reportAcceptanceJob, (_payload, context) =>
       deliverReportAcceptance(deps.clients, context),
+    ),
+    // 风险样例来信（同上，合并期待办 16）
+    handleJob(riskSampleJob, (payload, context) =>
+      deliverRiskSample(deps.clients, context, payload.kind),
     ),
   ];
 }
