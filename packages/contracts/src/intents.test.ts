@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { flowKeys, flowKeySchema, flowLabels, intentLabels, intents, intentSchema } from './intents';
+import {
+  flowKeys,
+  flowKeySchema,
+  flowLabels,
+  intentLabels,
+  intents,
+  intentSchema,
+} from './intents';
 
 /*
  * 意图键的守护（合并期待办 13，协调者 2026-12-05 定）：12 个中文名与顺序逐字取自 PRD 7.3 意图表（design/spec/prd_b.md）；

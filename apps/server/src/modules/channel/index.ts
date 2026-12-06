@@ -40,6 +40,7 @@ export {
   type SentReply,
 } from './outbound';
 export { flushOutboxJob, sendOutboundJob } from './outbound-jobs';
+export { countSentReplies, systemReplyCopies, ticketsWithLiveAutoSend } from './reply-facts';
 export { listMessageAttachments, type MessageAttachmentInfo } from './attachments';
 export { type MailAddress, type Recognition, type SenderRule } from './recognition';
 export { mailboxHealths, mailSyncedThrough, type MailboxHealth } from './mailbox-health';

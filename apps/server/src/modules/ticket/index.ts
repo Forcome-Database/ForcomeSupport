@@ -24,6 +24,13 @@ export {
   sendReply,
   type TicketReplyInput,
 } from './outbound-replies';
+export {
+  listInTriageSince,
+  lockTicketForPipeline,
+  pendingSlaDueAt,
+  type PipelineTicketState,
+  type TriageTicket,
+} from './pipeline-facts';
 export { findTicketReference, ticketNumbersOfMessages, type TicketReference } from './queries';
 export { attributeReplyJob } from './replies';
 export { clearTickets } from './reset';
@@ -33,7 +40,6 @@ export { createTicketRoutes } from './routes';
 export {
   applyTransition,
   publishStatusChanged,
-  triageTrigger,
   type TransitionCause,
   type TransitionedTicket,
   type TransitionOptions,
