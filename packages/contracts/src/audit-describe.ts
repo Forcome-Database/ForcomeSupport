@@ -229,6 +229,12 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
     field('status', '工单状态', 'text', ticketStatusLabels),
     field('noReply', '无需回复', 'whoAt'),
   ],
+  // 来信疑似提示注入（S-12，第 16 张写入）：发件地址、主题、命中的原文片段
+  messageInjection: [
+    field('sender', '发件地址'),
+    field('subject', '主题'),
+    field('excerpt', '原文片段'),
+  ],
   accessDenied: [
     field('reason', '原因', 'text', {
       store_scope: '店铺不在授权范围内',

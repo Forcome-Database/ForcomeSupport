@@ -2,18 +2,29 @@ import {
   devNotificationResponseSchema,
   NOTIFICATION_PANEL_OPEN_PATH,
   notificationOpenPath,
+  notificationTypeDefinitions,
+  notificationTypes,
   type NotificationContent,
+  type NotificationType,
 } from '@forcome/contracts';
+import { getDemoFixture } from '@forcome/fixtures';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createJobHandlers } from '../src/jobs';
-import { defineJob, handleJob, sendWorkNotificationsJob, transaction } from '../src/modules/core';
+import {
+  defineJob,
+  handleJob,
+  sendNotification,
+  sendWorkNotificationsJob,
+  transaction,
+} from '../src/modules/core';
 import {
   dingtalkClient,
   dingtalkOpenLink,
   FAKE_DINGTALK_LINK_SETTINGS,
+  type SentWorkNotification,
 } from '../src/modules/integration';
-import { notifyByRule } from '../src/modules/org';
+import { notifyByRule, writeTeamSettings } from '../src/modules/org';
 import { startTestHarness, type TestHarness } from './harness';
 
 /*
@@ -207,5 +218,247 @@ describe('同一人 5 分钟内的工作通知合并为一条', () => {
     await t.runJobs({ replay: true });
     await sendAt('2026-09-11T15:10:00+08:00');
     expect(dingtalk().sent).toEqual([]);
+  });
+});
+
+/*
+ * 合并规则（待办 59；PRD 11.4「钉钉工作通知」：同一接收人的第一条进来后等满 5 分钟再发，这 5 分钟内又有的合成一条；
+ * ADR 0010「钉钉通知」：超出长度上限截掉后面的，末行写还有几条）。PRD 11.4 没有任何类型写「立即发、不等合并」（安全事故也是
+ * 「站内 + 钉钉工作通知」），所以全部类型一律合并，含 11.4 里只发钉钉的两种（销售对接人摘要、生产厂任务）。
+ * 这里用自己新建的成员，直接经 core 的 sendNotification 投递（当作选好人的 org，选人另见 notify-by-rule.int.test.ts），
+ * 时刻全由手动时钟给出。
+ */
+describe('合并规则：同一人 5 分钟窗口（手动时钟）', () => {
+  const DIRECT = getDemoFixture().stores.find((s) => s.name === 'Forcome Direct')!.id;
+  let serial = 0;
+
+  interface Person {
+    readonly id: string;
+    readonly dingtalkUserId: string;
+  }
+
+  async function person(): Promise<Person> {
+    serial += 1;
+    const dingtalkUserId = `merge-user-${serial}`;
+    const id = await t.addMember({
+      name: `合并${serial}`,
+      dept: 'FSH / 客服部',
+      roles: ['supervisor'],
+      allStores: true,
+      dingtalkUserId,
+    });
+    return { id, dingtalkUserId };
+  }
+
+  /** 在某个时刻按 11.4 的渠道投递一条通知给这些人（标题写类型与序号，说明写时刻，便于断言先后） */
+  async function deliver(
+    at: string,
+    people: readonly Person[],
+    title: string,
+    type: NotificationType = 'sla_breached',
+  ): Promise<void> {
+    t.clock.set(at);
+    const { inApp, dingtalk: viaDingtalk, storeScoped } = notificationTypeDefinitions[type];
+    const object = { type: 'ticket' as const, id: `T-${title}`, label: `T-${title}` };
+    await transaction(t.runtime, (tx) =>
+      sendNotification(tx, {
+        type,
+        recipients: people.map((p) => ({
+          memberId: p.id,
+          reason: 'assignee' as const,
+          dingtalkUserId: p.dingtalkUserId,
+          opensObject: true,
+        })),
+        channels: { inApp, dingtalk: viaDingtalk },
+        payload: {
+          title,
+          body: '',
+          object,
+          storeId: storeScoped ? DIRECT : null,
+          openUrl: inApp ? notificationOpenPath(type, object) : null,
+        },
+      }),
+    );
+  }
+
+  /** 发给这个人的卡片（按先后），每张卡片按行拆开 */
+  const cardsOf = (p: Person): string[][] =>
+    dingtalk()
+      .sent.filter((s: SentWorkNotification) => s.userIds.includes(p.dingtalkUserId))
+      .map((s) => s.text.split('\n'));
+
+  it('第一条进来后 4 分 59 秒内的合成一条；5 分钟整进来的另起一条，再等满 5 分钟单独发', async () => {
+    const a = await person();
+    await deliver('2026-09-12T10:00:00+08:00', [a], '第一条');
+    await deliver('2026-09-12T10:04:59+08:00', [a], '第二条');
+    await deliver('2026-09-12T10:05:00+08:00', [a], '第三条');
+
+    await sendAt('2026-09-12T10:04:59+08:00');
+    expect(cardsOf(a)).toEqual([]);
+
+    await sendAt('2026-09-12T10:05:00+08:00');
+    expect(cardsOf(a)).toEqual([
+      [
+        '【Forcome Support】2 条新通知',
+        '· 第一条（T-第一条 · 09-12 10:00）',
+        '· 第二条（T-第二条 · 09-12 10:04）',
+      ],
+    ]);
+
+    // 5 分钟整进来的一条另开窗口：从它进来起再等满 5 分钟
+    await sendAt('2026-09-12T10:09:59+08:00');
+    expect(cardsOf(a)).toHaveLength(1);
+    await sendAt('2026-09-12T10:10:00+08:00');
+    expect(cardsOf(a)).toEqual([
+      expect.anything(),
+      ['【Forcome Support】第三条', 'T-第三条 · 09-12 10:05'],
+    ]);
+  });
+
+  it('跨人不合并：各人按自己的第一条计时，卡片里只有发给自己的', async () => {
+    const a = await person();
+    const b = await person();
+    await deliver('2026-09-12T11:00:00+08:00', [a], '只给甲');
+    await deliver('2026-09-12T11:01:00+08:00', [b], '只给乙');
+    await deliver('2026-09-12T11:02:00+08:00', [a, b], '两人都有');
+
+    await sendAt('2026-09-12T11:05:00+08:00');
+    expect(cardsOf(a)).toEqual([
+      [
+        '【Forcome Support】2 条新通知',
+        '· 只给甲（T-只给甲 · 09-12 11:00）',
+        '· 两人都有（T-两人都有 · 09-12 11:02）',
+      ],
+    ]);
+    // 乙的第一条 11:01 进来，11:06 才满 5 分钟
+    expect(cardsOf(b)).toEqual([]);
+    await sendAt('2026-09-12T11:06:00+08:00');
+    expect(cardsOf(b)).toEqual([
+      [
+        '【Forcome Support】2 条新通知',
+        '· 只给乙（T-只给乙 · 09-12 11:01）',
+        '· 两人都有（T-两人都有 · 09-12 11:02）',
+      ],
+    ]);
+    expect(cardsOf(a)).toHaveLength(1);
+  });
+
+  it('发送任务停过一阵、同一人积压了几个窗口：按窗口分条发出，不并成一条', async () => {
+    const a = await person();
+    await deliver('2026-09-12T12:00:00+08:00', [a], '窗口一甲');
+    await deliver('2026-09-12T12:03:00+08:00', [a], '窗口一乙');
+    await deliver('2026-09-12T12:06:00+08:00', [a], '窗口二');
+    await deliver('2026-09-12T12:12:00+08:00', [a], '窗口三');
+
+    await sendAt('2026-09-12T12:20:00+08:00');
+    expect(cardsOf(a)).toEqual([
+      [
+        '【Forcome Support】2 条新通知',
+        '· 窗口一甲（T-窗口一甲 · 09-12 12:00）',
+        '· 窗口一乙（T-窗口一乙 · 09-12 12:03）',
+      ],
+      ['【Forcome Support】窗口二', 'T-窗口二 · 09-12 12:06'],
+      ['【Forcome Support】窗口三', 'T-窗口三 · 09-12 12:12'],
+    ]);
+  });
+
+  it('超出钉钉的长度上限：截掉后面的，末行写还有几条；整条消息不超过 2048 字节（ADR 0010）', async () => {
+    const a = await person();
+    for (let i = 1; i <= 40; i += 1) {
+      const second = String(i - 1).padStart(2, '0');
+      await deliver(
+        `2026-09-12T13:00:${second}+08:00`,
+        [a],
+        `第 ${i} 条 · ${'很长的标题'.repeat(4)}`,
+      );
+    }
+    await sendAt('2026-09-12T13:05:00+08:00');
+    const sent = dingtalk().sent.filter((s) => s.userIds.includes(a.dingtalkUserId));
+    expect(sent).toHaveLength(1);
+    const [card] = sent;
+    const lines = card!.text.split('\n');
+    expect(lines[0]).toBe('【Forcome Support】40 条新通知');
+    const shown = lines.filter((line) => line.startsWith('· 第 ')).length;
+    expect(shown).toBeGreaterThan(0);
+    expect(shown).toBeLessThan(40);
+    expect(lines.at(-1)).toBe(`· 另有 ${40 - shown} 条，请在系统里查看`);
+    // 整条消息（标题、正文、「打开」链接按上限 500 字符、消息外壳）不超过钉钉的 2048 字节
+    expect(
+      Buffer.byteLength(card!.card.title, 'utf8') +
+        Buffer.byteLength(card!.card.markdown, 'utf8') +
+        500 +
+        160,
+    ).toBeLessThanOrEqual(2048);
+    expect(card!.card.markdown.length).toBeLessThanOrEqual(1000);
+  });
+
+  it('11.4 渠道含钉钉工作通知的每一种类型都照样合并（含只发钉钉的销售对接人摘要与生产厂任务）', async () => {
+    const viaDingtalk = notificationTypes.filter(
+      (type) => notificationTypeDefinitions[type].dingtalk,
+    );
+    // 11.4：站内 + 钉钉的 20 种，只发钉钉的 2 种
+    expect(viaDingtalk).toHaveLength(22);
+    expect(viaDingtalk.filter((type) => !notificationTypeDefinitions[type].inApp)).toEqual([
+      'wholesale_summary',
+      'factory_task',
+    ]);
+    const a = await person();
+    for (const [index, type] of viaDingtalk.entries()) {
+      const second = String(index).padStart(2, '0');
+      await deliver(`2026-09-12T14:00:${second}+08:00`, [a], type, type);
+    }
+    await sendAt('2026-09-12T14:04:59+08:00');
+    expect(cardsOf(a)).toEqual([]);
+    await sendAt('2026-09-12T14:05:00+08:00');
+    const cards = cardsOf(a);
+    expect(cards).toHaveLength(1);
+    const [lines] = cards;
+    expect(lines![0]).toBe(`【Forcome Support】${viaDingtalk.length} 条新通知`);
+    const shown = lines!.filter((line) => line.startsWith('· ') && !line.startsWith('· 另有'));
+    const more = lines!.at(-1)!.match(/^· 另有 (\d+) 条，请在系统里查看$/);
+    expect(shown.length + Number(more?.[1] ?? 0)).toBe(viaDingtalk.length);
+    // 按进来的先后列出
+    expect(shown.map((line) => line.slice(2, line.indexOf('（')))).toEqual(
+      viaDingtalk.slice(0, shown.length),
+    );
+  });
+
+  it('只发钉钉的经 notifyByRule 同样合并：销售对接人 5 分钟内的两条摘要合成一条，不带「打开」', async () => {
+    const contact = await person();
+    await transaction(t.runtime, (tx) => writeTeamSettings(tx, { salesContactId: contact.id }));
+    try {
+      for (const [at, n] of [
+        ['2026-09-12T15:00:00+08:00', '1'],
+        ['2026-09-12T15:03:00+08:00', '2'],
+      ] as const) {
+        t.clock.set(at);
+        await transaction(t.runtime, (tx) =>
+          notifyByRule(
+            tx,
+            'wholesale_summary',
+            { storeId: DIRECT },
+            {
+              title: `批发与合作摘要 ${n}`,
+              body: 'Acme Corp · 询价 200 台',
+              object: { type: 'ticket', id: `T-2026091${n}-0001`, label: `T-2026091${n}-0001` },
+            },
+          ),
+        );
+      }
+      await sendAt('2026-09-12T15:05:00+08:00');
+      const sent = dingtalk().sent.filter((s) => s.userIds.includes(contact.dingtalkUserId));
+      expect(sent.map((s) => s.text.split('\n'))).toEqual([
+        [
+          '【Forcome Support】2 条新通知',
+          '· 批发与合作摘要 1：Acme Corp · 询价 200 台（T-20260911-0001 · 09-12 15:00）',
+          '· 批发与合作摘要 2：Acme Corp · 询价 200 台（T-20260912-0001 · 09-12 15:03）',
+        ],
+      ]);
+      // 收件人不用主应用：没有「打开」，发的是普通 markdown 消息
+      expect(sent[0]!.card.open).toBeNull();
+      expect(sent[0]!.msg.msgtype).toBe('markdown');
+    } finally {
+      await transaction(t.runtime, (tx) => writeTeamSettings(tx, { salesContactId: null }));
+    }
   });
 });
