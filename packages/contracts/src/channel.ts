@@ -110,6 +110,12 @@ export const QIYE_GUIDE = '请检查客户端授权码，以及网易企业邮�
 export const QIYE_CARD_GUIDE =
   '请检查客户端授权码，以及网易企业邮箱是否开启 IMAP、SMTP 与客户端登录';
 
+/**
+ * 163 企业邮箱 SMTP 一侧的恢复指引（原型 K8 按行测试「SMTP 登录失败：……」小样里的那半句）：按行测试 SMTP 登录失败，与渠道卡上
+ * 只有发信坏了的邮箱的连接异常行（收、发各记连续失败，待办 09 验收返工）共用
+ */
+export const QIYE_SMTP_GUIDE = '请检查客户端授权码，以及网易企业邮箱是否开启 SMTP';
+
 /** 各平台的平台标识（亚马逊卖家 ID、Shopify 店铺域名）与进线邮箱的叫法：店铺表、抽屉与报错共用 */
 export const platformTerms: Record<
   Platform,
@@ -519,6 +525,11 @@ export const channelIssueSchema = z.object({
   failingSince: z.iso.datetime({ offset: true }).nullable(),
   /** 连续失败的次数 */
   failures: z.int().nonnegative(),
+  /**
+   * 邮箱的连接异常只是发信一侧（收、发各记连续失败，待办 09 验收返工）：收信照常，连接异常行的恢复指引写发信那一侧（163 企业邮箱为
+   * QIYE_SMTP_GUIDE），不写「来信暂存」；这时 lastSuccessAt 是收信最近一次成功，failingSince、failures 是发信那一串。没给为否
+   */
+  sendOnly: z.boolean().optional(),
 });
 export type ChannelIssue = z.infer<typeof channelIssueSchema>;
 
@@ -688,8 +699,8 @@ export const connectionTestMessages = {
 
 /**
  * 店铺抽屉里按行「测试连接」（K8，PRD P18，D-28；POST /api/channel/mailbox-tests）：用这一行当前填的地址、IMAP 与 SMTP 的服务器与端口、
- * 授权码，测一次 IMAP 登录与收件箱、「已发送」能否访问，再测一次 SMTP 登录（不发信，K8 完整版，待办 09），不保存、不记同步记录、
- * 不改连接状态，只给管理员。没带授权码时用该地址已保存的（要给出它所在的店铺 storeId，新店铺的行必须带）；数据来源按抽屉当前的选择
+ * 授权码，测一次 IMAP 登录与收件箱、「已发送」能否访问，再测一次 SMTP 登录（不发信，K8 完整版，待办 09），不保存、不记同步记录，
+ * 只给管理员；用已保存的授权码时 SMTP 登录成功清零该邮箱发信一侧的连续失败（待办 09 验收返工）。没带授权码时用该地址已保存的（要给出它所在的店铺 storeId，新店铺的行必须带）；数据来源按抽屉当前的选择
  * （不给时按店铺，新店铺在非生产环境为模拟数据）。SMTP 两项不传时按 IMAP 推出（deriveSmtpHost、465）。
  * 填错时 400，fields 的键为 address、imapHost、imapPort、smtpHost、smtpPort、authCode
  */
@@ -740,7 +751,7 @@ export const mailboxTestMessages = {
   },
   smtp: {
     ok: 'SMTP：登录正常（未发信）',
-    authFailed: 'SMTP 登录失败：请检查客户端授权码，以及网易企业邮箱是否开启 SMTP',
+    authFailed: `SMTP 登录失败：${QIYE_SMTP_GUIDE}`,
     loginDeniedIp:
       'SMTP 登录被拒：网易企业邮箱限制了登录 IP，请管理员在网易后台放行本系统服务器的出口 IP',
     unreachable: (host: string, port: number | string) =>

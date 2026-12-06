@@ -65,6 +65,12 @@ export interface GmailClient {
    */
   send(mailbox: string, message: GmailOutgoing): Promise<{ id: string; threadId: string }>;
   /**
+   * 发信权限还在不在（不发信）：真实现丢掉缓存、以该邮箱身份换一个 gmail.send 的新访问令牌，全域委派撤了发信授权就换不到。
+   * 渠道卡「测试连接」/「重新检测」据此清掉发信一侧的连续失败（待办 09 验收返工，ADR 0015 修订第 8 片）；Fake 与 send 同一个操作名
+   * （users.messages.send），往发信里注入的故障没用完时校验也失败
+   */
+  verifySend(mailbox: string): Promise<void>;
+  /**
    * 「已发送」里按 RFC Message-ID 找我方发出的信（messages.list q=in:sent rfc822msgid:）：结果不明时对账用（规格 3.5 M-05，第 11 张）；
    * 找不到为 null
    */
@@ -357,6 +363,9 @@ export class FakeGmail implements FakeClient<GmailClient> {
           labelIds: found.labelIds,
           internalDate: found.internalDate,
         };
+      },
+      verifySend: async () => {
+        await this.faults.check('users.messages.send');
       },
       send: async (mailbox, message) => {
         await this.faults.check('users.messages.send');

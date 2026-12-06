@@ -43,6 +43,8 @@ const QIYE_GUIDE = '请检查客户端授权码，以及网易企业邮箱是否
 /** 渠道卡连接异常行的恢复指引：发信上线后带 SMTP（K7 完整版）；测试连接失败浮层（G5）仍是 QIYE_GUIDE */
 const QIYE_CARD_GUIDE = '请检查客户端授权码，以及网易企业邮箱是否开启 IMAP、SMTP 与客户端登录';
 const SEND_QUEUE = '回复进入待发队列，恢复后按提交顺序自动发出';
+/** 只有发信坏了（sendOnly）时的恢复指引：原型 K8 按行测试 SMTP 一行的那句（收、发各记连续失败，待办 09 验收返工） */
+const QIYE_SMTP_GUIDE = '请检查客户端授权码，以及网易企业邮箱是否开启 SMTP';
 /** 按行测试连接都通过时的两行 */
 const TEST_OK = ['IMAP：收件箱与「已发送」均可访问', 'SMTP：登录正常（未发信）'];
 
@@ -87,14 +89,19 @@ test('163 企业邮箱卡（真实接口）：排在 Gmail 之后，已连接、
   await expect(page.getByText(/^163 企业邮箱：\d+ 个邮箱均可访问$/)).toBeVisible();
 });
 
-test('163 企业邮箱卡同步延迟与连接异常：每个邮箱一行、恢复指引按服务商（带 SMTP）、来信暂存、回复进待发队列、「重新检测」；失败浮层写邮箱与怎么查', async ({
+test('163 企业邮箱卡同步延迟与连接异常：每个邮箱一行、恢复指引按服务商（带 SMTP）、来信暂存、回复进待发队列、「重新检测」；失败浮层写邮箱与怎么查；只有发信坏了写 SMTP 的指引、不写来信暂存', async ({
   page,
 }) => {
   let failed = false;
+  let sendOnly = false;
   await page.route('**/api/channel/settings', async (route) => {
     const real = channelSettingsSchema.parse(await (await route.fetch()).json());
     const qiye: Partial<ChannelCard> = failed
-      ? { status: 'error', lastSyncAt: '2026-09-11T02:04:00.000Z', issues: [issue({})] }
+      ? {
+          status: 'error',
+          lastSyncAt: '2026-09-11T02:04:00.000Z',
+          issues: [issue(sendOnly ? { sendOnly: true } : {})],
+        }
       : {
           status: 'delayed',
           lastSyncAt: '2026-09-11T02:05:00.000Z',
@@ -135,6 +142,15 @@ test('163 企业邮箱卡同步延迟与连接异常：每个邮箱一行、恢�
   await card(page).getByRole('button', { name: '重新检测' }).click();
   await expect(page.getByText('测试连接失败：amz-auto@forcome.com 无法访问')).toBeVisible();
   await expect(page.getByText(QIYE_GUIDE, { exact: true })).toBeVisible();
+
+  sendOnly = true;
+  await page.reload();
+  await expect(card(page)).toContainText('连接异常');
+  await expect(lines).toHaveText([
+    `amz-auto@forcome.com 访问失败（10:05 起连续 3 次）：${QIYE_SMTP_GUIDE}`,
+    SEND_QUEUE,
+  ]);
+  await expect(card(page).getByRole('button', { name: '重新检测' })).toBeVisible();
 });
 
 test('全站横幅（G4）：163 企业邮箱连接异常时所有角色都看到，「查看渠道状态」只对管理员；与 Gmail 同时异常时 Gmail 在上', async ({

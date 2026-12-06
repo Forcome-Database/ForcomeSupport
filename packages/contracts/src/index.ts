@@ -329,6 +329,7 @@ export {
   QIYE_GUIDE,
   QIYE_IMAP_DEFAULTS,
   QIYE_SMTP_DEFAULTS,
+  QIYE_SMTP_GUIDE,
   qiyeMailboxMessages,
   reusesSavedAuthCode,
   storeMailboxInputSchema,

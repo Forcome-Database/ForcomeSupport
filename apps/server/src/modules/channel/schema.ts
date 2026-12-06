@@ -144,12 +144,22 @@ export const mailboxSync = channelSchema.table(
      * 按时关闭据此判断邮箱同步到了哪里（待办 33）；P18 的连接状态仍按最近同步成功。迁移 0034 之前没有，下一次同步成功时写上
      */
     syncedThrough: timestamptz('synced_through'),
-    /** 连续失败的次数（watch 与同步的外部调用失败都算）；成功一次清零，满 3 次为连接异常 */
+    /** 收信一侧连续失败的次数（watch 与同步的外部调用失败都算）；收信同步成功一次清零，满 3 次为连接异常 */
     consecutiveFailures: integer('consecutive_failures').notNull().default(0),
     /** 这一串连续失败的第 1 次的时间（K7「10:05 起连续 3 次」、G4「10:05 起未收取」）；没在失败为空 */
     failingSince: timestamptz('failing_since'),
     /** 最近一次失败的原因（排错用） */
     lastError: text('last_error'),
+    /**
+     * 发信一侧连续失败的次数（发信的登录类失败：SMTP 连不上、登录失败、IP 限制，Gmail 发信 401/403；待办 09 验收返工，迁移 0052）：
+     * 收、发各记——只有发信坏了时（网易后台单独关了 SMTP、SMTP 服务器填错）收信照常成功，共用一个数会被收信清零、永远到不了
+     * 连接异常。发信成功、「重新检测」或按行测试连接里 SMTP（Gmail 为发信权限）登录成功清零；收信同步成功不清零。任一边满 3 次为连接异常
+     */
+    sendFailures: integer('send_failures').notNull().default(0),
+    /** 发信一侧这一串连续失败的第 1 次的时间；没在失败为空 */
+    sendFailingSince: timestamptz('send_failing_since'),
+    /** 发信一侧最近一次失败的原因（排错用） */
+    sendLastError: text('send_last_error'),
     /** 游标过期（history.list 404）后按 internalDate 区间补拉：区间起点；没在补拉为空 */
     backfillFrom: timestamptz('backfill_from'),
     /** 补拉开始时取的新游标（users.getProfile 的 historyId），补拉完成后换上 */

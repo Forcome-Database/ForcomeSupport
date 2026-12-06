@@ -33,12 +33,14 @@ import { customerOf, mailboxStores, notifyUnassignedMail, type PlacementStore } 
  * 同步失败记进同步记录（mailbox-health.ts）的口径两边相同。
  */
 
-/** 一个进线邮箱与它所属的店铺（按店铺的数据来源取客户端）；163 企业邮箱另有 IMAP 服务器与端口 */
+/** 一个进线邮箱与它所属的店铺（按店铺的数据来源取客户端）；163 企业邮箱另有 IMAP 与 SMTP 的服务器与端口 */
 export interface MailboxTarget {
   readonly address: string;
   readonly provider: MailProvider;
   readonly imapHost: string | null;
   readonly imapPort: number | null;
+  readonly smtpHost: string | null;
+  readonly smtpPort: number | null;
   readonly storeId: string;
   readonly adapterMode: AdapterMode;
   readonly platform: Platform;
@@ -50,6 +52,8 @@ const mailboxTargetColumns = {
   provider: storeMailbox.provider,
   imapHost: storeMailbox.imapHost,
   imapPort: storeMailbox.imapPort,
+  smtpHost: storeMailbox.smtpHost,
+  smtpPort: storeMailbox.smtpPort,
   storeId: store.id,
   adapterMode: store.adapterMode,
   platform: store.platform,

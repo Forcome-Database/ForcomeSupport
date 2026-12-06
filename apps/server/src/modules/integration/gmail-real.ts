@@ -184,6 +184,11 @@ export function createRealGmailClient(
       } while (pageToken);
       return { messageIds, historyId };
     },
+    async verifySend(mailbox) {
+      // 不用缓存：换得到 gmail.send 的新令牌即全域委派的发信授权还在
+      tokens.forget(GMAIL_SEND_SCOPE, mailbox);
+      await tokens.get(GMAIL_SEND_SCOPE, mailbox);
+    },
     async send(mailbox, message) {
       const operation = 'users.messages.send';
       // 非生产环境只发往白名单（规格 1.7、ADR 0013 修订）：拦下的不发出、不写调用记录以外的东西

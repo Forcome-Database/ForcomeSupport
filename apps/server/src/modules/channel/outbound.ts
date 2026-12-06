@@ -1,4 +1,4 @@
-import { CONNECTION_FAILURE_LIMIT, type ReplyType } from '@forcome/contracts';
+import type { ReplyType } from '@forcome/contracts';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   toMilliseconds,
@@ -27,9 +27,13 @@ import {
   outboundUnknownEvent,
   type OutboundFailureCause,
 } from './events';
-import { recordMailboxFailure } from './mailbox-health';
+import {
+  mailboxDisconnected,
+  recordMailboxFailure,
+  recordMailboxSendSuccess,
+} from './mailbox-health';
 import { sendOutboundJob } from './outbound-jobs';
-import { mailboxSync, message, outbound, store, storeMailbox } from './schema';
+import { message, outbound, store, storeMailbox } from './schema';
 
 /*
  * 发信（规格 3.5「发信规则」、5.3 去向表「发信失败」「邮箱连接异常」，PRD R-ST-03、E-02、E-04，待办 09）：
@@ -40,14 +44,15 @@ import { mailboxSync, message, outbound, store, storeMailbox } from './schema';
  *   邮箱这时已是连接异常（E-02）的直接进待发队列（自动发送除外，见下），否则排 channel.send_outbound；
  * - send_outbound：每次尝试先看邮箱：连接异常的移进待发队列（不尝试、不计次数）；否则置发送中、尝试次数加 1，经统一动作
  *   reply_customer（integration）发出，按结果：
- *   - 成功 → 已发送，发 channel.outbound_sent（ticket 结束 SLA、按「回复已发出」迁移）；
+ *   - 成功 → 已发送，发 channel.outbound_sent（ticket 结束 SLA、按「回复已发出」迁移）；同时清零邮箱发信一侧的连续失败；
  *   - 163 SMTP 已接受、补写「已发送」没成功 → 停在发送中，1 分钟后再排（补写）；
  *   - 可重试的失败（E-04）→ 第 1、2、3 次失败后分别过 1、5、15 分钟再试，第 4 次仍失败 → 失败，发 channel.outbound_failed
- *     （ticket 通知发送人）；登录类失败（授权码失效、IP 限制、连不上）同时计入该邮箱的连接失败（6.9），计到连接异常时这封移进
- *     待发队列、尝试次数清零（E-02：恢复后按提交顺序重新发，不算用掉重试）；
+ *     （ticket 通知发送人）；登录类失败（授权码失效、IP 限制、连不上）同时计入该邮箱发信一侧的连续失败（6.9；收、发各记，
+ *     mailbox-health.ts），计到连接异常时这封移进待发队列、尝试次数清零（E-02：恢复后按提交顺序重新发，不算用掉重试）；
  *   - 不可重试的失败（发信白名单拦下、发件邮箱已不在店铺里）→ 直接失败；
  *   - 结果不明（超时、事务中途断线，M-05）→ 结果不明，发 channel.outbound_unknown，不自动重发（之后的处理在第 11 张）；
- * - flush_outbox：邮箱恢复后（恢复后第一轮收信同步完成时排）按建立先后一封封发出待发队列；中途邮箱又断了，剩下的留在队列里。
+ * - flush_outbox：邮箱恢复后（收信坏过的在恢复后第一轮收信同步完成时排，只有发信坏了的在发信一侧恢复时排）按建立先后一封封发出
+ *   待发队列；中途邮箱又断了，剩下的留在队列里。
  * 发出前复核（OutboundGate：客户又来信、系统替人发的等邮箱同步到参照时刻）与发信看门狗在第 11 张；自动发送遇到邮箱连接异常
  * 不进待发队列（5.3），这里先顺延 1 分钟再试，15 分钟的上限随 OutboundGate。
  */
@@ -111,16 +116,6 @@ export interface SentReply {
   readonly outboundId: string;
   /** 这次新建的（同一个幂等键第二次调用为 false，返回原来那条） */
   readonly created: boolean;
-}
-
-/** 邮箱是不是连接异常（连续失败满 3 次，6.9） */
-async function mailboxDisconnected(db: DbExecutor, address: string): Promise<boolean> {
-  const [row] = await db
-    .select({ failures: mailboxSync.consecutiveFailures })
-    .from(mailboxSync)
-    .where(eq(mailboxSync.address, address))
-    .limit(1);
-  return (row?.failures ?? 0) >= CONNECTION_FAILURE_LIMIT;
 }
 
 /** 一段时长的秒数（pg-boss 的 startAfter 按秒、相对数据库的此刻，不受起始时刻 CLOCK_START 影响） */
@@ -374,25 +369,39 @@ async function begin(runtime: Runtime, outboundId: string, flushing: boolean): P
   });
 }
 
-/** 登录类失败计入邮箱的连接失败（6.9、E-02）；返回邮箱是否已是连接异常 */
+/** 发件邮箱的服务商（邮箱已不在任何店铺里为 null） */
+async function providerOf(db: DbExecutor, address: string) {
+  const [box] = await db
+    .select({ provider: storeMailbox.provider })
+    .from(storeMailbox)
+    .where(eq(storeMailbox.address, address))
+    .limit(1);
+  return box?.provider ?? null;
+}
+
+/**
+ * 登录类失败计入邮箱发信一侧的连续失败（6.9、E-02；收、发各记，收信同步成功不清零，待办 09 验收返工）；返回邮箱是否已是连接异常
+ */
 async function noteMailboxFailure(
   deps: OutboundDeps,
   row: OutboundRow,
   error: string,
 ): Promise<boolean> {
   if (!mailboxAccessFailureOf(error)) return false;
-  const [box] = await deps.runtime.db
-    .select({ provider: storeMailbox.provider })
-    .from(storeMailbox)
-    .where(eq(storeMailbox.address, row.mailbox))
-    .limit(1);
-  if (!box) return false;
-  const failures = await recordMailboxFailure(deps.runtime, row.mailbox, box.provider, error);
+  const provider = await providerOf(deps.runtime.db, row.mailbox);
+  if (!provider) return false;
+  const failures = await recordMailboxFailure(deps.runtime, row.mailbox, provider, error, 'send');
   deps.logger.warn(
     { outboundId: row.id, mailbox: row.mailbox, failures },
-    '发信登录失败，已计入邮箱的连接失败',
+    '发信登录失败，已计入邮箱发信一侧的连续失败',
   );
-  return failures >= CONNECTION_FAILURE_LIMIT;
+  return mailboxDisconnected(deps.runtime.db, row.mailbox);
+}
+
+/** 发信一侧这次登录成功了（发出，或 163 SMTP 已接受）：清零发信一侧的连续失败，原来是连接异常的随之恢复 */
+async function noteMailboxSendSuccess(tx: Tx, address: string): Promise<void> {
+  const provider = await providerOf(tx.db, address);
+  if (provider) await recordMailboxSendSuccess(tx, address, provider);
 }
 
 /** 按统一动作的结果推进发信记录（条件：仍是发送中） */
@@ -424,6 +433,7 @@ async function settle(
           sentAt: tx.now.toISOString(),
           createdAt: row.createdAt.toISOString(),
         });
+        await noteMailboxSendSuccess(tx, row.mailbox);
         return 'sent';
       }
       case 'failed_retryable': {
@@ -462,6 +472,7 @@ async function settle(
       case 'in_progress':
         // SMTP 已接受、补写「已发送」没成功：1 分钟后再运行一次补写；别的运行者正在调用：留给它（兜底是发信看门狗，第 11 张）
         if (result.accepted) {
+          await noteMailboxSendSuccess(tx, row.mailbox);
           await tx.db
             .update(outbound)
             .set({

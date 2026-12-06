@@ -143,6 +143,32 @@ describe('服务账号令牌', () => {
   });
 });
 
+describe('发信权限校验（verifySend，待办 09 验收返工）', () => {
+  it('不用缓存，换一个 gmail.send 的新令牌，不发信', async () => {
+    const shared = tokens();
+    tokenExchange('send-1');
+    tokenExchange('send-2');
+    const client = gmail(shared);
+    await client.verifySend(MAILBOX);
+    await client.verifySend(MAILBOX);
+    expect(assertions).toHaveLength(2);
+    for (const assertion of assertions) {
+      expect(assertion).toMatchObject({
+        scope: 'https://www.googleapis.com/auth/gmail.send',
+        sub: MAILBOX,
+      });
+    }
+  });
+
+  it('全域委派没授权发信（换令牌 401）照常抛出', async () => {
+    agent
+      .get('https://oauth2.googleapis.com')
+      .intercept({ path: '/token', method: 'POST' })
+      .reply(401, { error: 'unauthorized_client' });
+    await expect(gmail().verifySend(MAILBOX)).rejects.toMatchObject({ status: 401 });
+  });
+});
+
 describe('Gmail 接口', () => {
   it('watch 不按标签过滤（不写 labelIds），推到配置的主题', async () => {
     tokenExchange();

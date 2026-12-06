@@ -4,6 +4,7 @@ import {
   ORDER_QUEUE_NAME,
   QIYE_CARD_GUIDE,
   QIYE_GUIDE,
+  QIYE_SMTP_GUIDE,
 } from '@forcome/contracts';
 
 /*
@@ -84,9 +85,12 @@ export const CARD_LINES = {
  * （次数为实际的连续失败次数），再写一次来信暂存与回复的去向（K7 完整版：发信上线后回复进待发队列，合并期待办 09），
  * 底部「重新检测」；每个同步延迟的邮箱一行，排在异常行之后。卡底「查看调用记录」随第 60 张
  */
+const gmailFailed = (mailbox: string, since: string, failures: number) =>
+  `${mailbox} 访问失败（${since} 起连续 ${failures} 次）：请检查全域委派范围与邮箱状态`;
 export const GMAIL_ISSUE_LINES = {
-  failed: (mailbox: string, since: string, failures: number) =>
-    `${mailbox} 访问失败（${since} 起连续 ${failures} 次）：请检查全域委派范围与邮箱状态`,
+  failed: gmailFailed,
+  /** 只有发信坏了（sendOnly，待办 09 验收返工）：全域委派范围已含发信，恢复指引照写 */
+  sendFailed: gmailFailed,
   held: '该邮箱来信暂存，恢复后自动补拉',
   /** 原型 data.MAIL_SEND_QUEUE（与 G4 横幅、I5 ② 同一写法） */
   sendQueue: '回复进入待发队列，恢复后按提交顺序自动发出',
@@ -97,11 +101,14 @@ export const GMAIL_ISSUE_LINES = {
 /**
  * 163 企业邮箱卡的异常说明行（K20 补充小样，D-28，待办 34；K7 完整版 qiye_card(err=True)，合并期待办 09）：写法同 Gmail 卡，恢复指引按
  * 服务商——检查客户端授权码与网易后台的 IMAP、SMTP、客户端登录设置（contracts 的 QIYE_CARD_GUIDE：发信上线后 SMTP 登录失败也计入连接异常，
- * 协调者 2026-12-05）；来信暂存、回复去向与延迟行同 Gmail
+ * 协调者 2026-12-05）；只有发信坏了（sendOnly）时恢复指引用按行测试 SMTP 一行的那句（K8 小样，QIYE_SMTP_GUIDE；收、发各记连续失败，
+ * 待办 09 验收返工，不新增文案）。来信暂存、回复去向与延迟行同 Gmail
  */
 export const QIYE_ISSUE_LINES = {
   failed: (mailbox: string, since: string, failures: number) =>
     `${mailbox} 访问失败（${since} 起连续 ${failures} 次）：${QIYE_CARD_GUIDE}`,
+  sendFailed: (mailbox: string, since: string, failures: number) =>
+    `${mailbox} 访问失败（${since} 起连续 ${failures} 次）：${QIYE_SMTP_GUIDE}`,
   held: GMAIL_ISSUE_LINES.held,
   sendQueue: GMAIL_ISSUE_LINES.sendQueue,
   delayed: GMAIL_ISSUE_LINES.delayed,
