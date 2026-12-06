@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { Lock, Shield, Store, Users, type LucideIcon } from 'lucide-react';
+import { Link2, Lock, Shield, Store, Users, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { useCurrentMember } from '@/lib/current-member';
@@ -18,6 +18,7 @@ import { A11Y, MENU_NOTE, MENU_TITLE } from './p18-copy';
 
 const ICONS: Record<SettingsMenuItem['icon'], LucideIcon> = {
   store: Store,
+  link: Link2,
   shield: Shield,
   users: Users,
 };

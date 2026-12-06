@@ -235,8 +235,8 @@ export const actionMapping = integrationSchema.table(
     /** 执行方式：接口（sp_api、shopify_admin、jijia…）或人工操作清单（manual_task） */
     executor: text('executor', { enum: actionExecutors }).notNull(),
     riskLevel: text('risk_level', { enum: actionRiskLevels }).notNull(),
-    /** 保存过几次（乐观并发） */
-    version: integer('version').notNull(),
+    /** 保存过几次（乐观并发，从 1 开始，同各表的 version 列） */
+    version: integer('version').notNull().default(1),
     updatedBy: uuid('updated_by'),
     updatedAt: timestamptz('updated_at').notNull(),
   },

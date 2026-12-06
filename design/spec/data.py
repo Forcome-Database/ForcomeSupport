@@ -1739,7 +1739,7 @@ HELD_SEND_DEMO = {'sent_at': '10:21', 'new_at': '10:22', 'by': '李婷',
 # 动作结果不明 · 核对后确认（E-35，v2.53）：陈晨发起、周敏批准的 Shopify 部分退款，10:03 提交时接口超时，10:04 对账没有查到；
 # 退款不自动重提，生成「核对后确认」清单指派给发起人，4 个工作小时（A6 补充小样）
 RECONCILE_DEMO = {'no': 'AP-20260911-007', 'ticket': 'T-20260911-0046', 'customer': 'Chloe Adams', 'store': 'forcome.com', 'site': 'US', 'order': '#1059',
-                  'action': 'Shopify 部分退款', 'amount': '$64.00', 'by': '陈晨', 'submit_at': '10:03', 'check_at': '10:04', 'due': '14:04', 'left': '3h 44m',
+                  'action': 'Shopify 部分退款', 'amount': '$64.00', 'by': '陈晨', 'submit_at': '10:03', 'check_at': '10:04', 'due': '14:04', 'left': '4 个工作小时',
                   'refund_no': '1029384756'}
 # G10 补充小样：第二期起的工单类通知（11.4，二起），画面为 13:15（同 I9）
 TICKET_NOTIFICATIONS = {

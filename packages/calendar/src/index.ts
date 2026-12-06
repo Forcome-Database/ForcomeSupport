@@ -19,4 +19,5 @@ export {
   formatBusinessMoment,
   formatWorkingDeadline,
   type WorkingDeadlineText,
+  type WorkingDeadlineTone,
 } from './working-deadline';

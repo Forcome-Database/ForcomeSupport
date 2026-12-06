@@ -56,6 +56,12 @@ describe('G4 集成中断横幅（K7 同一写法）', () => {
     );
   });
 
+  it('积加 ERP：标题与说明（待办 23，原型 G4_BANNER_JIJIA）', () => {
+    const jijia = CHANNEL_ALERT_COPY.jijia;
+    expectText(STATES_ADMIN, jijia.title);
+    expectText(STATES_ADMIN, jijia.description('09-11 10:05'));
+  });
+
   it('管理员看到的「查看渠道状态」', () => {
     expectText(STATES_ADMIN, VIEW_CHANNEL_STATUS);
   });

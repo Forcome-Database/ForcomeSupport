@@ -14,6 +14,9 @@ export const approvalSchema = pgSchema('approval');
 /** 「核对后确认」清单带的对账信息（A6 补充小样：提交时刻、对账时刻与线索） */
 export interface ManualTaskReconcile {
   readonly attemptId: string;
+  /** 卡上四格的「动作」与「金额」（「Shopify 部分退款」「$64.00」） */
+  readonly actionLabel: string;
+  readonly amount: string | null;
   readonly submittedAt: string;
   readonly checkedAt: string | null;
   readonly clues: readonly string[];

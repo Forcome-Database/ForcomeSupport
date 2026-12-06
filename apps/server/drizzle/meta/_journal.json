@@ -351,6 +351,13 @@
       "when": 1796513713618,
       "tag": "0049_action_mapping_manual_task",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796521866276,
+      "tag": "0050_action_mapping_version_default",
+      "breakpoints": true
     }
   ]
 }

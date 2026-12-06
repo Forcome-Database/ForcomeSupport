@@ -1,4 +1,5 @@
 import { gunzipSync } from 'node:zlib';
+import { XMLBuilder, XMLParser } from 'fast-xml-parser';
 import { z } from 'zod';
 import { toMilliseconds, type Clock, type Duration } from '../core';
 import {
@@ -114,23 +115,27 @@ export const FEEDS_RATE_PLANS = {
 
 // ---------------------------------------------------------------- 文档与报告
 
-function xmlEscape(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+// XML 用已装的 fast-xml-parser（汇率在用）生成与解析：转义、属性与实体由它处理，不手拼、不用正则取值
+const builder = new XMLBuilder({ ignoreAttributes: false, attributeNamePrefix: '@_' });
+const parser = new XMLParser({
+  ignoreAttributes: true,
+  removeNSPrefix: true,
+  parseTagValue: false,
+  isArray: (name) => ['Message', 'Result', 'AdjustedItem'].includes(name),
+});
 
-function envelope(sellerId: string, messageType: string, message: string): string {
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<AmazonEnvelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="amzn-envelope.xsd">',
-    `<Header><DocumentVersion>1.01</DocumentVersion><MerchantIdentifier>${xmlEscape(sellerId)}</MerchantIdentifier></Header>`,
-    `<MessageType>${messageType}</MessageType>`,
-    `<Message><MessageID>1</MessageID>${message}</Message>`,
-    '</AmazonEnvelope>',
-  ].join('\n');
+/** 文档的外层（AmazonEnvelope，文档 amzn-envelope.xsd）：一条 Message */
+function envelope(sellerId: string, messageType: string, message: Record<string, unknown>): string {
+  return builder.build({
+    '?xml': { '@_version': '1.0', '@_encoding': 'UTF-8' },
+    AmazonEnvelope: {
+      '@_xmlns:xsi': 'http://www.w3.org/2001/XMLSchema-instance',
+      '@_xsi:noNamespaceSchemaLocation': 'amzn-envelope.xsd',
+      Header: { DocumentVersion: '1.01', MerchantIdentifier: sellerId },
+      MessageType: messageType,
+      Message: { MessageID: 1, ...message },
+    },
+  });
 }
 
 /**
@@ -145,21 +150,23 @@ export function refundFeed(input: {
   readonly currency: string;
   readonly items: readonly { readonly orderItemId: string; readonly amount: string }[];
 }): string {
-  const items = input.items
-    .map(
-      (item, index) =>
-        `<AdjustedItem><AmazonOrderItemCode>${xmlEscape(item.orderItemId)}</AmazonOrderItemCode>` +
-        `<MerchantAdjustmentItemID>${xmlEscape(input.items.length > 1 ? `${input.reference}-${index + 1}` : input.reference)}</MerchantAdjustmentItemID>` +
-        `<AdjustmentReason>${xmlEscape(input.reason)}</AdjustmentReason>` +
-        `<ItemPriceAdjustments><Component><Type>Principal</Type><Amount currency="${xmlEscape(input.currency)}">${xmlEscape(item.amount)}</Amount></Component></ItemPriceAdjustments>` +
-        `</AdjustedItem>`,
-    )
-    .join('');
-  return envelope(
-    input.sellerId,
-    'OrderAdjustment',
-    `<OrderAdjustment><AmazonOrderID>${xmlEscape(input.orderId)}</AmazonOrderID>${items}</OrderAdjustment>`,
-  );
+  return envelope(input.sellerId, 'OrderAdjustment', {
+    OrderAdjustment: {
+      AmazonOrderID: input.orderId,
+      AdjustedItem: input.items.map((item, index) => ({
+        AmazonOrderItemCode: item.orderItemId,
+        MerchantAdjustmentItemID:
+          input.items.length > 1 ? `${input.reference}-${index + 1}` : input.reference,
+        AdjustmentReason: input.reason,
+        ItemPriceAdjustments: {
+          Component: {
+            Type: 'Principal',
+            Amount: { '@_currency': input.currency, '#text': item.amount },
+          },
+        },
+      })),
+    },
+  });
 }
 
 /**
@@ -171,12 +178,13 @@ export function cancelFeed(input: {
   readonly orderId: string;
   readonly cancelReason: string;
 }): string {
-  return envelope(
-    input.sellerId,
-    'OrderAcknowledgement',
-    `<OrderAcknowledgement><AmazonOrderID>${xmlEscape(input.orderId)}</AmazonOrderID>` +
-      `<StatusCode>Failure</StatusCode><CancelReason>${xmlEscape(input.cancelReason)}</CancelReason></OrderAcknowledgement>`,
-  );
+  return envelope(input.sellerId, 'OrderAcknowledgement', {
+    OrderAcknowledgement: {
+      AmazonOrderID: input.orderId,
+      StatusCode: 'Failure',
+      CancelReason: input.cancelReason,
+    },
+  });
 }
 
 /** 处理报告（ProcessingReport）的摘要：处理了几条、成功几条、出错几条、错误说明 */
@@ -187,40 +195,96 @@ export interface ProcessingReport {
   readonly errors: readonly string[];
 }
 
-function tag(xml: string, name: string): string | null {
-  const match = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(xml);
-  return match?.[1]?.trim() ?? null;
-}
+const textSchema = z.union([z.string(), z.number()]).transform(String);
 
+const processingReportSchema = z.object({
+  AmazonEnvelope: z.object({
+    Message: z.array(
+      z.object({
+        ProcessingReport: z
+          .object({
+            ProcessingSummary: z
+              .object({
+                MessagesProcessed: textSchema.optional(),
+                MessagesSuccessful: textSchema.optional(),
+                MessagesWithError: textSchema.optional(),
+              })
+              .optional(),
+            Result: z
+              .array(
+                z.object({
+                  ResultCode: textSchema.optional(),
+                  ResultDescription: textSchema.optional(),
+                }),
+              )
+              .optional(),
+          })
+          .optional(),
+      }),
+    ),
+  }),
+});
+
+/** 读处理报告；认不出的（不是 AmazonEnvelope 的处理报告）按「什么都没处理」算，judgeFeed 判为说不清 */
 export function parseProcessingReport(xml: string): ProcessingReport {
-  const number = (name: string) => Number(tag(xml, name) ?? '0') || 0;
-  const errors = [...xml.matchAll(/<Result>([\s\S]*?)<\/Result>/g)]
-    .map((m) => m[1] ?? '')
-    .filter((result) => tag(result, 'ResultCode') === 'Error')
-    .map((result) => tag(result, 'ResultDescription') ?? '处理出错');
+  const parsed = processingReportSchema.safeParse(parser.parse(xml));
+  const report = parsed.success
+    ? parsed.data.AmazonEnvelope.Message.find((m) => m.ProcessingReport)?.ProcessingReport
+    : undefined;
+  const number = (value: string | undefined) => Number(value ?? '0') || 0;
   return {
-    processed: number('MessagesProcessed'),
-    successful: number('MessagesSuccessful'),
-    withError: number('MessagesWithError'),
-    errors,
+    processed: number(report?.ProcessingSummary?.MessagesProcessed),
+    successful: number(report?.ProcessingSummary?.MessagesSuccessful),
+    withError: number(report?.ProcessingSummary?.MessagesWithError),
+    errors: (report?.Result ?? [])
+      .filter((result) => result.ResultCode === 'Error')
+      .map((result) => result.ResultDescription?.trim() || '处理出错'),
   };
 }
 
+const adjustmentDocumentSchema = z.object({
+  AmazonEnvelope: z.object({
+    Message: z.array(
+      z.object({
+        OrderAdjustment: z
+          .object({
+            AdjustedItem: z
+              .array(z.object({ MerchantAdjustmentItemID: textSchema.optional() }))
+              .optional(),
+          })
+          .optional(),
+      }),
+    ),
+  }),
+});
+
+/** 订单调整 feed 文档里的 MerchantAdjustmentItemID（对账没记下 feedId 时，按它在 getFeeds 列出的输入文档里找我们的 FS-ref） */
+export function adjustmentItemIds(xml: string): string[] {
+  const parsed = adjustmentDocumentSchema.safeParse(parser.parse(xml));
+  if (!parsed.success) return [];
+  return parsed.data.AmazonEnvelope.Message.flatMap((m) => m.OrderAdjustment?.AdjustedItem ?? [])
+    .map((item) => item.MerchantAdjustmentItemID?.trim())
+    .filter((id): id is string => Boolean(id));
+}
+
 function processingReportXml(sellerId: string, report: ProcessingReport): string {
-  const results = report.errors
-    .map(
-      (error) =>
-        `<Result><MessageID>1</MessageID><ResultCode>Error</ResultCode><ResultMessageCode>25</ResultMessageCode><ResultDescription>${xmlEscape(error)}</ResultDescription></Result>`,
-    )
-    .join('');
-  return envelope(
-    sellerId,
-    'ProcessingReport',
-    `<ProcessingReport><StatusCode>Complete</StatusCode><ProcessingSummary>` +
-      `<MessagesProcessed>${report.processed}</MessagesProcessed><MessagesSuccessful>${report.successful}</MessagesSuccessful>` +
-      `<MessagesWithError>${report.withError}</MessagesWithError><MessagesWithWarning>0</MessagesWithWarning>` +
-      `</ProcessingSummary>${results}</ProcessingReport>`,
-  );
+  return envelope(sellerId, 'ProcessingReport', {
+    ProcessingReport: {
+      StatusCode: 'Complete',
+      ProcessingSummary: {
+        MessagesProcessed: report.processed,
+        MessagesSuccessful: report.successful,
+        MessagesWithError: report.withError,
+        MessagesWithWarning: 0,
+      },
+      Result: report.errors.map((error) => ({
+        MessageID: 1,
+        ResultCode: 'Error',
+        ResultMessageCode: 25,
+        ResultDescription: error,
+      })),
+    },
+  });
 }
 
 // ---------------------------------------------------------------- 真实现

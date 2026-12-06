@@ -18,6 +18,7 @@ describe('工作时间时限的显示（R-CL-02「显示」）', () => {
       remaining: '剩 2 个工作日',
       deadline: '09-15 周二 09:00 截止',
       overdue: false,
+      tone: 'normal',
     });
   });
 
@@ -29,6 +30,7 @@ describe('工作时间时限的显示（R-CL-02「显示」）', () => {
       remaining: '剩 4 个工作小时',
       deadline: '09-14 周一 11:00 截止',
       overdue: false,
+      tone: 'normal',
     });
     // 周末还是剩 2 个工作小时（周五下班后不计时）
     expect(formatWorkingDeadline(bj('2026-09-12T15:00:00'), due, cal).remaining).toBe(
@@ -42,6 +44,7 @@ describe('工作时间时限的显示（R-CL-02「显示」）', () => {
       remaining: '剩 4 个工作小时',
       deadline: '14:45 截止',
       overdue: false,
+      tone: 'normal',
     });
     expect(formatWorkingDeadline(bj('2026-09-11T14:44:00'), due, cal).remaining).toBe(
       '剩 1 个工作小时',
@@ -54,16 +57,48 @@ describe('工作时间时限的显示（R-CL-02「显示」）', () => {
       remaining: '已超时 1 个工作小时',
       deadline: '14:45 截止',
       overdue: true,
+      tone: 'danger',
     });
     // 周五 14:45 → 下周一 15:00：超出 3h15m + 6h = 9h15m ≥ 1 个工作日 → 2 个工作日
     expect(formatWorkingDeadline(bj('2026-09-14T15:00:00'), due, cal)).toEqual({
       remaining: '已超时 2 个工作日',
       deadline: '09-11 周五 14:45 截止',
       overdue: true,
+      tone: 'danger',
     });
     expect(
       formatWorkingDeadline(bj('2026-09-11T19:00:00'), bj('2026-09-11T18:00:00'), cal).remaining,
     ).toBe('已超时 1 个工作小时');
+  });
+
+  it('着色同审批单卡：剩余超过 1 个工作小时灰，正好 1 个工作小时黄，过截止红；阈值按工作小时算', () => {
+    const due = bj('2026-09-11T14:45:00');
+    // 1 个工作小时零 1 分：灰
+    expect(formatWorkingDeadline(bj('2026-09-11T13:44:00'), due, cal)).toMatchObject({
+      remaining: '剩 2 个工作小时',
+      tone: 'normal',
+    });
+    // 正好 1 个工作小时：黄
+    expect(formatWorkingDeadline(bj('2026-09-11T13:45:00'), due, cal)).toMatchObject({
+      remaining: '剩 1 个工作小时',
+      tone: 'warning',
+    });
+    expect(formatWorkingDeadline(bj('2026-09-11T14:44:00'), due, cal).tone).toBe('warning');
+    // 到了截止：红
+    expect(formatWorkingDeadline(due, due, cal)).toMatchObject({ overdue: true, tone: 'danger' });
+    // 按工作小时，不按自然时间：周五 17:30 离下周一 09:30 的截止自然时间 64 小时，工作时间只剩 1 小时 → 黄
+    const monday = bj('2026-09-14T09:30:00');
+    expect(formatWorkingDeadline(bj('2026-09-11T17:30:00'), monday, cal)).toMatchObject({
+      remaining: '剩 1 个工作小时',
+      tone: 'warning',
+    });
+    // 跨周末的 1 个工作小时零 1 分（周五 17:59 → 下周一 10:00 截止：周五 1 分 + 周一 1 小时）：灰
+    expect(
+      formatWorkingDeadline(bj('2026-09-11T17:59:00'), bj('2026-09-14T10:00:00'), cal),
+    ).toMatchObject({
+      remaining: '剩 2 个工作小时',
+      tone: 'normal',
+    });
   });
 
   it('每日工作小时从工作日历取：改成 08:00–20:00（12 小时）后，剩 11 个工作小时不再写成工作日', () => {
@@ -73,6 +108,7 @@ describe('工作时间时限的显示（R-CL-02「显示」）', () => {
       remaining: '剩 11 个工作小时',
       deadline: '20:00 截止',
       overdue: false,
+      tone: 'normal',
     });
     // 同样剩 11 个工作小时，默认 9 小时一天就是 2 个工作日
     expect(formatWorkingDeadline(now, addWorkingHours(now, 11, cal), cal).remaining).toBe(

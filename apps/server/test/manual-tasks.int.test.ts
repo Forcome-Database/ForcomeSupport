@@ -150,6 +150,7 @@ describe('生成与 P15「人工操作清单」页签', () => {
       timing: {
         remaining: '剩 4 个工作小时',
         overdue: false,
+        tone: 'normal',
         limit: '4 个工作小时',
         created: '16:00',
         deadline: '09-14 周一 11:00 截止',
@@ -204,10 +205,16 @@ describe('生成与 P15「人工操作清单」页签', () => {
     expect(item?.timing).toEqual({
       remaining: '剩 2 个工作小时',
       overdue: false,
+      tone: 'normal',
       limit: '4 个工作小时',
       created: '09-11 周五 16:00',
       deadline: '11:00 截止',
     });
+  });
+  it('着色同审批单卡：下周一 10:00 只剩 1 个工作小时转黄（R-CL-02，阈值按工作小时算）', async () => {
+    t.clock.set('2026-09-14T02:00:00.000Z');
+    const [item] = await listTasks(liting);
+    expect(item?.timing).toMatchObject({ remaining: '剩 1 个工作小时', tone: 'warning' });
   });
 });
 
@@ -235,7 +242,11 @@ describe('1.8「人工操作清单 · 待操作、差异待确认」：掐掉正
     });
     expect(notices).toHaveLength(3);
     const [item] = await listTasks(liting);
-    expect(item?.timing).toMatchObject({ remaining: '已超时 1 个工作小时', overdue: true });
+    expect(item?.timing).toMatchObject({
+      remaining: '已超时 1 个工作小时',
+      overdue: true,
+      tone: 'danger',
+    });
 
     // 再扫：不重复提醒；仍在人手上，计入角标
     t.clock.advance({ minutes: 10 });
@@ -284,5 +295,47 @@ describe('1.8「人工操作清单 · 待操作、差异待确认」：掐掉正
     await t.scanTimeLimits();
     expect(await taskNotices(liting)).toHaveLength(notices);
     expect((await listTasks(liting)).map((i) => i.id)).not.toContain(closed);
+  });
+});
+
+describe('「核对后确认」（E-35）：卡上要的动作、金额、提交与对账时刻随列表下发', () => {
+  it('结果不明的退款：列表带 reconcile 的四格与横幅正文；4 个工作小时', async () => {
+    const shopify = fixture.stores.find((s) => s.name === 'forcome.com')!;
+    const at = t.clock.now();
+    const id = await create({
+      kind: 'reconcile',
+      action: 'refund',
+      title: 'Shopify 部分退款 $64.00',
+      storeId: shopify.id,
+      platform: 'shopify',
+      site: 'US',
+      orderId: '#1059',
+      sourceNo: 'AP-0911-08',
+      customer: 'Chloe Adams',
+      steps: ['登录 Shopify 后台 forcome.com，打开订单 #1059'],
+      assigneeId: memberId('liting'),
+      reconcile: {
+        attemptId: 'attempt-1',
+        actionLabel: 'Shopify 部分退款',
+        amount: '$64.00',
+        submittedAt: at.toISOString(),
+        checkedAt: at.toISOString(),
+        clues: [],
+        detail: '经 Shopify Admin API 提交，接口超时没有返回结果',
+      },
+    });
+    const item = (await listTasks(liting)).find((i) => i.id === id);
+    expect(item).toMatchObject({
+      kind: 'reconcile',
+      timing: { limit: '4 个工作小时' },
+      reconcile: {
+        actionLabel: 'Shopify 部分退款',
+        amount: '$64.00',
+        submittedAt: at.toISOString(),
+        checkedAt: at.toISOString(),
+        detail: '经 Shopify Admin API 提交，接口超时没有返回结果',
+      },
+    });
+    expect((await taskNotices(liting))[0]?.title).toBe('人工操作清单 · 结果不明请核对');
   });
 });

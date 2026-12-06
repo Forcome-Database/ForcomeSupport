@@ -269,6 +269,8 @@ export const manualTaskItemSchema = z.object({
   timing: z.object({
     remaining: z.string(),
     overdue: z.boolean(),
+    /** 芯片的着色（同审批单卡）：剩余超过 1 个工作小时 normal 灰，不超过 warning 黄，已超时 danger 红；页面不自己判 */
+    tone: z.enum(['normal', 'warning', 'danger']),
     /** 「4 个工作小时」「1 个工作日」 */
     limit: z.string(),
     /** 「10:45」；不是今天的写「09-11 周五 16:00」 */
@@ -278,9 +280,13 @@ export const manualTaskItemSchema = z.object({
   }),
   assigneeId: z.uuid(),
   assigneeName: z.string(),
-  /** 「核对后确认」：提交时刻、对账时刻、对账线索 */
+  /** 「核对后确认」（只有退款、创建售后出库单会生成，E-35）：动作与金额、提交时刻、对账时刻、对账线索 */
   reconcile: z
     .object({
+      /** 四格里的「动作」（「Shopify 部分退款」） */
+      actionLabel: z.string(),
+      /** 四格里的「金额」（「$64.00」）；不涉及金额的为 null */
+      amount: z.string().nullable(),
       submittedAt: z.iso.datetime(),
       checkedAt: z.iso.datetime().nullable(),
       clues: z.array(z.string()),

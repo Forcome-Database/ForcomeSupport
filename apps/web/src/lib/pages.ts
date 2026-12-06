@@ -3,7 +3,7 @@ import { can, type Capability, type CurrentMember, type NavSection } from '@forc
 /*
  * 已有的页面（PRD 4.1、4.2）：路径、无权限页面 G2 里写的页面名、进入页面需要的能力（PRD 10.1）。
  * 没有能力时页面显示 G2，写明哪个角色能看；入口（顶栏导航）由后端按同一份能力矩阵算好（/api/me 的 nav）。
- * 收件箱、审批、知识库三个入口在页面做出来之前落到开发占位页（待办 01；分别由待办 06、23、20 换成 P01、P15、P16）。
+ * 收件箱、知识库两个入口在页面做出来之前落到开发占位页（待办 01；分别由待办 06、20 换成 P01、P16；审批的已由待办 23 换成 P15）。
  */
 export interface PageDefinition {
   readonly path: string;
@@ -23,7 +23,7 @@ export const pages = {
     label: '登记台账',
     capability: 'aftersales.view',
   },
-  /** 审批（开发占位页，待办 23 换成 P15）：导航上的审批入口给坐席、客服主管、售后负责人，三者都有「提交审批单」 */
+  /** P15 审批（待办 23 搭骨架）：导航上的审批入口给坐席、客服主管、售后负责人，三者都有「提交审批单」 */
   approvals: { path: '/approvals', label: '审批', capability: 'approval.submit' },
   /** 知识库（开发占位页，待办 20 换成 P16） */
   knowledge: { path: '/knowledge', label: '知识库', capability: 'knowledge.maintain' },
@@ -34,6 +34,12 @@ export const pages = {
     path: '/settings/channels',
     label: '渠道与店铺',
     capability: 'settings.channels_team',
+  },
+  /** P22 设置 · 动作映射（待办 23） */
+  settingsActions: {
+    path: '/settings/actions',
+    label: '动作映射',
+    capability: 'settings.admin_system',
   },
   /** P19 设置 · 处理规则（待办 05 搭页头与页签框架，五个页签由后续待办接上） */
   settingsRules: {

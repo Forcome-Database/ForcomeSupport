@@ -11,6 +11,7 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { Bell, CircleCheck, Store, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
 import type { IconTileTone } from '@/components/icon-tile';
 import { api } from './api';
+import type { ApprovalTab } from './approvals';
 import { isBackgroundFetch } from './background-fetch';
 import { canOpenPage, pages, ticketDetailPath, type PageDefinition } from './pages';
 
@@ -108,6 +109,8 @@ const notificationTargets: Readonly<Partial<Record<NotificationType, PageDefinit
   unassigned_mail: pages.tickets,
   unassigned_mail_placed: pages.tickets,
   reassign_queue: pages.aftersalesLedger,
+  // 人工操作清单待操作、已超时（执行人）进 P15「人工操作清单」页签（待办 23）；差异待确认的卡在「待我审批」（第 28 张）
+  manual_task: pages.approvals,
 };
 
 /**
@@ -122,11 +125,23 @@ export function notificationTicket(notification: Notification): string | null {
 
 /**
  * 跳转时带的地址参数：「未归属店铺来信」直接打开 P04 的未归属店铺队列（I17，待办 15，协调者 2026-10-07 决定）；
- * 「售后单待改派」打开 P13「负责人：待分配」（待办 23，协调者 2026-10-14 决定 Q6：没给日期时从最早的待分配单起）
+ * 「售后单待改派」打开 P13「负责人：待分配」（待办 23，协调者 2026-10-14 决定 Q6：没给日期时从最早的待分配单起）；
+ * 「人工操作清单待操作 / 已超时」打开 P15「人工操作清单」页签（合并期待办 23）
  */
 export const notificationSearch: Readonly<
-  Partial<Record<NotificationType, { view: 'unassigned' } | { owner: typeof PENDING_OWNER }>>
-> = { unassigned_mail: { view: 'unassigned' }, reassign_queue: { owner: PENDING_OWNER } };
+  Partial<
+    Record<
+      NotificationType,
+      | { view: 'unassigned' }
+      | { owner: typeof PENDING_OWNER }
+      | { tab: Extract<ApprovalTab, 'manual'> }
+    >
+  >
+> = {
+  unassigned_mail: { view: 'unassigned' },
+  reassign_queue: { owner: PENDING_OWNER },
+  manual_task: { tab: 'manual' },
+};
 
 /**
  * 这一条能不能点进去（同 P27 v2.20「对象按查看者能否打开目标页决定可不可点」）：例如客服主管收到渠道连接异常，

@@ -47,6 +47,8 @@ import { ledgerSearchSchema } from '@/pages/aftersales/ledger-search';
 import { AuditPage } from '@/pages/audit/audit-page';
 import { auditSearchSchema } from '@/pages/audit/audit-search';
 import { DevLoginPage } from '@/pages/dev-login';
+import { approvalsSearchSchema } from '@/lib/approvals';
+import { ApprovalsPage } from '@/pages/approvals/approvals-page';
 import { DevPlaceholderPage } from '@/pages/dev-placeholder';
 import { LogoutPage } from '@/pages/logout';
 import { LoginCallbackPage } from '@/pages/login/login-callback';
@@ -54,6 +56,7 @@ import { LoginPage, loginSearchSchema } from '@/pages/login/login-page';
 import { ReportsPage } from '@/pages/reports/reports-page';
 import { reportsSearchSchema } from '@/pages/reports/reports-search';
 import { firstSettingsPage } from '@/lib/settings-menu';
+import { ActionsPage } from '@/pages/settings/actions-page';
 import { ChannelsPage, channelsSearchSchema } from '@/pages/settings/channels-page';
 import { RulesPage } from '@/pages/settings/rules-page';
 import { TeamPage, teamSearchSchema } from '@/pages/settings/team-page';
@@ -263,7 +266,7 @@ const ticketDetailRoute = createRoute({
   },
 });
 
-/** 收件箱、审批、知识库的开发占位页（待办 01）：照样按能力把关，没有时显示 G2 */
+/** 收件箱、知识库的开发占位页（待办 01）：照样按能力把关，没有时显示 G2 */
 const inboxRoute = createRoute({
   getParentRoute: () => appRoute,
   path: pages.inbox.path,
@@ -273,12 +276,14 @@ const inboxRoute = createRoute({
     </PageGate>
   ),
 });
+/** P15 审批（待办 23 换掉开发占位页：页头、页签条与「人工操作清单」页签） */
 const approvalsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: pages.approvals.path,
+  validateSearch: approvalsSearchSchema,
   component: () => (
     <PageGate page={pages.approvals}>
-      <DevPlaceholderPage page="approvals" />
+      <ApprovalsPage />
     </PageGate>
   ),
 });
@@ -312,6 +317,17 @@ const channelsRoute = createRoute({
   component: () => (
     <PageGate page={pages.settingsChannels}>
       <ChannelsPage />
+    </PageGate>
+  ),
+});
+
+/** P22 动作映射（待办 23）：管理员 */
+const actionsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: pages.settingsActions.path,
+  component: () => (
+    <PageGate page={pages.settingsActions}>
+      <ActionsPage />
     </PageGate>
   ),
 });
@@ -400,6 +416,7 @@ const routeTree = rootRoute.addChildren([
     reportsRoute,
     settingsRoute,
     channelsRoute,
+    actionsRoute,
     rulesRoute,
     teamRoute,
     auditRoute,

@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { businessDateTime } from '@forcome/calendar';
 import type { UnifiedAction } from '@forcome/contracts';
 import { z } from 'zod';
 import {
@@ -20,6 +21,7 @@ import {
   type ShopifyWriteOrder,
 } from './shopify';
 import {
+  adjustmentItemIds,
   amazonFeedsClient,
   cancelFeed,
   FEED_TYPES,
@@ -516,7 +518,8 @@ export const refundAmazon = defineAction({
       FEED_TYPES.refund,
       attempt.receipt,
       attempt.submittedAt,
-      (doc) => doc.includes(`<MerchantAdjustmentItemID>${reference}`),
+      (doc) =>
+        adjustmentItemIds(doc).some((id) => id === reference || id.startsWith(`${reference}-`)),
     );
     if (feed) return feedFinding(client, feed);
     const total = input.items.reduce((sum, item) => sum + Number(item.amount), 0);
@@ -525,8 +528,8 @@ export const refundAmazon = defineAction({
       .filter((e) => e.postedAt.getTime() >= attempt.submittedAt.getTime() - 3_600_000)
       .map(
         (e) =>
-          `财务事件 ${e.postedAt.toISOString()} 退款 ${e.amount} ${e.currency}` +
-          (Math.abs(Math.abs(Number(e.amount)) - total) < 0.01 ? '（金额与本次一致）' : ''),
+          `财务事件里 ${businessDateTime(e.postedAt).slice(5, 16)} 有一笔 ${e.amount} ${e.currency} 退款` +
+          (Math.abs(Math.abs(Number(e.amount)) - total) < 0.01 ? '，金额与本次一致，疑似本次' : ''),
       );
     return { found: false, ...(clues.length > 0 ? { clues } : {}) };
   },

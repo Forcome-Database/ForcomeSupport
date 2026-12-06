@@ -82,6 +82,7 @@ function timingOf(
   return {
     remaining: text.remaining,
     overdue: text.overdue,
+    tone: text.tone,
     limit: manualTaskDeadlineWords(row.kind),
     created: formatBusinessMoment(row.createdAt, now),
     deadline: text.deadline,
@@ -271,6 +272,8 @@ export async function listManualTasks(
     assigneeName: members.get(row.assigneeId) ?? '',
     reconcile: row.reconcile
       ? {
+          actionLabel: row.reconcile.actionLabel,
+          amount: row.reconcile.amount,
           submittedAt: row.reconcile.submittedAt,
           checkedAt: row.reconcile.checkedAt,
           clues: [...row.reconcile.clues],

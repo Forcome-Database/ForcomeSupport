@@ -1,8 +1,10 @@
 import {
   adapterModeLabels,
+  JIJIA_GUIDE,
   mailProviderLabels,
   ORDER_QUEUE_NAME,
   QIYE_GUIDE,
+  SHOPIFY_WRITE_DENIED,
 } from '@forcome/contracts';
 
 /*
@@ -49,7 +51,7 @@ function mailboxCount(amazon: number, shopify: number): string {
 /**
  * 渠道卡的卡名与按数据写的说明行。亚马逊、Shopify 为完整版（原型 Settings 与 K7，合并期第 7 片；K20 第一阶段的「2 个店铺 · 订单经
  * SP-API 准实时同步」随之删掉）：第一行「N 个店铺 · 能执行的写动作」（店铺数按实际接入的算），第二行订单怎么同步；Shopify 卡之后的
- * 「写权限 write_orders」行随第 23 张（accessScopes 检测，协调者 2026-12-05）。Gmail「3 个邮箱：1 个亚马逊买家消息、2 个 Shopify 客服」；
+ * 「写权限 write_orders」行见 WRITE_SCOPE_LINE（第 23 张，accessScopes 检测）。积加 ERP 卡两行固定（第 23 张）。Gmail「3 个邮箱：1 个亚马逊买家消息、2 个 Shopify 客服」；
  * 163 企业邮箱卡「1 个邮箱：1 个亚马逊买家消息」，D-28
  */
 export const CHANNEL_CARDS = {
@@ -65,7 +67,46 @@ export const CHANNEL_CARDS = {
   },
   gmail: { name: mailProviderLabels.gmail, mailboxes: mailboxCount },
   qiye163: { name: mailProviderLabels.qiye163, mailboxes: mailboxCount },
+  /** 积加 ERP（待办 23，原型 Settings jijia_card()）：已连接时的两行 */
+  jijia: {
+    name: '积加 ERP',
+    lines: ['亚马逊订单收件人', '库存、售后出库单、单号与运费（积加对接易仓）'],
+  },
   dingtalk: { name: '钉钉' },
+} as const;
+
+/**
+ * Shopify 卡的「写权限 write_orders」行（待办 23，原型 Settings write_scope_line()，PRD P18「全部店铺已授权写『N 个店铺已授权』（绿），
+ * 有店铺没授权写『forcome.mx 未授权』（黄）」）：几个店铺没授权时店铺名用「、」连写
+ */
+export const WRITE_SCOPE_LINE = {
+  label: '写权限 write_orders',
+  authorized: (count: number) => `${count} 个店铺已授权`,
+  unauthorized: (stores: readonly string[]) => `${stores.join('、')} 未授权`,
+} as const;
+
+/**
+ * 积加 ERP 卡的异常说明行（待办 23；连接异常照原型 Settings jijia_card(err=True) 与 PRD P18「渠道卡」）：一行原因与恢复指引（次数为
+ * 实际的连续失败次数），再写去向，底部「重新检测」。同步延迟原型没画，照 17TRACK 卡的写法「hh:mm 后未同步成功，超过 10 分钟」
+ * （积加的阈值 10 分钟），其余说明行照常
+ */
+export const JIJIA_ISSUE_LINES = {
+  failed: (since: string, failures: number) =>
+    `${since} 起连续 ${failures} 次调用失败：${JIJIA_GUIDE}`,
+  held: '库存、出库单与运费暂停更新；已批准的动作排队，恢复后按顺序执行',
+  delayed: (last: string) => `${last} 后未同步成功，超过 10 分钟`,
+} as const;
+
+/**
+ * 易仓海外仓（待办 23，原型 Settings p18_channels() 的虚线卡）：不直连，副标题取积加卡的同步时间（「最近同步 10:16 · 经积加」，
+ * 积加还没同步成功过时取积加卡的副标题），右上「经积加对接」与「测试连接」（测的是积加）
+ */
+export const YICANG_CARD = {
+  name: '易仓海外仓',
+  subtitle: (jijia: string) => `${jijia} · 经积加`,
+  badge: '经积加对接',
+  description:
+    '库存、售后出库单、单号与实际运费都经积加读写，本系统不直连易仓接口；测试连接走积加。',
 } as const;
 
 /** 渠道卡的固定说明行（Gmail 与 163 企业邮箱卡同一句「已发送」，原型 QIYE_LINES_P1） */
@@ -174,6 +215,12 @@ export const CONNECTION_TEST = {
     dingtalk: '钉钉：通讯录可访问',
     shopify: (stores: number) => `Shopify：${stores} 个店铺均可访问`,
     amazon: (stores: number) => `亚马逊 SP-API：${stores} 个店铺均可访问`,
+    jijia: '积加 ERP：接口可访问',
+  },
+  /** Shopify 有店铺没授权 write_orders（待办 23，PRD P18「操作」：「连接正常 · forcome.mx 未授权 write_orders」+ 原因） */
+  writeUnauthorized: {
+    title: (stores: readonly string[]) => `连接正常 · ${stores.join('、')} 未授权 write_orders`,
+    description: SHOPIFY_WRITE_DENIED,
   },
   failedAction: '测试连接',
   failedDescription: {
@@ -182,6 +229,7 @@ export const CONNECTION_TEST = {
     dingtalk: '请检查应用凭据与通讯录权限',
     shopify: '请检查 Admin API 应用凭据与授权范围',
     amazon: '请检查 SP-API 应用凭据与卖家授权',
+    jijia: JIJIA_GUIDE,
     /** 亚马逊的店铺都能访问、只有订单通知队列访问不了 */
     amazonQueue: '请检查 AWS 访问密钥与队列地址',
   },
@@ -194,18 +242,6 @@ export const VIEW_AUDIT_LOG = '查看审计日志';
 export const SIMULATED = '模拟数据';
 export const LAST_SYNC = (at: string) => `最近同步 ${at}`;
 export const NOT_AUTHORIZED = '尚未授权';
-
-/**
- * 第一阶段尚未接入的渠道（灰色虚线卡）：积加与易仓合成一张（加了 163 企业邮箱卡后仍是 3 × 2，PRD P18「第一阶段」v2.37，
- * 原型 p18_channels_p1()；说明为原来两张卡的两句连写）
- */
-export const PHASE2_CARD = {
-  badge: '第二阶段接入',
-  subtitle: '暂不连接',
-  name: '积加 ERP · 易仓海外仓',
-  description:
-    '亚马逊订单收件人、库存、售后出库单、单号与运费。库存与售后出库单经积加读写，本系统不直连易仓接口。',
-} as const;
 
 /** 「店铺」区块：小标题、店铺数、ⓘ 的短标题与「新增店铺」 */
 export const STORE_SECTION = {

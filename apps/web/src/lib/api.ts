@@ -1,5 +1,7 @@
 import {
+  actionMappingSchema,
   adminContactsSchema,
+  approvalTabCountsSchema,
   aftersalesDetailSchema,
   assignStoreResultSchema,
   auditLogOptionsSchema,
@@ -18,6 +20,7 @@ import {
   ledgerOptionsSchema,
   ledgerSchema,
   mailboxTestResultSchema,
+  manualTaskListSchema,
   navBadgeCountsSchema,
   notificationListSchema,
   notificationUnreadSchema,
@@ -36,7 +39,10 @@ import {
   ticketReportSchema,
   costReportSchema,
   unassignedMailListSchema,
+  type ActionMapping,
+  type ActionMappingUpdate,
   type AdminContacts,
+  type ApprovalTabCounts,
   type AftersalesDetail,
   type AssignStoreInput,
   type AssignStoreResult,
@@ -58,6 +64,7 @@ import {
   type DingtalkLoginStart,
   type ExchangeRatesOn,
   type Ledger,
+  type ManualTaskList,
   type LedgerItem,
   type LedgerOptions,
   type LedgerQuery,
@@ -269,6 +276,22 @@ export const api = {
   markAllNotificationsRead: async (): Promise<void> => {
     await send('/api/notifications/read-all', { method: 'POST' });
   },
+
+  /** P15 页签上的数：待我审批（第 24 张接上之前为 0）、人工操作清单（指派给我、待操作的） */
+  approvalTabs: (mode?: FetchMode): Promise<ApprovalTabCounts> =>
+    call('/api/approvals/tabs', approvalTabCountsSchema, modeInit(mode)),
+
+  /** P15「人工操作清单」页签：指派给我、还没结束的，按截止先后；时限的写法与着色由服务端按 R-CL-02 算好 */
+  manualTasks: (mode?: FetchMode): Promise<ManualTaskList> =>
+    call('/api/approvals/manual-tasks', manualTaskListSchema, modeInit(mode)),
+
+  /** P22 动作映射：10 个统一动作 × 两类店铺 */
+  actionMapping: (): Promise<ActionMapping> =>
+    call('/api/settings/action-mapping', actionMappingSchema),
+
+  /** P22 底部保存：改过的格一并提交；版本对不上抛 409 edit_conflict，填错抛 400 */
+  saveActionMapping: (update: ActionMappingUpdate): Promise<ActionMapping> =>
+    call('/api/settings/action-mapping', actionMappingSchema, jsonBody('PUT', update)),
 
   /** P18 渠道与店铺：渠道卡、店铺表，以及是否显示「数据来源」 */
   channelSettings: (): Promise<ChannelSettings> =>

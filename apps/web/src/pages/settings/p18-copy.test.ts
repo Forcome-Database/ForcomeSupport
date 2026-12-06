@@ -40,14 +40,16 @@ import {
   ORDER_QUEUE_LINE,
   PAGE_DESCRIPTION,
   PAGE_TITLE,
-  PHASE2_CARD,
   QIYE_ISSUE_LINES,
+  JIJIA_ISSUE_LINES,
   RULE_CARD_STATE,
   RULE_ROUTE,
   SAVE_RESULT,
   SIMULATED,
   STORE_SECTION,
   STORE_TABLE,
+  WRITE_SCOPE_LINE,
+  YICANG_CARD,
 } from './p18-copy';
 import { emptyStoreForm } from './store-form';
 
@@ -112,7 +114,8 @@ describe('P18 第一期参照页', () => {
   });
 
   it('渠道卡：卡名、按示例数据写的说明行（亚马逊、Shopify 为完整版；Gmail 3 个、163 企业邮箱 1 个邮箱，D-28）、最近同步、已连接', () => {
-    for (const card of Object.values(CHANNEL_CARDS)) expectText(P18, card.name);
+    // 卡名照完整版 Settings（积加 ERP 卡随第 23 张，第一期参照页没有）
+    for (const card of Object.values(CHANNEL_CARDS)) expectText(SETTINGS, card.name);
     for (const kind of ['amazon', 'shopify'] as const) {
       expectText(SETTINGS, CHANNEL_CARDS[kind].stores(2));
       expectText(SETTINGS, CHANNEL_CARDS[kind].sync);
@@ -125,12 +128,20 @@ describe('P18 第一期参照页', () => {
     expectIn(P18, connectionStatusLabels.connected);
   });
 
-  it('积加与易仓合成一张「第二阶段接入」卡（v2.37，仍是 3 × 2），说明为原来两句连写', () => {
-    for (const text of [PHASE2_CARD.name, PHASE2_CARD.subtitle, PHASE2_CARD.badge]) {
-      expectText(P18, text);
-    }
-    expectText(P18, PHASE2_CARD.description);
-    expect(P18.split(`>${PHASE2_CARD.badge}<`)).toHaveLength(2);
+  it('积加 ERP 卡与易仓海外仓虚线卡（待办 23，原型 Settings；去掉第一阶段的「第二阶段接入」卡）', () => {
+    for (const line of CHANNEL_CARDS.jijia.lines) expectText(SETTINGS, line);
+    expectIn(SETTINGS, LAST_SYNC('10:16'));
+    expectText(SETTINGS, YICANG_CARD.name);
+    expectText(SETTINGS, YICANG_CARD.subtitle(LAST_SYNC('10:16')));
+    expectText(SETTINGS, YICANG_CARD.badge);
+    expectText(SETTINGS, YICANG_CARD.description);
+    expect(SETTINGS.includes('>第二阶段接入<')).toBe(false);
+  });
+
+  it('Shopify 卡「写权限 write_orders」行（原型 write_scope_line()；没授权的写法原型没画，照 PRD P18 正文）', () => {
+    expectText(SETTINGS, WRITE_SCOPE_LINE.label);
+    expectIn(SETTINGS, `${WRITE_SCOPE_LINE.authorized(2)}<`);
+    expectIn(PRD, `有店铺没授权写「${WRITE_SCOPE_LINE.unauthorized(['forcome.mx'])}」（黄）`);
   });
 
   it('店铺表：表头、渠道标识、默认站点悬停、站点分隔、邮箱与平台标识的小字、状态列连接名、行尾「编辑」', () => {
@@ -359,6 +370,29 @@ describe('Shopify 卡（待办 11 套用 Gmail 的写法、按店铺；完整版
     expectText(STATES_ADMIN, CONNECTION_TEST.ok.shopify(2));
     expectText(STATES_ADMIN, `${CONNECTION_TEST.failedAction}失败：forcome.mx 无法访问`);
     expectText(STATES_ADMIN, CONNECTION_TEST.failedDescription.shopify);
+  });
+});
+
+describe('积加 ERP 卡的异常写法与「测试连接」（待办 23）', () => {
+  it('连接异常：一行原因与恢复指引、一行去向（原型 Settings 的 jijia_card(err=True) 画在 K7 与 G4）', () => {
+    expectText(STATES_ADMIN, JIJIA_ISSUE_LINES.failed('10:05', 3));
+    expectText(STATES_ADMIN, JIJIA_ISSUE_LINES.held);
+    expectIn(PRD, `积加写「${JIJIA_ISSUE_LINES.failed('10:05', 3)}」「${JIJIA_ISSUE_LINES.held}」`);
+  });
+
+  it('「测试连接」的结果浮层与 Shopify 没授权 write_orders 的浮层（原型没画，照 PRD P18「操作」）', () => {
+    expectIn(
+      PRD,
+      `成功浮层「${CONNECTION_TEST.okTitle}」+「${CONNECTION_TEST.ok.jijia}」/「17TRACK`,
+    );
+    expectIn(
+      PRD,
+      `失败浮层「${CONNECTION_TEST.failedAction}失败：积加 ERP 无法访问」+「${CONNECTION_TEST.failedDescription.jijia}」`,
+    );
+    expectIn(
+      PRD,
+      `浮层「${CONNECTION_TEST.writeUnauthorized.title(['forcome.mx'])}」+「${CONNECTION_TEST.writeUnauthorized.description}」`,
+    );
   });
 });
 
