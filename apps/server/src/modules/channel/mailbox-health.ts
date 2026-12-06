@@ -7,7 +7,7 @@ import {
   type MailProvider,
   type SyncHealth,
 } from '@forcome/contracts';
-import { and, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import {
   recordAudit,
   systemActor,
@@ -20,7 +20,8 @@ import {
 import { notifyByRule } from '../org';
 import { mailboxAuditObject, mailboxConnectionNotices } from './mailbox-copy';
 import { liveMailOpen } from './mail-cutover';
-import { flushOutboxJob } from './outbound-jobs';
+import { mailboxSyncedEvent } from './events';
+import { flushOutboxJob, sendOutboundJob } from './outbound-jobs';
 import { mailboxSync, outbound, storeMailbox } from './schema';
 
 /*
@@ -309,6 +310,8 @@ export interface SyncedMail {
 /**
  * 记一次收信同步成功（与推进游标在同一个事务里）：清零收信一侧、记下时间，另记这次取清单（history.list 或区间补拉的 messages.list）
  * 的时刻 listedAt（synced_through，按时关闭用：入库期间新到的信不在这次的清单里，所以不取入库完的时刻）。发信一侧不清零。
+ * 有人在等这个邮箱同步（sync_requested_at 不为空、且不晚于这一轮取清单的时刻）时清掉它、发 channel.mailbox_synced，等这个邮箱
+ * 同步的系统发信立即再排（syncedThrough 已过参照时刻的，待办 11）——只有按需同步完成才发，定时与推送的同步没人等就不发（C-3）。
  * 发信一侧没满 3 次时：待发队列有信的排一次冲刷；收信一侧原来满 3 次的，发「Gmail 已恢复」（按服务商）并记审计
  */
 export async function recordMailboxSuccess(
@@ -323,10 +326,13 @@ export async function recordMailboxSuccess(
       failures: mailboxSync.consecutiveFailures,
       sendFailures: mailboxSync.sendFailures,
       lastSuccessAt: mailboxSync.lastSuccessAt,
+      syncRequestedAt: mailboxSync.syncRequestedAt,
     })
     .from(mailboxSync)
     .where(eq(mailboxSync.address, address))
     .for('update');
+  const awaited =
+    before?.syncRequestedAt != null && before.syncRequestedAt.getTime() <= listedAt.getTime();
   await tx.db
     .update(mailboxSync)
     .set({
@@ -335,9 +341,11 @@ export async function recordMailboxSuccess(
       consecutiveFailures: 0,
       failingSince: null,
       lastError: null,
+      ...(awaited ? { syncRequestedAt: null } : {}),
       updatedAt: tx.now,
     })
     .where(eq(mailboxSync.address, address));
+  if (awaited) await mailboxSynced(tx, address, listedAt);
   // 发信一侧还是连接异常：邮箱没恢复，待发的继续等（发信一侧恢复时再冲刷）
   if ((before?.sendFailures ?? 0) >= CONNECTION_FAILURE_LIMIT) return;
   await flushHeld(tx, address);
@@ -383,6 +391,31 @@ export async function recordMailboxSendSuccess(
     failures: before.sendFailures,
     synced: { count: 0, from: null, to: null },
   });
+}
+
+/**
+ * 按需同步完成（规格 3.5，C-3；待办 11）：发 channel.mailbox_synced（ai、approval 的到点核对加速）；这个邮箱里等同步顺延着的系统发信
+ * （排队、有下次尝试时刻、参照时刻不晚于新水位）把下次尝试提到此刻并立即再排——事件只加速，顺延 1 分钟的重试是保证
+ */
+async function mailboxSynced(tx: Tx, address: string, syncedThrough: Date): Promise<void> {
+  await tx.publish(mailboxSyncedEvent, {
+    mailbox: address,
+    syncedThrough: syncedThrough.toISOString(),
+  });
+  const due = await tx.db
+    .update(outbound)
+    .set({ nextAttemptAt: tx.now, updatedAt: tx.now })
+    .where(
+      and(
+        eq(outbound.mailbox, address),
+        eq(outbound.status, 'queued'),
+        isNotNull(outbound.nextAttemptAt),
+        isNotNull(outbound.syncRefAt),
+        lte(outbound.syncRefAt, syncedThrough),
+      ),
+    )
+    .returning({ id: outbound.id });
+  for (const { id } of due) await tx.enqueue(sendOutboundJob, { outboundId: id });
 }
 
 /** 这个邮箱的待发队列（E-02）里有信的，排一次冲刷 */

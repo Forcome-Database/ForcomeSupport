@@ -24,10 +24,18 @@ export { applyFixtureMark } from './fixture-marks';
 export { createTicketJobHandlers, onInboundReceived, onOutboundSynced } from './jobs';
 export { IllegalTransitionError } from './lifecycle';
 export {
+  confirmSentReply,
+  myOutbounds,
   onOutboundFailed,
+  onOutboundHeld,
   onOutboundSent,
+  onOutboundUnknown,
   outboundFailureNotices,
+  outboundOutcomeNotices,
+  resendReply,
+  retryReplyNow,
   sendReply,
+  ticketOutboundGate,
   type TicketReplyInput,
 } from './outbound-replies';
 export {

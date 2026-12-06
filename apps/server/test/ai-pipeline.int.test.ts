@@ -457,16 +457,20 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     ]);
   });
 
-  it('③ 只算覆盖本封的回复：本封到达前就排着（E-04 重试）的回复计算期间才发出、只覆盖前一封 → 不算，照常提交（PRD D-06）', async () => {
+  /*
+   * 本封到达前提交、计算期间才确认发出的回复：排着等 E-04 重试的那种，客户又来信后发出前复核会拦下、不再发出（待办 11，AC-TK-34，
+   * 见 outbound-gate.int.test.ts）；这里用已发出、响应前断开（2 分钟后查「已发送」才确认）的演示同一件事
+   */
+  it('③ 只算覆盖本封的回复：本封到达前就已提交（已发出、响应前断开，等查「已发送」）的回复计算期间才确认发出、只覆盖前一封 → 不算，照常提交（PRD D-06）', async () => {
     const T = '2026-10-12T14:00:00+08:00';
     t.clock.set(at(T, 1));
     gmail.deliver(letter('Eve Queued', 1, T));
     await t.runJobs();
     const l1 = await letterOf(rfcOf('Eve Queued', 1));
     expect((await ticketRow(l1.ticketId)).status).toBe('handoff');
-    // 李婷回第一封，Gmail 503：按 E-04 1 分钟后重试
+    // 李婷回第一封：Gmail 已发出、响应前断开，结果不明，2 分钟后查「已发送」
     gmail.faults.failNext(
-      { kind: 'error', status: 503, message: 'Backend Error' },
+      { kind: 'lost_after_effect' },
       { operation: 'users.messages.send', times: 1 },
     );
     const { outboundId } = await transaction(t.runtime, (tx) =>
@@ -494,7 +498,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     };
     const job = runPipeline(l2);
     await g.reached;
-    // 计算期间，排着的回复到点发出：只结束第一封的 SLA（提交它之前归入的来信），第二封仍未回复，工单留在分诊中（M-03）
+    // 计算期间，到点查「已发送」查到、记已发出：只结束第一封的 SLA（提交它之前归入的来信），第二封仍未回复，工单留在分诊中（M-03）
     t.clock.set(at(T, 4));
     await t.enqueue(sendOutboundJob, { outboundId });
     await t.runJobs({ only: exceptQueues() });

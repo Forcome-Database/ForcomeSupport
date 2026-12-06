@@ -25,6 +25,7 @@ import {
   index,
   jsonb,
   pgSchema,
+  primaryKey,
   text,
   unique,
   uniqueIndex,
@@ -493,4 +494,26 @@ export const editLock = ticketSchema.table(
     index('edit_lock_last_activity_idx').on(t.lastActivityAt),
     check('edit_lock_activity_after_acquired', sql`${t.lastActivityAt} >= ${t.acquiredAt}`),
   ],
+);
+/** 交给人的发信结果（规格 1.8「发信记录 · 失败、结果不明、未发出」、3.6，待办 11） */
+export const outboundNoticeKinds = ['failed', 'unknown', 'held'] as const;
+export type OutboundNoticeKind = (typeof outboundNoticeKinds)[number];
+
+/**
+ * 工单这一侧已处理过的发信结果（规格 1.8「发信记录 · 失败、结果不明、未发出」，待办 11）：一条发信记录的一种结果只标记、通知一次。
+ * 订阅 channel.outbound_failed / outbound_unknown / outbound_held 的处理者与 ticket.time_limits 的对账都先插这一行（主键冲突即已处理过），
+ * 事件丢了由对账补，两边同时到也只发一条通知。人点「立即重试」把失败的那封重新排上时删掉 failed 那行（再失败要再通知一次）。
+ * 发信记录在 channel，只记 id、不设外键（ADR 0005）
+ */
+export const outboundNotice = ticketSchema.table(
+  'outbound_notice',
+  {
+    outboundId: uuid('outbound_id').notNull(),
+    kind: text('kind', { enum: outboundNoticeKinds }).notNull(),
+    ticketId: uuid('ticket_id')
+      .notNull()
+      .references(() => ticket.id),
+    createdAt: timestamptz('created_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.outboundId, t.kind] })],
 );

@@ -11,6 +11,7 @@ import { outboundState } from '../channel';
 import { recordAudit, runClientRequest, type Actor, type Logger, type Runtime } from '../core';
 import {
   releaseEditLock,
+  resendReply,
   sendReply as ticketSendReply,
   touchEditLock,
   type ReplyTicket,
@@ -129,6 +130,44 @@ export async function sendCheckedReply(
           after: { items: needed, excerpts: claims.x, modelAvailable: claims.a },
         });
       }
+      await releaseEditLock(tx, ticket.id, actor.memberId);
+      const state = await outboundState(tx.db, outboundId);
+      if (!state) throw new Error(`发信记录 ${outboundId} 不见了`);
+      return { outboundId, mailbox: state.mailbox, outbox: state.outbox };
+    },
+  );
+  return result;
+}
+
+/**
+ * 「重新发送」结果不明的那封（E-35、AC-TK-35，I5 ④；规格 3.6「经 ai.sendReply 重发」，待办 11）：客户端二次确认后才调
+ * （请求体的 confirmedResend 由接口校验，没有 400）。request_id 幂等（操作 ai.resend_reply），也是新发信记录的幂等键；照原样（正文、
+ * 收件人、回复头）换新的 Message-ID 再发一次，按坐席手动发送处理（经发出前复核，先排一次邮箱同步）。正文是第一次发送时检查过的
+ * 原文，不再检查。持编辑锁做（别人持着 409），做完释放；这封已不是结果不明（已确认、已重发）抛 OutboundStateError 等，接口回 409
+ */
+export async function resendUnknownReply(
+  runtime: Runtime,
+  actor: Extract<Actor, { kind: 'member' }>,
+  ticket: ReplyTicket,
+  input: { readonly requestId: string; readonly memberId: string; readonly outboundId: string },
+): Promise<ReplySendResult> {
+  const { result } = await runClientRequest(
+    runtime,
+    {
+      operation: 'ai.resend_reply',
+      requestId: input.requestId,
+      memberId: input.memberId,
+      sessionMemberId: actor.memberId,
+    },
+    replySendResultSchema,
+    async (tx) => {
+      await touchEditLock(tx, ticket.id, actor.memberId);
+      const { outboundId } = await resendReply(tx, {
+        ticketId: ticket.id,
+        outboundId: input.outboundId,
+        memberId: actor.memberId,
+        idempotencyKey: input.requestId,
+      });
       await releaseEditLock(tx, ticket.id, actor.memberId);
       const state = await outboundState(tx.db, outboundId);
       if (!state) throw new Error(`发信记录 ${outboundId} 不见了`);

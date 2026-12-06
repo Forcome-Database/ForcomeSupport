@@ -6,6 +6,10 @@ import {
   inboxQueueQuerySchema,
   inboxQueueSchema,
   inboxTicketSchema,
+  myOutboundsQuerySchema,
+  myOutboundsSchema,
+  outboundActionRequestSchema,
+  outboundActionResultSchema,
   outOfScopeErrorSchema,
   replyComposerSchema,
   ticketDetailSchema,
@@ -16,10 +20,17 @@ import {
 } from '@forcome/contracts';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
-import { storeAccessTarget, storeNamesById } from '../channel';
+import {
+  OutboundStateError,
+  ReplyTargetError,
+  storeAccessTarget,
+  storeNamesById,
+} from '../channel';
 import {
   AccessDeniedError,
+  assertSameMember,
   narrowStoreScope,
+  runClientRequest,
   transaction,
   type AppEnv,
   type Logger,
@@ -45,6 +56,7 @@ import {
   inboxTicketDetail,
 } from './inbox';
 import { markNoReply, NoReplyRefusedError, undoNoReply } from './no-reply';
+import { confirmSentReply, myOutbounds, retryReplyNow } from './outbound-replies';
 import { findTicketByNumber, listTickets, type TicketRow } from './queries';
 import { replyComposer } from './reply-composer';
 
@@ -259,6 +271,60 @@ const takeOverRoute = createRoute({
   responses: lockResponses,
 });
 
+const outboundParams = {
+  params: z.object({ number: ticketNumberSchema, outboundId: z.uuid() }),
+};
+const outboundActionBody = {
+  body: { content: { 'application/json': { schema: outboundActionRequestSchema } } },
+};
+/** 「已发出」「立即重试」共用的响应 */
+const outboundActionResponses = {
+  200: json(outboundActionResultSchema, '已处理：这条发信记录'),
+  400: json(apiErrorSchema, '工单已关闭或已合并；或请求参数不对'),
+  401: unauthenticated,
+  403: json(
+    apiErrorSchema,
+    '请求里点下时的成员与会话不一致（member_mismatch）；没有处理工单的能力，或工单不在店铺范围内（E-24，记审计）',
+  ),
+  404: json(apiErrorSchema, '没有这张工单'),
+  409: json(
+    apiErrorSchema.extend({ editLock: editLockStateSchema.shape.editLock.optional() }),
+    '别人正持编辑锁（edit_locked，带当前的锁）；或这封回复的状态已变（outbound_changed：已发出、已重新发送、已在重试）',
+  ),
+};
+
+const confirmSentRoute = createRoute({
+  method: 'post',
+  path: '/api/inbox/tickets/{number}/outbounds/{outboundId}/confirm-sent',
+  summary:
+    '「已发出」（E-35、AC-TK-35，I5 ④，待办 11）：工单标着「发送结果不明」的那封由人核对过「已发送」——按回复已发出处理（结束 SLA、按规则转等客户、清标记）。request_id 幂等；持编辑锁做，做完释放',
+  request: { ...outboundParams, ...outboundActionBody },
+  responses: outboundActionResponses,
+});
+
+const retrySendRoute = createRoute({
+  method: 'post',
+  path: '/api/inbox/tickets/{number}/outbounds/{outboundId}/retry',
+  summary:
+    '「立即重试」（E-04，I5 ①③，待办 11）：发送失败、在等自动重试的那封马上再试，重试用尽的重新排上（再自动重试 3 次）；同一条发信记录，幂等键与 Message-ID 不变，照样过发出前复核。request_id 幂等；持编辑锁做，做完释放',
+  request: { ...outboundParams, ...outboundActionBody },
+  responses: outboundActionResponses,
+});
+
+const myOutboundsRoute = createRoute({
+  method: 'get',
+  path: '/api/inbox/outbounds',
+  summary:
+    '本人这次提交的几封回复此刻的发信状态（待办 11）：离开工单页后，前端对还没有结果的低频轮询，发送失败、结果不明、未发出时弹右上浮层；不是本人提交的、范围外的不返回',
+  request: { query: myOutboundsQuerySchema },
+  responses: {
+    200: json(myOutboundsSchema, '这几封的发信状态'),
+    400: json(apiErrorSchema, '查询条件不对'),
+    401: unauthenticated,
+    403: json(apiErrorSchema, '没有处理工单的能力'),
+  },
+});
+
 /**
  * ticket 的接口：P04 工单列表、P05 工单详情（有「查看工单」能力的成员）与标记无需回复（坐席、客服主管）；P01–P03 收件箱的队列与
  * 中栏工单（有「处理工单」能力的成员：坐席、客服主管、售后负责人）
@@ -280,8 +346,21 @@ export function createTicketRoutes(deps: {
   ]) {
     routes.use(path, requireCapability('ticket.mark_no_reply'));
   }
-  // 只挂收件箱这两条路径（/api/inbox/archived 是 channel 的，规格 3.5）
-  for (const path of ['/api/inbox/queue', '/api/inbox/tickets/*']) {
+  // 「已发出」「立即重试」：点下时的成员先于能力与店铺范围核对（core/client-request.ts）
+  for (const path of [
+    '/api/inbox/tickets/:number/outbounds/:outboundId/confirm-sent',
+    '/api/inbox/tickets/:number/outbounds/:outboundId/retry',
+  ]) {
+    routes.use(path, requireSession(runtime, appEnv), async (c, next) => {
+      const { actor } = c.get('access');
+      if (actor.kind === 'member') {
+        assertSameMember(await c.req.json().catch(() => null), actor.memberId);
+      }
+      await next();
+    });
+  }
+  // 只挂收件箱这几条路径（/api/inbox/archived 是 channel 的，规格 3.5）
+  for (const path of ['/api/inbox/queue', '/api/inbox/tickets/*', '/api/inbox/outbounds']) {
     routes.use(path, requireSession(runtime, appEnv), requireCapability('ticket.handle'));
   }
   routes.use(
@@ -453,6 +532,82 @@ export function createTicketRoutes(deps: {
     const { actor } = c.get('access');
     if (actor.kind !== 'member') throw new Error('强制接手要由成员操作');
     return lockAction(c, c.req.valid('param').number, (tx, id) => forceTakeOver(tx, id, actor));
+  });
+
+  /**
+   * 发送失败、结果不明的人工处理（I5 ①③④）：按店铺范围取出工单，request_id 幂等（runClientRequest）地在一个事务里先加锁或续期
+   * 编辑锁（用户操作；别人持着 409），做完释放（与发送同一写法）。这封已不在这个状态的 409
+   */
+  async function outboundAction(
+    c: Context<{ Variables: AccessVariables }>,
+    params: { number: string; outboundId: string },
+    body: { requestId: string; memberId: string },
+    operation: string,
+    action: (tx: Tx, ticketId: string, memberId: string) => Promise<void>,
+  ) {
+    const access = c.get('access');
+    if (access.actor.kind !== 'member') throw new Error('发送失败的处理要由成员操作');
+    const found = await findOwnedTicket(access, params.number);
+    if (!found) return c.json({ error: 'not_found', message: '没有这张工单' }, 404);
+    try {
+      const { result } = await runClientRequest(
+        runtime,
+        {
+          operation,
+          requestId: body.requestId,
+          memberId: body.memberId,
+          sessionMemberId: access.actor.memberId,
+        },
+        outboundActionResultSchema,
+        async (tx) => {
+          await touchEditLock(tx, found.id, body.memberId);
+          await action(tx, found.id, body.memberId);
+          await releaseEditLock(tx, found.id, body.memberId);
+          return { outboundId: params.outboundId };
+        },
+      );
+      return c.json(result, 200);
+    } catch (error) {
+      if (error instanceof EditLockRefusedError) {
+        if (error.reason === 'closed') {
+          return c.json({ error: 'ticket_closed', message: error.message }, 400);
+        }
+        return c.json({ error: 'edit_locked', message: error.message, editLock: error.lock }, 409);
+      }
+      if (error instanceof OutboundStateError || error instanceof ReplyTargetError) {
+        return c.json({ error: 'outbound_changed', message: error.message }, 409);
+      }
+      throw error;
+    }
+  }
+
+  routes.openapi(confirmSentRoute, (c) => {
+    const params = c.req.valid('param');
+    return outboundAction(
+      c,
+      params,
+      c.req.valid('json'),
+      'ticket.confirm_sent',
+      (tx, id, memberId) =>
+        confirmSentReply(tx, { ticketId: id, outboundId: params.outboundId, memberId }),
+    );
+  });
+
+  routes.openapi(retrySendRoute, (c) => {
+    const params = c.req.valid('param');
+    return outboundAction(c, params, c.req.valid('json'), 'ticket.retry_send', (tx, id, memberId) =>
+      retryReplyNow(tx, { ticketId: id, outboundId: params.outboundId, memberId }),
+    );
+  });
+
+  routes.openapi(myOutboundsRoute, async (c) => {
+    const access = c.get('access');
+    if (access.actor.kind !== 'member') return c.json({ outbounds: [] }, 200);
+    const { ids } = c.req.valid('query');
+    return c.json(
+      { outbounds: await myOutbounds(runtime.db, access.stores, access.actor.memberId, ids) },
+      200,
+    );
   });
 
   const ERROR_CODES = { 400: 'invalid_request', 404: 'not_found', 409: 'conflict' } as const;
