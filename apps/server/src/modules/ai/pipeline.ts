@@ -1,4 +1,4 @@
-import type { FlowKey, HandoffReason } from '@forcome/contracts';
+import type { FlowKey, HandoffReason, LetterRiskSignal, NoReplyRule } from '@forcome/contracts';
 import { and, eq, inArray, ne, not, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -24,6 +24,8 @@ import {
   applyTransition,
   lockTicketForPipeline,
   pendingSlaDueAt,
+  recordLetterSignals,
+  resolveThanks,
   ticketInboundReadyEvent,
   type PipelineTicketState,
 } from '../ticket';
@@ -37,6 +39,7 @@ import {
   type PipelineTrigger,
 } from './schema';
 import { reassessSendMode, type SendMode } from './send-mode';
+import { withShortCircuit } from './short-circuit-step';
 
 /*
  * AI 流水线的骨架（规格 4.0、4.1 ⓪，ADR 0014 第四批修订与第 10 片修订；合并期待办 13）：
@@ -48,7 +51,8 @@ import { reassessSendMode, type SendMode } from './send-mode';
  * - 开始计算：锁工单，先核一次「工单仍在分诊中」「本封之后没有别的来信归入」，不过就记 discarded、省掉这次计算；过了记下计算开始
  *   时刻与两个水位（已归入的来信、已发出的回复，ticket 的 lockTicketForPipeline）。
  * - 计算段（compute，由组装根注入；第 18 张接分诊、第 21 张接起草）：不写业务表、不碰外部适配器，模型经网关；每一步经 step 记开始
- *   结束、更新最近一次活动。骨架一律给出「按 pipeline_stub 转人工」（与桩同一结果、同一文案）。
+ *   结束、更新最近一次活动。第一步是 ① 短路（short-circuit-step.ts，第 15 张）：生产厂与其他供应商、致谢与确认、无法处理的内容由代码
+ *   判、不进模型；没命中的交给后面的步骤——骨架一律给出「按 pipeline_stub 转人工」（与桩同一结果、同一文案）。
  * - 模型主备都不可用（model_unavailable）：按 E-03 时间线（integration.nextModelAttemptAt）置 waiting_model、模型尝试次数加 1、
  *   写下次重试时刻，同一事务里排一条 startAfter = 下次重试时刻的任务；用尽或 SLA 剩余不足 2 小时 → 按 ai_unprocessed 转人工（走提交段）。
  * - 提交段：一个事务里锁工单，核对三条前提（4.0）——① 仍在分诊中；② 计算开始之后没有新来信归入（水位多了，或本封已不是最后一封）；
@@ -179,12 +183,20 @@ export interface PipelineComputeContext {
 
 /**
  * 计算段的结果：
- * - handoff：转人工（骨架一律 pipeline_stub；ai_unprocessed 走「AI 未处理」那一行）；
+ * - handoff：转人工（骨架一律 pipeline_stub；ai_unprocessed 走「AI 未处理」那一行；① 短路的生产厂、其他供应商走 supplier_source
+ *   那一行；带风险信号的先在来信上记信号与判出的语言，第 15 张起）；
+ * - no_reply：① 短路的致谢与确认——标记无需回复、转已解决（第 15 张）；
  * - reply：带回复（草稿、自动发送；第 21 张起）：提交段先重判发送方式，再交给 commitReply 写；
  * - model_unavailable：主备都不可用，按 E-03 等下次重试。
  */
 export type PipelineOutcome =
-  | { readonly kind: 'handoff'; readonly reason: HandoffReason }
+  | {
+      readonly kind: 'handoff';
+      readonly reason: HandoffReason;
+      readonly signals?: readonly LetterRiskSignal[];
+      readonly language?: string | null;
+    }
+  | { readonly kind: 'no_reply'; readonly rule: Extract<NoReplyRule, 'thanks'> }
   | {
       readonly kind: 'reply';
       readonly flow: FlowKey;
@@ -214,7 +226,7 @@ export class PipelineRunAbandonedError extends Error {
 
 export interface PipelineDeps {
   readonly clients: IntegrationClients;
-  /** 计算段；不给用骨架 */
+  /** 计算段；不给用 ① 短路 + 骨架（withShortCircuit(skeletonCompute)） */
   readonly compute?: PipelineCompute;
   /** 写带回复的结果（草稿、自动发送排队与工单迁移，第 21、49 张给）；sendMode 是提交段重判后的 */
   readonly commitReply?: (
@@ -342,6 +354,13 @@ async function touchStep(runtime: Runtime, runId: string, name: string, phase: '
   });
 }
 
+/** 转人工走迁移表的哪一行：AI 未处理、来源为生产厂或其他供应商（① 短路）各有一行，其余走分诊转人工 */
+function handoffEventOf(reason: HandoffReason) {
+  if (reason === 'ai_unprocessed') return 'ai_unprocessed' as const;
+  if (reason === 'producer' || reason === 'other_supplier') return 'supplier_source' as const;
+  return 'triage_handoff' as const;
+}
+
 type Committed =
   | { readonly kind: 'done' }
   | { readonly kind: 'discarded'; readonly premise: PipelinePremise }
@@ -378,19 +397,30 @@ async function commit(
         : null;
     const result =
       outcome.kind === 'handoff'
-        ? { kind: 'handoff', reason: outcome.reason }
-        : { kind: 'reply', flow: outcome.flow, sendMode, computedSendMode: outcome.sendMode };
+        ? {
+            kind: 'handoff',
+            reason: outcome.reason,
+            ...(outcome.signals?.length ? { signals: outcome.signals } : {}),
+          }
+        : outcome.kind === 'no_reply'
+          ? { kind: 'no_reply', rule: outcome.rule }
+          : { kind: 'reply', flow: outcome.flow, sendMode, computedSendMode: outcome.sendMode };
     if (!(await finishRun(tx, run.id, { status: 'done', result }))) return { kind: 'lost' };
     if (outcome.kind === 'handoff') {
-      await applyTransition(
-        tx,
-        run.ticketId,
-        outcome.reason === 'ai_unprocessed' ? 'ai_unprocessed' : 'triage_handoff',
-        {
-          actor: systemActor,
-          cause: { messageId: run.messageId, handoffReason: outcome.reason },
-        },
-      );
+      if (outcome.signals?.length) {
+        await recordLetterSignals(tx, {
+          ticketId: run.ticketId,
+          messageId: run.messageId,
+          signals: outcome.signals,
+          language: outcome.language ?? null,
+        });
+      }
+      await applyTransition(tx, run.ticketId, handoffEventOf(outcome.reason), {
+        actor: systemActor,
+        cause: { messageId: run.messageId, handoffReason: outcome.reason },
+      });
+    } else if (outcome.kind === 'no_reply') {
+      await resolveThanks(tx, { ticketId: run.ticketId, messageId: run.messageId });
     } else {
       if (!deps.commitReply) {
         throw new Error('计算段给出了回复，但还没有接上写草稿的提交（第 21 张）');
@@ -527,7 +557,8 @@ async function runPipeline(
     modelAttempt: row.modelAttempt,
     computeStartedAt: started.computeStartedAt,
   };
-  const compute = deps.compute ?? skeletonCompute;
+  // 默认：① 短路（第 15 张）接在骨架前面；第 18 张接分诊时换成 withShortCircuit(分诊)
+  const compute = deps.compute ?? withShortCircuit(skeletonCompute);
   let outcome: PipelineOutcome;
   try {
     outcome = await compute({

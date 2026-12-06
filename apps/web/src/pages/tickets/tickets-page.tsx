@@ -32,12 +32,18 @@ import {
   type TicketsSearch,
 } from './tickets-search';
 import { TicketsTable } from './tickets-table';
+import {
+  ArchivedMailList,
+  ArchivedViewChip,
+  ArchivedViewNote,
+  useArchivedCount,
+} from './archived-mail-view';
 import { UnassignedEntry, UnassignedQueue, useUnassignedCount } from './unassigned-queue';
 
 /*
  * P04 工单列表（第一阶段，PRD P04「第一阶段」v2.32、I16、I10；参照图 design/spec/shots/phase1/P04_Tickets.png、
  * P04_Tickets_drill.png）：只读工作台。页头（右侧「只读 · 数据变化时自动刷新」）→ 筛选行（条件写在地址栏，右侧客服主管的
- * 「未归属店铺 N」入口，I17，待办 15）→ 下钻时的计数行 → 表格 → 分页。没有指标行、快捷视图、批量条、选择框、优先级、意图、
+ * 「未归属店铺 N」入口，I17，待办 15；最前是快捷视图芯片「已归档来信 N」，I33 ②，合并期待办 15）→ 下钻时的计数行 → 表格 → 分页。没有指标行、快捷视图、批量条、选择框、优先级、意图、
  * 情绪、标签、负责人、导出、新建工单。店铺范围由后端强制过滤；数据变化经实时推送在后台重新拉取（lib/live-updates.ts）。
  */
 
@@ -118,7 +124,15 @@ function searchWordsOf(search: TicketsSearch, data: TicketList | null): string |
   return null;
 }
 
-function TicketList({ search: urlSearch, entry }: { search: TicketsSearch; entry: ReactNode }) {
+function TicketList({
+  search: urlSearch,
+  entry,
+  quickView,
+}: {
+  search: TicketsSearch;
+  entry: ReactNode;
+  quickView: ReactNode;
+}) {
   const navigate = useNavigate();
   // 店铺筛选跟随顶栏店铺范围（R-ST-06）：顶栏选了店铺时只能是它，选项也只剩它
   const { store: topbarStore } = useTopbarScope();
@@ -176,6 +190,7 @@ function TicketList({ search: urlSearch, entry }: { search: TicketsSearch; entry
         stores={storeOptions}
         clearable={clearable && !drill}
         entry={entry}
+        quickView={quickView}
         onChange={go}
         onClear={clear}
       />
@@ -224,6 +239,19 @@ export function TicketsPage() {
   const supervisor = can(member.roles, 'ticket.assign_store');
   const queueOpen = supervisor && search.view === 'unassigned';
   const count = useUnassignedCount(supervisor);
+  // 快捷视图「已归档来信」（I33 ②）：客服主管与坐席
+  const archivedVisible = can(member.roles, 'ticket.archived_mail');
+  const archivedOpen = archivedVisible && search.view === 'archived';
+  const archivedCount = useArchivedCount(archivedVisible);
+  const quickView = archivedVisible ? (
+    <ArchivedViewChip
+      count={archivedCount}
+      open={archivedOpen}
+      onToggle={(open) =>
+        void navigate({ to: pages.tickets.path, search: open ? { view: 'archived' } : {} })
+      }
+    />
+  ) : null;
   const entry = supervisor ? (
     <UnassignedEntry
       count={count}
@@ -255,8 +283,20 @@ export function TicketsPage() {
             <div className="flex min-h-7 items-center justify-end gap-3">{entry}</div>
             <UnassignedQueue />
           </>
+        ) : archivedOpen ? (
+          <>
+            {/* 已归档来信（I33 ②）：筛选行只留选中的快捷视图芯片与说明、右侧入口；工单的筛选不作用于它 */}
+            <div className="flex min-h-7 items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2">
+                {quickView}
+                <ArchivedViewNote />
+              </div>
+              {entry}
+            </div>
+            <ArchivedMailList />
+          </>
         ) : (
-          <TicketList search={search} entry={entry} />
+          <TicketList search={search} entry={entry} quickView={quickView} />
         )}
       </div>
     </div>

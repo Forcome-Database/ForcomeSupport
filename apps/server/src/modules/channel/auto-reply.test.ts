@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoReplyHeader, isAutoReply } from './auto-reply';
+import { autoReplyHeader, isAutoReply, isCustomerAutoReply } from './auto-reply';
 
 /*
  * 我方发出的自动回复（PRD R-SL-08、AC-P1-03，待办 16）：带 Auto-Submitted（RFC 3834）或常见的自动回复标记的邮件不算回复。
@@ -45,5 +45,50 @@ describe('自动回复标记', () => {
     expect(autoReplyHeader(headers({ 'x-autoreply': 'yes' }))).toBe('X-Autoreply: yes');
     expect(autoReplyHeader(headers({ precedence: 'auto_reply' }))).toBe('Precedence: auto_reply');
     expect(autoReplyHeader(headers({ 'auto-submitted': 'no', precedence: 'bulk' }))).toBeNull();
+  });
+});
+
+describe('客户的自动回复（AC-TK-29、PRD 7.3 表下）', () => {
+  const plain = [{ key: 'in-reply-to', value: '<a@forcome.com>' }];
+
+  it('带 Auto-Submitted: auto-replied 的、主题以 Automatic reply / Out of Office / Respuesta automática 开头的算', () => {
+    expect(
+      isCustomerAutoReply({
+        headers: [{ key: 'auto-submitted', value: 'auto-replied' }],
+        subject: 'Re: Your order shipped',
+        channel: 'email',
+      }),
+    ).toBe(true);
+    for (const subject of [
+      'Automatic reply: Your order shipped',
+      'Out of Office: Re: order',
+      'Respuesta automática: Su pedido',
+      'RESPUESTA AUTOMATICA: Su pedido',
+    ]) {
+      expect(isCustomerAutoReply({ headers: plain, subject, channel: 'amazon' })).toBe(true);
+    }
+  });
+
+  it('人写的回信不算；主题中间提到 out of office 的也不算', () => {
+    expect(
+      isCustomerAutoReply({ headers: plain, subject: 'Re: Your order shipped', channel: 'email' }),
+    ).toBe(false);
+    expect(
+      isCustomerAutoReply({
+        headers: plain,
+        subject: 'I will be out of office, please ship later',
+        channel: 'email',
+      }),
+    ).toBe(false);
+  });
+
+  it('Shopify 联系表单中转的来信不看头字段与主题（那是 Shopify 通知邮件自己的）', () => {
+    expect(
+      isCustomerAutoReply({
+        headers: [{ key: 'auto-submitted', value: 'auto-generated' }],
+        subject: 'Automatic reply: contact form',
+        channel: 'shopify',
+      }),
+    ).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import {
   inboxTicketSchema,
+  type InboxHandoff,
   type InboxTicket,
   type MessageTranslation,
   type TicketMessage,
@@ -48,6 +49,7 @@ function message(
 function detailWith(
   messages: TicketMessage[],
   translations: MessageTranslation[] = [],
+  handoff: InboxHandoff | null = null,
 ): InboxTicket {
   return inboxTicketSchema.parse({
     ticket: {
@@ -77,6 +79,7 @@ function detailWith(
     head: { owner: null, priority: 'urgent' },
     orderAdminUrl: null,
     mailboxProviders: {},
+    handoff,
   });
 }
 
@@ -170,5 +173,34 @@ describe('来信卡的「并排 / 原文 / 译文」切换（待办 07，R-LG-01
   it('原文语言没判出来：标注写「依据原文」', () => {
     const html = panel(detailWith([LATEST], [zh(LATEST, null)]));
     expect(html).toContain('· 11:15 生成 · 依据原文');
+  });
+});
+
+describe('转人工原因横幅（I29 ①、TicketEscalated，待办 15）', () => {
+  it('短路转人工：横幅在会话最前（历史折叠条与来信之前），标题一行、原因一行', () => {
+    const html = panel(
+      detailWith([FIRST, REPLY, LATEST], [], {
+        reason: 'producer',
+        sender: 'FQD 品质部',
+        signals: [],
+      }),
+    );
+    const banner = html.indexOf('data-testid="handoff-banner"');
+    expect(banner).toBeGreaterThan(-1);
+    expect(html).toContain('>生产厂来信 · FQD 品质部<');
+    expect(html).toContain(
+      '>已登记生产厂的邮件，请提醒对方改用工厂工作台；不解析其中的报价与单号<',
+    );
+    expect(banner).toBeLessThan(html.indexOf('data-testid="inbox-history"'));
+    expect(banner).toBeLessThan(html.indexOf(LATEST.body));
+  });
+
+  it('不转人工、或原因还没有写法（pipeline_stub，随第 18 张）：不出横幅', () => {
+    expect(panel(detailWith([LATEST]))).not.toContain('handoff-banner');
+    expect(
+      panel(
+        detailWith([LATEST], [], { reason: 'pipeline_stub', sender: 'Mateo Rivas', signals: [] }),
+      ),
+    ).not.toContain('handoff-banner');
   });
 });
