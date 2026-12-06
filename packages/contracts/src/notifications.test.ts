@@ -137,6 +137,8 @@ const ROW = {
   targetedSampling: '定向抽检连续 3 封需修改（17-3，v2.46）',
   aiAvailability:
     'AI 起草暂不可用（主备都不可用连续超过 10 分钟，同一次故障只发一次，E-03）；AI 起草已恢复（16-14，v2.46）',
+  modelDrift:
+    '模型实际型号变了（响应返回的实际型号与 P25 的配置名不一致，同一用途的同一模型每变一次发一次，规-10；triage、draft、check 的变化按改模型暂停并跑回归、备用重跑硬规则层，由那两类通知告知，不发这一条；v2.60）',
   knowledgeReview: '知识库待审核汇总（每天 09:30，没有新增不发，19-13，v2.46）',
   knowledgeGap: '知识缺口周汇总（每周一 09:30，19-13，v2.46）',
   entryExpiring: '知识条目 7 天后过期',
@@ -240,6 +242,7 @@ const EXPECTED: Record<NotificationType, Expected> = {
   // 一行两种：渠道写「暂不可用：站内 + 钉钉工作通知；已恢复：站内」
   ai_unavailable: { row: ROW.aiAvailability, recipients: ['管理员', '客服主管'], ...both },
   ai_recovered: { row: ROW.aiAvailability, recipients: ['管理员', '客服主管'], ...inAppOnly },
+  model_drift: { row: ROW.modelDrift, recipients: ['管理员'], ...inAppOnly },
   knowledge_review_digest: { row: ROW.knowledgeReview, recipients: ['审核人'], ...inAppOnly },
   knowledge_gap_weekly: { row: ROW.knowledgeGap, recipients: ['知识库负责人'], ...inAppOnly },
   knowledge_entry_expiring: { row: ROW.entryExpiring, recipients: ['条目负责人'], ...inAppOnly },
@@ -295,8 +298,8 @@ describe('通知类型、接收人与渠道（PRD 11.4）', () => {
   const typesOf = (event: string) =>
     notificationTypes.filter((type) => notificationTypeDefinitions[type].event === event);
 
-  it('11.4 正文共 44 行，每行都是「上线」（D-36，不再分阶段）', () => {
-    expect(rows).toHaveLength(44);
+  it('11.4 正文共 45 行，每行都是「上线」（D-36，不再分阶段）', () => {
+    expect(rows).toHaveLength(45);
     expect(new Set(rows.map((row) => row.stage))).toEqual(new Set(['上线']));
     expect(new Set(Object.values(ROW))).toEqual(new Set(rows.map((row) => row.event)));
   });

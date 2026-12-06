@@ -34,6 +34,8 @@ const clients = createIntegrationClients(config, {
   callRecorder: databaseCallRecorder(runtime, logger),
   credentialVault: databaseCredentialVault(runtime, config.credentialMasterKey),
   clock: runtime.clock,
+  // 模型渠道限速按进程分份额（第 6 片，ADR 0012 修订）：界面一档在 api
+  process: 'api',
 });
 // 数据变化的通知：一条专门的连接 LISTEN（有浏览器连上 /api/live 时才连），经 SSE 推给浏览器（待办 18）
 const changes = createChangeFeed(config.databaseUrl, logger);

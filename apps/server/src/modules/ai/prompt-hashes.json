@@ -1,0 +1,10 @@
+{
+  "prompts": {
+    "summarize@v1": "d6b954a174bde5719428c243729978af27c850f63ee78d0da1b8288cdbf5ac9f",
+    "translate@v1": "69e0fe504a4f803a745187d643cb9e346d53874a67097b76d388fb7745b5851f"
+  },
+  "schemas": {
+    "summarize@v1": "deaf86b8522f0d997b841f3b16a97e157e2dabbe0fb6b00a08a1954e8b159eba",
+    "translate@v1": "40895120b91b01c7ef82994f5a8107de1a20a3621cade7694debc1c19ef452b4"
+  }
+}

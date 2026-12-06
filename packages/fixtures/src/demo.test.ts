@@ -76,6 +76,40 @@ describe('示例数据夹具（design/spec/data.py → JSON）', () => {
   });
 });
 
+describe('模型（P25、P26，合并期待办 07）', () => {
+  const { models } = getDemoFixture();
+
+  it('11 个用途；摘要的主模型 10:05 起熔断（5 分钟内超时 6 次，10:35 试探），失败率 8.1%', () => {
+    expect(models.uses.map((u) => u.use)).toEqual([
+      'translate',
+      'summarize',
+      'extract',
+      'assess',
+      'triage',
+      'draft',
+      'check',
+      'knowledge',
+      'judge',
+      'embed',
+      'rerank',
+    ]);
+    expect(models.breaker).toEqual({
+      use: 'summarize',
+      openedAt: '2026-09-11T10:05:00+08:00',
+      reason: '5 分钟内超时 6 次',
+      probeAt: '2026-09-11T10:35:00+08:00',
+    });
+    expect(models.uses.find((u) => u.use === 'summarize')?.failureRate).toBe(0.081);
+  });
+
+  it('judge 备用未配置、嵌入与重排没有备用与思考；draft 思考为关', () => {
+    const of = (use: string) => models.uses.find((u) => u.use === use)!;
+    expect(of('judge').fallbackModel).toBeNull();
+    expect(of('embed')).toMatchObject({ fallbackModel: null, thinking: null, promptVersion: null });
+    expect(of('draft').thinking).toBe('off');
+  });
+});
+
 describe('取用', () => {
   it('第一次取用才解析，之后是同一份', () => {
     expect(getDemoFixture()).toBe(demo);

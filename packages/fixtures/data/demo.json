@@ -2584,5 +2584,165 @@
     "date": "2026-09-10",
     "amazon": 52,
     "shopifyEmail": 21
+  },
+  "models": {
+    "uses": [
+      {
+        "use": "translate",
+        "primaryModel": "deepseek-v4.1-flash",
+        "fallbackModel": "gemini-3.5-flash",
+        "thinking": "default",
+        "timeoutSeconds": 20,
+        "promptVersion": "v3",
+        "calls24h": 162,
+        "failureRate": 0.0,
+        "costUsd": "0.38"
+      },
+      {
+        "use": "summarize",
+        "primaryModel": "deepseek-v4.1-flash",
+        "fallbackModel": "gemini-3.5-flash",
+        "thinking": "default",
+        "timeoutSeconds": 30,
+        "promptVersion": "v2",
+        "calls24h": 74,
+        "failureRate": 0.081,
+        "costUsd": "0.22"
+      },
+      {
+        "use": "extract",
+        "primaryModel": "deepseek-v4.1-flash",
+        "fallbackModel": "gemini-3.5-flash",
+        "thinking": "default",
+        "timeoutSeconds": 15,
+        "promptVersion": "v4",
+        "calls24h": 9,
+        "failureRate": 0.0,
+        "costUsd": "0.03"
+      },
+      {
+        "use": "assess",
+        "primaryModel": "deepseek-v4.1-flash",
+        "fallbackModel": "gemini-3.5-flash",
+        "thinking": "default",
+        "timeoutSeconds": 60,
+        "promptVersion": "v2",
+        "calls24h": 6,
+        "failureRate": 0.0,
+        "costUsd": "0.05"
+      },
+      {
+        "use": "triage",
+        "primaryModel": "deepseek-v4.1-flash",
+        "fallbackModel": "gemini-3.5-flash",
+        "thinking": "default",
+        "timeoutSeconds": 30,
+        "promptVersion": "v6",
+        "calls24h": 74,
+        "failureRate": 0.0,
+        "costUsd": "0.31"
+      },
+      {
+        "use": "draft",
+        "primaryModel": "deepseek-v4.1-flash",
+        "fallbackModel": "gemini-3.5-flash",
+        "thinking": "off",
+        "timeoutSeconds": 120,
+        "promptVersion": "v9",
+        "calls24h": 86,
+        "failureRate": 0.012,
+        "costUsd": "1.84"
+      },
+      {
+        "use": "check",
+        "primaryModel": "deepseek-v4.1-flash",
+        "fallbackModel": "gemini-3.5-flash",
+        "thinking": "default",
+        "timeoutSeconds": 45,
+        "promptVersion": "v3",
+        "calls24h": 118,
+        "failureRate": 0.008,
+        "costUsd": "0.52"
+      },
+      {
+        "use": "knowledge",
+        "primaryModel": "deepseek-v4.1-flash",
+        "fallbackModel": "gemini-3.5-flash",
+        "thinking": "default",
+        "timeoutSeconds": 60,
+        "promptVersion": "v2",
+        "calls24h": 14,
+        "failureRate": 0.0,
+        "costUsd": "0.09"
+      },
+      {
+        "use": "judge",
+        "primaryModel": "gemini-3.5-flash",
+        "fallbackModel": null,
+        "thinking": "default",
+        "timeoutSeconds": 120,
+        "promptVersion": "v1",
+        "calls24h": 8,
+        "failureRate": 0.0,
+        "costUsd": "0.11"
+      },
+      {
+        "use": "embed",
+        "primaryModel": "text-embedding-3-small",
+        "fallbackModel": null,
+        "thinking": null,
+        "timeoutSeconds": 10,
+        "promptVersion": null,
+        "calls24h": 120,
+        "failureRate": 0.0,
+        "costUsd": "0.01"
+      },
+      {
+        "use": "rerank",
+        "primaryModel": "Qwen/Qwen3-Reranker-8B",
+        "fallbackModel": null,
+        "thinking": null,
+        "timeoutSeconds": 10,
+        "promptVersion": null,
+        "calls24h": 70,
+        "failureRate": 0.0,
+        "costUsd": "0.04"
+      }
+    ],
+    "breaker": {
+      "use": "summarize",
+      "openedAt": "2026-09-11T10:05:00+08:00",
+      "reason": "5 分钟内超时 6 次",
+      "probeAt": "2026-09-11T10:35:00+08:00"
+    },
+    "drift": [
+      {
+        "use": "summarize",
+        "which": "fallback",
+        "actualModel": "gemini-3.6-flash",
+        "firstSeenAt": "2026-09-11T10:05:00+08:00"
+      }
+    ],
+    "fallbackHardRule": [
+      {
+        "use": "triage",
+        "result": "passed",
+        "at": "2026-09-08"
+      },
+      {
+        "use": "draft",
+        "result": "passed",
+        "at": "2026-09-08"
+      },
+      {
+        "use": "check",
+        "result": "passed",
+        "at": "2026-09-08"
+      }
+    ],
+    "aiBacklog": {
+      "count": 1,
+      "earliest": "2026-09-11T10:17:00+08:00"
+    }
   }
 }

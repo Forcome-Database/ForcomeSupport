@@ -19,6 +19,9 @@ import {
   ledgerItemSchema,
   ledgerOptionsSchema,
   ledgerSchema,
+  modelBreakerCardSchema,
+  modelPausePreviewSchema,
+  modelSettingsSchema,
   mailboxTestResultSchema,
   navBadgeCountsSchema,
   notificationListSchema,
@@ -68,6 +71,10 @@ import {
   type LedgerQuery,
   type MailboxTestInput,
   type MailboxTestResult,
+  type ModelBreakerCard,
+  type ModelPausePreview,
+  type ModelSettings,
+  type ModelUseEdit,
   type NavBadgeCounts,
   type NotificationList,
   type NotificationView,
@@ -329,6 +336,28 @@ export const api = {
    */
   saveTeam: (changes: TeamChange[]): Promise<Team> =>
     call('/api/org/team', teamSchema, jsonBody('PUT', { changes })),
+
+  /** P25 模型：11 个用途的配置、状态与近 24 小时，下拉的可选模型与版本（合并期待办 07） */
+  modelSettings: (): Promise<ModelSettings> => call('/api/settings/models', modelSettingsSchema),
+
+  /**
+   * P25 吸底保存栏的保存：改过的用途一起保存，返回最新的配置；字段不对抛 400（message 写哪个用途哪一项），有用途刚被别人改过抛
+   * 409（G7），整批都没有保存
+   */
+  saveModelSettings: (changes: readonly ModelUseEdit[]): Promise<ModelSettings> =>
+    call('/api/settings/models', modelSettingsSchema, jsonBody('PUT', { changes })),
+
+  /** 保存前问：这些改动会暂停哪些已放开的意图与已升档的格（K28；第 47、51 张接上前为空，为空时不弹确认） */
+  modelPausePreview: (changes: readonly ModelUseEdit[]): Promise<ModelPausePreview> =>
+    call(
+      '/api/settings/models/pause-preview',
+      modelPausePreviewSchema,
+      jsonBody('POST', { changes }),
+    ),
+
+  /** P26 模型熔断卡 */
+  modelBreakers: (): Promise<ModelBreakerCard> =>
+    call('/api/system/model-breakers', modelBreakerCardSchema),
 
   /** 停用弹窗（K10 第一阶段）：他负责的进行中售后单、其他在职售后负责人与店铺范围 */
   teamHandover: (memberId: string): Promise<TeamHandover> =>

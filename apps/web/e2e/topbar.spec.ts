@@ -170,8 +170,20 @@ test('「设置」：客服主管落到处理规则（P19），没有 G2；管�
   await expect(page.getByText('没有访问权限')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '处理规则' })).toBeVisible();
   await expect(page.getByTestId('rules-no-tabs')).toHaveText('本页的页签由后续待办接上');
-  await expect(menu(page).getByRole('link')).toHaveText(['渠道与店铺', '处理规则', '团队与权限']);
-  await expect(menu(page).locator('[data-locked]')).toHaveText(['渠道与店铺', '团队与权限']);
+  // 合并期待办 07 加了模型 P25、系统状态 P26（只管理员）
+  await expect(menu(page).getByRole('link')).toHaveText([
+    '渠道与店铺',
+    '处理规则',
+    '团队与权限',
+    '模型',
+    '系统状态',
+  ]);
+  await expect(menu(page).locator('[data-locked]')).toHaveText([
+    '渠道与店铺',
+    '团队与权限',
+    '模型',
+    '系统状态',
+  ]);
   await expect(menu(page).getByText('带锁的项由管理员维护', { exact: true })).toBeVisible();
 
   await page.goto('/dev-login');

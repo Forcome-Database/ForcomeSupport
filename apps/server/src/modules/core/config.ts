@@ -44,6 +44,12 @@ import { z } from 'zod';
  *   worker 每分钟自检发现异常时发到这个群（待办 28，ADR 0013 修订）。全局客户端 dingtalk_robot 按 `CLIENT_MODE_DINGTALK_ROBOT`
  *   选择（生产默认真实接口）；用真实接口但没填 Webhook 时照常启动，告警只写日志（协调者 2026-10-14 决定 Q1）。生产环境的 Webhook
  *   必须是 https://oapi.dingtalk.com/robot/send。
+ * - `NEWAPI_BASE_URL` / `NEWAPI_API_KEY`：模型网关 NewAPI 的 OpenAI 兼容地址（如 https://newapi.example/v1）与令牌（合并期第 6 片，
+ *   ADR 0001、0012）。全局客户端 newapi 按 `CLIENT_MODE_NEWAPI` 选择（生产默认真实接口）。两项要么都不填、要么都填；都不填时照常启动
+ *   （同 Google 的口径），真实接口的模型调用以「未配置」失败（请求错误，不计熔断），后台来信按 E-03 排队、用尽转人工。
+ * - `MODEL_RATE_PER_MINUTE`：每个模型渠道每分钟的调用总额（规格 4.6，起点 120）；`MODEL_RATE_API_SHARE` / `MODEL_RATE_WORKER_SHARE`：
+ *   api 与 worker 各占总额的几成（默认 0.25 / 0.75，界面一档在 api，后台与批量在 worker）；`MODEL_RATE_BATCH_SHARE`：worker 份额里
+ *   回放评测与批量嵌入最多占几成（默认 0.5）。两个进程的份额加起来不能超过 1（协调者 2026-12-05 定），超过拒绝启动。
  * - `ALERT_*`：自检的阈值（协调者 2026-10-14 决定 Q2、Q3，默认值见 DEFAULT_ALERT_SETTINGS）；各数据源的同步阈值是 PRD 6.9 的口径，
  *   在 contracts 的 SYNC_DELAY_MS，不在这里。
  * 空值视同未设置。
@@ -93,6 +99,17 @@ const envSchema = z.object({
     .optional(),
   SHOPIFY_CLIENT_ID: z.string().optional(),
   SHOPIFY_CLIENT_SECRET: z.string().optional(),
+  NEWAPI_BASE_URL: z
+    .url({
+      protocol: /^https?$/,
+      error: '必须是 http:// 或 https:// 开头的地址，如 https://newapi.example/v1',
+    })
+    .optional(),
+  NEWAPI_API_KEY: z.string().optional(),
+  MODEL_RATE_PER_MINUTE: z.coerce.number().int().positive().default(120),
+  MODEL_RATE_API_SHARE: z.coerce.number().min(0).max(1).default(0.25),
+  MODEL_RATE_WORKER_SHARE: z.coerce.number().min(0).max(1).default(0.75),
+  MODEL_RATE_BATCH_SHARE: z.coerce.number().gt(0).max(1).default(0.5),
   SP_API_CLIENT_ID: z.string().optional(),
   SP_API_CLIENT_SECRET: z.string().optional(),
   AMAZON_SQS_QUEUE_URL: z
@@ -313,6 +330,26 @@ export interface SpApiCredentials {
 
 const SP_API_VARIABLES = ['SP_API_CLIENT_ID', 'SP_API_CLIENT_SECRET'] as const;
 
+/** 模型网关 NewAPI 的地址与令牌（合并期第 6 片）；只在 newapi 用真实接口时用到 */
+export interface NewApiCredentials {
+  /** OpenAI 兼容地址（到 /v1 为止，末尾不带斜杠） */
+  readonly baseUrl: string;
+  readonly apiKey: string;
+}
+
+const NEWAPI_VARIABLES = ['NEWAPI_BASE_URL', 'NEWAPI_API_KEY'] as const;
+
+/**
+ * 模型渠道的限速（规格 4.6，协调者 2026-12-05 定）：每个渠道（模型）每分钟的总额，按进程分份额——api（界面一档）与 worker（后台、批量）
+ * 加起来不超过总额；worker 份额里批量最多占 batchShare。多 worker 时改成库里的共享令牌桶（ADR 0012 修订第 6 片落地）
+ */
+export interface ModelRateSettings {
+  readonly perMinute: number;
+  readonly apiShare: number;
+  readonly workerShare: number;
+  readonly batchShare: number;
+}
+
 /** 接收 ORDER_CHANGE 通知的 SQS 队列与访问密钥（待办 12）；区域从队列地址取 */
 export interface AmazonSqsConfig {
   readonly queueUrl: string;
@@ -365,6 +402,10 @@ export interface AppConfig {
   dingtalkRobot: DingtalkRobotConfig | null;
   /** 自检的阈值 */
   alerts: AlertSettings;
+  /** 模型网关 NewAPI；两项都没填为 null（照常启动，真实接口的模型调用以「未配置」失败） */
+  newApi: NewApiCredentials | null;
+  /** 模型渠道的限速与进程份额 */
+  modelRate: ModelRateSettings;
   /**
    * 来信附件的存放目录（ATTACHMENT_DIR，规格 3.5 channel.attachment，待办 09）：部署时是附件卷（deploy/compose.yml 的 attachments，
    * 随备份）；不设时生产为 /var/lib/forcome/attachments，其余为当前目录下的 data/attachments
@@ -564,6 +605,31 @@ export function loadConfig(
     }
   }
 
+  // 模型网关：两项要么都填要么都不填（都不填照常启动，同 Google）；只列变量名，不回显令牌
+  let newApi: NewApiCredentials | null = null;
+  if (result.success) {
+    const given = NEWAPI_VARIABLES.filter((name) => result.data[name]);
+    if (given.length > 0) {
+      const missing = NEWAPI_VARIABLES.filter((name) => !result.data[name]);
+      for (const name of missing) problems.push(`${name}：与另一项 NewAPI 配置一起填`);
+      if (missing.length === 0) {
+        newApi = {
+          baseUrl: (result.data.NEWAPI_BASE_URL ?? '').replace(/\/+$/, ''),
+          apiKey: result.data.NEWAPI_API_KEY ?? '',
+        };
+      }
+    }
+  }
+  // 两个进程的份额加起来不能超过渠道总额（启动自检）
+  if (
+    result.success &&
+    result.data.MODEL_RATE_API_SHARE + result.data.MODEL_RATE_WORKER_SHARE > 1
+  ) {
+    problems.push(
+      'MODEL_RATE_API_SHARE、MODEL_RATE_WORKER_SHARE：api 与 worker 的份额加起来不能超过 1（渠道总额）',
+    );
+  }
+
   // 订单通知队列：三项要么都填要么都不填（都不填照常启动，SQS 行为未连接）
   let amazonSqs: AmazonSqsConfig | null = null;
   if (result.success) {
@@ -629,6 +695,10 @@ export function loadConfig(
     WRITE_ALLOWLIST_ONLY,
     CLOCK_START,
     CREDENTIAL_MASTER_KEY,
+    MODEL_RATE_PER_MINUTE,
+    MODEL_RATE_API_SHARE,
+    MODEL_RATE_WORKER_SHARE,
+    MODEL_RATE_BATCH_SHARE,
     ATTACHMENT_DIR,
   } = result.data;
   return {
@@ -657,6 +727,13 @@ export function loadConfig(
       : null,
     dingtalkRobot,
     alerts: alerts as unknown as AlertSettings,
+    newApi,
+    modelRate: {
+      perMinute: MODEL_RATE_PER_MINUTE,
+      apiShare: MODEL_RATE_API_SHARE,
+      workerShare: MODEL_RATE_WORKER_SHARE,
+      batchShare: MODEL_RATE_BATCH_SHARE,
+    },
     attachmentDir: resolve(
       ATTACHMENT_DIR ?? (APP_ENV === 'production' ? PRODUCTION_ATTACHMENT_DIR : 'data/attachments'),
     ),

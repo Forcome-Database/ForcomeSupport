@@ -6,7 +6,7 @@ import {
   type Role,
 } from '@forcome/contracts';
 import { describe, expect, it } from 'vitest';
-import { CircleCheck, Clock, Eye, Shield, SquareCheck } from 'lucide-react';
+import { CircleCheck, Clock, Eye, Shield, SquareCheck, TriangleAlert } from 'lucide-react';
 import {
   notificationLook,
   notificationOpenTarget,
@@ -133,6 +133,8 @@ describe('类型图标与色调（G10 ① ⑧–⑭）', () => {
     expect(notificationLook('auto_send_breaker')).toEqual({ icon: Shield, tone: 'danger' });
     expect(notificationLook('sampling_daily')).toEqual({ icon: Eye, tone: 'primary' });
     expect(notificationLook('ai_recovered')).toEqual({ icon: CircleCheck, tone: 'success' });
+    // 实际型号变了（v2.60，待办 07）：原型没画，同 P25「实际 xxx」的黄色标
+    expect(notificationLook('model_drift')).toEqual({ icon: TriangleAlert, tone: 'warning' });
   });
 
   it('进铃铛面板的类型都有自己的图标，不用兜底的灰色', () => {

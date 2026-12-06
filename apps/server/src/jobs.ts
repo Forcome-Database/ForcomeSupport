@@ -12,7 +12,15 @@ import {
   createAftersalesJobHandlers,
   onMemberDisabled,
 } from './modules/aftersales';
-import { createPipelineStubHandlers, onInboundReady } from './modules/ai';
+import {
+  createModelJobHandlers,
+  createPipelineStubHandlers,
+  onInboundReady,
+  onModelAvailabilityChanged,
+  onModelDriftDetected,
+  summarizeTicketJob,
+  translateMessageJob,
+} from './modules/ai';
 import {
   channelSelfCheckProbe,
   createChannelFeeds,
@@ -49,6 +57,7 @@ import {
   exchangeRateClient,
   fixtureNoReplyMarks,
   integrationSelfCheckProbe,
+  modelAvailabilityWatchJob,
   purgeCallRecordsJob,
 } from './modules/integration';
 import {
@@ -101,6 +110,9 @@ export const eventRegistry = createEventRegistry([
   onInboundReady,
   // integration「积加、17TRACK 连接异常 / 恢复」→ org 按 11.4 选人通知（合并期第 7 片；approval 的订阅随第 26 张）
   onConnectionChanged,
+  // integration「实际型号变了」「AI 起草主备都不可用满 10 分钟 / 恢复」→ ai 通知（第 6 片；暂停与重跑随第 45、48 张，恢复补跑随第 18 张）
+  onModelDriftDetected,
+  onModelAvailabilityChanged,
 ]);
 
 export const jobDefinitions: readonly AnyJobDefinition[] = [
@@ -132,6 +144,9 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   orderSweepResumeJob,
   orderReconcileJob,
   purgeCallRecordsJob,
+  modelAvailabilityWatchJob,
+  translateMessageJob,
+  summarizeTicketJob,
 ];
 
 export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
@@ -173,6 +188,8 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
     ...createPipelineStubHandlers({
       afterTriage: (messageId, context) => applyFixtureMark(fixtureMarks, messageId, context),
     }),
+    // 来信的译文与摘要、模型的通知（第 6 片）：模型经 NewAPI 网关这个全局外部客户端调用
+    ...createModelJobHandlers({ clients: deps.clients }),
   ];
 }
 

@@ -2,6 +2,7 @@ import {
   messageSourceLabels,
   ticketPriorityLabels,
   type InboxTicket,
+  type MessageTranslation,
   type SlaTone,
   type TicketMessage,
   type TicketPriority,
@@ -27,6 +28,13 @@ import {
   MessageCard,
 } from '@/pages/tickets/ticket-timeline';
 import { letterMeta, slaMeterWords, threadParts, type ThreadParts } from './inbox-words';
+import {
+  defaultLetterView,
+  LetterViewToggle,
+  TranslatedBody,
+  usableTranslation,
+  type LetterView,
+} from './letter-translation';
 import { HEAD, HISTORY } from './p01-copy';
 
 /*
@@ -37,7 +45,7 @@ import { HEAD, HISTORY } from './p01-copy';
  *   第 2 封起的客户来信末尾「第 n 封来信」）。客户来信不止一封时，最新一封之前的往来折成历史折叠条「本工单 09-02 首次来信」+
  *   「展开历史」，就地展开、最新一封留在原处（PRD P03；协调者 2026-12-05 定三页统一）；折叠条上售后单那半句随待办 29。
  *   ✦ 对话摘要卡（待办 18）在消息之前、草稿区（待办 22）在消息之后、回复框（待办 10）在会话下方，各留一个位置（slots）。
- *   来信卡右上的「并排 / 原文 / 译文」切换随来信译文由待办 07 加（协调者 2026-12-05）。
+ *   来信卡右上的「并排 / 原文 / 译文」切换随来信译文由待办 07 加（协调者 2026-12-05），见 letter-translation.tsx。
  * 打开（含自动选中）只读取，没有副作用，见 inbox-page.tsx。
  */
 
@@ -164,12 +172,19 @@ function Letter({
   message,
   providers,
   ordinal,
+  translation,
 }: {
   message: TicketMessage;
   providers: InboxTicket['mailboxProviders'];
   /** 第几封客户来信（生产厂、承运商的来信没有） */
   ordinal: number | undefined;
+  /** 这封来信的中文译文（待办 07）：有译文正文时卡头右侧出「并排 / 原文 / 译文」切换 */
+  translation: MessageTranslation | undefined;
 }) {
+  const zh = usableTranslation(translation);
+  /** 坐席切过的显示方式；没切过按原文语言给默认（译文后到时也按它的语言） */
+  const [chosen, setChosen] = useState<LetterView | null>(null);
+  const view = chosen ?? defaultLetterView(zh?.sourceLanguage ?? null);
   const source = message.source ?? 'customer';
   const name = message.from.name || message.from.address;
   const avatar =
@@ -205,11 +220,20 @@ function Letter({
               {LETTER.marked(message.noReply.by, dayClockOf(message.noReply.at))}
             </Badge>
           )}
+          {zh && (
+            <div className={cn(!message.noReply && 'ml-auto')}>
+              <LetterViewToggle value={view} onChange={setChosen} />
+            </div>
+          )}
         </>
       }
       bubble={
         <div className={cn(bubbleClass, 'border-border bg-card py-2.25 text-foreground shadow-xs')}>
-          {message.body}
+          {zh ? (
+            <TranslatedBody original={message.body} translation={zh} view={view} />
+          ) : (
+            message.body
+          )}
         </div>
       }
     />
@@ -316,6 +340,7 @@ function ThreadMessage({
       message={message}
       providers={detail.mailboxProviders}
       ordinal={ordinals.get(message.id)}
+      translation={detail.translations.find((t) => t.messageId === message.id)}
     />
   ) : (
     <Reply message={message} viaAmazon={detail.ticket.channel === 'amazon'} />

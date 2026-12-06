@@ -15,6 +15,7 @@ import { asc, eq } from 'drizzle-orm';
 import { findOrderStore, listMessageSummaries, storeNamesById } from '../channel';
 import { exchangeRateOn, type DbExecutor, type StoreScope } from '../core';
 import { findMirroredOrder, type MirroredOrder } from '../order';
+import { summaryOf, translationsOf } from './ai-records';
 import { transition } from './lifecycle';
 import { pendingSla, toListItem, type TicketRow } from './queries';
 import { noReplyEvent, ticketMessage } from './schema';
@@ -112,6 +113,10 @@ export async function ticketDetail(
       slaResult: ticketMessage.slaResult,
       noReplyByName: ticketMessage.noReplyByName,
       noReplyAt: ticketMessage.noReplyAt,
+      translation: ticketMessage.translation,
+      translationSourceLanguage: ticketMessage.translationSourceLanguage,
+      translatedAt: ticketMessage.translatedAt,
+      translationFailedAt: ticketMessage.translationFailedAt,
     })
     .from(ticketMessage)
     .where(eq(ticketMessage.ticketId, row.id))
@@ -224,5 +229,7 @@ export async function ticketDetail(
     events,
     statusFlow,
     order,
+    translations: translationsOf(links.filter((l) => l.direction === 'inbound')),
+    summary: summaryOf(row),
   };
 }

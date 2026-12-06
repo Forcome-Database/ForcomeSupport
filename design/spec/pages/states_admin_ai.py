@@ -151,11 +151,11 @@ def k27():
 
 # ================================================================ K28 模型编辑抽屉（P25「编辑」）
 def k28():
-    """P25 行尾「编辑」打开右侧抽屉（本例为 draft 草稿）：主备模型、思考、输出上限、时限、提示词版本、模式版本；triage / draft / check 写 R-SD-06 提示。保存进吸底栏。"""
+    """P25 行尾「编辑」打开右侧抽屉（本例为 draft 草稿）：主备模型、思考（模型默认 / 关 / 开三段，v2.60）、输出上限、时限、提示词版本、模式版本；triage / draft / check 写 R-SD-06 提示。保存进吸底栏。"""
     u = next(x for x in MODEL_USES if x[0] == 'draft')
     body = (grid(field('主模型', select_box(u[2])) +
                  field('备用模型', select_box(u[3]), hint='主模型这一封再试仍失败、或熔断打开时改用备用，备用出的草稿一律待审；可留空（写「未配置」）'), 2, 12) +
-            grid(field('思考（后台）', row(toggle(False) + nowrap('关', 13, T['ink2']), 8), hint='默认值待回归比较后定；坐席在界面上触发的（换一版、让 AI 起草）固定关思考，不受此开关影响') +
+            grid(field('思考（后台）', seg(['模型默认', '关', '开'], '关'), hint='模型默认：不传思考参数，按模型自身的默认。默认值待回归比较后定；坐席在界面上触发的（换一版、让 AI 起草）固定关思考，不受此处影响') +
                  field('输出上限', input_box('4,000', suffix='tokens', mono=True), hint='开思考时不低于 8,000'), 2, 12) +
             grid(field('时限（后台单次调用）', input_box('120', suffix='秒', mono=True), hint='整条链路软上限 5 分钟；界面一档（换一版 30 秒、让 AI 起草 45 秒）只读') +
                  field('提示词版本', select_box('v9 · 09-08 刘洋'), hint='历史版本可回退，每次切换记审计'), 2, 12) +
@@ -164,7 +164,7 @@ def k28():
                 T['warn_bg'], T['warn_line'], icon('lock', 14, T['warn'], 2),
                 text('draft 与意图相关：改主模型、提示词或模式版本后，已放开的意图自动发送暂停，各意图回归样例重新连续 5 次全部通过才恢复（R-SD-06，K27 ⑥）。', 12, T['ink2'])))
     drw = BS.drawer('编辑用途 · 草稿 draft', body, btn('取消', 'secondary') + btn('确定', 'primary'), 520, '确定后进入页面底部的保存栏，统一保存并记入审计日志。')
-    return '<div style="width: %dpx; height: 640px; display: flex; justify-content: flex-end; background: %s;">%s</div>' % (W, T['canvas'], drw)
+    return '<div style="width: %dpx; height: 680px; display: flex; justify-content: flex-end; background: %s;">%s</div>' % (W, T['canvas'], drw)
 
 
 # ================================================================ K29 知识库的补充

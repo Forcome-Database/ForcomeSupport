@@ -66,6 +66,7 @@ export const notificationTypes = [
   'targeted_sampling_alert',
   'ai_unavailable',
   'ai_recovered',
+  'model_drift',
   // 知识库
   'knowledge_review_digest',
   'knowledge_gap_weekly',
@@ -504,6 +505,15 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   ai_recovered: {
     event: EVENT.aiAvailability,
     recipients: [admin, supervisor],
+    objects: ['setting'],
+    ...inAppOnly,
+    storeScoped: false,
+  },
+  model_drift: {
+    event:
+      '模型实际型号变了（响应返回的实际型号与 P25 的配置名不一致，同一用途的同一模型每变一次发一次，规-10；triage、draft、check 的变化按改模型暂停并跑回归、备用重跑硬规则层，由那两类通知告知，不发这一条；v2.60）',
+    recipients: [admin],
+    // 对象 { type: 'setting', id: 'models' }：进 P25
     objects: ['setting'],
     ...inAppOnly,
     storeScoped: false,

@@ -20,9 +20,11 @@
     "sp-api-token": "tsx --env-file=dev.env src/sp-api-token.ts",
     "order-backfill": "tsx --env-file=dev.env src/order-backfill.ts",
     "mail-replay": "tsx --env-file=dev.env src/mail-replay.ts",
-    "history:sample": "tsx scripts/history-import-sample.ts"
+    "history:sample": "tsx scripts/history-import-sample.ts",
+    "ai:register-prompts": "tsx scripts/register-prompts.ts"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.94",
     "@forcome/calendar": "workspace:*",
     "@forcome/contracts": "workspace:*",
     "@forcome/fixtures": "workspace:*",
@@ -30,6 +32,7 @@
     "@hono/zod-openapi": "^1.6.3",
     "@smithy/hash-node": "^4.5.2",
     "@smithy/signature-v4": "^5.7.4",
+    "ai": "7.0.178",
     "big.js": "^7.0.1",
     "drizzle-orm": "^0.45.3",
     "exceljs": "^4.4.0",

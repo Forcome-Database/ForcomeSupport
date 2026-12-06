@@ -155,6 +155,8 @@ const notificationLooks: Readonly<
   targeted_sampling_alert: look(TriangleAlert, 'warning'),
   ai_unavailable: look(TriangleAlert, 'warning'),
   ai_recovered: look(CircleCheck, 'success'),
+  // 实际型号变了（v2.60，合并期待办 07）：原型没画，同 P25「实际 xxx」的黄色标用警示三角
+  model_drift: look(TriangleAlert, 'warning'),
   knowledge_review_digest: look(BookOpen, 'primary'),
   knowledge_gap_weekly: look(Sparkles, 'primary'),
   knowledge_entry_expiring: look(BookOpen, 'warning'),

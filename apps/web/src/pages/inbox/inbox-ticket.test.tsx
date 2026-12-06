@@ -1,4 +1,9 @@
-import { inboxTicketSchema, type InboxTicket, type TicketMessage } from '@forcome/contracts';
+import {
+  inboxTicketSchema,
+  type InboxTicket,
+  type MessageTranslation,
+  type TicketMessage,
+} from '@forcome/contracts';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { threadParts } from './inbox-words';
@@ -40,7 +45,10 @@ function message(
   };
 }
 
-function detailWith(messages: TicketMessage[]): InboxTicket {
+function detailWith(
+  messages: TicketMessage[],
+  translations: MessageTranslation[] = [],
+): InboxTicket {
   return inboxTicketSchema.parse({
     ticket: {
       id: '00000000-0000-4000-8000-0000000000aa',
@@ -64,6 +72,8 @@ function detailWith(messages: TicketMessage[]): InboxTicket {
     events: [],
     statusFlow: [],
     order: null,
+    translations,
+    summary: null,
     head: { owner: null, priority: 'urgent' },
     orderAdminUrl: null,
     mailboxProviders: {},
@@ -117,5 +127,48 @@ describe('中栏会话的历史折叠', () => {
     expect(html).toContain(FIRST.body);
     expect(html).toContain(REPLY.body);
     expect(html).not.toContain('封来信');
+  });
+});
+
+describe('来信卡的「并排 / 原文 / 译文」切换（待办 07，R-LG-01）', () => {
+  const zh = (
+    m: TicketMessage,
+    sourceLanguage: string | null,
+    text: string | null = '我要退款。',
+  ): MessageTranslation => ({
+    messageId: m.id,
+    text,
+    sourceLanguage,
+    at: '2026-09-10T11:15:30+08:00',
+  });
+  const view = (html: string, label: string) =>
+    new RegExp(`data-state="on"[^>]*>${label}<`).test(html);
+
+  it('西班牙语来信默认并排：原文与 ✦ 中文译文两栏，标注写生成时刻与原文语言', () => {
+    const html = panel(detailWith([LATEST], [zh(LATEST, 'es')]));
+    expect(view(html, '并排')).toBe(true);
+    expect(html).toContain(LATEST.body);
+    expect(html).toContain('我要退款。');
+    expect(html).toContain('中文译文');
+    expect(html).toContain('· 11:15 生成 · 依据西班牙语原文');
+  });
+
+  it('英语来信默认原文：出切换，但正文只有原文', () => {
+    const english = { ...LATEST, body: 'I want a refund.' };
+    const html = panel(detailWith([english], [zh(english, 'en')]));
+    expect(view(html, '原文')).toBe(true);
+    expect(html).toContain('并排');
+    expect(html).toContain('I want a refund.');
+    expect(html).not.toContain('我要退款。');
+  });
+
+  it('没有译文（中文来信）或译文放弃了（I4，第 18 张）：不出切换', () => {
+    expect(panel(detailWith([LATEST]))).not.toContain('并排');
+    expect(panel(detailWith([LATEST], [zh(LATEST, 'es', null)]))).not.toContain('并排');
+  });
+
+  it('原文语言没判出来：标注写「依据原文」', () => {
+    const html = panel(detailWith([LATEST], [zh(LATEST, null)]));
+    expect(html).toContain('· 11:15 生成 · 依据原文');
   });
 });

@@ -5,6 +5,7 @@ import type {
   DingtalkCredentials,
   DingtalkRobotConfig,
   GoogleCredentials,
+  NewApiCredentials,
   ShopifyCredentials,
   SpApiCredentials,
 } from '../core';
@@ -50,6 +51,8 @@ export interface RealClientContext {
   readonly clock: Clock;
   /** 运维群的钉钉自定义机器人（待办 28）；没配置 Webhook 为 null，真实现发送时以「未配置」失败（告警只写日志） */
   readonly dingtalkRobot: DingtalkRobotConfig | null;
+  /** 模型网关 NewAPI 的地址与令牌（待办 07）；没配置为 null，真实现调用时以「未配置」失败（请求错误，不计熔断） */
+  readonly newApi?: NewApiCredentials | null;
 }
 
 /** Fake 的最小约定：给出（某店铺视角的）客户端，能重置到初始状态 */

@@ -53,6 +53,8 @@ describe('配置读取', () => {
       credentialMasterKey: null,
       dingtalkRobot: null,
       alerts: DEFAULT_ALERT_SETTINGS,
+      newApi: null,
+      modelRate: { perMinute: 120, apiShare: 0.25, workerShare: 0.75, batchShare: 0.5 },
       attachmentDir: resolve('data/attachments'),
     });
   });
@@ -644,5 +646,36 @@ describe('运维群的钉钉机器人与自检阈值（待办 28）', () => {
     expect(() => loadConfig({ DATABASE_URL, ALERT_CALL_ERROR_PERCENT: 'half' })).toThrow(
       ConfigError,
     );
+  });
+});
+
+describe('模型网关 NewAPI 与渠道限速（合并期第 6 片）', () => {
+  it('地址与令牌一起填；末尾斜杠去掉', () => {
+    const config = loadConfig({
+      DATABASE_URL,
+      NEWAPI_BASE_URL: 'https://newapi.example/v1/',
+      NEWAPI_API_KEY: 'sk-test',
+    });
+    expect(config.newApi).toEqual({ baseUrl: 'https://newapi.example/v1', apiKey: 'sk-test' });
+  });
+
+  it('只填一项拒绝启动，报错不回显令牌', () => {
+    const run = () => loadConfig({ DATABASE_URL, NEWAPI_API_KEY: 'sk-secret-value' });
+    expect(run).toThrow(/NEWAPI_BASE_URL：与另一项 NewAPI 配置一起填/);
+    expect(run).not.toThrow(/sk-secret-value/);
+  });
+
+  it('api 与 worker 的份额加起来超过渠道总额时拒绝启动', () => {
+    expect(() =>
+      loadConfig({ DATABASE_URL, MODEL_RATE_API_SHARE: '0.5', MODEL_RATE_WORKER_SHARE: '0.75' }),
+    ).toThrow(/份额加起来不能超过 1/);
+    expect(
+      loadConfig({
+        DATABASE_URL,
+        MODEL_RATE_PER_MINUTE: '200',
+        MODEL_RATE_API_SHARE: '0.2',
+        MODEL_RATE_WORKER_SHARE: '0.8',
+      }).modelRate,
+    ).toEqual({ perMinute: 200, apiShare: 0.2, workerShare: 0.8, batchShare: 0.5 });
   });
 });

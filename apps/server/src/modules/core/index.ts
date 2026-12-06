@@ -108,6 +108,8 @@ export {
   type MailSendPolicy,
   type WriteGuardPolicy,
   type ShopifyCredentials,
+  type NewApiCredentials,
+  type ModelRateSettings,
   type AmazonSqsConfig,
   type SpApiCredentials,
 } from './config';
