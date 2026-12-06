@@ -461,3 +461,32 @@ export const pendingReply = ticketSchema.table(
     index('pending_reply_thread_idx').on(t.mailbox, t.threadId),
   ],
 );
+
+/**
+ * 编辑锁（R-TK-06，规格 3.6，合并期待办 10；ADR 0006「锁」、0008 第四批修订「锁」）：一张工单最多一行的数据库租约。
+ * 坐席开始编辑回复即加锁，别人只读并看到「谁在处理」；最后一次用户操作满 5 分钟视为已释放（读时按时刻判，不等扫描），
+ * 每分钟的 ticket.time_limits 把超时的删掉并推送变化。前端 30 秒心跳只证明在线，带上距最后一次用户操作的时长，心跳本身不续期。
+ * 客服主管可强制接手（记审计），被接手的人记在 taken_over_from_id（G7 横幅只给他看）。加锁、续期、释放、接手都先锁工单行
+ * （lockForUpdate，加锁顺序 工单 → …）
+ */
+export const editLock = ticketSchema.table(
+  'edit_lock',
+  {
+    ticketId: uuid('ticket_id')
+      .primaryKey()
+      .references(() => ticket.id),
+    /** 持锁人（org.member 的 id，跨模块不设外键） */
+    holderId: uuid('holder_id').notNull(),
+    /** 加锁时刻（I6「10:12 开始编辑回复」）；同一人续期不变，强制接手时为接手时刻 */
+    acquiredAt: timestamptz('acquired_at').notNull(),
+    /** 最后一次用户操作时刻（编辑、点击、输入）：满 5 分钟释放 */
+    lastActivityAt: timestamptz('last_activity_at').notNull(),
+    /** 强制接手时被接手的人（org.member 的 id）；不是强制接手来的为空 */
+    takenOverFromId: uuid('taken_over_from_id'),
+  },
+  (t) => [
+    // 每分钟释放超时的锁
+    index('edit_lock_last_activity_idx').on(t.lastActivityAt),
+    check('edit_lock_activity_after_acquired', sql`${t.lastActivityAt} >= ${t.acquiredAt}`),
+  ],
+);

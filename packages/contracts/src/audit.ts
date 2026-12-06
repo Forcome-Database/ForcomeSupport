@@ -317,6 +317,21 @@ export const messageInjectionAuditSnapshotSchema = z.object({
   excerpt: z.string(),
 });
 
+/**
+ * 编辑锁的强制接手（R-TK-06、I6 ②，合并期待办 10）：客服主管在别人编辑中时接手，对象是工单。前后值为持锁人（姓名）
+ */
+export const ticketEditLockAuditSnapshotSchema = z.object({ holder: z.string().nullable() });
+
+/**
+ * 手写回复检查的「已核对」（PRD 7.5「勾选记审计」，AC-AI-21，合并期待办 10）：坐席发送时勾选的模型项，对象是工单，前值为空。
+ * 后值为勾选的项、标出的可疑句（模型不可用时为空）与模型是否可用（不可用时「不越政策」由坐席勾选确认）
+ */
+export const replyAcknowledgementAuditSnapshotSchema = z.object({
+  items: z.array(z.string()),
+  excerpts: z.array(z.string()),
+  modelAvailable: z.boolean(),
+});
+
 /** 没有前后值的动作（如退出登录） */
 export const emptyAuditSnapshotSchema = z.object({});
 
@@ -334,6 +349,8 @@ export const auditSnapshotSchemas = {
   messageStore: messageStoreAuditSnapshotSchema,
   ticketNoReply: ticketNoReplyAuditSnapshotSchema,
   messageInjection: messageInjectionAuditSnapshotSchema,
+  ticketEditLock: ticketEditLockAuditSnapshotSchema,
+  replyAcknowledgement: replyAcknowledgementAuditSnapshotSchema,
   empty: emptyAuditSnapshotSchema,
 } as const;
 export type AuditSnapshotKind = keyof typeof auditSnapshotSchemas;
@@ -442,6 +459,17 @@ export const auditActions = {
     label: '撤销标记无需回复',
     objectType: 'ticket',
     snapshot: 'ticketNoReply',
+  },
+  // 编辑锁（合并期待办 10，R-TK-06）：客服主管强制接手；手写回复检查勾选「已核对」（PRD 7.5「勾选记审计」）
+  'ticket.force_take_over': {
+    label: '强制接手',
+    objectType: 'ticket',
+    snapshot: 'ticketEditLock',
+  },
+  'ticket.acknowledge_reply_check': {
+    label: '回复检查已核对',
+    objectType: 'ticket',
+    snapshot: 'replyAcknowledgement',
   },
 } as const satisfies Record<string, AuditActionDefinition>;
 

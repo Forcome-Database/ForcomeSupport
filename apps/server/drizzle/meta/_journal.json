@@ -379,6 +379,13 @@
       "when": 1796527708434,
       "tag": "0053_model_gateway",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796532475013,
+      "tag": "0054_edit_lock",
+      "breakpoints": true
     }
   ]
 }

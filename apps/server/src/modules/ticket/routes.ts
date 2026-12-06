@@ -1,10 +1,13 @@
 import {
   apiErrorSchema,
   DEFAULT_INBOX_SEGMENT,
+  editLockHeartbeatSchema,
+  editLockStateSchema,
   inboxQueueQuerySchema,
   inboxQueueSchema,
   inboxTicketSchema,
   outOfScopeErrorSchema,
+  replyComposerSchema,
   ticketDetailSchema,
   ticketListQuerySchema,
   ticketListSchema,
@@ -13,12 +16,28 @@ import {
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { storeAccessTarget, storeNamesById } from '../channel';
-import { AccessDeniedError, narrowStoreScope, type AppEnv, type Runtime } from '../core';
+import {
+  AccessDeniedError,
+  narrowStoreScope,
+  transaction,
+  type AppEnv,
+  type Runtime,
+  type Tx,
+} from '../core';
 import { requireCapability, requireSession, type Access, type AccessVariables } from '../org';
 import { ticketDetail } from './detail';
+import {
+  EditLockRefusedError,
+  editLockOf,
+  forceTakeOver,
+  heartbeatEditLock,
+  releaseEditLock,
+  touchEditLock,
+} from './edit-lock';
 import { inboxOrderAdminUrl, inboxOwnerOf, inboxQueue, inboxTicketDetail } from './inbox';
 import { markNoReply, NoReplyRefusedError, undoNoReply } from './no-reply';
 import { findTicketByNumber, listTickets, type TicketRow } from './queries';
+import { replyComposer } from './reply-composer';
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
   description,
@@ -140,6 +159,80 @@ const inboxTicketRoute = createRoute({
   },
 });
 
+const composerRoute = createRoute({
+  method: 'get',
+  path: '/api/inbox/tickets/{number}/reply',
+  summary:
+    'P01–P03 与 P05 的回复框（待办 10）：未关闭与否、编辑锁（I6「谁在处理」）、发信邮箱、最近一封我方回复的发信状态、编辑期间又来的信（G7，只给持锁的人）；只读取，没有副作用',
+  request: numberParam,
+  responses: {
+    200: json(replyComposerSchema, '回复框的状态'),
+    401: unauthenticated,
+    403: json(
+      outOfScopeErrorSchema.partial({ store: true }),
+      '没有处理工单的能力；或工单不在店铺范围内（E-24，记审计），这时另带工单所属店铺的名字（G7）',
+    ),
+    404: json(apiErrorSchema, '没有这张工单'),
+  },
+});
+
+const lockState = json(editLockStateSchema, '此刻的编辑锁与服务端时刻');
+const lockRefused = json(
+  apiErrorSchema.extend({ editLock: editLockStateSchema.shape.editLock }),
+  '被拒：别人正持锁（message「李婷正在处理这张工单」，带当前的锁），或强制接手时没有别人在编辑',
+);
+const lockForbidden = json(
+  apiErrorSchema,
+  '没有处理工单的能力（强制接手另要「改派、强制接手」能力，客服主管），或工单不在店铺范围内（E-24，记审计）',
+);
+/** 编辑锁四个接口共用的响应（同一个处理函数；心跳与释放不会被拒） */
+const lockResponses = {
+  200: lockState,
+  400: json(apiErrorSchema, '工单已关闭或已合并，不能回复；或请求参数不对'),
+  401: unauthenticated,
+  403: lockForbidden,
+  404: json(apiErrorSchema, '没有这张工单'),
+  409: lockRefused,
+};
+
+const acquireLockRoute = createRoute({
+  method: 'post',
+  path: '/api/inbox/tickets/{number}/edit-lock',
+  summary:
+    '加锁或续期（R-TK-06，待办 10）：开始编辑回复、点发送等用户操作；没人持锁、已超时或是自己的即持锁并把最后一次操作记为此刻，别人持着 409',
+  request: numberParam,
+  responses: lockResponses,
+});
+
+const heartbeatLockRoute = createRoute({
+  method: 'post',
+  path: '/api/inbox/tickets/{number}/edit-lock/heartbeat',
+  summary:
+    '编辑锁心跳（30 秒，只证明在线；ADR 0006）：带距最后一次用户操作的毫秒数，自己持着、没超时的锁把操作时刻推到「此刻 − 时长」，心跳本身不续期；返回此刻的锁',
+  request: {
+    ...numberParam,
+    body: { content: { 'application/json': { schema: editLockHeartbeatSchema } } },
+  },
+  responses: lockResponses,
+});
+
+const releaseLockRoute = createRoute({
+  method: 'delete',
+  path: '/api/inbox/tickets/{number}/edit-lock',
+  summary: '释放自己的编辑锁（离开工单）；别人的锁不动。返回此刻的锁',
+  request: numberParam,
+  responses: lockResponses,
+});
+
+const takeOverRoute = createRoute({
+  method: 'post',
+  path: '/api/inbox/tickets/{number}/edit-lock/take-over',
+  summary:
+    '强制接手（I6 ②，客服主管）：别人编辑中时立即接手，被接手的人转只读并看到 G7 横幅；记审计「强制接手」。没有别人在编辑 409',
+  request: numberParam,
+  responses: lockResponses,
+});
+
 /**
  * ticket 的接口：P04 工单列表、P05 工单详情（有「查看工单」能力的成员）与标记无需回复（坐席、客服主管）；P01–P03 收件箱的队列与
  * 中栏工单（有「处理工单」能力的成员：坐席、客服主管、售后负责人）
@@ -159,6 +252,7 @@ export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
   for (const path of ['/api/inbox/queue', '/api/inbox/tickets/*']) {
     routes.use(path, requireSession(runtime, appEnv), requireCapability('ticket.handle'));
   }
+  routes.use('/api/inbox/tickets/:number/edit-lock/take-over', requireCapability('ticket.supervise'));
 
   /**
    * 按工单号取工单；范围外的记越权审计并 403（findOwned），没有为 null。onStore 拿到工单的店铺（取出就给，不论在不在范围内）
@@ -251,6 +345,61 @@ export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
       orderAdminUrl: await inboxOrderAdminUrl(runtime.db, c.get('access').stores, found),
     })),
   );
+
+  routes.openapi(composerRoute, (c) =>
+    ownedTicketResponse(c, c.req.valid('param').number, (found) =>
+      replyComposer(runtime.db, found, c.get('access').member.id, runtime.clock.now()),
+    ),
+  );
+
+  /** 编辑锁的写操作：先按店铺范围取出工单（范围外记越权审计并 403），在一个事务里做，返回此刻的锁；被拒的 409 / 400 */
+  async function lockAction(
+    c: Context<{ Variables: AccessVariables }>,
+    number: string,
+    action: (tx: Tx, ticketId: string, memberId: string) => Promise<unknown>,
+  ) {
+    const access = c.get('access');
+    const found = await findOwnedTicket(access, number);
+    if (!found) return c.json({ error: 'not_found', message: '没有这张工单' }, 404);
+    try {
+      const editLock = await transaction(runtime, async (tx) => {
+        await action(tx, found.id, access.member.id);
+        return editLockOf(tx.db, found.id, tx.now);
+      });
+      return c.json({ editLock, now: runtime.clock.now().toISOString() }, 200);
+    } catch (error) {
+      if (!(error instanceof EditLockRefusedError)) throw error;
+      if (error.reason === 'closed') {
+        return c.json({ error: 'ticket_closed', message: error.message }, 400);
+      }
+      return c.json(
+        { error: 'edit_locked', message: error.message, editLock: error.lock },
+        409,
+      );
+    }
+  }
+
+  routes.openapi(acquireLockRoute, (c) =>
+    lockAction(c, c.req.valid('param').number, (tx, id, memberId) =>
+      touchEditLock(tx, id, memberId),
+    ),
+  );
+  routes.openapi(heartbeatLockRoute, (c) => {
+    const { idleMs } = c.req.valid('json');
+    return lockAction(c, c.req.valid('param').number, (tx, id, memberId) =>
+      heartbeatEditLock(tx, id, memberId, idleMs),
+    );
+  });
+  routes.openapi(releaseLockRoute, (c) =>
+    lockAction(c, c.req.valid('param').number, (tx, id, memberId) =>
+      releaseEditLock(tx, id, memberId),
+    ),
+  );
+  routes.openapi(takeOverRoute, (c) => {
+    const { actor } = c.get('access');
+    if (actor.kind !== 'member') throw new Error('强制接手要由成员操作');
+    return lockAction(c, c.req.valid('param').number, (tx, id) => forceTakeOver(tx, id, actor));
+  });
 
   const ERROR_CODES = { 400: 'invalid_request', 404: 'not_found', 409: 'conflict' } as const;
 
