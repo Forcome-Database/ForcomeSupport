@@ -89,24 +89,16 @@ function timingOf(
   };
 }
 
-/** 通知的关联对象：有审批单的指向审批单（打开进 P15），查件指向工单 */
-function noticeObject(task: {
-  readonly approvalId: string | null;
-  readonly ticketId: string | null;
-  readonly sourceNo: string | null;
-  readonly id: string;
-}) {
-  if (task.approvalId) {
-    return {
-      type: 'approval' as const,
-      id: task.approvalId,
-      label: task.sourceNo ?? '人工操作清单',
-    };
-  }
-  if (task.ticketId) {
-    return { type: 'ticket' as const, id: task.ticketId, label: task.sourceNo ?? '人工操作清单' };
-  }
-  return { type: 'approval' as const, id: task.id, label: 'P15 · 人工操作清单' };
+/**
+ * 通知的关联对象：清单本身（contracts 的 manual_task，第 59 张定）——id 为清单，编号为它所属的审批单号（查件清单为工单号，
+ * 都没有时写「P15 · 人工操作清单」）；点开进 P15「人工操作清单」选中这一项（web 的 lib/notification-landing.ts）
+ */
+function noticeObject(task: { readonly sourceNo: string | null; readonly id: string }) {
+  return {
+    type: 'manual_task' as const,
+    id: task.id,
+    label: task.sourceNo ?? 'P15 · 人工操作清单',
+  };
 }
 
 /**
@@ -152,12 +144,7 @@ export async function createManualTask(tx: Tx, input: ManualTaskInput): Promise<
     {
       title: input.kind === 'reconcile' ? '人工操作清单 · 结果不明请核对' : '人工操作清单待操作',
       body,
-      object: noticeObject({
-        approvalId: input.approvalId ?? null,
-        ticketId: input.ticketId ?? null,
-        sourceNo: input.sourceNo ?? null,
-        id: row.id,
-      }),
+      object: noticeObject({ sourceNo: input.sourceNo ?? null, id: row.id }),
     },
   );
   return row.id;

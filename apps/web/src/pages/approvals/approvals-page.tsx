@@ -9,7 +9,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   activeApprovalTab,
-  approvalsSearchSchema,
   approvalTabCountsQuery,
   manualTasksQuery,
   visibleApprovalTabs,
@@ -17,22 +16,21 @@ import {
 } from '@/lib/approvals';
 import { useCurrentMember } from '@/lib/current-member';
 import { pages } from '@/lib/pages';
+import { approvalsSearchSchema, approvalTabs } from './approvals-search';
 import { ManualTaskCard } from './manual-task-card';
-import {
-  FILING_NOTE,
-  MANUAL_EMPTY,
-  ORDER_HINT,
-  PAGE_TITLE,
-  TAB_LABELS,
-  TAB_NOT_YET,
-} from './p15-copy';
+import { FILING_NOTE, MANUAL_EMPTY, ORDER_HINT, PAGE_TITLE, tabLabel, tabNotYet } from './p15-copy';
+
+/** 页签控件要字符串值：默认的「待我审批」（地址栏不写 tab）记作空串 */
+const tabValue = (tab: ApprovalTab): string => tab ?? '';
+const tabOf = (value: string): ApprovalTab => approvalTabs.find((tab) => tab === value);
 
 /**
  * P15 审批（原型画板 Actions；PRD P15、4.1）：待办 23 换掉开发占位页，搭页头与页签条，接上「人工操作清单」页签。
  * - 页头：标题「审批」，右侧说明「含报备的由客服主管审批，时限 4 小时」；页签条右侧写处理顺序（原型 kbd_tabs()）；
- * - 页签按角色（A8）：能审批的四个都有，坐席只有「我发起的」「人工操作清单」；选中的页签记在地址参数 tab 里；
+ * - 页签按角色（A8）：能审批的四个都有，坐席只有「我发起的」「人工操作清单」；地址栏条件照第 59 张的 approvals-search.ts：
+ *   选中的页签记在 tab 里（默认的「待我审批」不写），切页签时丢掉别的条件；
  * - 「待我审批」「我发起的」由待办 24 接上，「已处理」由待办 53 接上，接上之前页签里只写一行；右栏的执行日志与规则摘要随「待我审批」一起接；
- * - 「人工操作清单」：指派给我、还没结束的清单按截止先后排（A6 卡）。
+ * - 「人工操作清单」：指派给我、还没结束的清单按截止先后排（A6 卡）；地址带 task（通知落点）时选中这一张并滚到可见处。
  */
 export function ApprovalsPage() {
   const member = useCurrentMember();
@@ -44,21 +42,18 @@ export function ApprovalsPage() {
 
   const count = (tab: ApprovalTab): number | null => {
     if (!counts.data) return null;
-    if (tab === 'awaiting') return counts.data.awaitingMe;
-    if (tab === 'manual') return counts.data.manualTasks;
+    if (tab === undefined) return counts.data.awaitingMe;
+    if (tab === 'manual_tasks') return counts.data.manualTasks;
     return null;
   };
 
   return (
     <Tabs
-      value={active}
-      onValueChange={(value) =>
-        void navigate({
-          to: pages.approvals.path,
-          search: { tab: value as ApprovalTab },
-          replace: true,
-        })
-      }
+      value={tabValue(active)}
+      onValueChange={(value) => {
+        const tab = tabOf(value);
+        void navigate({ to: pages.approvals.path, search: tab ? { tab } : {}, replace: true });
+      }}
       className="flex min-h-0 flex-1 flex-col"
     >
       <PageHead
@@ -75,8 +70,8 @@ export function ApprovalsPage() {
               {tabs.map((tab) => {
                 const n = count(tab);
                 return (
-                  <TabsTrigger key={tab} value={tab}>
-                    {TAB_LABELS[tab]}
+                  <TabsTrigger key={tabValue(tab)} value={tabValue(tab)}>
+                    {tabLabel(tab)}
                     {n !== null && <TabsCount>{n}</TabsCount>}
                   </TabsTrigger>
                 );
@@ -88,12 +83,16 @@ export function ApprovalsPage() {
       />
       <div className="flex min-h-0 flex-1 gap-4 overflow-auto px-6 py-3.5">
         {tabs.map((tab) => (
-          <TabsContent key={tab} value={tab} className="flex min-w-0 flex-1 flex-col gap-2.5">
-            {tab === 'manual' ? (
-              <ManualTaskList />
+          <TabsContent
+            key={tabValue(tab)}
+            value={tabValue(tab)}
+            className="flex min-w-0 flex-1 flex-col gap-2.5"
+          >
+            {tab === 'manual_tasks' ? (
+              <ManualTaskList selected={search.task} />
             ) : (
               <p className="text-13 text-muted-foreground" data-testid="approvals-tab-not-yet">
-                {TAB_NOT_YET[tab]}
+                {tabNotYet(tab)}
               </p>
             )}
           </TabsContent>
@@ -103,8 +102,8 @@ export function ApprovalsPage() {
   );
 }
 
-/** 「人工操作清单」页签：加载、失败、空与清单卡 */
-function ManualTaskList() {
+/** 「人工操作清单」页签：加载、失败、空与清单卡；selected 为地址里带的清单（通知落点） */
+function ManualTaskList({ selected }: { selected: string | undefined }) {
   const query = useQuery(manualTasksQuery);
   if (query.isPending) {
     return (
@@ -140,7 +139,7 @@ function ManualTaskList() {
   return (
     <div className="flex flex-col gap-2.5" data-testid="manual-tasks">
       {query.data.items.map((item) => (
-        <ManualTaskCard key={item.id} item={item} />
+        <ManualTaskCard key={item.id} item={item} selected={item.id === selected} />
       ))}
     </div>
   );

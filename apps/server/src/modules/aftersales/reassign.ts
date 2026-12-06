@@ -230,7 +230,8 @@ export async function queueOwnedCases(
         {
           title: copy.title,
           body: copy.body(name, stores.get(storeId) ?? '', count),
-          object: { type: 'member', id: memberId, label: copy.label },
+          // 对象是这个店铺「负责人：待分配」的售后单（第 59 张：按店铺各发一条，PRD 11.4「P13 · 待分配」）
+          object: { type: 'unassigned_aftersales', id: storeId, label: copy.label },
         },
       );
     }

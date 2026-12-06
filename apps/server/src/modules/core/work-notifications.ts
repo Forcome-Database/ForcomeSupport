@@ -11,8 +11,10 @@ import { WORK_NOTIFICATION_COPY } from './work-notification-copy';
  * 钉钉工作通知（规格 core「钉钉工作通知发送」、ADR 0010「钉钉通知」；PRD 11.4、D-29 ③）：
  * - 排入：只经 notifications.ts 的 sendNotification（org 的 notifyByRule 选好人后调它），在业务事务里给每个接收人写一行待发，
  *   带「打开」的落点；历史回放（tx.replay）里不排。queueWorkNotifications 不从 core 的 index.ts 导出；
- * - 合并发送：每分钟的任务找出「最早一条待发已等满 5 分钟」的人，把他的全部待发合成一条卡片消息发出——同一人 5 分钟内的几条
- *   合成一条（第一条最多晚 5 分钟到）；卡片标题行下逐条列出，底部「打开」（只有一条时进该对象，几条时进主应用并展开铃铛面板）；
+ * - 合并发送：同一人的待发按 5 分钟窗口分批——一批从最早的一条起，此后不满 5 分钟（第 4 分 59 秒以内）的并进来，
+ *   正好满 5 分钟的另起一批；每分钟的任务把「已等满 5 分钟」的批各合成一条卡片消息发出（第一条最多晚 5 分钟到）。
+ *   任务停过一阵、积压了几批时按批分条发，不并成一条。所有类型都参与合并（PRD 11.4 没有要求立即发的类型，第 59 张核对）；
+ *   卡片标题行下逐条列出，底部「打开」（只有一条时进该对象，几条时进主应用并展开铃铛面板）；
  * - 内容带对象编号与时间：钉钉对「同一员工一天内容相同的通知」只送达一条，带上编号与时刻就不会被吞掉。
  * 真正发送的是钉钉客户端（integration），由入口交给任务处理器（core 不依赖 integration，同汇率来源）；「打开」的落点由它包成
  * 钉钉的打开链接（官方「消息链接说明」的 dingtalk://dingtalkclient/action/openapp，在钉钉里打开并免登）。
@@ -148,7 +150,7 @@ export function workNotificationCard(items: readonly WorkNotificationItem[]): Wo
 // ---------------------------------------------------------------- 发送
 
 /**
- * 每分钟发一次到期的工作通知：最早一条待发已等满 5 分钟的人，合成一条发出。同时最多一个在排队、一个在跑；
+ * 每分钟发一次到期的工作通知：已等满 5 分钟的批各合成一条发出。同时最多一个在排队、一个在跑；
  * 失败的留着下一分钟再试（发送失败的不重试任务本身，免得与下一分钟的叠在一起）。
  */
 export const sendWorkNotificationsJob = defineJob(
@@ -158,29 +160,54 @@ export const sendWorkNotificationsJob = defineJob(
   { cron: '* * * * *', tz: 'Asia/Shanghai' },
 );
 
+/**
+ * 同一人的待发（按时间先后）分成 5 分钟的批：一批从最早的一条起，此后不满 5 分钟的并进来，正好满 5 分钟的另起一批
+ */
+export function workNotificationBatches<T extends { readonly createdAt: Date }>(
+  rows: readonly T[],
+): T[][] {
+  const batches: T[][] = [];
+  let current: T[] = [];
+  for (const row of rows) {
+    const [first] = current;
+    if (
+      first &&
+      row.createdAt.getTime() - first.createdAt.getTime() >= WORK_NOTIFICATION_MERGE_MS
+    ) {
+      batches.push(current);
+      current = [];
+    }
+    current.push(row);
+  }
+  if (current.length > 0) batches.push(current);
+  return batches;
+}
+
 export interface WorkNotificationSendReport {
-  /** 这次发出的人数与合并前的条数 */
+  /** 这次发出的消息数（每批一条）与合并前的条数；失败的批数 */
   readonly sent: number;
   readonly items: number;
   readonly failed: number;
 }
 
-/** 发出到期的工作通知；一个人发送失败不影响其他人，失败的记一次失败、下一分钟再试 */
+/**
+ * 发出到期的工作通知：最早一条待发已等满 5 分钟的人，按批（workNotificationBatches）依次发出已等满 5 分钟的批。
+ * 一个人发送失败不影响其他人；他这一批记一次失败、下一分钟再试，后面的批也留到下一分钟（保持先后）
+ */
 export async function sendDueWorkNotifications(
   runtime: Runtime,
   sender: WorkNotificationSender,
   context: Pick<JobContext, 'logger'>,
 ): Promise<WorkNotificationSendReport> {
   const now = runtime.clock.now();
+  const dueBefore = now.getTime() - WORK_NOTIFICATION_MERGE_MS;
   const pending = and(isNull(workNotification.sentAt), isNull(workNotification.failedAt));
   const due = await runtime.db
     .select({ dingtalkUserId: workNotification.dingtalkUserId })
     .from(workNotification)
     .where(pending)
     .groupBy(workNotification.dingtalkUserId)
-    .having(
-      lte(min(workNotification.createdAt), new Date(now.getTime() - WORK_NOTIFICATION_MERGE_MS)),
-    );
+    .having(lte(min(workNotification.createdAt), new Date(dueBefore)));
 
   let sent = 0;
   let items = 0;
@@ -191,37 +218,40 @@ export async function sendDueWorkNotifications(
       .from(workNotification)
       .where(and(pending, eq(workNotification.dingtalkUserId, dingtalkUserId)))
       .orderBy(asc(workNotification.createdAt), asc(workNotification.id));
-    const ids = rows.map((row) => row.id);
-    let taskId: string;
-    try {
-      ({ taskId } = await sender.sendWorkNotification({
-        userIds: [dingtalkUserId],
-        card: workNotificationCard(rows),
-      }));
-    } catch (error) {
-      failed += 1;
-      const attempts = Math.max(...rows.map((row) => row.attempts)) + 1;
-      const gaveUp = attempts >= WORK_NOTIFICATION_MAX_ATTEMPTS;
+    for (const batch of workNotificationBatches(rows)) {
+      if (batch[0]!.createdAt.getTime() > dueBefore) break;
+      const ids = batch.map((row) => row.id);
+      let taskId: string;
+      try {
+        ({ taskId } = await sender.sendWorkNotification({
+          userIds: [dingtalkUserId],
+          card: workNotificationCard(batch),
+        }));
+      } catch (error) {
+        failed += 1;
+        const attempts = Math.max(...batch.map((row) => row.attempts)) + 1;
+        const gaveUp = attempts >= WORK_NOTIFICATION_MAX_ATTEMPTS;
+        await runtime.db
+          .update(workNotification)
+          .set({
+            attempts: sql`${workNotification.attempts} + 1`,
+            ...(gaveUp ? { failedAt: now } : {}),
+          })
+          .where(inArray(workNotification.id, ids));
+        context.logger[gaveUp ? 'error' : 'warn'](
+          { err: error, dingtalkUserId, items: batch.length, attempts },
+          gaveUp ? '钉钉工作通知多次发送失败，不再重试' : '钉钉工作通知发送失败，下一分钟再试',
+        );
+        break;
+      }
+      // 发出去了才记已发；这一步写库失败时任务报错，下一分钟会重发一次（宁可重复，不漏）
       await runtime.db
         .update(workNotification)
-        .set({
-          attempts: sql`${workNotification.attempts} + 1`,
-          ...(gaveUp ? { failedAt: now } : {}),
-        })
+        .set({ sentAt: now, taskId })
         .where(inArray(workNotification.id, ids));
-      context.logger[gaveUp ? 'error' : 'warn'](
-        { err: error, dingtalkUserId, items: rows.length, attempts },
-        gaveUp ? '钉钉工作通知多次发送失败，不再重试' : '钉钉工作通知发送失败，下一分钟再试',
-      );
-      continue;
+      sent += 1;
+      items += batch.length;
     }
-    // 发出去了才记已发；这一步写库失败时任务报错，下一分钟会重发一次（宁可重复，不漏）
-    await runtime.db
-      .update(workNotification)
-      .set({ sentAt: now, taskId })
-      .where(inArray(workNotification.id, ids));
-    sent += 1;
-    items += rows.length;
   }
   return { sent, items, failed };
 }

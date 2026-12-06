@@ -6,14 +6,30 @@ import type {
   NotificationType,
   NotificationView,
 } from '@forcome/contracts';
-import { PENDING_OWNER } from '@forcome/contracts';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { Bell, CircleCheck, Store, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
+import {
+  Banknote,
+  BookOpen,
+  CircleCheck,
+  Clock,
+  Eye,
+  Factory,
+  Package,
+  Pencil,
+  RefreshCw,
+  Send,
+  Shield,
+  Sparkles,
+  SquareCheck,
+  Store,
+  TriangleAlert,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
 import type { IconTileTone } from '@/components/icon-tile';
 import { api } from './api';
-import type { ApprovalTab } from './approvals';
 import { isBackgroundFetch } from './background-fetch';
-import { canOpenPage, pages, ticketDetailPath, type PageDefinition } from './pages';
+import { memberLanding, type NotificationLanding } from './notification-landing';
 
 /*
  * 站内通知（G10，待办 31）：铃铛的未读数、面板的两个页签、标为已读（提交与缓存），以及每种通知的图标与跳转目标
@@ -75,113 +91,110 @@ export interface NotificationLook {
   readonly tone: IconTileTone;
 }
 
+/** 只发钉钉工作通知、不进铃铛面板的类型（销售对接人摘要、生产厂任务） */
+type DingtalkOnlyType = 'wholesale_summary' | 'factory_task';
+
+const look = (icon: LucideIcon, tone: IconTileTone): NotificationLook => ({ icon, tone });
+
 /**
- * 已有页面的通知类型的图标与色调（原型 data.NOTIFICATIONS：恢复绿勾、连接异常红三角、未归属店铺橙色店铺）。11.4 的其余类型
- * 已在 contracts 定义（待办 01），图标、色调与跳转随产生它们的待办补上（G10 全部类型的核对在待办 59），没补的用 notificationLook 的兜底
+ * 站内通知各类型的图标与色调（G10；原型图标按设计规范板「同名替换」换成 lucide，原型的 accent 色调为 primary）。
+ * 原型画了的照 data.py 的 NOTIFICATIONS、DINGTALK_NOTIFICATIONS、PLACED_NOTIFICATIONS、TICKET_NOTIFICATIONS、
+ * REASSIGN_NOTICES 与 AI_NOTIFICATIONS；没画的（标「未画」）按同一套写法取：图标取对象或事情（发信 send、审批 approve、
+ * 人工操作清单 edit、售后 box、生产厂 factory、结算与协商 money、回归 refresh），色调为要人去处理的主色、要留意的警示、
+ * 失败或越过底线的危险、恢复与通过的成功
  */
-const notificationLooks: Readonly<Partial<Record<NotificationType, NotificationLook>>> = {
-  channel_recovered: { icon: CircleCheck, tone: 'success' },
-  channel_disconnected: { icon: TriangleAlert, tone: 'danger' },
-  // 原型没画的三种按同一套写法：钉钉同步失败同连接异常；自动归位是未归属来信有了着落（绿色店铺）；改派队列同 P13「待分配」的警示色
-  dingtalk_sync_failed: { icon: TriangleAlert, tone: 'danger' },
-  unassigned_mail: { icon: Store, tone: 'warning' },
-  unassigned_mail_placed: { icon: Store, tone: 'success' },
-  reassign_queue: { icon: Users, tone: 'warning' },
+const notificationLooks: Readonly<
+  Record<Exclude<NotificationType, DingtalkOnlyType>, NotificationLook>
+> = {
+  // ① 渠道、钉钉、未归属来信与改派
+  channel_recovered: look(CircleCheck, 'success'),
+  channel_disconnected: look(TriangleAlert, 'danger'),
+  dingtalk_sync_failed: look(TriangleAlert, 'danger'),
+  unassigned_mail: look(Store, 'warning'),
+  unassigned_mail_placed: look(Store, 'success'),
+  reassign_queue: look(Users, 'warning'),
+  // ⑧ 工单与发信
+  sla_breached: look(Clock, 'danger'),
+  repeat_contact_urgent: look(TriangleAlert, 'warning'),
+  reply_send_failed: look(Send, 'danger'),
+  bound_reply_paused: look(Send, 'warning'), // 未画
+  reply_send_unknown: look(Send, 'warning'), // 未画
+  reply_held_new_inbound: look(Send, 'warning'), // 未画
+  reply_bounced: look(Send, 'danger'), // 未画
+  awaiting_external_due: look(Clock, 'warning'),
+  safety_incident: look(TriangleAlert, 'danger'),
+  injection_suspected: look(Shield, 'danger'), // 未画
+  aftersales_reply_needed: look(Package, 'primary'),
+  // 审批与人工操作清单
+  approval_new: look(SquareCheck, 'primary'),
+  approval_due_soon: look(Clock, 'warning'), // 未画
+  approval_overdue: look(Clock, 'danger'), // 未画
+  approval_reminder: look(Clock, 'warning'), // 未画
+  approval_result: look(SquareCheck, 'primary'), // 未画
+  manual_task: look(Pencil, 'primary'), // 未画
+  manual_task_discrepancy: look(TriangleAlert, 'warning'), // 未画
+  manual_task_refill: look(Pencil, 'warning'), // 未画
+  // 售后与生产厂
+  aftersales_pending_confirmation: look(Package, 'primary'), // 未画
+  aftersales_progress: look(Package, 'primary'), // 未画
+  aftersales_out_of_stock: look(Package, 'warning'), // 未画
+  factory_submission: look(Factory, 'primary'), // 未画
+  factory_unable_to_supply: look(Factory, 'danger'), // 未画
+  factory_task_stuck: look(Factory, 'warning'), // 未画
+  negotiation_escalation: look(Banknote, 'warning'), // 未画
+  settlement_disputed: look(Banknote, 'warning'), // 未画
+  // ⑪–⑭ AI 与知识库
+  auto_send_breaker: look(Shield, 'danger'),
+  action_tier_breaker: look(Shield, 'danger'),
+  one_step_downgraded: look(SquareCheck, 'warning'), // 未画
+  release_ready: look(CircleCheck, 'success'),
+  regression_update: look(RefreshCw, 'primary'), // 未画
+  regression_failed_twice: look(RefreshCw, 'danger'), // 未画
+  sampling_daily: look(Eye, 'primary'),
+  sampling_insufficient: look(Eye, 'warning'),
+  targeted_sampling_alert: look(TriangleAlert, 'warning'),
+  ai_unavailable: look(TriangleAlert, 'warning'),
+  ai_recovered: look(CircleCheck, 'success'),
+  knowledge_review_digest: look(BookOpen, 'primary'),
+  knowledge_gap_weekly: look(Sparkles, 'primary'),
+  knowledge_entry_expiring: look(BookOpen, 'warning'),
 };
 
-/** 还没定图标的通知类型用铃铛、灰色 */
-const FALLBACK_LOOK: NotificationLook = { icon: Bell, tone: 'muted' };
+/** 不进面板的类型万一出现在面板里（不该有）时的写法 */
+const FALLBACK_LOOK: NotificationLook = look(Send, 'muted');
 
 /** 这种通知的类型图标与色调 */
 export function notificationLook(type: NotificationType): NotificationLook {
-  return notificationLooks[type] ?? FALLBACK_LOOK;
+  return type in notificationLooks
+    ? notificationLooks[type as Exclude<NotificationType, DingtalkOnlyType>]
+    : FALLBACK_LOOK;
 }
 
 /**
- * 点一条跳到哪个页面（G10「点一条即跳到对象」）：按通知类型定，要带的地址参数见 notificationSearch。
- * 自动归位的通知进归并成的工单的 P05（同一项能力「查看工单」，
- * 工单号见 notificationTicket，待办 17）。没列的类型（目标页还没做）点了只标为已读、不跳转
- */
-const notificationTargets: Readonly<Partial<Record<NotificationType, PageDefinition>>> = {
-  channel_disconnected: pages.settingsChannels,
-  channel_recovered: pages.settingsChannels,
-  dingtalk_sync_failed: pages.settingsChannels,
-  unassigned_mail: pages.tickets,
-  unassigned_mail_placed: pages.tickets,
-  reassign_queue: pages.aftersalesLedger,
-  // 人工操作清单待操作、已超时（执行人）进 P15「人工操作清单」页签（待办 23）；差异待确认的卡在「待我审批」（第 28 张）
-  manual_task: pages.approvals,
-};
-
-/**
- * 点进工单详情（P05）的通知给出工单号：「未归属店铺来信已自动归位」的对象就是归并成的工单（协调者 2026-10-07 决定 Q3：
- * 17 上线后改到详情）；其余为 null
- */
-export function notificationTicket(notification: Notification): string | null {
-  return notification.type === 'unassigned_mail_placed' && notification.object.type === 'ticket'
-    ? notification.object.id
-    : null;
-}
-
-/**
- * 跳转时带的地址参数：「未归属店铺来信」直接打开 P04 的未归属店铺队列（I17，待办 15，协调者 2026-10-07 决定）；
- * 「售后单待改派」打开 P13「负责人：待分配」（待办 23，协调者 2026-10-14 决定 Q6：没给日期时从最早的待分配单起）；
- * 「人工操作清单待操作 / 已超时」打开 P15「人工操作清单」页签（合并期待办 23）
- */
-export const notificationSearch: Readonly<
-  Partial<
-    Record<
-      NotificationType,
-      | { view: 'unassigned' }
-      | { owner: typeof PENDING_OWNER }
-      | { tab: Extract<ApprovalTab, 'manual'> }
-    >
-  >
-> = {
-  unassigned_mail: { view: 'unassigned' },
-  reassign_queue: { owner: PENDING_OWNER },
-  manual_task: { tab: 'manual' },
-};
-
-/**
- * 这一条能不能点进去（同 P27 v2.20「对象按查看者能否打开目标页决定可不可点」）：例如客服主管收到渠道连接异常，
- * 但 P18 只对管理员开放——点了只标为已读、不跳转，对象编号不用主色。对象的店铺不在查看者当前的店铺范围内的
- * （备用审批人、P20 指定的人收到的，服务端按读取时的范围给出 inScope）同样不是链接（PRD 11.4 v2.58）
+ * 点这一条进哪里（G10「点一条即跳到对象」）：按对象类型查落点表（lib/notification-landing.ts）。打不开落点页的、对象的店铺
+ * 不在当前范围内的为 null——点了只标为已读、不跳转，对象编号为灰字。now 为服务端的当前时刻（列表接口给出）
  */
 export function notificationTarget(
   notification: Notification,
   member: CurrentMember,
-): PageDefinition | null {
-  const page = notificationTargets[notification.type];
-  return page && notification.inScope && canOpenPage(member, page) ? page : null;
-}
-
-/** 钉钉卡片「打开」的落点（地址、路径参数与地址参数） */
-export interface NotificationOpenTarget {
-  readonly to: string;
-  readonly params?: Readonly<Record<string, string>>;
-  readonly search: Readonly<Record<string, string>>;
+  now: Date,
+): NotificationLanding | null {
+  return memberLanding(notification, member, now);
 }
 
 /**
- * 钉钉工作通知卡片「打开」（/open，G10 ⑩）进哪里：只有一条的进该对象，同面板里点这一条（目标页、工单号与地址参数同上）；
- * 几条合成一条（panel=notifications）、这位成员打不开目标页、目标页还没做或参数不全的为 null——进默认首页并展开铃铛面板。
+ * 钉钉工作通知卡片「打开」（/open，G10 ⑩）进哪里：只有一条的进该对象，同面板里点这一条（同一张落点表）；
+ * 几条合成一条（panel=notifications）、这位成员打不开落点页、主应用里没有落点或参数不全的为 null——进默认首页并展开铃铛面板。
  * 对象的店铺在不在范围由服务端发卡片时定（接收人打不开对象时卡片不带「打开」，PRD 11.4 v2.58），页面本身照常按范围把关
  */
 export function notificationOpenTarget(
   open: NotificationOpenSearch,
   member: CurrentMember,
-): NotificationOpenTarget | null {
+  now: Date = new Date(),
+): NotificationLanding | null {
   const { type, objectType, objectId } = open;
   if (!type || !objectType || !objectId) return null;
-  const page = notificationTargets[type];
-  if (!page || !canOpenPage(member, page)) return null;
-  if (type === 'unassigned_mail_placed') {
-    return objectType === 'ticket'
-      ? { to: ticketDetailPath, params: { number: objectId }, search: {} }
-      : null;
-  }
-  return { to: page.path, search: { ...notificationSearch[type] } };
+  return memberLanding({ type, object: { type: objectType, id: objectId } }, member, now);
 }
 
 /** 标为已读的对象：点了的一条，或「全部已读」 */

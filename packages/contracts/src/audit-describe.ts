@@ -234,6 +234,12 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
   ],
   // P22 动作映射（待办 23）：改动的格
   actionMapping: [field('cells', '接口映射', 'mappingCells')],
+  // 来信疑似提示注入（S-12，第 16 张写入）：发件地址、主题、命中的原文片段
+  messageInjection: [
+    field('sender', '发件地址'),
+    field('subject', '主题'),
+    field('excerpt', '原文片段'),
+  ],
   accessDenied: [
     field('reason', '原因', 'text', {
       store_scope: '店铺不在授权范围内',

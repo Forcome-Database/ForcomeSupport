@@ -48,9 +48,11 @@ Blocked by: 32, 41, 50, 53, 55
 - [ ] 测试：R-TG-01：报表按标签筛选（标签在第 55 张，review-05 M2）
 - [ ] 测试：R-AS-08：P17 的登记完整率按当月已完成售后单算、历史导入不计、没有已完成的单写「—」；售后成本含报备审批中的估算
 - [ ] K7 卡底「查看调用记录」进 K26 抽屉，带该渠道筛选
+- [ ] P26 地址栏带 calls=1 时打开 K26 抽屉，并按地址里的筛选（systems、storeId、uses、failedOnly）预置；地址由 contracts 的 callRecordsHref 生成与解析（P25「查看调用记录」「查看失败记录」由第 07 张接到这个地址；协调者 2026-12-05 加）
 - [ ] 实现后用示例数据夹具渲染同一画面，按 1440 × 900 截图存到 `.scratch/phase2-launch/shots/`，与上面「负责的页面与画板」列出的原型画板逐块比对（结构、文案、字段与顺序、状态、交互、设计令牌），截图路径与核对结果写进本待办 Comments
 - [ ] `pnpm test:unit`、`pnpm test:integration`、`pnpm fixtures:verify`、`pnpm typecheck`、`pnpm lint` 通过；有迁移时 `pnpm db:verify` 通过
 - [ ] 没有改动本待办范围以外的行为：第一期已有的测试与守护测试照常通过（含「本期行为不变」的条目，见 delivery-plan）
+- [ ] 通知落点：AI 起草暂不可用与已恢复跳到 `/settings/health`（对象 setting · health）（第 59 张定的落点与地址参数，见 `apps/web/src/lib/notification-landing.ts` 与各页的 search schema，可加键不改已定的键；协调者 2026-12-05 加）
 
 ## 需要外部条件的部分
 

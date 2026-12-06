@@ -11,12 +11,20 @@ export const PAGE_TITLE = '审批';
 /** 页头右侧的说明（原型 p15() 的 note；时限取 P23 的默认值，第 24 张接审批时限时改为取配置） */
 export const FILING_NOTE = '含报备的由客服主管审批，时限 4 小时';
 
-export const TAB_LABELS: Record<ApprovalTab, string> = {
-  awaiting: '待我审批',
-  mine: '我发起的',
-  manual: '人工操作清单',
-  done: '已处理',
+/** 默认页签（地址栏不写 tab）的名字 */
+export const AWAITING_LABEL = '待我审批';
+
+/** 其余页签的名字（按地址栏的 tab，原型顺序） */
+export const TAB_LABELS: Record<NonNullable<ApprovalTab>, string> = {
+  submitted: '我发起的',
+  manual_tasks: '人工操作清单',
+  processed: '已处理',
 };
+
+/** 页签名 */
+export function tabLabel(tab: ApprovalTab): string {
+  return tab ? TAB_LABELS[tab] : AWAITING_LABEL;
+}
 
 /** 页签条右侧的处理顺序说明（原型 kbd_tabs()） */
 export const ORDER_HINT = '按截止时间排序 · 批准后自动展开下一张';
@@ -25,11 +33,9 @@ export const ORDER_HINT = '按截止时间排序 · 批准后自动展开下一�
  * 还没接上的页签里只写一行（同开发占位页的写法，原型没有这个画面）：「待我审批」「我发起的」由待办 24 接上，
  * 「已处理」由待办 53 接上（一步确认与事后抽检）
  */
-export const TAB_NOT_YET: Record<Exclude<ApprovalTab, 'manual'>, string> = {
-  awaiting: '本页签由待办 24 实现',
-  mine: '本页签由待办 24 实现',
-  done: '本页签由待办 53 实现',
-};
+export function tabNotYet(tab: Exclude<ApprovalTab, 'manual_tasks'>): string {
+  return tab === 'processed' ? '本页签由待办 53 实现' : '本页签由待办 24 实现';
+}
 
 /** 人工操作清单卡（原型 StatesApproval A6 manual_head() 与补充小样 a6_reconcile()） */
 export const MANUAL_CARD = {

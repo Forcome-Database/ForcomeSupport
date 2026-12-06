@@ -49,7 +49,12 @@ import {
   devLoginAvailable,
 } from './modules/org';
 import { createReportRoutes } from './modules/report';
-import { createTicketRoutes, searchTickets, ticketNumbersOfMessages } from './modules/ticket';
+import {
+  countInboxNeedsAction,
+  createTicketRoutes,
+  searchTickets,
+  ticketNumbersOfMessages,
+} from './modules/ticket';
 
 const DATABASE_CHECK_TIMEOUT_MS = 3_000;
 
@@ -92,11 +97,13 @@ async function databaseIsUp(runtime: Runtime, logger: Logger): Promise<boolean> 
 }
 
 /**
- * 导航角标各入口挂上的计数函数（PRD 4.1 角标表，待办 05 搭架子）：收件箱「待审草稿 + 转人工」由第 5 片（待办 06）挂，
- * 审批「待我审批 + 待我确认 + 待我执行」与售后「需我处理」由审批、售后那几片（待办 24、29 等）挂；挂上之前为 0，不显示。
+ * 导航角标各入口挂上的计数函数（PRD 4.1 角标表，待办 05 搭架子）：收件箱「待审草稿 + 转人工」= 团队队列的需处理，与 P01 分段计数
+ * 同一口径（ticket 的 countInboxNeedsAction，待办 06 挂上）；审批「待我审批 + 待我确认 + 待我执行」与售后「需我处理」由审批、
+ * 售后那几片（待办 24、29 等）挂，挂上之前为 0，不显示。
  * 审批的「待我执行」（指派给我的待操作清单，加上等我确认的回填差异）由待办 23 挂
  */
 const NAV_BADGE_COUNTERS: NavBadgeCounters = {
+  inbox: [countInboxNeedsAction],
   approvals: [manualTaskBadge],
 };
 

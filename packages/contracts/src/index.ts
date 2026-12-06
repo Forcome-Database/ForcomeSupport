@@ -585,6 +585,7 @@ export {
   type FulfillmentChannel,
   type OrderCard,
 } from './order-card';
+export { orderAdminUrl, type OrderAdminRef } from './order-admin-url';
 export {
   apiGroupOfPath,
   INTRANET_SESSION_IDLE_TIMEOUT_MS,
@@ -862,6 +863,30 @@ export {
   type TicketStatusStep,
   type TicketTimelineEvent,
 } from './ticket-detail';
+export {
+  DEFAULT_INBOX_SEGMENT,
+  inboxNoSlaStatusOrder,
+  inboxOwnerSchema,
+  inboxQueueItemSchema,
+  inboxQueueQuerySchema,
+  inboxQueueSchema,
+  inboxSegmentCountsSchema,
+  inboxSegmentLabels,
+  inboxSegments,
+  inboxSegmentSchema,
+  inboxSegmentStatuses,
+  inboxStatuses,
+  inboxTicketHeadSchema,
+  inboxTicketSchema,
+  type InboxOwner,
+  type InboxQueue,
+  type InboxQueueItem,
+  type InboxQueueQuery,
+  type InboxSegment,
+  type InboxSegmentCounts,
+  type InboxTicket,
+  type InboxTicketHead,
+} from './inbox';
 export {
   ASSIGN_UNDO_SECONDS,
   assignStoreInputSchema,

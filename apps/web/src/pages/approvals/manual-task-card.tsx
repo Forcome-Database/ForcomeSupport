@@ -4,7 +4,7 @@ import {
   type ManualTaskItem,
 } from '@forcome/contracts';
 import { TriangleAlert, UserRoundArrowLeft } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { SectionLabel } from '@/components/section-label';
 import { TimeLeftBadge } from '@/components/time-left-badge';
 import { Alert } from '@/components/ui/alert';
@@ -21,15 +21,26 @@ import { MANUAL_CARD } from './p15-copy';
  *   + 「4 个工作小时 · 10:45 生成 · 14:45 截止」；
  * - 第二行：来源单号（主色）、客户、渠道与店铺、订单号；
  * - 「操作步骤」逐步勾选（只在本页记，不提交；回填表单、「回填完成」「暂存」与「不需要了」在第 28 张）；
- * - 「核对后确认」另有「结果不明 · 请核对」、警示横幅、动作 / 金额 / 提交时刻 / 对账四格与「核对步骤」（「已生效」「确认未生效，重试」在第 28 张）。
+ * - 「核对后确认」另有「结果不明 · 请核对」、警示横幅、动作 / 金额 / 提交时刻 / 对账四格与「核对步骤」（「已生效」「确认未生效，重试」在第 28 张）；
+ * - 通知落点选中的这一张（地址带 task，第 59 张）：主色浅描边（同原型 Actions 展开的审批单卡的描边 accent_line）并滚到可见处。
  */
 
 const CHANNEL_TONE = { amazon: 'amazon', shopify: 'shopify' } as const;
 
-export function ManualTaskCard({ item }: { item: ManualTaskItem }) {
+export function ManualTaskCard({ item, selected }: { item: ManualTaskItem; selected: boolean }) {
   const reconcile = item.reconcile;
+  const ref = useRef<HTMLDivElement>(null);
+  // 通知落点选中的这一张：滚到可见处（同 P20 选中的成员行）
+  useEffect(() => {
+    if (selected) ref.current?.scrollIntoView({ block: 'center' });
+  }, [selected]);
   return (
-    <Card className="gap-3 px-4.5 py-3.5" data-testid="manual-task-card">
+    <Card
+      ref={ref}
+      aria-current={selected || undefined}
+      className={cn('gap-3 px-4.5 py-3.5', selected && 'border-primary-line')}
+      data-testid="manual-task-card"
+    >
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-2">

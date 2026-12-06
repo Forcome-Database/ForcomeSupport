@@ -303,6 +303,17 @@ export const actionMappingAuditSnapshotSchema = z.object({
   ),
 });
 
+/**
+ * 来信疑似提示注入（S-12、AC-AI-37；第 16 张写入，第 59 张登记动作与快照，协调者 2026-12-05 决定）：关键词或 `triage` 识别出
+ * 疑似提示注入时记，对象是来信，操作人「系统」。后值为发件地址、主题与命中的原文片段，前值为空。管理员的「同一发件人 24 小时内
+ * 第 3 次命中」通知点进 P27，按「对象类型：来信 + 动作：疑似提示注入 + 时间」筛出这些记录
+ */
+export const messageInjectionAuditSnapshotSchema = z.object({
+  sender: z.string(),
+  subject: z.string(),
+  excerpt: z.string(),
+});
+
 /** 没有前后值的动作（如退出登录） */
 export const emptyAuditSnapshotSchema = z.object({});
 
@@ -319,6 +330,7 @@ export const auditSnapshotSchemas = {
   messageStore: messageStoreAuditSnapshotSchema,
   ticketNoReply: ticketNoReplyAuditSnapshotSchema,
   actionMapping: actionMappingAuditSnapshotSchema,
+  messageInjection: messageInjectionAuditSnapshotSchema,
   empty: emptyAuditSnapshotSchema,
 } as const;
 export type AuditSnapshotKind = keyof typeof auditSnapshotSchemas;
@@ -409,6 +421,12 @@ export const auditActions = {
   // 未归属店铺的来信（待办 15，协调者 2026-10-07 决定）：客服主管指定店铺；登记新店铺或进线邮箱后收件地址匹配的自动归位（操作人「系统」）
   'message.assign_store': { label: '指定店铺', objectType: 'message', snapshot: 'messageStore' },
   'message.auto_place': { label: '自动归位', objectType: 'message', snapshot: 'messageStore' },
+  // 疑似提示注入（S-12、AC-AI-37）：由第 16 张在识别命中时写入（操作人「系统」）；第 59 张先登记，管理员通知的落点按它筛
+  'message.injection_suspected': {
+    label: '疑似提示注入',
+    objectType: 'message',
+    snapshot: 'messageInjection',
+  },
   // P05 的唯一写操作（待办 17，协调者 2026-10-07 决定 Q4）：坐席、客服主管标记来信无需回复，与 5 秒内撤销
   'ticket.mark_no_reply': {
     label: '标记无需回复',

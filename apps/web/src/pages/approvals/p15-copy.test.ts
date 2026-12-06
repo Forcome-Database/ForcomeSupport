@@ -2,14 +2,8 @@ import { readFileSync } from 'node:fs';
 import { manualTaskStatusLabels } from '@forcome/contracts';
 import { describe, expect, it } from 'vitest';
 import { pages } from '@/lib/pages';
-import {
-  FILING_NOTE,
-  MANUAL_CARD,
-  ORDER_HINT,
-  PAGE_TITLE,
-  TAB_LABELS,
-  TAB_NOT_YET,
-} from './p15-copy';
+import { approvalTabs } from './approvals-search';
+import { FILING_NOTE, MANUAL_CARD, ORDER_HINT, PAGE_TITLE, tabLabel, tabNotYet } from './p15-copy';
 
 /* P15 的文案与原型画板 Actions、StatesApproval（A6、A8）逐字一致（CLAUDE.md「文案逐字照原型」） */
 
@@ -17,6 +11,8 @@ const read = (name: string) =>
   readFileSync(new URL(`../../../../../design/${name}.dc.html`, import.meta.url), 'utf8');
 const ACTIONS = read('Actions');
 const STATES_APPROVAL = read('StatesApproval');
+/** 四个页签名，原型顺序（默认的「待我审批」地址栏不写 tab） */
+const LABELS = ([undefined, ...approvalTabs] as const).map(tabLabel);
 
 function expectIn(html: string, board: string, text: string) {
   expect(text, '要核对的文案为空').toBeTruthy();
@@ -30,7 +26,7 @@ describe('P15 页头与页签条（原型 Actions）', () => {
     expectIn(ACTIONS, 'Actions', FILING_NOTE);
     expectIn(ACTIONS, 'Actions', ORDER_HINT);
     // 页签名后紧跟计数块或页签结束（原型 tabs()：「待我审批<div …>4</div>」）
-    for (const label of Object.values(TAB_LABELS)) {
+    for (const label of LABELS) {
       expect(ACTIONS, `Actions 里没有页签「${label}」`).toMatch(
         new RegExp(`white-space: nowrap;">${label}<`),
       );
@@ -38,7 +34,7 @@ describe('P15 页头与页签条（原型 Actions）', () => {
   });
 
   it('页签顺序照原型：待我审批、我发起的、人工操作清单、已处理；坐席（A8）只有我发起的、人工操作清单', () => {
-    const order = Object.values(TAB_LABELS);
+    const order = LABELS;
     const at = order.map((label) => ACTIONS.indexOf(`nowrap;">${label}<`));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
@@ -46,7 +42,7 @@ describe('P15 页头与页签条（原型 Actions）', () => {
   });
 
   it('还没接上的页签那一行沿用开发占位页的写法（原型没有这个画面）', () => {
-    expect(Object.values(TAB_NOT_YET)).toEqual([
+    expect([tabNotYet(undefined), tabNotYet('submitted'), tabNotYet('processed')]).toEqual([
       '本页签由待办 24 实现',
       '本页签由待办 24 实现',
       '本页签由待办 53 实现',

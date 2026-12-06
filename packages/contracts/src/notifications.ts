@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { AuditObjectType } from './audit';
 import { relativeTimeWords } from './audit-log';
 import type { Role } from './roles';
 
@@ -127,6 +126,12 @@ export interface NotificationTypeDefinition {
   readonly event: string;
   /** 接收人（11.4「接收人」），按表里写的顺序 */
   readonly recipients: readonly NotificationRecipient[];
+  /**
+   * 关联对象用哪种对象类型（PRD 11.4 各类型的写法与 G10）：写通知的业务模块照这里给对象，点一条按对象类型进落点页
+   * （前端 lib/notification-landing.ts）。几种时按场合选：改派队列分工单与售后单；生产厂的比例答复用协商，报价、单号、留言用售后单；
+   * 回归通知按意图或动作分级的格；待抽检只有一步确认那一半时用一步确认的待抽检（11.4「今日待抽检」）
+   */
+  readonly objects: readonly NotificationObjectType[];
   /** 11.4「渠道」里有站内（铃铛面板） */
   readonly inApp: boolean;
   /** 11.4「渠道」里有钉钉工作通知 */
@@ -167,24 +172,28 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   channel_disconnected: {
     event: '渠道连接异常（钉钉除外）',
     recipients: [admin, supervisor],
+    objects: ['channel'],
     ...both,
     storeScoped: false,
   },
   channel_recovered: {
     event: '渠道连接恢复（钉钉除外）',
     recipients: [admin, supervisor],
+    objects: ['channel'],
     ...inAppOnly,
     storeScoped: false,
   },
   dingtalk_sync_failed: {
     event: '钉钉同步失败（E-32）',
     recipients: [admin],
+    objects: ['channel'],
     ...inAppOnly,
     storeScoped: false,
   },
   unassigned_mail: {
     event: EVENT.unassigned,
     recipients: [supervisor],
+    objects: ['message'],
     ...both,
     storeScoped: false,
   },
@@ -192,6 +201,7 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   unassigned_mail_placed: {
     event: EVENT.unassigned,
     recipients: [supervisor],
+    objects: ['ticket'],
     ...inAppOnly,
     storeScoped: true,
   },
@@ -200,24 +210,28 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   reassign_queue: {
     event: '成员停用后其工单与售后单进入改派队列',
     recipients: [supervisor],
+    objects: ['unassigned_tickets', 'unassigned_aftersales'],
     ...inAppOnly,
     storeScoped: true,
   },
   sla_breached: {
     event: '来信 SLA 已超时',
     recipients: [supervisor, by('ticket_owner')],
+    objects: ['ticket'],
     ...both,
     storeScoped: true,
   },
   repeat_contact_urgent: {
     event: '重复联系 2 次，工单升为紧急（R-TK-03）',
     recipients: [supervisor],
+    objects: ['ticket'],
     ...inAppOnly,
     storeScoped: true,
   },
   reply_send_failed: {
     event: '回复发送失败，自动重试用尽（E-04；审批单的绑定回复见下一行）',
     recipients: [by('sender')],
+    objects: ['ticket'],
     ...inAppOnly,
     storeScoped: true,
   },
@@ -225,6 +239,7 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
     event:
       '绑定回复暂停待确认：提交后客户又来信、出现新风险信号、邮箱 15 分钟仍未同步，或发送失败自动重试用尽（6.3、R-AP-06，v2.54）',
     recipients: [by('submitter')],
+    objects: ['approval'],
     ...inAppOnly,
     storeScoped: true,
   },
@@ -232,24 +247,28 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   reply_send_unknown: {
     event: '回复发送结果不明（E-35，v2.53）',
     recipients: [by('sender', by('ticket_owner', supervisor))],
+    objects: ['ticket'],
     ...inAppOnly,
     storeScoped: true,
   },
   reply_held_new_inbound: {
     event: '回复未发出 · 客户又来信（6.1 补充说明 8，v2.53）',
     recipients: [by('sender')],
+    objects: ['ticket'],
     ...inAppOnly,
     storeScoped: true,
   },
   reply_bounced: {
     event: '发出的回复被退信（退信关联回原发信记录，18-3，v2.46）',
     recipients: [by('sender')],
+    objects: ['ticket'],
     ...inAppOnly,
     storeScoped: true,
   },
   awaiting_external_due: {
     event: '等外部已满 3 个工作日，之后每满 3 个工作日一次（R-SL-09，v2.46）',
     recipients: [by('ticket_owner', supervisor)],
+    objects: ['ticket'],
     ...inAppOnly,
     storeScoped: true,
   },
@@ -257,6 +276,7 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   safety_incident: {
     event: '安全事故命中（18-6，v2.46）',
     recipients: [supervisor, aftersalesOwner, by('safety_designee')],
+    objects: ['ticket'],
     ...both,
     storeScoped: true,
   },
@@ -264,18 +284,21 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   injection_suspected: {
     event: '疑似提示注入：同一发件人 24 小时内命中 ≥ 3 次（不逐条通知，18-12，v2.46）',
     recipients: [admin],
+    objects: ['sender'],
     ...inAppOnly,
     storeScoped: false,
   },
   wholesale_summary: {
     event: '「批发与合作」回复发出后的内部摘要（18-8，v2.46）',
     recipients: [by('sales_contact')],
+    objects: ['ticket'],
     ...dingtalkOnly,
     storeScoped: true,
   },
   aftersales_reply_needed: {
     event: '关联售后单需要回复客户（单号已回传、待发指导，6.5）',
     recipients: [by('ticket_owner', supervisor)],
+    objects: ['ticket'],
     ...inAppOnly,
     storeScoped: true,
   },
@@ -283,30 +306,35 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   approval_new: {
     event: '新审批单',
     recipients: [by('eligible_approver', by('backup_approver'))],
+    objects: ['approval'],
     ...both,
     storeScoped: true,
   },
   approval_due_soon: {
     event: EVENT.approvalDue,
     recipients: [by('approver'), by('backup_approver')],
+    objects: ['approval'],
     ...both,
     storeScoped: true,
   },
   approval_overdue: {
     event: EVENT.approvalDue,
     recipients: [by('approver'), by('submitter'), by('other_approver')],
+    objects: ['approval'],
     ...both,
     storeScoped: true,
   },
   approval_reminder: {
     event: '审批催办（每张每小时最多 1 次）',
     recipients: [by('approver')],
+    objects: ['approval'],
     ...both,
     storeScoped: true,
   },
   approval_result: {
     event: '审批通过、驳回、执行失败',
     recipients: [by('submitter')],
+    objects: ['approval'],
     ...both,
     storeScoped: true,
   },
@@ -315,24 +343,28 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
     event:
       '人工操作清单待操作、超时（含查件清单，指派给发送人，6.4；含动作结果不明的「核对后确认」，指派给发起人，E-35，v2.53；v2.50 起不叫「待执行」）',
     recipients: [by('executor')],
+    objects: ['manual_task'],
     ...both,
     storeScoped: true,
   },
   manual_task_discrepancy: {
     event: EVENT.manualDiscrepancy,
     recipients: [by('original_approver')],
+    objects: ['manual_task'],
     ...both,
     storeScoped: true,
   },
   manual_task_refill: {
     event: EVENT.manualDiscrepancy,
     recipients: [by('executor')],
+    objects: ['manual_task'],
     ...both,
     storeScoped: true,
   },
   aftersales_pending_confirmation: {
     event: '售后单待确认',
     recipients: [aftersalesOwner],
+    objects: ['aftersales'],
     ...inAppOnly,
     storeScoped: true,
   },
@@ -340,12 +372,14 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   aftersales_progress: {
     event: '售后单进展（报备批准或驳回、单号回传、完成）',
     recipients: [by('submitter')],
+    objects: ['aftersales'],
     ...inAppOnly,
     storeScoped: true,
   },
   aftersales_out_of_stock: {
     event: '易仓缺货，转易仓无货（R-AS-04、E-06）',
     recipients: [aftersalesOwner],
+    objects: ['aftersales'],
     ...inAppOnly,
     storeScoped: true,
   },
@@ -353,30 +387,35 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   factory_task: {
     event: '生产厂新任务、催办、FSH 留言、报价被退回、任务已取消（D-35 ⑦）',
     recipients: [role('factory_contact')],
+    objects: ['factory_task'],
     ...dingtalkOnly,
     storeScoped: true,
   },
   factory_submission: {
     event: '生产厂提交报价、单号、比例答复、留言',
     recipients: [by('aftersales_assignee')],
+    objects: ['aftersales', 'negotiation'],
     ...inAppOnly,
     storeScoped: true,
   },
   factory_unable_to_supply: {
     event: '生产厂无法供货（6.8，D-34 ①）',
     recipients: [by('aftersales_assignee')],
+    objects: ['aftersales'],
     ...both,
     storeScoped: true,
   },
   factory_task_stuck: {
     event: '生产厂任务「卡住」（E-07）',
     recipients: [aftersalesOwner],
+    objects: ['aftersales'],
     ...both,
     storeScoped: true,
   },
   negotiation_escalation: {
     event: '协商待升级；待升级 3 个工作日到期（6.6）',
     recipients: [aftersalesOwner, supervisor],
+    objects: ['negotiation'],
     ...both,
     storeScoped: true,
   },
@@ -384,18 +423,21 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   settlement_disputed: {
     event: '生产厂对结算批次有异议',
     recipients: [aftersalesOwner],
+    objects: ['settlement_batch'],
     ...both,
     storeScoped: false,
   },
   auto_send_breaker: {
     event: '自动发送熔断（R-SD-03）',
     recipients: [supervisor],
+    objects: ['intent'],
     ...both,
     storeScoped: false,
   },
   action_tier_breaker: {
     event: '动作分级熔断，某格降回主管审批（R-AP-09 ②，v2.48）',
     recipients: [supervisor],
+    objects: ['action_tiers'],
     ...both,
     storeScoped: false,
   },
@@ -403,12 +445,14 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
     event:
       '一步确认待执行的单因该格降回或熔断转主管审批：「这一格已降回主管审批，AP-… 已转给 X 审批」（R-AP-09 ③，v2.49；审批人照常收到新审批单通知）',
     recipients: [by('confirmer')],
+    objects: ['approval'],
     ...inAppOnly,
     storeScoped: true,
   },
   release_ready: {
     event: '意图满足放开条件；试运行满足升档条件、可升为全量（17-9，v2.46）',
     recipients: [supervisor],
+    objects: ['intent'],
     ...inAppOnly,
     storeScoped: false,
   },
@@ -416,6 +460,7 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   regression_update: {
     event: EVENT.regression,
     recipients: [supervisor],
+    objects: ['intent', 'action_tiers'],
     ...inAppOnly,
     storeScoped: false,
   },
@@ -423,6 +468,7 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   regression_failed_twice: {
     event: EVENT.regression,
     recipients: [supervisor],
+    objects: ['intent', 'action_tiers'],
     ...both,
     storeScoped: false,
   },
@@ -430,48 +476,56 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
     event:
       '今日待抽检：自动发送 N 封 · 一步确认 M 单 · 往日未标 K 条（每天 09:30，R-SD-03、R-AP-09 ⑥；往日未标是前几天挑中、还没标注的两类样本合计；哪一部分为 0 不写哪一部分，三部分都为 0 不发；v2.46，v2.52 并入一步确认，D-42 ②；v2.55 加往日未标，D-45 ②）',
     recipients: [supervisor],
+    objects: ['sampling', 'one_step_sampling'],
     ...inAppOnly,
     storeScoped: false,
   },
   sampling_insufficient: {
     event: '抽检不足，请补抽（R-SD-03，v2.46）',
     recipients: [supervisor],
+    objects: ['sampling'],
     ...inAppOnly,
     storeScoped: false,
   },
   targeted_sampling_alert: {
     event: '定向抽检连续 3 封需修改（17-3，v2.46）',
     recipients: [supervisor],
+    objects: ['intent'],
     ...inAppOnly,
     storeScoped: false,
   },
   ai_unavailable: {
     event: EVENT.aiAvailability,
     recipients: [admin, supervisor],
+    objects: ['setting'],
     ...both,
     storeScoped: false,
   },
   ai_recovered: {
     event: EVENT.aiAvailability,
     recipients: [admin, supervisor],
+    objects: ['setting'],
     ...inAppOnly,
     storeScoped: false,
   },
   knowledge_review_digest: {
     event: '知识库待审核汇总（每天 09:30，没有新增不发，19-13，v2.46）',
     recipients: [by('knowledge_reviewer')],
+    objects: ['knowledge_review'],
     ...inAppOnly,
     storeScoped: false,
   },
   knowledge_gap_weekly: {
     event: '知识缺口周汇总（每周一 09:30，19-13，v2.46）',
     recipients: [role('knowledge_owner')],
+    objects: ['knowledge_gap'],
     ...inAppOnly,
     storeScoped: false,
   },
   knowledge_entry_expiring: {
     event: '知识条目 7 天后过期',
     recipients: [by('entry_owner')],
+    objects: ['knowledge_entry'],
     ...inAppOnly,
     storeScoped: false,
   },
@@ -485,18 +539,56 @@ export function recipientRoles(type: NotificationType): Role[] {
 }
 
 /**
- * 关联对象的类型（PRD 11.1 Notification「关联对象」；与审计的对象类型同一套叫法）：渠道（id 为渠道，如 gmail、dingtalk）、
- * 来信、工单（id 为工单号）、售后单（id 为售后单号）、成员、店铺、审批单（id 为审批单号，待办 05 随备用审批人的通知加入）
+ * 关联对象的类型（PRD 11.1 Notification「关联对象」、11.4 各类型的写法；第 59 张定）：点一条按对象类型进落点页（前端
+ * lib/notification-landing.ts 的一张表，ADR 0010 修订「第 44 片落地」），通知类型只在落点要额外筛选时补参数。id 写什么、
+ * 面板里的编号（label）怎么写见各行
  */
 export const notificationObjectTypes = [
+  /** 渠道：id 为渠道（gmail、qiye163、shopify、amazon、jijia、track17、dingtalk），编号「P18 · Gmail」 */
   'channel',
+  /** 未归属店铺的来信：id 为来信，编号「P04 · 未归属店铺」 */
   'message',
+  /** 工单：id 与编号为工单号 */
   'ticket',
+  /** 售后单：id 与编号为售后单号 */
   'aftersales',
-  'member',
-  'store',
+  /** 审批单：id 与编号为审批单号 */
   'approval',
-] as const satisfies readonly AuditObjectType[];
+  /**
+   * 第一期改派队列的旧通知（对象是停用的成员，第一期待办 23）：只为读出已有的通知保留，新写入的用 unassigned_aftersales
+   */
+  'member',
+  /** 某店铺「未分配」的工单（工单待改派）：id 为店铺，编号「P04 · 未分配」 */
+  'unassigned_tickets',
+  /** 某店铺「负责人：待分配」的售后单（售后单待改派）：id 为店铺，编号「P13 · 待分配」 */
+  'unassigned_aftersales',
+  /** 售后单的比例协商（协商待升级与到期、生产厂的比例答复与还价）：id 与编号为售后单号 */
+  'negotiation',
+  /** 结算批次（按生产厂与月份）：id 为批次，编号如「FQD · 2026-09」 */
+  'settlement_batch',
+  /** 生产厂任务（只发生产厂对接人的钉钉，进工厂工作台；主应用里没有落点）：id 为任务，编号「询价 · S-20260911-0019」 */
+  'factory_task',
+  /** 人工操作清单：id 为清单，编号为它所属的审批单号 */
+  'manual_task',
+  /** 自动发送的待抽检：id 为抽检日，编号「P04 · 待抽检」 */
+  'sampling',
+  /** 一步确认的待抽检（只有一步确认那一半时）：id 为抽检日，编号「P15 · 已处理」 */
+  'one_step_sampling',
+  /** 意图：id 为意图键，编号「P19 · 订单查询」 */
+  'intent',
+  /** 动作分级的格：id 为格，编号「P19 · 动作分级」 */
+  'action_tiers',
+  /** 知识条目：id 为条目，编号「P16 · Q3 促销运费政策」 */
+  'knowledge_entry',
+  /** 知识库待审核：id 为汇总日，编号「P16 · 待审核」 */
+  'knowledge_review',
+  /** 知识缺口：id 为汇总周的周一，编号「P16 · 知识缺口」 */
+  'knowledge_gap',
+  /** 设置页：id 为页面（health 为 P26，编号「P26 · 模型调用」；同待办 07 的写法，07 另加 models 为 P25） */
+  'setting',
+  /** 发件人（疑似提示注入）：id 与编号为发件地址 */
+  'sender',
+] as const;
 export const notificationObjectTypeSchema = z.enum(notificationObjectTypes);
 export type NotificationObjectType = z.infer<typeof notificationObjectTypeSchema>;
 

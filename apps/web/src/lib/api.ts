@@ -15,6 +15,8 @@ import {
   dingtalkInAppParamsSchema,
   dingtalkLoginStartSchema,
   exchangeRatesOnSchema,
+  inboxQueueSchema,
+  inboxTicketSchema,
   EXPORT_ROWS_HEADER,
   ledgerItemSchema,
   ledgerOptionsSchema,
@@ -63,6 +65,9 @@ import {
   type DingtalkLoginRequest,
   type DingtalkLoginStart,
   type ExchangeRatesOn,
+  type InboxQueue,
+  type InboxQueueQuery,
+  type InboxTicket,
   type Ledger,
   type ManualTaskList,
   type LedgerItem,
@@ -381,6 +386,16 @@ export const api = {
   /** 导出 P17（K5）：按当前筛选与字段权限在服务端生成 Excel（有财务权限时含售后成本），导出记审计 */
   exportReport: (query: ReportQuery): Promise<ExportedFile> =>
     download(`/api/reports/export${queryString(query)}`, 'report.xlsx'),
+
+  /**
+   * P01–P03 收件箱左栏队列（待办 06）：分段、只看我的（mine=1）、顶栏店铺范围；顶栏选了范围外的店铺抛 403
+   */
+  inboxQueue: (query: InboxQueueQuery, mode?: FetchMode): Promise<InboxQueue> =>
+    call(`/api/inbox/queue${queryString(query)}`, inboxQueueSchema, modeInit(mode)),
+
+  /** P01–P03 中栏与右栏的工单（P05 详情 + 负责人与优先级；店铺范围外 403 带店铺名、没有 404） */
+  inboxTicket: (number: string, mode?: FetchMode): Promise<InboxTicket> =>
+    call(`/api/inbox/tickets/${encodeURIComponent(number)}`, inboxTicketSchema, modeInit(mode)),
 
   /** P05 工单详情（店铺范围外 403、没有 404） */
   ticketDetail: (number: string, mode?: FetchMode): Promise<TicketDetail> =>

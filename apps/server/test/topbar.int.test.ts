@@ -403,7 +403,7 @@ describe('导航角标的架子（PRD 4.1 角标表）', () => {
     expect((await narrow.get(`/api/nav/badges?store=${DIRECT.id}`)).status).toBe(403);
   });
 
-  it('没挂计数函数的入口为 0（生产的装配在挂上之前都是 0）', async () => {
+  it('生产的装配：收件箱挂的是 ticket 的需处理计数（待办 06；这里还没有工单，为 0），审批还没挂计数函数，为 0', async () => {
     const plain = await startTestHarness();
     try {
       await plain.loadFixtures();
