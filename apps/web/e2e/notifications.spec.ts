@@ -221,7 +221,9 @@ test('「未读」页签只列未读；全部已读后角标消失、未读页�
   await expect(badge(page)).toHaveCount(0);
   await expect(panel(page).getByRole('tab', { name: /未读/ })).toHaveText('未读0');
   await expect(panel(page)).toContainText('暂无通知');
-  await expect(panel(page)).toContainText('渠道异常、未归属店铺来信等需要你知道的事会出现在这里。');
+  await expect(panel(page)).toContainText(
+    '审批、渠道异常、未归属店铺来信等需要你知道的事会出现在这里。',
+  );
   const markAll = panel(page).getByRole('button', { name: '全部已读' });
   await expect(markAll).toBeDisabled();
   await markAll.locator('..').hover();
@@ -242,7 +244,9 @@ test('没有通知的角色：铃铛没有角标，面板是空状态（G10 ②�
   await openPanel(page);
   await expect(panel(page).getByRole('tab', { name: /未读/ })).toHaveText('未读0');
   await expect(panel(page)).toContainText('暂无通知');
-  await expect(panel(page)).toContainText('渠道异常、未归属店铺来信等需要你知道的事会出现在这里。');
+  await expect(panel(page)).toContainText(
+    '审批、渠道异常、未归属店铺来信等需要你知道的事会出现在这里。',
+  );
   await expect(panel(page)).not.toContainText('点一条即跳到对应对象并标为已读');
   await expect(panel(page).getByRole('button', { name: '全部已读' })).toBeDisabled();
 });
@@ -293,5 +297,113 @@ test.describe('钉钉卡片的「打开」（/open，G10 ⑩，合并期待办 0
     await page.goto('/open?type=channel_disconnected&objectType=channel&objectId=gmail');
     await expect(page).toHaveURL((url) => url.pathname === '/inbox');
     await expect(panel(page)).toBeVisible();
+  });
+});
+
+/** 发一条任意内容的示例通知（按 11.4 的角色取接收人；按对象取人的类型这里发不出去） */
+async function sendContent(page: Page, content: Record<string, unknown>): Promise<void> {
+  await page.evaluate(async (body) => {
+    const res = await fetch('/api/dev/notifications', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  }, content);
+}
+
+test.describe('点一条按对象类型跳转（第 59 张，lib/notification-landing.ts）', () => {
+  test('疑似提示注入（管理员）：点进 P27，按「对象类型：来信 + 动作：疑似提示注入 + 时间」筛', async ({
+    page,
+  }) => {
+    const sender = `${stamp().toLowerCase()}@example.com`;
+    await loginAs(page, '刘洋');
+    await sendContent(page, {
+      type: 'injection_suspected',
+      title: '疑似提示注入',
+      body: `${sender} · 24 小时内 3 次`,
+      object: { type: 'sender', id: sender, label: sender },
+    });
+    await page.reload();
+    await openPanel(page);
+    const row = item(page, sender);
+    await expect(objectLabel(row, sender)).toHaveCSS('color', primaryColor);
+    await row.click();
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === '/audit' &&
+        url.searchParams.get('type') === 'message' &&
+        url.searchParams.get('action') === 'message.injection_suspected' &&
+        url.searchParams.get('period') === 'custom' &&
+        url.searchParams.get('from') === beijingDate(1) &&
+        url.searchParams.get('to') === beijingDate(0) &&
+        !url.searchParams.has('q'),
+    );
+  });
+
+  test('待抽检（客服主管）：点进 P04「待抽检」', async ({ page }) => {
+    const body = `${stamp()} 昨天自动发送 31 封 · 一半随机，一半按 judge 低分等挑选`;
+    await loginAs(page, '周敏');
+    await sendContent(page, {
+      type: 'sampling_daily',
+      title: '今日待抽检：自动发送 5 封',
+      body,
+      object: { type: 'sampling', id: beijingDate(0), label: 'P04 · 待抽检' },
+    });
+    await page.reload();
+    await openPanel(page);
+    await item(page, body).click();
+    await expect(page).toHaveURL(
+      (url) => url.pathname === '/tickets' && url.searchParams.get('view') === 'sampling',
+    );
+  });
+
+  test('AI 起草暂不可用：「P26 · 模型调用」只对管理员可点，客服主管收到的同一条为灰字、点了只标为已读（G10 ⑭）', async ({
+    page,
+  }) => {
+    const body = `${stamp()} 自 16:02 起，新来信先排队重试，仍不成功的转人工`;
+    await loginAs(page, '刘洋');
+    await sendContent(page, {
+      type: 'ai_unavailable',
+      title: 'AI 起草暂不可用',
+      body,
+      object: { type: 'setting', id: 'health', label: 'P26 · 模型调用' },
+    });
+    await page.reload();
+    await openPanel(page);
+    await expect(objectLabel(item(page, body), 'P26 · 模型调用')).toHaveCSS('color', primaryColor);
+    await item(page, body).click();
+    await expect(page).toHaveURL((url) => url.pathname === '/settings/health');
+
+    await loginAs(page, '周敏');
+    await openPanel(page);
+    const row = item(page, body);
+    await expect(objectLabel(row, 'P26 · 模型调用')).not.toHaveCSS('color', primaryColor);
+    await row.click();
+    await expect(row).toHaveAttribute('data-read', 'true');
+    await expect(page).toHaveURL((url) => url.pathname === '/inbox');
+  });
+
+  test('钉钉卡片「打开」同一张表：审批单进 P15 展开这张；协商类进售后单详情并直接打开协商', async ({
+    page,
+  }) => {
+    await loginAs(page, '周敏');
+    await page.goto('/open?type=approval_new&objectType=approval&objectId=AP-20260911-004');
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === '/approvals' && url.searchParams.get('approval') === 'AP-20260911-004',
+    );
+    await expect(page.getByText('本页由待办 23 实现')).toBeVisible();
+
+    await loginAs(page, '王磊');
+    await page.goto(
+      '/open?type=negotiation_escalation&objectType=negotiation&objectId=S-20260911-0020',
+    );
+    // 售后单详情由第 29 张注册、协商由第 40 张实现：这里只核对落点地址
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === '/aftersales/S-20260911-0020' &&
+        url.searchParams.get('view') === 'negotiation',
+    );
   });
 });

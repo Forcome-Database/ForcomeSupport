@@ -19,9 +19,7 @@ import {
   notificationListQuery,
   notificationLook,
   notificationsKey,
-  notificationSearch,
   notificationTarget,
-  notificationTicket,
   submitRead,
   unreadBadge,
   unreadCountQuery,
@@ -29,7 +27,6 @@ import {
 } from '@/lib/notifications';
 import { onNotificationPanelRequest, takeNotificationPanelRequest } from '@/lib/notification-open';
 import { dismissToast, showError } from '@/lib/notify';
-import { ticketDetailPath } from '@/lib/pages';
 import { endSessionIfUnauthenticated } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { DisabledReason } from './disabled-reason';
@@ -293,7 +290,7 @@ function NotificationItem({
   onOpen: (navigates: boolean) => void;
 }) {
   const look = notificationLook(item.type);
-  const target = notificationTarget(item, member);
+  const target = notificationTarget(item, member, new Date(now));
   const className = cn(
     'flex w-full items-start gap-2.5 rounded-md px-2.5 py-2.25 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
     !item.read && 'bg-muted',
@@ -333,26 +330,12 @@ function NotificationItem({
       />
     </>
   );
-  const ticket = notificationTicket(item);
-  if (target && ticket) {
-    return (
-      <Link
-        to={ticketDetailPath}
-        params={{ number: ticket }}
-        data-testid="notification-item"
-        data-read={item.read}
-        className={className}
-        onClick={() => onOpen(true)}
-      >
-        {content}
-      </Link>
-    );
-  }
   if (target) {
     return (
       <Link
-        to={target.path}
-        search={notificationSearch[item.type] ?? {}}
+        to={target.to}
+        params={target.params}
+        search={target.search}
         data-testid="notification-item"
         data-read={item.read}
         className={className}
