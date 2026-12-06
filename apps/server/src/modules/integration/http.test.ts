@@ -154,6 +154,68 @@ describe('写操作守卫在出站 HTTP 工厂里默认拦（规格 1.7、ADR 00
     expect(records.map((r) => r.outcome)).toEqual(['blocked', 'ok']);
   });
 
+  it('积加开放平台网关（*.gerpgo.com，待办 23 新加的写主机）同样默认拦：建补单按「平台标识/平台订单号」放行，标了 readOnly 的列表查询不过守卫', async () => {
+    const gateway = 'https://open.gerpgo.com';
+    const seller = 'A1EXAMPLESELLER';
+    const origin = agent.get(gateway);
+    origin
+      .intercept({ path: '/api_order_open/mfnOrder/create', method: 'POST' })
+      .reply(200, { code: 200, data: { orderCode: 'SO-1' } });
+    origin
+      .intercept({ path: '/api_order_open/foOrder/page', method: 'POST' })
+      .reply(200, { code: 200, data: { total: 0, rows: [] } });
+    const http = createHttpClient('jijia', {
+      dispatcher: agent,
+      recorder,
+      // 积加是全局客户端：店铺的平台标识随每次写请求给
+      writeGuard: {
+        guard: new WriteGuard({
+          allowlistOnly: true,
+          allowlist: [`${seller}/114-0000000-0000001`],
+        }),
+        storePlatformId: null,
+      },
+    });
+    const create = `${gateway}/api_order_open/mfnOrder/create`;
+    await expect(
+      http.postJson(
+        create,
+        {},
+        {
+          operation: 'mfnOrder.create',
+          storePlatformId: seller,
+          orderId: '114-0000000-0000009',
+        },
+      ),
+    ).rejects.toBeInstanceOf(WriteNotAllowedError);
+    await expect(
+      http.postJson(
+        create,
+        {},
+        {
+          operation: 'mfnOrder.create',
+          storePlatformId: seller,
+          orderId: '114-0000000-0000001',
+        },
+      ),
+    ).resolves.toEqual({ code: 200, data: { orderCode: 'SO-1' } });
+    await expect(
+      http.postJson(
+        `${gateway}/api_order_open/foOrder/page`,
+        {},
+        {
+          operation: 'foOrder.page',
+          readOnly: true,
+        },
+      ),
+    ).resolves.toEqual({ code: 200, data: { total: 0, rows: [] } });
+    expect(records.map((r) => [r.operation, r.outcome])).toEqual([
+      ['mfnOrder.create', 'blocked'],
+      ['mfnOrder.create', 'ok'],
+      ['foOrder.page', 'ok'],
+    ]);
+  });
+
   it('标了 readOnly 的 POST（GraphQL 查询、换令牌）与 GET 不过守卫；白名单里的店铺放行', async () => {
     const origin = agent.get(`https://${SHOP}`);
     origin

@@ -121,6 +121,7 @@ describe('全量对账：钉钉通讯录里的人都同步成成员', () => {
       issues: [],
       queue: null,
       backfill: null,
+      writeAccess: null,
     });
   });
 });

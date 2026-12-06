@@ -75,6 +75,7 @@ import {
   type NewMember,
 } from '../src/modules/org';
 import { ticketTimeLimitsJob } from '../src/modules/ticket';
+import { approvalTimeLimitsJob } from '../src/modules/approval';
 import { resetInboundData, type InboundResetReport } from '../src/reset-inbound-data';
 import { createApiClient, type ApiClient, type RequestHandler } from './api-client';
 import { createTestDatabase } from './database';
@@ -204,7 +205,7 @@ export interface TestHarness {
   /**
    * 像 worker 那样在当前时钟做一次时限扫描：先排一次邮箱轮询（Gmail 每 5 分钟的 history.list 兜底与 163 企业邮箱每 5 分钟的检查，
    * 同步记录随之前进到此刻）并跑完，
-   * 再排每分钟的时限扫描并跑到空闲。按时关闭要店铺的邮箱已同步到到期时刻（待办 33），只排扫描不轮询时到期的工单不关
+   * 再排每分钟的时限扫描（ticket.time_limits；待办 23 起另有 approval.time_limits）并跑到空闲。按时关闭要店铺的邮箱已同步到到期时刻（待办 33），只排扫描不轮询时到期的工单不关
    */
   scanTimeLimits(options?: RunJobsOptions): Promise<JobRunReport>;
   /**
@@ -445,7 +446,10 @@ export async function startTestHarness(
         await tx.enqueue(imapPollJob, {});
       });
       const polled = await runQueuedJobs(runtime, worker, silentLogger, runOptions);
-      await transaction(runtime, (tx) => tx.enqueue(ticketTimeLimitsJob, {}));
+      await transaction(runtime, async (tx) => {
+        await tx.enqueue(ticketTimeLimitsJob, {});
+        await tx.enqueue(approvalTimeLimitsJob, {});
+      });
       const scanned = await runQueuedJobs(runtime, worker, silentLogger, runOptions);
       return {
         completed: [...polled.completed, ...scanned.completed],

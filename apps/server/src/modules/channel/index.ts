@@ -71,6 +71,7 @@ export { assignStore, listUnassignedMail, placeMatchingMail } from './unassigned
 export { registerSenderRule } from './sender-rules';
 export {
   findOrderStore,
+  findActionStore,
   listOrderStores,
   listStoreChoices,
   listStoreOptions,

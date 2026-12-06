@@ -52,6 +52,8 @@ describe('配置读取', () => {
       amazonSqs: null,
       credentialMasterKey: null,
       dingtalkRobot: null,
+      jijia: null,
+      track17: null,
       alerts: DEFAULT_ALERT_SETTINGS,
       newApi: null,
       modelRate: { perMinute: 120, apiShare: 0.25, workerShare: 0.75, batchShare: 0.5 },
@@ -646,6 +648,48 @@ describe('运维群的钉钉机器人与自检阈值（待办 28）', () => {
     expect(() => loadConfig({ DATABASE_URL, ALERT_CALL_ERROR_PERCENT: 'half' })).toThrow(
       ConfigError,
     );
+  });
+
+  it('积加（待办 23）：网关地址与凭据三项要么都填要么都不填；补单配置有默认值，店铺映射按「平台标识=店铺id」', () => {
+    expect(loadConfig({ DATABASE_URL }).jijia).toBeNull();
+    const JIJIA = {
+      JIJIA_BASE_URL: 'https://gateway.example.gerpgo.com/',
+      JIJIA_APP_ID: 'app-id',
+      JIJIA_APP_KEY: 'app-key-value',
+    };
+    expect(loadConfig({ DATABASE_URL, ...JIJIA }).jijia).toEqual({
+      baseUrl: 'https://gateway.example.gerpgo.com',
+      appId: 'app-id',
+      appKey: 'app-key-value',
+      reissue: { sourceChannel: 'CUSTOM', warehouseId: null, marketId: 0, shopIds: {} },
+    });
+    expect(
+      loadConfig({
+        DATABASE_URL,
+        ...JIJIA,
+        JIJIA_SOURCE_CHANNEL: 'AMAZON',
+        JIJIA_WAREHOUSE_ID: '728',
+        JIJIA_SHOP_IDS: 'A1FORCOMEAUTO=10,A2FORCOMEDIRECT=11',
+      }).jijia?.reissue,
+    ).toEqual({
+      sourceChannel: 'AMAZON',
+      warehouseId: 728,
+      marketId: 0,
+      shopIds: { A1FORCOMEAUTO: '10', A2FORCOMEDIRECT: '11' },
+    });
+    expect(() => loadConfig({ DATABASE_URL, JIJIA_APP_ID: 'app-id' })).toThrow(
+      /JIJIA_BASE_URL：与另两项积加配置一起填/,
+    );
+    expect(() =>
+      loadConfig({ DATABASE_URL, ...JIJIA, JIJIA_BASE_URL: 'http://gateway.example.gerpgo.com' }),
+    ).toThrow(/JIJIA_BASE_URL：必须是 https 地址/);
+  });
+
+  it('17TRACK（待办 23）：API 密钥可以不填', () => {
+    expect(loadConfig({ DATABASE_URL }).track17).toBeNull();
+    expect(loadConfig({ DATABASE_URL, TRACK17_API_KEY: 'k17-value' }).track17).toEqual({
+      apiKey: 'k17-value',
+    });
   });
 });
 

@@ -39,13 +39,15 @@ test('管理员打开 P18：渠道卡与示例数据的 4 个店铺', async ({ p
       '订单由平台直读；客户来信经店铺进线邮箱（Gmail 或 163 企业邮箱）收取。店铺决定订单匹配与数据权限。',
     ),
   ).toBeVisible();
-  for (const card of ['amazon', 'shopify', 'gmail', 'qiye163', 'dingtalk']) {
+  for (const card of ['amazon', 'shopify', 'gmail', 'qiye163', 'jijia', 'dingtalk']) {
     // 开发测试环境接的是模拟数据，卡头另标「模拟数据」（K20）
     await expect(page.getByTestId(`channel-card-${card}`).getByText('模拟数据')).toBeVisible();
   }
-  // 积加与易仓合成一张「第二阶段接入」卡（v2.37，加了 163 企业邮箱卡后仍是 3 × 2）
-  await expect(page.getByText('第二阶段接入')).toHaveCount(1);
-  await expect(page.getByTestId('channel-card-phase2')).toContainText('积加 ERP · 易仓海外仓');
+  // 积加 ERP、易仓海外仓照原型 Settings 拆成两张卡，第一期合并卡的「第二阶段接入」去掉（待办 23）；易仓卡「经积加对接」
+  await expect(page.getByText('第二阶段接入')).toHaveCount(0);
+  await expect(page.getByTestId('channel-card-jijia')).toContainText('积加 ERP');
+  await expect(page.getByTestId('channel-card-yicang')).toContainText('易仓海外仓');
+  await expect(page.getByTestId('channel-card-yicang')).toContainText('经积加对接');
   const rows = page.getByTestId('store-row');
   for (const name of ['Forcome Direct', 'Forcome Auto', 'forcome.com', 'forcome.mx']) {
     await expect(rows.filter({ hasText: name }).first()).toBeVisible();

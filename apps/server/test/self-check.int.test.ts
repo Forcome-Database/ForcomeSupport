@@ -82,6 +82,8 @@ describe('worker 每分钟自检', () => {
       ['gmail', 'connected'],
       // 本文件把示例邮箱都改成了 Gmail，没有 163 企业邮箱：未连接，不告警
       ['qiye163', 'not_connected'],
+      // 积加 ERP（待办 23）：jijia_poll 每 5 分钟调一次，本文件没跑过，未连接；不在 worker 自检的数据源里
+      ['jijia', 'not_connected'],
       ['dingtalk', 'connected'],
     ]);
 

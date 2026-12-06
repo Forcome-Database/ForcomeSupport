@@ -33,12 +33,18 @@ export class ExternalCallFailedError extends ExternalServiceError {
   override name = 'ExternalCallFailedError';
   /** HTTP 状态码；不是 HTTP 错误时为 null */
   readonly status: number | null;
+  /**
+   * 对方的业务错误码（积加响应体的 code、Shopify userErrors 的 code 等，待办 23）：HTTP 200 而业务失败的接口靠它判断
+   * 「未处理」（动作的 notProcessed）与可否重试；没有为 null
+   */
+  readonly code: string | null;
 
   constructor(
     system: string,
     operation: string,
     options: {
       status?: number | null;
+      code?: string | null;
       message?: string;
       retryable?: boolean;
       cause?: unknown;
@@ -55,6 +61,27 @@ export class ExternalCallFailedError extends ExternalServiceError {
       options.cause,
     );
     this.status = status;
+    this.code = options.code ?? null;
+  }
+}
+
+/**
+ * 本地限速排队等不及（待办 23，协调者过审第 5 条）：适配器按「店铺 × 接口」的令牌桶限速，超了排队；要等的时长超过动作的
+ * callTimeout 时不发请求、以它结束。请求没有发出，原样再试可能成功——统一动作按 failed_retryable 处理（不是结果不明）
+ */
+export class RateLimitWaitError extends ExternalServiceError {
+  override name = 'RateLimitWaitError';
+  /** 还要等多久才轮得到（毫秒） */
+  readonly waitMs: number;
+
+  constructor(system: string, operation: string, waitMs: number) {
+    super(
+      system,
+      operation,
+      `本地限速：要排队 ${Math.ceil(waitMs / 1000)} 秒，超过调用时限，未发出`,
+      true,
+    );
+    this.waitMs = waitMs;
   }
 }
 
@@ -160,7 +187,7 @@ export class SmtpRejectedError extends ExternalServiceError {
  * 再在 afterEffect 处以断线结束——调用方拿不到响应，对方其实已经执行（结果不明的第二个窗口）
  */
 export type FaultSpec =
-  | { kind: 'error'; status?: number; message?: string; retryable?: boolean }
+  | { kind: 'error'; status?: number; code?: string; message?: string; retryable?: boolean }
   | { kind: 'timeout' }
   | { kind: 'cursor_expired' }
   | { kind: 'mailbox_access'; reason: MailboxAccessFailure }

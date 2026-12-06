@@ -529,6 +529,8 @@ describe('Shopify 订单镜像', () => {
     expect(connectionTestResultSchema.parse(await res.json())).toEqual({
       kind: 'shopify',
       targets: [COM.name, MX.name],
+      // 测试连接强制重查各店铺的 write_orders（待办 23）：两家都授权了
+      writeUnauthorized: [],
     });
 
     t.clock.advance({ minutes: 3 });

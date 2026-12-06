@@ -164,6 +164,8 @@ describe('SQS 真实现', () => {
       spApi: null,
       amazonSqs: null,
       dingtalkRobot: null,
+      jijia: null,
+      track17: null,
       callRecorder: noCallRecords,
       credentialVault: null,
       clock,

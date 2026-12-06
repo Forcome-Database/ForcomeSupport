@@ -355,6 +355,8 @@ describe('Fake 从示例数据夹具回放（ADR 0009 修订）', () => {
           spApi: null,
           amazonSqs: null,
           dingtalkRobot: null,
+          jijia: null,
+          track17: null,
         },
         { definitions: withReplay, fixture: () => demo },
       );
@@ -376,6 +378,8 @@ describe('Fake 从示例数据夹具回放（ADR 0009 修订）', () => {
         spApi: null,
         amazonSqs: null,
         dingtalkRobot: null,
+        jijia: null,
+        track17: null,
       },
       {
         definitions: withReplay,

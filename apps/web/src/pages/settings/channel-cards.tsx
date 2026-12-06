@@ -9,6 +9,7 @@ import {
 } from '@forcome/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  Box,
   Check,
   Inbox,
   Link2,
@@ -33,7 +34,8 @@ import {
   channelCardLines,
   needsRecheck,
   orderBackfillLine,
-  type OrderBackfillLine,
+  writeScopeLine,
+  type BadgeLine,
 } from './channel-card-lines';
 import {
   A11Y,
@@ -44,19 +46,20 @@ import {
   LAST_SYNC,
   NOT_AUTHORIZED,
   ORDER_QUEUE_LINE,
-  PHASE2_CARD,
   RULE_CARD_STATE,
   SIMULATED,
+  YICANG_CARD,
 } from './p18-copy';
 
 /*
- * P18 渠道卡（第一阶段，K20 与补充小样；原型 build_settings.p18_channels_p1()、gmail_card_p1()、shopify_card_p1()、amazon_card_p1()）：
- * 3 × 2 网格，间距 10。亚马逊 SP-API、Shopify Admin API、Gmail、163 企业邮箱（D-28，待办 36；原型 qiye_card_p1()，结构同 Gmail 卡）、
- * 钉钉五张卡头写连接状态（接模拟数据时前面另标「模拟数据」），
- * 有同步记录时副标题写「最近同步 hh:mm」，未连接写「尚未授权」；说明行按连接状态写（channel-card-lines.ts）；亚马逊卡另有
- * 「订单通知队列（SQS）」一行带状态标签（原型 sqs_line()，待办 12 Q7，各状态下都照写）；五张卡头都有「测试连接」，Gmail、163 企业邮箱、
- * Shopify、亚马逊卡有连接异常的邮箱或店铺时卡底另有「重新检测」（同一个测试，K7，待办 09、11、12）；积加与易仓合成一张灰色虚线卡
- * 「积加 ERP · 易仓海外仓」「第二阶段接入」（PRD v2.37），没有同步时间与测试连接。亚马逊卡（SQS 行之后）与 Shopify 卡（店铺行之后）另有订单回补行（原型 backfill_line()，待办 13 Q2）。
+ * P18 渠道卡（K20 与补充小样；原型 Settings p18_channels()，第一期卡片的做法见 build_settings 的 *_card_p1()）：3 列网格，间距 10。
+ * 亚马逊 SP-API、Shopify Admin API、Gmail、163 企业邮箱（D-28，待办 36；结构同 Gmail 卡）、积加 ERP（待办 23）、钉钉六张卡头写
+ * 连接状态（接模拟数据时前面另标「模拟数据」），有同步记录时副标题写「最近同步 hh:mm」，未连接写「尚未授权」；说明行按连接状态写
+ * （channel-card-lines.ts）；亚马逊卡另有「订单通知队列（SQS）」一行带状态标签（原型 sqs_line()，待办 12 Q7，各状态下都照写）；
+ * 卡头都有「测试连接」，有连接异常的邮箱、店铺或积加连接异常时卡底另有「重新检测」（同一个测试，K7，待办 09、11、12、23）。
+ * 亚马逊卡（SQS 行之后）与 Shopify 卡（写权限行之后）另有订单回补行（原型 backfill_line()，待办 13 Q2）；Shopify 卡在店铺行之后有
+ * 「写权限 write_orders」行（原型 write_scope_line()，待办 23）。最后是易仓海外仓的虚线卡（不直连，经积加：同步时间取积加卡、
+ * 「测试连接」测积加，待办 23）。17TRACK 卡随第 17 张排在积加之后、钉钉之前。
  */
 
 /** 连接状态 → 徽标色调（原型 STATE_TONE 的渠道连接一组） */
@@ -88,6 +91,7 @@ const CARD_ICONS: Record<ChannelCard['kind'], LucideIcon> = {
   shopify: StoreIcon,
   gmail: MessageSquare,
   qiye163: Inbox,
+  jijia: Link2,
   dingtalk: Users,
 };
 
@@ -102,6 +106,8 @@ function connectionOkWords(kind: ConnectionTestKind, targets: number): string {
       return CONNECTION_TEST.ok.shopify(targets);
     case 'amazon':
       return CONNECTION_TEST.ok.amazon(targets);
+    case 'jijia':
+      return CONNECTION_TEST.ok.jijia;
     case 'dingtalk':
       return CONNECTION_TEST.ok.dingtalk;
   }
@@ -119,7 +125,8 @@ function connectionFailedWords(kind: ConnectionTestKind, message: string): strin
 
 /**
  * 「测试连接」（K20，待办 09 Q4）：测试中按钮置灰转圈；全部可访问时成功浮层，访问不了时失败浮层写哪个访问不了与怎么查；
- * 网络等其他失败给「立即重试」。测试不改连接状态，测完把渠道卡与横幅重取一次（Gmail 测完会立即同步）
+ * 网络等其他失败给「立即重试」。Shopify 有店铺没授权 write_orders 时成功浮层换成「连接正常 · forcome.mx 未授权 write_orders」+ 原因
+ * （待办 23，PRD P18「操作」）。测试不改连接状态，测完把渠道卡与横幅重取一次（Gmail 测完会立即同步；Shopify 写权限随之刷新）
  */
 function useConnectionTest(kind: ConnectionTestKind) {
   const queryClient = useQueryClient();
@@ -128,10 +135,18 @@ function useConnectionTest(kind: ConnectionTestKind) {
     mutationFn: () => api.testConnection(kind),
     onSuccess: (result) => {
       dismissToast(toastId);
-      showSuccess({
-        title: CONNECTION_TEST.okTitle,
-        description: connectionOkWords(kind, result.targets.length),
-      });
+      const unauthorized = result.writeUnauthorized ?? [];
+      showSuccess(
+        unauthorized.length > 0
+          ? {
+              title: CONNECTION_TEST.writeUnauthorized.title(unauthorized),
+              description: CONNECTION_TEST.writeUnauthorized.description,
+            }
+          : {
+              title: CONNECTION_TEST.okTitle,
+              description: connectionOkWords(kind, result.targets.length),
+            },
+      );
     },
     onError: (error) => {
       if (error instanceof ApiRequestError && error.code === 'connection_test_failed') {
@@ -243,7 +258,8 @@ function ConnectedCard({
           </div>
         ))}
         {card.queue && <OrderQueueLine queue={card.queue} />}
-        <OrderBackfillRow line={orderBackfillLine(card)} />
+        <BadgeRow testId="write-scope-line" line={writeScopeLine(card)} />
+        <BadgeRow testId="order-backfill-line" line={orderBackfillLine(card)} />
       </div>
       {needsRecheck(card) && (
         <div className="mt-auto flex items-center gap-1.5">
@@ -289,11 +305,14 @@ function OrderQueueLine({ queue }: { queue: OrderQueue }) {
   );
 }
 
-/** 亚马逊、Shopify 卡的订单回补行（K20 补充小样，待办 13 Q2；原型 backfill_line()：已完成带勾，其余不带圆点） */
-function OrderBackfillRow({ line }: { line: OrderBackfillLine | null }) {
+/**
+ * 带标签的一行：亚马逊、Shopify 卡的订单回补行（K20 补充小样，待办 13 Q2；原型 backfill_line()：已完成带勾，其余不带圆点）与
+ * Shopify 卡的写权限行（原型 write_scope_line()：已授权带勾，待办 23）
+ */
+function BadgeRow({ testId, line }: { testId: string; line: BadgeLine | null }) {
   if (!line) return null;
   return (
-    <div data-testid="order-backfill-line" className="flex items-center gap-1.5">
+    <div data-testid={testId} className="flex items-center gap-1.5">
       <span className="text-12 whitespace-nowrap text-muted-foreground">{line.label}</span>
       <Badge tone={line.badge.tone}>
         {line.badge.check && <Check aria-hidden className="size-3" strokeWidth={2} />}
@@ -318,23 +337,31 @@ function TestableCard({
 }
 
 /**
- * 第一阶段尚未接入的渠道（原型 phase2_card()）：积加与易仓合成一张灰色虚线卡「第二阶段接入」（PRD v2.37），没有同步时间与测试连接
+ * 易仓海外仓（原型 p18_channels() 的虚线卡，待办 23）：不直连，经积加——副标题取积加卡的（「最近同步 10:16 · 经积加」），右上
+ * 「经积加对接」与「测试连接」（测积加）；没有连接状态
  */
-function PhaseTwoCard() {
+function YicangCard({ jijia }: { jijia: ChannelCard }) {
+  const test = useConnectionTest('jijia');
+  const sub = subtitle(jijia);
   return (
     <div
-      data-testid="channel-card-phase2"
-      className="flex flex-col gap-2 rounded-md border border-dashed border-input bg-muted px-3.5 py-3"
+      data-testid="channel-card-yicang"
+      className="flex flex-col gap-2 rounded-md border border-dashed border-input bg-muted px-3.5 py-2.5"
     >
       <CardHead
-        icon={Link2}
+        icon={Box}
         tone="muted"
-        name={PHASE2_CARD.name}
-        sub={PHASE2_CARD.subtitle}
+        name={YICANG_CARD.name}
+        sub={sub ? YICANG_CARD.subtitle(sub) : null}
         muted
-        right={<Badge tone="muted">{PHASE2_CARD.badge}</Badge>}
+        right={
+          <>
+            <Badge tone="neutral">{YICANG_CARD.badge}</Badge>
+            <TestConnectionButton test={test} />
+          </>
+        }
       />
-      <div className="text-12 text-muted-foreground">{PHASE2_CARD.description}</div>
+      <div className="text-12 text-muted-foreground">{YICANG_CARD.description}</div>
     </div>
   );
 }
@@ -346,6 +373,7 @@ export function ChannelCards({
   channels: readonly ChannelCard[];
   stores: readonly Store[];
 }) {
+  const jijia = channels.find((card) => card.kind === 'jijia');
   return (
     <section aria-label={A11Y.channelsRegion} className="flex flex-col gap-2.5">
       <div className="flex items-center gap-2.5">
@@ -354,10 +382,10 @@ export function ChannelCards({
       </div>
       <div className="grid grid-cols-3 items-stretch gap-2.5">
         {channels.map((card) => (
-          // 第一期五张卡都有「测试连接」（K20，待办 09、11、12、36）：渠道卡的种类就是测试连接的种类
+          // 每张卡都有「测试连接」（K20，待办 09、11、12、36、23）：渠道卡的种类就是测试连接的种类
           <TestableCard key={card.kind} kind={card.kind} card={card} stores={stores} />
         ))}
-        <PhaseTwoCard />
+        {jijia && <YicangCard jijia={jijia} />}
       </div>
     </section>
   );
