@@ -2,11 +2,13 @@ import {
   messageSourceLabels,
   slaRemainingWords,
   ticketChannelLabels,
+  ticketPriorityLabels,
   ticketStatusLabels,
   ticketWaitingOnLabels,
   type Site,
   type SlaTarget,
   type TicketChannel,
+  type TicketPriority,
   type TicketSource,
   type TicketStatus,
   type TicketWaitingOn,
@@ -33,6 +35,17 @@ const STATUS_TONE: Record<TicketStatus, BadgeTone> = {
   closed: 'muted',
   merged: 'muted',
 };
+
+const PRIORITY_TONE: Record<TicketPriority, BadgeTone> = {
+  urgent: 'danger',
+  high: 'warning',
+  normal: 'muted',
+};
+
+/** 优先级徽标（原型 priority()：紧急 红、高 黄、普通 描边灰；收件箱标题区与 P19 风险信号页签共用） */
+export function TicketPriorityBadge({ priority }: { priority: TicketPriority }) {
+  return <Badge tone={PRIORITY_TONE[priority]}>{ticketPriorityLabels[priority]}</Badge>;
+}
 
 /**
  * 状态徽标。quietHandoff：收件箱 P01–P03 的转人工改用中性底 + 6px 红点（原型 Main 的队列行与标题区：风险由左侧红条表示，

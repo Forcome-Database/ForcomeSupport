@@ -8,6 +8,7 @@ import {
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { threadParts } from './inbox-words';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { InboxTicketPanel, ThreadView } from './inbox-ticket';
 
 /*
@@ -51,7 +52,11 @@ function message(
 function detailWith(
   messages: TicketMessage[],
   translations: MessageTranslation[] = [],
-  handoff: InboxHandoff | null = null,
+  extra: {
+    head?: Partial<InboxTicket['head']>;
+    systemTags?: InboxTicket['systemTags'];
+    handoff?: InboxHandoff | null;
+  } = {},
 ): InboxTicket {
   return inboxTicketSchema.parse({
     ticket: {
@@ -80,10 +85,16 @@ function detailWith(
     order: null,
     translations,
     summary: null,
-    head: { owner: null, priority: 'urgent', repeatContacts: 0 },
+    systemTags: extra.systemTags ?? [],
+    head: {
+      owner: null,
+      priority: 'urgent',
+      repeatContactCount: 0,
+      ...extra.head,
+    },
     orderAdminUrl: null,
     mailboxProviders: {},
-    handoff,
+    handoff: extra.handoff ?? null,
   });
 }
 
@@ -286,13 +297,66 @@ describe('工单操作：标题区、我方回复卡与附件条（待办 14）'
   });
 });
 
+describe('转人工原因横幅与系统标签（合并期待办 16：TicketEscalated、I29 ①、AC-AI-36）', () => {
+  const safety = detailWith([LATEST], [], {
+    systemTags: ['safety_incident'],
+    head: { repeatContactCount: 1 },
+    handoff: {
+      reason: 'risk_signal',
+      sender: 'Mateo Rivas',
+      at: LATEST.arrivedAt,
+      signals: [
+        {
+          code: 'platform_risk',
+          excerpt: '…dejar una reseña negativa',
+          highlight: [1, 26],
+          source: 'both',
+          topic: '差评威胁',
+        },
+      ],
+    },
+  });
+  const render = (canSupervise: boolean) =>
+    renderToStaticMarkup(
+      <TooltipProvider>
+        <InboxTicketPanel detail={safety} now={new Date(NOW)} canSupervise={canSupervise} />
+      </TooltipProvider>,
+    );
+
+  it('因风险信号转人工：会话最前出横幅，标题与原因行照 P03 画板，命中的词加粗', () => {
+    const html = render(false);
+    expect(html).toContain('data-testid="handoff-banner" data-tone="danger"');
+    expect(html).toContain('命中风险信号：平台风险 · 差评威胁 · 已转人工');
+    expect(html).toContain(
+      '原文「…<b class="font-bold">dejar una reseña negativa</b>」· 关键词规则与模型 · 09-10 11:15；另：重复联系 1 次',
+    );
+    expect(html.indexOf('handoff-banner')).toBeLessThan(html.indexOf(LATEST.body));
+  });
+
+  it('没有风险命中：不出横幅、不出标签行', () => {
+    const html = panel(detailWith([LATEST]));
+    expect(html).not.toContain('handoff-banner');
+    expect(html).not.toContain('data-testid="inbox-tags"');
+  });
+
+  it('系统标签「安全事故」在标题区第三行：坐席看到的带锁、没有去掉的入口；客服主管的带 ×', () => {
+    const agent = render(false);
+    expect(agent).toContain('data-testid="inbox-tags"');
+    expect(agent).toContain('安全事故');
+    expect(agent).toContain('aria-label="系统标签，坐席不能去掉"');
+    expect(agent).not.toContain('去掉系统标签「安全事故」');
+
+    const supervisor = render(true);
+    expect(supervisor).toContain('aria-label="去掉系统标签「安全事故」"');
+    expect(supervisor).not.toContain('系统标签，坐席不能去掉');
+  });
+});
+
 describe('转人工原因横幅（I29 ①、TicketEscalated，待办 15）', () => {
   it('短路转人工：横幅在会话最前（历史折叠条与来信之前），标题一行、原因一行', () => {
     const html = panel(
       detailWith([FIRST, REPLY, LATEST], [], {
-        reason: 'producer',
-        sender: 'FQD 品质部',
-        signals: [],
+        handoff: { reason: 'producer', sender: 'FQD 品质部', at: null, signals: [] },
       }),
     );
     const banner = html.indexOf('data-testid="handoff-banner"');
@@ -309,7 +373,9 @@ describe('转人工原因横幅（I29 ①、TicketEscalated，待办 15）', () 
     expect(panel(detailWith([LATEST]))).not.toContain('handoff-banner');
     expect(
       panel(
-        detailWith([LATEST], [], { reason: 'pipeline_stub', sender: 'Mateo Rivas', signals: [] }),
+        detailWith([LATEST], [], {
+          handoff: { reason: 'pipeline_stub', sender: 'Mateo Rivas', at: null, signals: [] },
+        }),
       ),
     ).not.toContain('handoff-banner');
   });

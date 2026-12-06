@@ -19,6 +19,7 @@ import { financeField } from './finance';
 import { adapterModeSchema } from './integration';
 import { modelThinkingSchema } from './models';
 import { reportPeriodSchema } from './report';
+import { riskHitSourceSchema, riskSignalCodeSchema } from './risk-signals';
 import { roleSchema } from './roles';
 import { messageSourceSchema, ticketChannelSchema, ticketStatusSchema } from './ticket';
 import { recipientHeaderSchema } from './unassigned-mail';
@@ -368,6 +369,41 @@ export const ticketOwnerAuditSnapshotSchema = z.object({ owner: z.string().nulla
 /** 工单状态（标记解决与撤销，I23 ①，合并期待办 14）：对象是工单，前后值为工单状态 */
 export const ticketStatusAuditSnapshotSchema = z.object({ status: ticketStatusSchema });
 
+/**
+ * 安全事故留档（PRD 7.4「安全事故留档」18-7、AC-AI-35；合并期待办 16）：来信命中安全事故、工单打上系统标签「安全事故」时记，
+ * 对象是工单，操作人「系统」。后值为命中的信号、原文片段与命中来源，前值为空
+ */
+export const ticketRiskHitAuditSnapshotSchema = z.object({
+  signal: riskSignalCodeSchema,
+  excerpt: z.string(),
+  source: riskHitSourceSchema,
+});
+
+/**
+ * 去掉系统标签「安全事故」（18-7、AC-AI-36；合并期待办 16）：误报时客服主管去掉，原因必填，对象是工单。
+ * 前值为标签在（原因为空），后值为标签不在与去掉的原因
+ */
+export const ticketSafetyTagAuditSnapshotSchema = z.object({
+  tagged: z.boolean(),
+  reason: z.string().nullable(),
+});
+
+/**
+ * P19「风险信号」页签（K15，合并期待办 16）：吸底保存一次记一条，对象为「设置」，对象名「处理规则 · 风险信号」。
+ * 前后值为可改的几项：重复联系、高价值的开关，高价值阈值（美元），四类「命中后预先起草」
+ */
+export const riskSignalSettingsAuditSnapshotSchema = z.object({
+  repeatContactEnabled: z.boolean(),
+  highValueEnabled: z.boolean(),
+  highValueThresholdUsd: z.int(),
+  predraft: z.object({
+    platform_risk: z.boolean(),
+    repeat_contact: z.boolean(),
+    high_value: z.boolean(),
+    human_requested: z.boolean(),
+  }),
+});
+
 /** 没有前后值的动作（如退出登录） */
 export const emptyAuditSnapshotSchema = z.object({});
 
@@ -391,6 +427,9 @@ export const auditSnapshotSchemas = {
   replyAcknowledgement: replyAcknowledgementAuditSnapshotSchema,
   ticketOwner: ticketOwnerAuditSnapshotSchema,
   ticketStatus: ticketStatusAuditSnapshotSchema,
+  ticketRiskHit: ticketRiskHitAuditSnapshotSchema,
+  ticketSafetyTag: ticketSafetyTagAuditSnapshotSchema,
+  riskSignalSettings: riskSignalSettingsAuditSnapshotSchema,
   empty: emptyAuditSnapshotSchema,
 } as const;
 export type AuditSnapshotKind = keyof typeof auditSnapshotSchemas;
@@ -537,6 +576,23 @@ export const auditActions = {
     label: '撤销标记解决',
     objectType: 'ticket',
     snapshot: 'ticketStatus',
+  },
+  // 风险信号（合并期待办 16，PRD 7.4）：命中安全事故时留档（操作人「系统」）；误报时客服主管去掉系统标签（原因必填）；
+  // P19「风险信号」页签保存（重复联系、高价值的开关与阈值、命中后预先起草）
+  'ticket.safety_incident': {
+    label: '安全事故',
+    objectType: 'ticket',
+    snapshot: 'ticketRiskHit',
+  },
+  'ticket.remove_safety_tag': {
+    label: '去掉安全事故标签',
+    objectType: 'ticket',
+    snapshot: 'ticketSafetyTag',
+  },
+  'setting.risk_signals': {
+    label: '修改风险信号',
+    objectType: 'setting',
+    snapshot: 'riskSignalSettings',
   },
 } as const satisfies Record<string, AuditActionDefinition>;
 

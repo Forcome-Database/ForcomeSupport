@@ -5,6 +5,8 @@ import {
   ownerChangeKinds,
   noReplyRules,
   sites,
+  systemTagCodes,
+  type RiskSignalHit,
   slaResults,
   ticketChannels,
   ticketCloseReasons,
@@ -15,7 +17,6 @@ import {
   ticketTriggers,
   ticketUrgencies,
   ticketWaitingOn,
-  type LetterRiskSignal,
 } from '@forcome/contracts';
 import { desc, sql } from 'drizzle-orm';
 import {
@@ -257,7 +258,11 @@ export const ticketMessage = ticketSchema.table(
     language: text('language'),
     urgency: text('urgency', { enum: ticketUrgencies }),
     dueDate: date('due_date', { mode: 'string' }),
-    riskSignals: jsonb('risk_signals').$type<readonly LetterRiskSignal[]>(),
+    /**
+     * 风险信号（逐项带原文片段与命中来源；契约 riskSignalHitSchema，第 15、16 张合并时统一为这一种写法）：① 短路的无法处理的内容
+     * （第 15 张）与 ② 代码风险信号（第 16 张）都由流水线提交段写。为空 = 还没判过（① 短路成别的结果的也不判）；空数组 = ② 判过、没有命中
+     */
+    riskSignals: jsonb('risk_signals').$type<readonly RiskSignalHit[]>(),
     analysisCertain: boolean('analysis_certain'),
     analysisRunId: uuid('analysis_run_id'),
     /*
@@ -572,6 +577,52 @@ export const outboundFollowUp = ticketSchema.table('outbound_follow_up', {
   waitingOn: text('waiting_on', { enum: ticketWaitingOn }).notNull(),
   createdAt: timestamptz('created_at').notNull(),
 });
+
+/**
+ * 标签（规格 3.6 ticket.tag，R-TG-01）：合并期待办 16 先建表、只放系统标签「安全事故」（system_code = safety_incident，迁移里写入）；
+ * 标签库的维护、工单上加去普通标签与 P04 按标签筛选随第 55 张。系统标签锁定：坐席不能去掉，不占每张工单 5 个的名额（18-7）
+ */
+export const tag = ticketSchema.table(
+  'tag',
+  {
+    id: primaryId(),
+    name: text('name').notNull(),
+    /** 系统标签的代码（safety_incident）；普通标签为空 */
+    systemCode: text('system_code', { enum: systemTagCodes }),
+    createdAt: timestamptz('created_at').notNull(),
+  },
+  (t) => [
+    unique('tag_system_code_key').on(t.systemCode),
+    check(
+      'tag_system_code_check',
+      sql`${t.systemCode} IS NULL OR ${t.systemCode} IN ('safety_incident')`,
+    ),
+  ],
+);
+
+/**
+ * 工单上的标签（规格 3.6 ticket.ticket_tag）：同一张工单同一个标签一行。系统标签由系统打（added_by_id 为空），去掉要客服主管填原因并
+ * 记审计（AC-AI-36）；普通标签每张工单最多 5 个、系统标签不占名额（这条在第 55 张加普通标签时校验）
+ */
+export const ticketTag = ticketSchema.table(
+  'ticket_tag',
+  {
+    id: primaryId(),
+    ticketId: uuid('ticket_id')
+      .notNull()
+      .references(() => ticket.id),
+    tagId: uuid('tag_id')
+      .notNull()
+      .references(() => tag.id),
+    /** 打标签的成员（org.member 的 id，跨模块不设外键）；系统打的为空 */
+    addedById: uuid('added_by_id'),
+    addedAt: timestamptz('added_at').notNull(),
+  },
+  (t) => [
+    unique('ticket_tag_ticket_tag_key').on(t.ticketId, t.tagId),
+    index('ticket_tag_tag_idx').on(t.tagId),
+  ],
+);
 
 /** 交给人的发信结果（规格 1.8「发信记录 · 失败、结果不明、未发出」、3.6，待办 11） */
 export const outboundNoticeKinds = ['failed', 'unknown', 'held'] as const;

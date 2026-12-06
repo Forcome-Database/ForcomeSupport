@@ -564,6 +564,29 @@ export async function enteredCurrentStatusAt(
   return new Map(rows.map((row) => [row.ticketId, row.occurredAt]));
 }
 
+/**
+ * 这封来信是不是把工单从已关闭重开的（流水线写优先级时，从已关闭重开的按这封重算、不继承上一轮，ADR 0014 第 10 片修订；
+ * 合并期待办 16）：这封来信引起的状态变更里有从已关闭迁出的
+ */
+export async function reopenedFromClosedBy(
+  db: DbExecutor,
+  ticketId: string,
+  channelMessageId: string,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: statusChange.id })
+    .from(statusChange)
+    .where(
+      and(
+        eq(statusChange.ticketId, ticketId),
+        eq(statusChange.channelMessageId, channelMessageId),
+        eq(statusChange.fromStatus, 'closed'),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
 /** 一张工单的状态变更记录（P05 的状态流转与事件行，17），按写入先后（UUIDv7 主键，同数据库守卫的「最近」） */
 export async function listStatusChanges(db: DbExecutor, ticketId: string) {
   return db

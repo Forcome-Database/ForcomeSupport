@@ -34,6 +34,7 @@ import { memberNamesById } from '../org';
 import { summaryOf, translationsOf } from './ai-records';
 import { transition } from './lifecycle';
 import { pendingSla, toListItem, type TicketRow } from './queries';
+import { systemTagsOf } from './risk';
 import { noReplyEvent, ticketMessage } from './schema';
 import { listStatusChanges } from './ticket-status';
 
@@ -173,6 +174,7 @@ export async function ticketDetail(
     .orderBy(asc(noReplyEvent.occurredAt), asc(noReplyEvent.id));
   const order = await orderCardOf(db, scope, row, now);
   const names = await storeNamesById(db, [row.storeId]);
+  const tags = await systemTagsOf(db, [row.id]);
   const byId = new Map(summaries.map((s) => [s.id, s]));
   // 我方回复卡（I24 ③）：「已发送」对上发信记录的带发送人与回复类型，对不上的是系统外回复；来信的附件条
   const outboundIds = links
@@ -308,5 +310,6 @@ export async function ticketDetail(
     order,
     translations: translationsOf(links.filter((l) => l.direction === 'inbound')),
     summary: summaryOf(row),
+    systemTags: tags.get(row.id) ?? [],
   };
 }

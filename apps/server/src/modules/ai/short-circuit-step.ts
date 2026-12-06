@@ -45,6 +45,7 @@ export function outcomeOfShortCircuit(decided: ShortCircuit): PipelineOutcome {
           {
             code: UNPROCESSABLE_SIGNAL,
             excerpt: decided.excerpt,
+            source: 'code',
             detail: decided.detail,
             ...(decided.language ? { language: decided.language } : {}),
           },

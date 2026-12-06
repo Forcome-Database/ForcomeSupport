@@ -62,6 +62,16 @@ export { excludeFromRepeatContact, getRepeatContactCount } from './repeat-contac
 export { hasOtherUnrepliedInbound, recordLetterSignals, resolveThanks } from './short-circuit';
 export { findReplyTicket, type ReplyLetter, type ReplyTicket } from './reply-composer';
 export { markResolved, MarkResolvedRefusedError, undoMarkResolved } from './resolve';
+export {
+  addSystemTag,
+  countInjectionHits,
+  recordRiskAnalysis,
+  removeSafetyTag,
+  riskFactsOf,
+  SafetyTagNotFoundError,
+  systemTagsOf,
+  type TicketRiskFacts,
+} from './risk';
 export { attributeReplyJob } from './replies';
 export { clearTickets } from './reset';
 export { searchTickets, type TicketSearchGroups } from './search';
@@ -70,6 +80,7 @@ export { createTicketRoutes } from './routes';
 export {
   applyTransition,
   publishStatusChanged,
+  reopenedFromClosedBy,
   type TransitionCause,
   type TransitionedTicket,
   type TransitionOptions,

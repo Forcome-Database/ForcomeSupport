@@ -146,12 +146,13 @@ export type InboxQueue = z.infer<typeof inboxQueueSchema>;
 
 /**
  * 中栏工单头要的、P05 详情里没有的字段（PRD P01「标题区」）：负责人（空时写「未分配 · 认领」，待办 14）、优先级、
- * 重复联系次数（R-TK-03，右栏「重复联系 N 次」，待办 14）。意图与标签随待办 18、55 接上
+ * 重复联系次数（R-TK-03：右栏「重复联系 N 次」与转人工原因横幅「另：重复联系 1 次」，计数随待办 14，横幅随待办 16）。
+ * 系统标签在 P05 详情里（systemTags，P03 与 P05 的标签行共用），转人工原因横幅的数据在 handoff。意图随待办 18 接上
  */
 export const inboxTicketHeadSchema = z.object({
   owner: inboxOwnerSchema.nullable(),
   priority: ticketPrioritySchema,
-  repeatContacts: z.int().nonnegative(),
+  repeatContactCount: z.int().nonnegative(),
 });
 export type InboxTicketHead = z.infer<typeof inboxTicketHeadSchema>;
 
@@ -164,7 +165,8 @@ export type InboxTicketHead = z.infer<typeof inboxTicketHeadSchema>;
 export const inboxTicketSchema = ticketDetailSchema.extend({
   head: inboxTicketHeadSchema,
   /**
-   * 转人工原因横幅（I29 ①，合并期待办 15）：工单在转人工时给出原因、引起转人工的来信的发件人与命中的风险信号；其余状态为空
+   * 转人工原因横幅（I29 ①，合并期待办 15、16）：工单在转人工时给出原因、引起转人工的来信的发件人、到达时刻与命中的风险信号；
+   * 其余状态为空
    */
   handoff: inboxHandoffSchema.nullable(),
   orderAdminUrl: z.url().nullable(),

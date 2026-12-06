@@ -1,4 +1,4 @@
-import { SYSTEM_ACTOR_NAME, type LetterRiskSignal, type NoReplyRule } from '@forcome/contracts';
+import { SYSTEM_ACTOR_NAME, type NoReplyRule, type RiskSignalHit } from '@forcome/contracts';
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import { systemActor, type DbExecutor, type Tx } from '../core';
 import { ticketNoReplyMarkedEvent } from './events';
@@ -74,7 +74,7 @@ export async function recordLetterSignals(
   input: {
     readonly ticketId: string;
     readonly messageId: string;
-    readonly signals: readonly LetterRiskSignal[];
+    readonly signals: readonly RiskSignalHit[];
     readonly language: string | null;
   },
 ): Promise<void> {

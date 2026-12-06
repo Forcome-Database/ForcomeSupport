@@ -345,15 +345,15 @@ describe('回复类型与重复联系（R-TK-03、AC-TK-01、AC-TK-15）', { tim
   it('AC-TK-01：我方上一封是结论性回复，客户再来信追加到原工单，重复联系 +1；之后再来一封（中间我方没回）再 +1（逐封计）', async () => {
     tick();
     const first = await letter('Wes Repeat');
-    expect((await inboxTicket(first.number)).head.repeatContacts).toBe(0);
+    expect((await inboxTicket(first.number)).head.repeatContactCount).toBe(0);
     await reply(liting, LI_TING.id, first.number, { replyType: 'conclusive' });
     tick();
     const second = await letter('Wes Repeat');
     expect(second.number).toBe(first.number);
-    expect((await inboxTicket(first.number)).head.repeatContacts).toBe(1);
+    expect((await inboxTicket(first.number)).head.repeatContactCount).toBe(1);
     tick();
     await letter('Wes Repeat');
-    expect((await inboxTicket(first.number)).head.repeatContacts).toBe(2);
+    expect((await inboxTicket(first.number)).head.repeatContactCount).toBe(2);
     const { id } = await ticketRow(first.number);
     expect(await transaction(t.runtime, (tx) => getRepeatContactCount(tx, id))).toBe(2);
   });
@@ -369,7 +369,7 @@ describe('回复类型与重复联系（R-TK-03、AC-TK-01、AC-TK-15）', { tim
       await reply(liting, LI_TING.id, first.number, { replyType });
       tick();
       await letter(customer);
-      expect([customer, (await inboxTicket(first.number)).head.repeatContacts]).toEqual([
+      expect([customer, (await inboxTicket(first.number)).head.repeatContactCount]).toEqual([
         customer,
         0,
       ]);
@@ -383,12 +383,12 @@ describe('回复类型与重复联系（R-TK-03、AC-TK-01、AC-TK-15）', { tim
     await reply(liting, LI_TING.id, first.number, { replyType: 'conclusive' });
     tick();
     await letter('Abe Latest');
-    expect((await inboxTicket(first.number)).head.repeatContacts).toBe(1);
+    expect((await inboxTicket(first.number)).head.repeatContactCount).toBe(1);
     await reply(liting, LI_TING.id, first.number, { replyType: 'troubleshooting' });
     tick();
     await letter('Abe Latest');
     // 只增不减：之后的回复不清零，这封也不计
-    expect((await inboxTicket(first.number)).head.repeatContacts).toBe(1);
+    expect((await inboxTicket(first.number)).head.repeatContactCount).toBe(1);
   });
 
   it('系统外回复（在店铺邮箱里直接回的，没有回复类型）不计为结论性回复（D-27）', async () => {
@@ -413,7 +413,7 @@ describe('回复类型与重复联系（R-TK-03、AC-TK-01、AC-TK-15）', { tim
     expect(rows[0]!.n).toBe(2);
     tick();
     await letter('Bea Outside');
-    expect((await inboxTicket(first.number)).head.repeatContacts).toBe(0);
+    expect((await inboxTicket(first.number)).head.repeatContactCount).toBe(0);
   });
 
   it('excludeFromRepeatContact：把一封撤出计数；重复调用无害', async () => {
@@ -427,7 +427,7 @@ describe('回复类型与重复联系（R-TK-03、AC-TK-01、AC-TK-15）', { tim
     await transaction(t.runtime, (tx) => excludeFromRepeatContact(tx, id, again.messageId));
     expect(await transaction(t.runtime, (tx) => getRepeatContactCount(tx, id))).toBe(0);
     await transaction(t.runtime, (tx) => excludeFromRepeatContact(tx, id, again.messageId));
-    expect((await inboxTicket(first.number)).head.repeatContacts).toBe(0);
+    expect((await inboxTicket(first.number)).head.repeatContactCount).toBe(0);
   });
 });
 
@@ -479,7 +479,7 @@ describe(
         no_reply_rule: 'thanks',
       });
       expect((await ticketRow(first.number)).status).toBe('resolved');
-      expect((await inboxTicket(first.number)).head.repeatContacts).toBe(0);
+      expect((await inboxTicket(first.number)).head.repeatContactCount).toBe(0);
     });
 
     it('客户的自动回复（AC-TK-29）：结论性回复之后追加到原工单、系统标记无需回复，同一事务里撤出，次数仍为 0、状态不变', async () => {
@@ -501,7 +501,7 @@ describe(
         no_reply_rule: 'auto_reply',
       });
       expect((await ticketRow(first.number)).status).toBe(before);
-      expect((await inboxTicket(first.number)).head.repeatContacts).toBe(0);
+      expect((await inboxTicket(first.number)).head.repeatContactCount).toBe(0);
     });
 
     it('被短路归档的来信不增加次数：对不上发信记录的退信、找不到原工单的客户自动回复都不归到工单', async () => {
@@ -539,7 +539,7 @@ describe(
         attached: 0,
       });
 
-      expect((await inboxTicket(first.number)).head.repeatContacts).toBe(0);
+      expect((await inboxTicket(first.number)).head.repeatContactCount).toBe(0);
       const { id } = await ticketRow(first.number);
       expect(await transaction(t.runtime, (tx) => getRepeatContactCount(tx, id))).toBe(0);
     });
@@ -565,7 +565,7 @@ describe(
       await t.runJobs();
       const archived = await received(misfiled.rfc);
       expect(archived).toMatchObject({ archived_reason: 'marketing', attached: 0 });
-      expect((await inboxTicket(first.number)).head.repeatContacts).toBe(0);
+      expect((await inboxTicket(first.number)).head.repeatContactCount).toBe(0);
 
       const res = await liting.post(`/api/inbox/archived/${archived.id}/restore`, {
         requestId: randomUUID(),
@@ -575,7 +575,7 @@ describe(
       await t.runJobs();
       expect((await received(misfiled.rfc)).attached).toBe(1);
       expect(await inboundMark(archived.id)).toEqual({ repeat_contact: true, no_reply_rule: null });
-      expect((await inboxTicket(first.number)).head.repeatContacts).toBe(1);
+      expect((await inboxTicket(first.number)).head.repeatContactCount).toBe(1);
     });
   },
 );

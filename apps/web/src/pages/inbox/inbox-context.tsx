@@ -234,12 +234,12 @@ function InfoCard({ detail }: { detail: InboxTicket }) {
       title={CONTEXT.info}
       defaultOpen={false}
       collapsedExtra={
-        head.repeatContacts > 0 ? (
+        head.repeatContactCount > 0 ? (
           <span
             className="truncate text-11 whitespace-nowrap text-warning-text"
             data-testid="inbox-repeat-contacts"
           >
-            {REPEAT.summary(head.repeatContacts, head.owner?.name ?? HEAD.unassigned)}
+            {REPEAT.summary(head.repeatContactCount, head.owner?.name ?? HEAD.unassigned)}
           </span>
         ) : (
           <span className="truncate text-11 whitespace-nowrap text-subtle-foreground">
@@ -254,7 +254,7 @@ function InfoCard({ detail }: { detail: InboxTicket }) {
         <KeyValue label={INFO.channel} value={channelLabel(ticket.channel, ticket.site)} />
         <KeyValue label={CONTEXT.owner} value={head.owner?.name ?? HEAD.unassigned} />
         <KeyValue label={INFO.mailbox} value={detail.mailbox} />
-        <KeyValue label={REPEAT.label} value={REPEAT.count(head.repeatContacts)} />
+        <KeyValue label={REPEAT.label} value={REPEAT.count(head.repeatContactCount)} />
       </div>
     </ContextCard>
   );

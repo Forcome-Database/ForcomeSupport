@@ -26,12 +26,21 @@ function textsOf(html: string): string[] {
 const unprocessable = (detail: string, language?: string): InboxHandoff => ({
   reason: 'risk_signal',
   sender: 'Claire Dubois',
-  signals: [{ code: 'unprocessable', excerpt: 'Bonjour…', detail: detail as never, language }],
+  at: null,
+  signals: [
+    {
+      code: 'unprocessable',
+      excerpt: 'Bonjour…',
+      source: 'code',
+      detail: detail as never,
+      language,
+    },
+  ],
 });
 
 describe('转人工原因横幅', () => {
   it('生产厂来信：信息蓝，标题带发件人，原因提醒改用工厂工作台（与原型逐字一致）', () => {
-    const html = render({ reason: 'producer', sender: 'FQD 品质部', signals: [] });
+    const html = render({ reason: 'producer', sender: 'FQD 品质部', at: null, signals: [] });
     expect(html).toContain('data-tone="info"');
     expect(html).toContain('bg-info-banner');
     const [title, detail] = textsOf(html);
@@ -59,13 +68,44 @@ describe('转人工原因横幅', () => {
       '来信为法语，只支持英语与西班牙语 · 不起草',
     ]);
     expect(
-      textsOf(render({ reason: 'other_supplier', sender: 'Parts Supply', signals: [] })),
+      textsOf(render({ reason: 'other_supplier', sender: 'Parts Supply', at: null, signals: [] })),
     ).toEqual(['其他供应商来信 · Parts Supply', '已登记其他供应商的邮件，由人工处理']);
   });
 
-  it('没有转人工、或原因还没有写法（随第 16、18 张补）：不渲染', () => {
+  it('风险信号（第 16 张）：原文片段里命中的词加粗，重复联系次数写进「另：」', () => {
+    const html = renderToStaticMarkup(
+      <HandoffBanner
+        handoff={{
+          reason: 'risk_signal',
+          sender: 'Mateo Rivas',
+          at: '2026-09-10T03:15:00.000Z',
+          signals: [
+            {
+              code: 'platform_risk',
+              excerpt: '…dejar una reseña negativa',
+              highlight: [1, 26],
+              source: 'both',
+              topic: '差评威胁',
+            },
+          ],
+        }}
+        repeatContactCount={1}
+      />,
+    );
+    expect(html).toContain('data-tone="danger"');
+    expect(html).toContain('命中风险信号：平台风险 · 差评威胁 · 已转人工');
+    expect(html).toContain(
+      '原文「…<b class="font-bold">dejar una reseña negativa</b>」· 关键词规则与模型 · 09-10 11:15；另：重复联系 1 次',
+    );
+  });
+
+  it('没有转人工、或原因还没有写法（意图规则等随第 18 张补）：不渲染', () => {
     expect(render(null)).toBe('');
-    expect(render({ reason: 'pipeline_stub', sender: 'Mateo Rivas', signals: [] })).toBe('');
-    expect(render({ reason: 'customer_request', sender: 'Mateo Rivas', signals: [] })).toBe('');
+    expect(render({ reason: 'pipeline_stub', sender: 'Mateo Rivas', at: null, signals: [] })).toBe(
+      '',
+    );
+    expect(
+      render({ reason: 'customer_request', sender: 'Mateo Rivas', at: null, signals: [] }),
+    ).toBe('');
   });
 });

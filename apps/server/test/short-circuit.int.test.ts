@@ -61,6 +61,12 @@ beforeEach(async () => {
 });
 
 /** 时钟往前走几分钟 */
+/**
+ * 没短路的来信接着走 ② 代码风险信号（第 16 张，`withShortCircuit(withRiskSignals(skeleton))`）：这几封都没有命中，
+ * 运行记录多一步 `risk_signals`，结果带上 ② 的判定（没有命中、普通）
+ */
+const NO_RISK: unknown = expect.objectContaining({ hits: [], priority: 'normal', bumped: false });
+
 function advance(minutes: number): Date {
   const next = new Date(t.clock.now().getTime() + minutes * 60_000);
   t.clock.set(next);
@@ -240,7 +246,7 @@ const DAY_MS = 24 * 60 * 60_000;
 
 describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢与确认、无法处理的内容（不进模型）', () => {
   it('生产厂来信（AC-TK-20、E-27、R-FT-06）：建工单、来源生产厂，按 supplier_source 转人工（原因「生产厂来信」），不计 SLA；P03 横幅提醒改用工厂工作台', async () => {
-    advance(5);
+    const arrivedAt = advance(5);
     await deliver({
       to: AUTO.mailbox,
       from: { name: 'FQD 品质部', address: 'qc@fqd-forcome.com' },
@@ -269,7 +275,12 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
     // 生产厂来信不是应回复来信：不计 SLA（工单量只计客户来信，第一期报表已按来源过滤）
     expect((await inboundRow(letter.messageId)).sla_result).toBeNull();
     const inbox = await inboxTicket(letter.number);
-    expect(inbox.handoff).toEqual({ reason: 'producer', sender: 'FQD 品质部', signals: [] });
+    expect(inbox.handoff).toEqual({
+      reason: 'producer',
+      sender: 'FQD 品质部',
+      at: arrivedAt.toISOString(),
+      signals: [],
+    });
     expect(shortCircuitBanner(inbox.handoff!)).toEqual({
       tone: 'info',
       title: '生产厂来信 · FQD 品质部',
@@ -315,7 +326,7 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
   });
 
   it('无法处理的内容 · 英西以外的语言（AC-AI-42、R-LG-02、E-16）：法语、检测把握高 → 按风险信号转人工，不起草；来信记信号与语言，横幅写「来信为法语」', async () => {
-    advance(5);
+    const arrivedAt = advance(5);
     const text =
       "Bonjour, j'ai reçu le mauvais filtre pour mon aspirateur. Pouvez-vous m'envoyer le bon modèle rapidement ? Merci beaucoup.";
     await deliver(buyerLetter('Claire Dubois', 1, text));
@@ -333,6 +344,7 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
     const signal = {
       code: 'unprocessable',
       excerpt: "Bonjour, j'ai reçu le mauvais filtre pour mon aspirateur. Po…",
+      source: 'code',
       detail: 'unsupported_language',
       language: 'fr',
     };
@@ -351,6 +363,7 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
     expect(inbox.handoff).toEqual({
       reason: 'risk_signal',
       sender: 'Claire Dubois',
+      at: arrivedAt.toISOString(),
       signals: [signal],
     });
     expect(shortCircuitBanner(inbox.handoff!)).toEqual({
@@ -382,11 +395,12 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
       expect(await runsFor(letter.messageId)).toEqual([
         {
           status: 'done',
-          result: { kind: 'handoff', reason: 'pipeline_stub' },
-          steps: ['short_circuit'],
+          result: { kind: 'handoff', reason: 'pipeline_stub', risk: NO_RISK },
+          steps: ['short_circuit', 'risk_signals'],
         },
       ]);
-      expect((await inboundRow(letter.messageId)).risk_signals).toBeNull();
+      // ② 判过、没有命中：空数组（还没判过的为空）
+      expect((await inboundRow(letter.messageId)).risk_signals).toEqual([]);
     }
   });
 
@@ -438,7 +452,7 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
     expect(await ticketRow(letter.ticketId)).toMatchObject({ handoff_reason: 'risk_signal' });
     const inbox = await inboxTicket(letter.number);
     expect(inbox.handoff!.signals).toEqual([
-      { code: 'unprocessable', excerpt: '', detail: 'attachments_only' },
+      { code: 'unprocessable', excerpt: '', source: 'code', detail: 'attachments_only' },
     ]);
     expect(shortCircuitBanner(inbox.handoff!)).toEqual({
       tone: 'info',
@@ -525,8 +539,8 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
     expect(await runsFor(second.messageId)).toEqual([
       {
         status: 'done',
-        result: { kind: 'handoff', reason: 'pipeline_stub' },
-        steps: ['short_circuit'],
+        result: { kind: 'handoff', reason: 'pipeline_stub', risk: NO_RISK },
+        steps: ['short_circuit', 'risk_signals'],
       },
     ]);
     expect((await inboundRow(second.messageId)).no_reply_at).toBeNull();

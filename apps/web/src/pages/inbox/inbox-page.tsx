@@ -225,6 +225,7 @@ function LoadedTicket({
               ? { marking: pending, onMark: (message) => void mark(message, detail.ticket.status) }
               : undefined
           }
+          canSupervise={can(member.roles, 'ticket.supervise')}
           slots={{
             headActions: (
               <TicketMoreMenu

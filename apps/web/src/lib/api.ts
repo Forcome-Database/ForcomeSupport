@@ -27,6 +27,7 @@ import {
   replyCheckResultSchema,
   replyComposerSchema,
   replySendResultSchema,
+  riskSignalSettingsSchema,
   EXPORT_ROWS_HEADER,
   ledgerItemSchema,
   ledgerOptionsSchema,
@@ -97,6 +98,8 @@ import {
   type ModelBreakerCard,
   type ModelPausePreview,
   type ModelSettings,
+  type RiskSignalSettings,
+  type RiskSignalSettingsUpdate,
   type ModelUseEdit,
   type NavBadgeCounts,
   type NotificationList,
@@ -420,6 +423,16 @@ export const api = {
       jsonBody('POST', { changes }),
     ),
 
+  /** P19「风险信号」页签（K15，合并期待办 16）：7 个信号、高价值阈值、关闭影响与改阈值影响要用的金额 */
+  riskSignalSettings: (): Promise<RiskSignalSettings> =>
+    call('/api/settings/rules/risk-signals', riskSignalSettingsSchema),
+
+  /**
+   * 保存 K15（吸底保存栏）：整份提交、带 version，返回保存后的 K15；阈值不对抛 400，别人先保存过抛 409 optimistic_lock（G7）
+   */
+  saveRiskSignalSettings: (update: RiskSignalSettingsUpdate): Promise<RiskSignalSettings> =>
+    call('/api/settings/rules/risk-signals', riskSignalSettingsSchema, jsonBody('PUT', update)),
+
   /** P26 模型熔断卡 */
   modelBreakers: (): Promise<ModelBreakerCard> =>
     call('/api/system/model-breakers', modelBreakerCardSchema),
@@ -474,6 +487,17 @@ export const api = {
   /** P01–P03 中栏与右栏的工单（P05 详情 + 负责人与优先级；店铺范围外 403 带店铺名、没有 404） */
   inboxTicket: (number: string, mode?: FetchMode): Promise<InboxTicket> =>
     call(`/api/inbox/tickets/${encodeURIComponent(number)}`, inboxTicketSchema, modeInit(mode)),
+
+  /**
+   * 客服主管去掉系统标签「安全事故」（AC-AI-36，合并期待办 16）：原因必填（没填 400「请填写去掉的原因」），记审计；返回最新的工单。
+   * 坐席没有这个能力（403）；工单上没有这个标签 404
+   */
+  removeSafetyTag: (number: string, reason: string): Promise<InboxTicket> =>
+    call(
+      `/api/inbox/tickets/${encodeURIComponent(number)}/safety-tag/remove`,
+      inboxTicketSchema,
+      jsonBody('POST', { reason }),
+    ),
 
   /**
    * 收件箱右栏订单卡打开时即时查一次物流轨迹（待办 17，协调者 Q1 ②）：没注册的单号注册 17TRACK、15 分钟内没查过的查一次；

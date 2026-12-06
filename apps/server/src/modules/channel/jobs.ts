@@ -10,7 +10,12 @@ import {
   renewWatches,
   syncMailbox,
 } from './gmail-sync';
-import { deliverReportAcceptance, reportAcceptanceJob } from './dev-acceptance';
+import {
+  deliverReportAcceptance,
+  deliverRiskSample,
+  reportAcceptanceJob,
+  riskSampleJob,
+} from './dev-acceptance';
 import { deliverDevFakeMail, devFakeMailJob } from './dev-fake-mail';
 import {
   createImapIdleFeed,
@@ -115,6 +120,10 @@ export function createChannelJobHandlers(deps: {
     // 开发投信（只在非生产环境由开发接口排入，合并期待办 14）
     handleJob(devFakeMailJob, (payload, context) =>
       deliverDevFakeMail(deps.clients, payload, context),
+    ),
+    // 风险样例来信（同上，合并期待办 16）
+    handleJob(riskSampleJob, (payload, context) =>
+      deliverRiskSample(deps.clients, context, payload.kind),
     ),
   ];
 }
