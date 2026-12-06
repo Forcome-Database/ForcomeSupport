@@ -170,9 +170,10 @@ test('「设置」：客服主管落到处理规则（P19），没有 G2；管�
   await expect(page.getByText('没有访问权限')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '处理规则' })).toBeVisible();
   await expect(page.getByTestId('rules-no-tabs')).toHaveText('本页的页签由后续待办接上');
-  // 合并期待办 07 加了模型 P25、系统状态 P26（只管理员）
+  // 动作映射 P22（待办 23）、模型 P25 与系统状态 P26（合并期待办 07）由管理员维护：客服主管看到的是带锁的项（原型 SETTINGS_MENU 的顺序）
   await expect(menu(page).getByRole('link')).toHaveText([
     '渠道与店铺',
+    '动作映射',
     '处理规则',
     '团队与权限',
     '模型',
@@ -180,6 +181,7 @@ test('「设置」：客服主管落到处理规则（P19），没有 G2；管�
   ]);
   await expect(menu(page).locator('[data-locked]')).toHaveText([
     '渠道与店铺',
+    '动作映射',
     '团队与权限',
     '模型',
     '系统状态',

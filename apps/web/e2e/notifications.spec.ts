@@ -393,7 +393,11 @@ test.describe('点一条按对象类型跳转（第 59 张，lib/notification-la
       (url) =>
         url.pathname === '/approvals' && url.searchParams.get('approval') === 'AP-20260911-004',
     );
-    await expect(page.getByText('本页由待办 23 实现')).toBeVisible();
+    // P15 已由待办 23 换掉开发占位页；展开这张审批单由第 24 张接上，这里核对落在「待我审批」
+    await expect(page.getByRole('main').getByRole('tab', { name: /待我审批/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
 
     await loginAs(page, '王磊');
     await page.goto(

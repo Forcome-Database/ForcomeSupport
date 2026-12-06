@@ -12,6 +12,8 @@ import {
   type DingtalkCredentials,
   type DingtalkRobotConfig,
   type GoogleCredentials,
+  type JijiaConfig,
+  type Track17Config,
   type MailSendPolicy,
   type WriteGuardPolicy,
   type ShopifyCredentials,
@@ -91,6 +93,10 @@ export interface IntegrationClientsOptions {
   readonly clock?: Clock;
   /** 运维群的钉钉机器人（AppConfig.dingtalkRobot），交给群机器人的真实现；不传为 null */
   readonly dingtalkRobot?: DingtalkRobotConfig | null;
+  /** 积加（AppConfig.jijia），交给积加的真实现；不传为 null */
+  readonly jijia?: JijiaConfig | null;
+  /** 17TRACK（AppConfig.track17），交给 17TRACK 的真实现；不传为 null */
+  readonly track17?: Track17Config | null;
   /** 模型网关 NewAPI（AppConfig.newApi），交给模型客户端的真实现；不传为 null */
   readonly newApi?: NewApiCredentials | null;
   /** 本进程的模型渠道限速（按进程份额，model-rate-limit.ts）；不传不限（测试） */
@@ -114,6 +120,8 @@ export class IntegrationClients {
   readonly #credentialVault: CredentialVault | null;
   readonly #clock: Clock;
   readonly #dingtalkRobot: DingtalkRobotConfig | null;
+  readonly #jijia: JijiaConfig | null;
+  readonly #track17: Track17Config | null;
   readonly #newApi: NewApiCredentials | null;
   /** 本进程的模型渠道限速（网关每次调用前取额度）；没配置为不限 */
   readonly modelRateLimiter: ModelRateLimiter;
@@ -147,6 +155,8 @@ export class IntegrationClients {
     this.#credentialVault = options.credentialVault ?? null;
     this.#clock = options.clock ?? systemClock;
     this.#dingtalkRobot = options.dingtalkRobot ?? null;
+    this.#jijia = options.jijia ?? null;
+    this.#track17 = options.track17 ?? null;
     this.#newApi = options.newApi ?? null;
     this.modelRateLimiter = options.modelRateLimiter ?? unlimitedModelRate;
     for (const [system, mode] of Object.entries(this.#modes)) {
@@ -197,6 +207,8 @@ export class IntegrationClients {
       credentialVault: this.#credentialVault,
       clock: this.#clock,
       dingtalkRobot: this.#dingtalkRobot,
+      jijia: this.#jijia,
+      track17: this.#track17,
       newApi: this.#newApi,
     };
   }
@@ -211,6 +223,15 @@ export class IntegrationClients {
     const key = definition as unknown as AnyClientDefinition;
     if (!this.#globals.has(key)) this.#globals.set(key, definition.createReal(this.#realContext()));
     return this.#globals.get(key) as C;
+  }
+
+  /**
+   * 积加、17TRACK 能不能用（P18 卡，待办 23）：接 Fake 的算能用；真实现看运行配置有没有凭据（JIJIA_*、TRACK17_API_KEY），
+   * 没有为未连接——周期轮询这时也不调用、不记连接状态
+   */
+  configured(system: 'jijia' | 'track17'): boolean {
+    if (this.globalMode(system) === 'fake') return true;
+    return system === 'jijia' ? this.#jijia !== null : this.#track17 !== null;
   }
 
   /**
@@ -286,6 +307,8 @@ export function createIntegrationClients(
     | 'spApi'
     | 'amazonSqs'
     | 'dingtalkRobot'
+    | 'jijia'
+    | 'track17'
   > &
     Partial<Pick<AppConfig, 'newApi' | 'modelRate'>>,
   options: {
@@ -309,6 +332,8 @@ export function createIntegrationClients(
     spApi: config.spApi,
     amazonSqs: config.amazonSqs,
     dingtalkRobot: config.dingtalkRobot,
+    jijia: config.jijia,
+    track17: config.track17,
     newApi: config.newApi ?? null,
     ...(options.process && config.modelRate
       ? { modelRateLimiter: createModelRateLimiter(config.modelRate, options.process) }

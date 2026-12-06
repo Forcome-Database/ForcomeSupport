@@ -106,11 +106,9 @@ describe('e2e 锁', () => {
       noticeEveryMs: 100,
       notice: (line) => lines.push(line),
     });
-    // 等报出开头两行与两次计时再释放：不按固定时长（原来等 350 毫秒）——并发跑全量集成测试时连库、查占用方要更久，
-    // 计时器起得晚，350 毫秒里不一定报够（合并期待办 10 跑全量时两次只报出 2 行）
-    await expect
-      .poll(() => lines.length, { timeout: 10_000, interval: 20 })
-      .toBeGreaterThanOrEqual(4);
+    // 之后每 100 毫秒报一次：等到定时器至少再报两行才释放。不睡固定时长再数行数，
+    // 全量集成测试时本机负载高，定时器会拖慢，350 毫秒里可能只报出 3 行
+    await expect.poll(() => lines.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(4);
     await first?.release();
     const second = track(await waiting);
 
@@ -118,8 +116,6 @@ describe('e2e 锁', () => {
       /^e2e 锁被占用：e2e-lock first，数据库会话 pid \d+，.+ 起；每 0\.1 秒报一次/,
     );
     expect(lines[1]).toBe('另一个工作区正在跑 e2e，排队中（已等 0 分钟）');
-    // 之后每 100 毫秒报一次
-    expect(lines.length).toBeGreaterThanOrEqual(4);
     expect((await e2eLockHolder(TEST_ADMIN_URL, key))?.pid).toBe(second.pid);
   });
 

@@ -61,6 +61,12 @@ describe('G4 集成中断横幅（K7 同一写法）', () => {
     );
   });
 
+  it('积加 ERP：标题与说明（待办 23，原型 G4_BANNER_JIJIA）', () => {
+    const jijia = CHANNEL_ALERT_COPY.jijia;
+    expectText(STATES_ADMIN, jijia.title);
+    expectText(STATES_ADMIN, jijia.description('09-11 10:05'));
+  });
+
   it('163 企业邮箱只有发信异常：标题与说明（K7 补充小样与 G4 小样，协调者 2026-12-05）', () => {
     const qiye = SEND_ONLY_ALERT_COPY.qiye163;
     for (const html of [GLOBAL_STATES, STATES_ADMIN]) {

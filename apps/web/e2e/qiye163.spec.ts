@@ -62,7 +62,7 @@ test('163 企业邮箱卡（真实接口）：排在 Gmail 之后，已连接、
 }) => {
   await loginAs(page, '刘洋');
   await page.goto('/settings/channels');
-  await expect(page.getByTestId('channel-card-phase2')).toBeVisible();
+  await expect(page.getByTestId('channel-card-yicang')).toBeVisible();
   const kinds = await page
     .locator('[data-testid^="channel-card-"]:not([data-testid="channel-card-lines"])')
     .evaluateAll((cards) => cards.map((c) => c.getAttribute('data-testid')));
@@ -71,8 +71,9 @@ test('163 企业邮箱卡（真实接口）：排在 Gmail 之后，已连接、
     'channel-card-shopify',
     'channel-card-gmail',
     'channel-card-qiye163',
+    'channel-card-jijia',
     'channel-card-dingtalk',
-    'channel-card-phase2',
+    'channel-card-yicang',
   ]);
   // worker 起来后常驻拉取开始监听并同步一次，之前为未连接
   await expect(async () => {

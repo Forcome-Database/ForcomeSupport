@@ -1,5 +1,5 @@
 {
-  "id": "35765e81-e160-4a62-8cb2-c7c4c92b0222",
+  "id": "d6d5eaf0-eaf8-481a-a03d-d692c1fe9744",
   "prevId": "b1a2375e-6110-4353-ab73-00d9ab80d453",
   "version": "7",
   "dialect": "postgresql",
@@ -736,6 +736,280 @@
         "responsibility_ratio_other_check": {
           "name": "responsibility_ratio_other_check",
           "value": "\"aftersales\".\"responsibility_ratio\".\"other_factory_pct\" BETWEEN 0 AND 100"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "approval.manual_task": {
+      "name": "manual_task",
+      "schema": "approval",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "approval_id": {
+          "name": "approval_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approval_item_id": {
+          "name": "approval_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outbound_id": {
+          "name": "outbound_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ticket_id": {
+          "name": "ticket_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_no": {
+          "name": "source_no",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "customer": {
+          "name": "customer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "site": {
+          "name": "site",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "steps": {
+          "name": "steps",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "assignee_id": {
+          "name": "assignee_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "original_approver_id": {
+          "name": "original_approver_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reconcile": {
+          "name": "reconcile",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "external_ref": {
+          "name": "external_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "filled_amount": {
+          "name": "filled_amount",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "filled_currency": {
+          "name": "filled_currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "screenshots": {
+          "name": "screenshots",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discrepancy_note": {
+          "name": "discrepancy_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "not_needed_reason": {
+          "name": "not_needed_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "filled_by": {
+          "name": "filled_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "filled_at": {
+          "name": "filled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "due_at": {
+          "name": "due_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "overdue_notified_at": {
+          "name": "overdue_notified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "manual_task_assignee_idx": {
+          "name": "manual_task_assignee_idx",
+          "columns": [
+            {
+              "expression": "assignee_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "due_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"approval\".\"manual_task\".\"status\" IN ('open', 'discrepancy')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "manual_task_due_idx": {
+          "name": "manual_task_due_idx",
+          "columns": [
+            {
+              "expression": "due_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"approval\".\"manual_task\".\"status\" IN ('open', 'discrepancy') AND \"approval\".\"manual_task\".\"overdue_notified_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "manual_task_approval_item_idx": {
+          "name": "manual_task_approval_item_idx",
+          "columns": [
+            {
+              "expression": "approval_item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "manual_task_kind_check": {
+          "name": "manual_task_kind_check",
+          "value": "\"approval\".\"manual_task\".\"kind\" IN ('fallback', 'unmapped', 'tracking', 'reconcile')"
+        },
+        "manual_task_status_check": {
+          "name": "manual_task_status_check",
+          "value": "\"approval\".\"manual_task\".\"status\" IN ('open', 'filled', 'not_needed', 'discrepancy')"
+        },
+        "manual_task_platform_check": {
+          "name": "manual_task_platform_check",
+          "value": "\"approval\".\"manual_task\".\"platform\" IN ('amazon', 'shopify')"
         }
       },
       "isRLSEnabled": false
@@ -3378,6 +3652,90 @@
       },
       "isRLSEnabled": false
     },
+    "integration.action_mapping": {
+      "name": "action_mapping",
+      "schema": "integration",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "executor": {
+          "name": "executor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "risk_level": {
+          "name": "risk_level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "action_mapping_action_platform_key": {
+          "name": "action_mapping_action_platform_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "action",
+            "platform"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "action_mapping_platform_check": {
+          "name": "action_mapping_platform_check",
+          "value": "\"integration\".\"action_mapping\".\"platform\" IN ('amazon', 'shopify')"
+        },
+        "action_mapping_executor_check": {
+          "name": "action_mapping_executor_check",
+          "value": "\"integration\".\"action_mapping\".\"executor\" IN ('sp_api', 'shopify_admin', 'jijia', 'track17', 'mailbox', 'system', 'manual_task', 'unsupported')"
+        },
+        "action_mapping_version_check": {
+          "name": "action_mapping_version_check",
+          "value": "\"integration\".\"action_mapping\".\"version\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "integration.call_record": {
       "name": "call_record",
       "schema": "integration",
@@ -5569,85 +5927,6 @@
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "ticket.edit_lock": {
-      "name": "edit_lock",
-      "schema": "ticket",
-      "columns": {
-        "ticket_id": {
-          "name": "ticket_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "holder_id": {
-          "name": "holder_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "acquired_at": {
-          "name": "acquired_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_activity_at": {
-          "name": "last_activity_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "taken_over_from_id": {
-          "name": "taken_over_from_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "edit_lock_last_activity_idx": {
-          "name": "edit_lock_last_activity_idx",
-          "columns": [
-            {
-              "expression": "last_activity_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "edit_lock_ticket_id_ticket_id_fk": {
-          "name": "edit_lock_ticket_id_ticket_id_fk",
-          "tableFrom": "edit_lock",
-          "tableTo": "ticket",
-          "schemaTo": "ticket",
-          "columnsFrom": [
-            "ticket_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "edit_lock_activity_after_acquired": {
-          "name": "edit_lock_activity_after_acquired",
-          "value": "\"ticket\".\"edit_lock\".\"last_activity_at\" >= \"ticket\".\"edit_lock\".\"acquired_at\""
-        }
-      },
       "isRLSEnabled": false
     },
     "ticket.no_reply_event": {

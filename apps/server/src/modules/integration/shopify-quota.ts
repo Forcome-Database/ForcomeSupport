@@ -18,7 +18,17 @@ import { nextInQueue, type CallPriority } from './call-priority';
  */
 
 /** 经配额发出的查询（shopify-real.ts 的操作名） */
-export type ShopifyOperation = 'orders' | 'order_by_name' | 'shop' | 'access_scopes';
+export type ShopifyOperation =
+  | 'orders'
+  | 'order_by_name'
+  | 'shop'
+  | 'access_scopes'
+  // 写动作与它们的先读后写（待办 23）
+  | 'order_for_write'
+  | 'order_update'
+  | 'refund_create'
+  | 'order_cancel'
+  | 'job';
 
 /** 桶的默认大小与恢复速度（Shopify 标准版；收到第一次响应后按它给的） */
 export const SHOPIFY_DEFAULT_BUCKET = { maximumAvailable: 2000, restoreRate: 100 } as const;

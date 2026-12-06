@@ -1,6 +1,11 @@
 import type { ChannelCard, ChannelIssue, Store } from '@forcome/contracts';
 import { describe, expect, it } from 'vitest';
-import { channelCardLines, needsRecheck, orderBackfillLine } from './channel-card-lines';
+import {
+  channelCardLines,
+  needsRecheck,
+  orderBackfillLine,
+  writeScopeLine,
+} from './channel-card-lines';
 
 /*
  * 渠道卡的说明行（K20 补充小样，待办 09）：Gmail 卡已连接、同步延迟、连接异常、几个邮箱同时异常又有延迟；钉钉卡同步延迟、
@@ -49,6 +54,7 @@ const card = (overrides: Partial<ChannelCard>): ChannelCard => ({
   issues: [],
   queue: null,
   backfill: null,
+  writeAccess: null,
   ...overrides,
 });
 
@@ -416,5 +422,79 @@ describe('订单回补行（K20 补充小样，待办 13，协调者 2026-10-06 
       label: '订单回补 90 天',
       badge: { text: '已完成', tone: 'success', check: true },
     });
+  });
+});
+
+describe('积加 ERP 卡（待办 23，原型 Settings jijia_card()；同步延迟原型没画，照 17TRACK 卡的写法）', () => {
+  const jijia = (overrides: Partial<ChannelCard> = {}) =>
+    card({ kind: 'jijia', lastSyncAt: '2026-09-11T02:16:00.000Z', ...overrides });
+
+  it('已连接与未连接：两行固定说明', () => {
+    const lines = ['亚马逊订单收件人', '库存、售后出库单、单号与运费（积加对接易仓）'];
+    expect(channelCardLines(jijia(), STORES)).toEqual(lines);
+    expect(channelCardLines(jijia({ status: 'not_connected', lastSyncAt: null }), STORES)).toEqual(
+      lines,
+    );
+    expect(needsRecheck(jijia())).toBe(false);
+  });
+
+  it('连接异常：一行原因与恢复指引（次数为实际的连续失败次数）、一行去向，卡底「重新检测」', () => {
+    const failed = jijia({
+      status: 'error',
+      lastSyncAt: '2026-09-11T02:04:00.000Z',
+      issues: [issue({ target: '积加 ERP', failures: 4 })],
+    });
+    expect(channelCardLines(failed, STORES)).toEqual([
+      '10:05 起连续 4 次调用失败：请检查 appId、appKey 与出口 IP 白名单',
+      '库存、出库单与运费暂停更新；已批准的动作排队，恢复后按顺序执行',
+    ]);
+    expect(needsRecheck(failed)).toBe(true);
+  });
+
+  it('同步延迟：一行未同步成功的说明，其余照常；不给「重新检测」', () => {
+    const delayed = jijia({
+      status: 'delayed',
+      issues: [issue({ target: '积加 ERP', status: 'delayed', failingSince: null, failures: 1 })],
+    });
+    expect(channelCardLines(delayed, STORES)).toEqual([
+      '10:16 后未同步成功，超过 10 分钟',
+      '亚马逊订单收件人',
+      '库存、售后出库单、单号与运费（积加对接易仓）',
+    ]);
+    expect(needsRecheck(delayed)).toBe(false);
+  });
+});
+
+describe('Shopify 卡「写权限 write_orders」行（待办 23，原型 write_scope_line()、PRD P18）', () => {
+  const shopify = (overrides: Partial<ChannelCard> = {}) => card({ kind: 'shopify', ...overrides });
+
+  it('全部授权写「N 个店铺已授权」（绿勾）；有没授权的写店铺名「未授权」（黄），几个用「、」连写', () => {
+    expect(writeScopeLine(shopify({ writeAccess: { authorized: 2, unauthorized: [] } }))).toEqual({
+      label: '写权限 write_orders',
+      badge: { text: '2 个店铺已授权', tone: 'success', check: true },
+    });
+    expect(
+      writeScopeLine(shopify({ writeAccess: { authorized: 1, unauthorized: ['forcome.mx'] } })),
+    ).toEqual({
+      label: '写权限 write_orders',
+      badge: { text: 'forcome.mx 未授权', tone: 'warning', check: false },
+    });
+    expect(
+      writeScopeLine(
+        shopify({ writeAccess: { authorized: 0, unauthorized: ['forcome.com', 'forcome.mx'] } }),
+      )?.badge.text,
+    ).toBe('forcome.com、forcome.mx 未授权');
+  });
+
+  it('没查成（null）或卡片连接异常时不显示；别的卡没有这一行', () => {
+    expect(writeScopeLine(shopify())).toBeNull();
+    expect(
+      writeScopeLine(
+        shopify({ status: 'error', writeAccess: { authorized: 2, unauthorized: [] } }),
+      ),
+    ).toBeNull();
+    expect(
+      writeScopeLine(card({ kind: 'amazon', writeAccess: { authorized: 2, unauthorized: [] } })),
+    ).toBeNull();
   });
 });

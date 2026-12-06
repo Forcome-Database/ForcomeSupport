@@ -1,4 +1,7 @@
 import {
+  actionExecutors,
+  actionPlatforms,
+  actionRiskLevels,
   callOutcomes,
   connectionPlatforms,
   fallbackHardRuleResults,
@@ -7,6 +10,7 @@ import {
   modelCallTiers,
   modelThinkings,
   modelUses,
+  unifiedActions,
 } from '@forcome/contracts';
 import { sql } from 'drizzle-orm';
 import {
@@ -226,6 +230,37 @@ export const connectionHealth = integrationSchema.table(
   (t) => [
     unique('connection_health_platform_store_key').on(t.platform, t.storeId).nullsNotDistinct(),
     check('connection_health_platform_check', sql`${t.platform} IN ('jijia', 'track17')`),
+  ],
+);
+
+/**
+ * 动作映射（P22，规格 3.2「`integration.action_mapping`」；待办 23）：「统一动作 × 平台 → 执行方式」，带风险等级与版本。
+ * 只存管理员保存过的格：没保存过的取契约里的默认映射（ACTION_MAPPING_DEFAULTS，原型 SettingsActions），所以没有种子数据；
+ * 风险等级只能全局配置（P22 校验），存的是保存时的全局值，读时以契约 ACTION_RISK_LEVELS 为准。
+ * 底部统一保存：一批改动在一个事务里按版本条件写入，任何一格版本对不上整批 409，记一条审计
+ */
+export const actionMapping = integrationSchema.table(
+  'action_mapping',
+  {
+    id: primaryId(),
+    action: text('action', { enum: unifiedActions }).notNull(),
+    platform: text('platform', { enum: actionPlatforms }).notNull(),
+    /** 执行方式：接口（sp_api、shopify_admin、jijia…）或人工操作清单（manual_task） */
+    executor: text('executor', { enum: actionExecutors }).notNull(),
+    riskLevel: text('risk_level', { enum: actionRiskLevels }).notNull(),
+    /** 保存过几次（乐观并发，从 1 开始，同各表的 version 列） */
+    version: integer('version').notNull().default(1),
+    updatedBy: uuid('updated_by'),
+    updatedAt: timestamptz('updated_at').notNull(),
+  },
+  (t) => [
+    unique('action_mapping_action_platform_key').on(t.action, t.platform),
+    check('action_mapping_platform_check', sql`${t.platform} IN ('amazon', 'shopify')`),
+    check(
+      'action_mapping_executor_check',
+      sql`${t.executor} IN ('sp_api', 'shopify_admin', 'jijia', 'track17', 'mailbox', 'system', 'manual_task', 'unsupported')`,
+    ),
+    check('action_mapping_version_check', sql`${t.version} >= 1`),
   ],
 );
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { channelAlerts, type ConnectionSnapshot } from './connections';
+import { channelAlerts, type ConnectionSnapshot, type JijiaConnectionSource } from './connections';
 import type { MailboxHealth } from './mailbox-health';
 
 /*
@@ -34,6 +34,16 @@ function snapshot(...healths: MailboxHealth[]): ConnectionSnapshot {
   };
 }
 
+/** 积加连接正常（积加那一条横幅另测，见 action-polls.int.test.ts，待办 23） */
+const jijiaOk: JijiaConnectionSource = {
+  mode: 'fake',
+  configured: true,
+  status: 'connected',
+  lastSuccessAt: at('2026-09-11T03:20:00Z'),
+  failingSince: null,
+  failures: 0,
+};
+
 /** 收信一侧连续 3 次（10:05 起，北京时间） */
 const receiveDown = { consecutiveFailures: 3, failingSince: at('2026-09-11T02:05:00Z') };
 /** 发信一侧连续 3 次 */
@@ -41,7 +51,11 @@ const sendDown = (since: string) => ({ sendFailures: 3, sendFailingSince: at(sin
 
 describe('G4 横幅：邮箱只有发信异常（sendOnly）', () => {
   it('只有收信坏：原来那条，不带 sendOnly，时刻取收信那一串', () => {
-    const alerts = channelAlerts([], snapshot(mailbox('amz-auto@forcome.com', receiveDown)));
+    const alerts = channelAlerts(
+      [],
+      snapshot(mailbox('amz-auto@forcome.com', receiveDown)),
+      jijiaOk,
+    );
     expect(alerts).toEqual([
       { kind: 'qiye163', targets: ['amz-auto@forcome.com'], since: '2026-09-11T02:05:00.000Z' },
     ]);
@@ -51,6 +65,7 @@ describe('G4 横幅：邮箱只有发信异常（sendOnly）', () => {
     const alerts = channelAlerts(
       [],
       snapshot(mailbox('amz-auto@forcome.com', sendDown('2026-09-11T02:05:00Z'))),
+      jijiaOk,
     );
     expect(alerts).toEqual([
       {
@@ -69,6 +84,7 @@ describe('G4 横幅：邮箱只有发信异常（sendOnly）', () => {
         mailbox('amz-auto@forcome.com', sendDown('2026-09-11T01:40:00Z')),
         mailbox('care@forcome.com', receiveDown),
       ),
+      jijiaOk,
     );
     expect(alerts).toEqual([
       {
@@ -89,6 +105,7 @@ describe('G4 横幅：邮箱只有发信异常（sendOnly）', () => {
         }),
         mailbox('amz-auto@forcome.com', receiveDown),
       ),
+      jijiaOk,
     );
     expect(alerts.map((alert) => [alert.kind, alert.sendOnly ?? false])).toEqual([
       ['gmail', true],

@@ -36,9 +36,15 @@ export interface CallRecordEntry {
  * 写进调用记录的 idempotency_key、ticket_id、approval_item_id——P26 的 K26 按它们把一次写动作的几次调用串起来
  */
 export interface CallContext {
-  readonly idempotencyKey: string;
+  /** 只读动作（runner.query）没有意图记录，为 null */
+  readonly idempotencyKey: string | null;
   readonly ticketId: string | null;
   readonly approvalItemId: string | null;
+  /**
+   * 调用方这一次最多等多久（统一动作的 callTimeout，毫秒；待办 23）：适配器的本地限速排队要等的超过它就不发请求、
+   * 以可重试的错误结束（rate-limit.ts）。不在统一动作里（轮询、测试连接）没有，取适配器的默认值
+   */
+  readonly callTimeoutMs?: number;
 }
 
 const callContextStorage = new AsyncLocalStorage<CallContext>();

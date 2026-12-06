@@ -5,9 +5,11 @@ import type {
   DingtalkCredentials,
   DingtalkRobotConfig,
   GoogleCredentials,
+  JijiaConfig,
   NewApiCredentials,
   ShopifyCredentials,
   SpApiCredentials,
+  Track17Config,
 } from '../core';
 import type { CallRecorder } from './call-records';
 import type { CredentialVault } from './credential-vault';
@@ -51,6 +53,10 @@ export interface RealClientContext {
   readonly clock: Clock;
   /** 运维群的钉钉自定义机器人（待办 28）；没配置 Webhook 为 null，真实现发送时以「未配置」失败（告警只写日志） */
   readonly dingtalkRobot: DingtalkRobotConfig | null;
+  /** 积加开放平台（待办 23）；没配置为 null，真实现调用时以「未配置」失败 */
+  readonly jijia: JijiaConfig | null;
+  /** 17TRACK（待办 23）；没配置为 null，真实现调用时以「未配置」失败 */
+  readonly track17: Track17Config | null;
   /** 模型网关 NewAPI 的地址与令牌（待办 07）；没配置为 null，真实现调用时以「未配置」失败（请求错误，不计熔断） */
   readonly newApi?: NewApiCredentials | null;
 }

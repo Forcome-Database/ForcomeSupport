@@ -144,6 +144,8 @@ function context(overrides: Partial<RealClientContext> = {}) {
     },
     clock: new ManualClock('2026-09-11T02:20:00Z'),
     dingtalkRobot: null,
+    jijia: null,
+    track17: null,
     ...overrides,
   } satisfies RealClientContext;
   return { ctx, records };
