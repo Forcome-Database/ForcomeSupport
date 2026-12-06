@@ -29,6 +29,7 @@ export {
   listMessageSummaries,
   listReceivedMail,
   listReplyTargets,
+  systemSentMessageIds,
   type InboundMessage,
   type MessageSummary,
   type OutboundMessage,
@@ -78,6 +79,7 @@ export {
   type OutboundOutcome,
   type OutboundState,
 } from './outbound-status';
+export { ticketsWithLiveAutoSend } from './reply-facts';
 export { listMessageAttachments, type MessageAttachmentInfo } from './attachments';
 export { type MailAddress, type Recognition, type SenderRule } from './recognition';
 export { mailboxHealths, mailSyncedThrough, type MailboxHealth } from './mailbox-health';

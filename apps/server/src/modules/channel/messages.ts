@@ -203,6 +203,24 @@ export async function findOutboundMessage(
   };
 }
 
+/**
+ * 给定的我方邮件里系统发出的那些（Message-ID 对上发信记录——同 findOutboundMessage 的 outbound，回复识别据此把它当系统回信挂到工单）：
+ * 归并晚到的来信时（R-SL-08 乱序）不拿它们当已归属的回复，系统回复覆盖哪几封只由「回复已发出」按发信记录定（M-2，待办 13 核对、
+ * 协调者 2026-12-06 定）。系统操作，不带店铺范围
+ */
+export async function systemSentMessageIds(
+  db: DbExecutor,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db
+    .select({ id: message.id })
+    .from(message)
+    .innerJoin(outbound, eq(outbound.messageId, message.rfcMessageId))
+    .where(and(inArray(message.id, [...ids]), eq(message.direction, 'outbound')));
+  return new Set(rows.map((row) => row.id));
+}
+
 /** 一封我方回复可能回复的邮件：按 Message-ID 或同一 Gmail 线程找到的已入库邮件（不论方向） */
 export interface ReplyTarget {
   readonly id: string;

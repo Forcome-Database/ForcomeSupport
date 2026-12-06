@@ -165,7 +165,7 @@ export const mailboxSync = channelSchema.table(
     /** 补拉开始时取的新游标（users.getProfile 的 historyId），补拉完成后换上 */
     backfillHistoryId: text('backfill_history_id'),
     /**
-     * 有人在等这个邮箱同步的最早时刻（规格 3.5 requestMailboxSync，第五轮 C-3；待办 11，迁移 0057）：按需同步请求在为空时写，
+     * 有人在等这个邮箱同步的最早时刻（规格 3.5 requestMailboxSync，第五轮 C-3；待办 11，迁移 0059）：按需同步请求在为空时写，
      * 同步成功且它不晚于这一轮取清单的时刻时清掉、同一事务发 channel.mailbox_synced——定时与推送的同步没人等就不发。
      * 规格写在 store_mailbox 上，落在这里：编辑店铺时进线邮箱整行替换（id 也换），记在按地址的同步记录上才不会丢（待办 11 定）
      */
@@ -406,7 +406,7 @@ export const outbound = channelSchema.table(
     /** 「已发送」同步回来的那封（channel.message）；还没同步为空 */
     sentMessageId: uuid('sent_message_id').references((): AnyPgColumn => message.id),
     /**
-     * 每次尝试开始的时刻（待办 11，迁移 0057）：I5 ③「10:22、10:27、10:42 各重试一次」照它写；与 attempts 同步，进待发队列时清空
+     * 每次尝试开始的时刻（待办 11，迁移 0059）：I5 ③「10:22、10:27、10:42 各重试一次」照它写；与 attempts 同步，进待发队列时清空
      */
     attemptTimes: timestamptz('attempt_times')
       .array()

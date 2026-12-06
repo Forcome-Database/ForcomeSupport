@@ -43,7 +43,7 @@ import {
   type FakeMailInput,
   type FakeSmtp,
 } from '../src/modules/integration';
-import { sendReply, ticketReplySentEvent } from '../src/modules/ticket';
+import { sendReply, ticketInboundReadyEvent, ticketReplySentEvent } from '../src/modules/ticket';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
 
@@ -107,6 +107,7 @@ function amazonLetter(store: { mailbox: string }, buyer: string, at: Date, n = 1
 
 const onReplySent = subscribe(ticketReplySentEvent, 'testobs');
 const onOutboundUnknown = subscribe(outboundUnknownEvent, 'testobs');
+const onInboundReady = subscribe(ticketInboundReadyEvent, 'testobs');
 const received: { queue: string; payload: Record<string, unknown> }[] = [];
 
 function recorder<T extends object>(job: JobDefinition<T>) {
@@ -304,11 +305,17 @@ const eventsOf = (queue: string, outboundId: string) =>
 beforeAll(async () => {
   t = await startTestHarness({
     now: '2026-09-11T09:00:00+08:00',
-    events: createEventRegistry([...eventRegistry.subscriptions, onReplySent, onOutboundUnknown]),
+    events: createEventRegistry([
+      ...eventRegistry.subscriptions,
+      onReplySent,
+      onOutboundUnknown,
+      onInboundReady,
+    ]),
     jobHandlers: (deps) => [
       ...createJobHandlers(deps),
       recorder(onReplySent),
       recorder(onOutboundUnknown),
+      recorder(onInboundReady),
     ],
   });
   await t.loadFixtures();
@@ -589,6 +596,85 @@ describe('Gmail 发信（users.messages.send）', () => {
     expect(inbound.map((m) => m.firstReplyAt)).toEqual([iso(t.clock.now()), null]);
     expect((await statusChanges(letter.number)).at(-1)).toEqual(['inbound', 'triage', 'system']);
     expect(eventsOf(onReplySent.name, outboundId)).toHaveLength(1);
+  });
+
+  it('R-SL-08 乱序只看系统外回复：「已发送」副本先挂进工单、到达早于它发出的来信随后才归并 → 不被这封系统回复结束计时（只覆盖提交时已归入的来信，M-2），照新来信处理：未回复、SLA 未到期、回到分诊中、发 ticket.inbound_ready 排流水线（待办 13 核对、协调者 2026-12-06 定）', async () => {
+    const start = t.clock.now();
+    const at = (minutes: number) => iso(new Date(start.getTime() + minutes * 60_000));
+    // 0 分：第一封来信，流水线桩转人工
+    gmail.deliver(directLetter(COM, 'Hugo Lam', start));
+    await t.runJobs();
+    const letter = await letterOf('<hugo.lam-1@customer.example>');
+    expect((await detailOf(letter.number)).ticket.status).toBe('handoff');
+
+    // 1 分：提交回复，Gmail 报错进 E-04 重试
+    t.clock.advance({ minutes: 1 });
+    gmail.faults.failNext({ kind: 'error', status: 503 }, { operation: 'users.messages.send' });
+    const { outboundId } = await replyTo(letter, 'req-hugo-1');
+    await t.runJobs({ allowFailures: true });
+    expect((await outboundRow(outboundId)).status).toBe('queued');
+
+    // 2 分：第二封到达邮箱、入库，归并任务还没跑
+    t.clock.advance({ minutes: 1 });
+    gmail.deliver(
+      directLetter(COM, 'Hugo Lam', t.clock.now(), {
+        messageId: '<hugo.lam-2@customer.example>',
+        text: 'Any update?',
+      }),
+    );
+    await t.runJobs({ only: ['channel.gmail_sync'] });
+
+    // 3 分：重试发出——「回复已发出」结束第一封的 SLA、工单转等客户；「已发送」副本同步回来，先挂进工单
+    t.clock.advance({ minutes: 1 });
+    await t.enqueue(sendOutboundJob, { outboundId });
+    await t.runJobs({
+      only: [
+        'channel.send_outbound',
+        'ticket.on_outbound_sent',
+        'channel.gmail_sync',
+        'ticket.on_outbound_synced',
+      ],
+    });
+    const row = await outboundRow(outboundId);
+    expect([row.status, iso(row.sent_at!)]).toEqual(['sent', at(3)]);
+    expect(row.sent_message_id).not.toBeNull();
+    let detail = await detailOf(letter.number);
+    expect(detail.ticket.status).toBe('awaiting_customer');
+    expect(detail.messages.map((m) => [m.direction, m.firstReplyAt])).toEqual([
+      ['inbound', at(3)],
+      ['outbound', null],
+    ]);
+
+    // 第二封随后才归并：到达（2 分）早于那封回复发出（3 分），但不被它结束计时
+    received.length = 0;
+    await t.runJobs({ only: ['ticket.on_inbound_received', onInboundReady.name] });
+    const second = await letterOf('<hugo.lam-2@customer.example>');
+    expect(second.ticketId).toBe(letter.ticketId);
+    detail = await detailOf(letter.number);
+    expect(detail.ticket.status).toBe('triage');
+    const inbound = detail.messages.filter((m) => m.direction === 'inbound');
+    expect(inbound.map((m) => [m.firstReplyAt, m.sla?.result ?? null])).toEqual([
+      [at(3), 'met'],
+      [null, 'pending'],
+    ]);
+    expect((await statusChanges(letter.number)).slice(-2)).toEqual([
+      ['reply_sent', 'awaiting_customer', 'system'],
+      ['inbound', 'triage', 'system'],
+    ]);
+    expect(received.filter((e) => e.queue === onInboundReady.name)).toEqual([
+      {
+        queue: onInboundReady.name,
+        payload: { ticketId: letter.ticketId, messageId: second.messageId },
+      },
+    ]);
+
+    // 排流水线：这封有自己的一次运行（桩随即转人工）
+    await t.runJobs();
+    const { rows: runs } = await t.runtime.db.execute<{ trigger: string; status: string }>(
+      sql`SELECT trigger, status FROM ai.pipeline_run WHERE message_id = ${second.messageId}`,
+    );
+    expect(runs).toEqual([{ trigger: 'inbound', status: 'done' }]);
+    expect((await detailOf(letter.number)).ticket.status).toBe('handoff');
   });
 });
 

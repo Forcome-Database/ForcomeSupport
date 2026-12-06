@@ -375,6 +375,9 @@ export {
   QIYE_CARD_GUIDE,
   QIYE_GUIDE,
   JIJIA_GUIDE,
+  TRACK17_GUIDE,
+  track17QuotaSchema,
+  type Track17QuotaView,
   SHOPIFY_WRITE_DENIED,
   shopifyWriteAccessSchema,
   type ShopifyWriteAccess,
@@ -664,9 +667,13 @@ export {
   fulfillmentChannels,
   fulfillmentChannelSchema,
   orderCardSchema,
+  orderLogisticsSchema,
   orderStatusLabel,
+  trackingRefreshResultSchema,
   type FulfillmentChannel,
   type OrderCard,
+  type OrderLogistics,
+  type TrackingRefreshResult,
 } from './order-card';
 export { orderAdminUrl, type OrderAdminRef } from './order-admin-url';
 export {
@@ -974,6 +981,16 @@ export {
   type InboxTicket,
   type InboxTicketHead,
 } from './inbox';
+export {
+  flowKeys,
+  flowKeySchema,
+  flowLabels,
+  intentLabels,
+  intents,
+  intentSchema,
+  type FlowKey,
+  type Intent,
+} from './intents';
 export {
   ASSIGN_UNDO_SECONDS,
   assignStoreInputSchema,

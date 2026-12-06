@@ -18,6 +18,8 @@
   状态保留 Admin API 的枚举写法（PAID、FULFILLED 等）；客户邮箱写了 email 的照写，没写的为 null（由回放按客户名推出，同 Fake 来信）。
 - 亚马逊订单取 AMAZON_ORDERS_P1（待办 12，Fake SP-API 回放）：时间按北京时间，金额两位小数的原币与币种，状态保留 SP-API 的枚举写法
   （SHIPPED 等），履约方写 MFN / AFN；收件地址只有非受限角色能读到的城市、州、邮编（美国站为 null）、国家；买家姓名不进夹具。
+- 物流轨迹取 TRACKING_P2（待办 17，Fake 17TRACK 回放）：事件时间按北京时间、从旧到新，阶段写 17TRACK 的事件阶段（PickedUp、Delivered 等）；
+  承运商预计送达写起止时刻，没有为 null。
 - 模型取 MODEL_USES、MODEL_BREAKER_DEMO、MODEL_DRIFT_DEMO、MODEL_BACKUP_CHECK、AI_BACKLOG_DEMO（P25、P26 模型熔断卡，合并期待办 07）：
   思考写枚举（模型默认 default、关 off）、时限写秒数、失败率写 0–1 的小数、成本写两位小数的美元；备用「未配置」与嵌入、重排的「—」都为 null，
   提示词「—」为 null；熔断、实际型号与排队的时:分落在演示当天，硬规则层只有日期。
@@ -305,6 +307,20 @@ def amazon_orders():
     return out
 
 
+# ---------------------------------------------------------------- 物流轨迹（待办 17）
+def trackings():
+    out = []
+    for number, t in d.TRACKING_P2.items():
+        out.append({
+            'number': number,
+            'carrier': t['carrier'],
+            'events': [{'at': at(when), 'description': text, 'location': where, 'stage': stage}
+                       for when, text, where, stage in t['events']],
+            'estimate': {'from': at(t['estimate'][0]), 'to': at(t['estimate'][1])} if t['estimate'] else None,
+        })
+    return out
+
+
 # ---------------------------------------------------------------- P05 时间线（I18）
 def ticket_timeline():
     o = d.P1_OLIVER
@@ -576,6 +592,7 @@ def build():
         # 示例 Shopify 应用没开通 read_all_orders 时订单只回补 60 天（K19、K20，待办 13）
         'shopifyReadAllOrders': d.SHOPIFY_BACKFILL_DAYS >= d.AMZ_BACKFILL_DAYS,
         'amazonOrders': amazon_orders(),
+        'trackings': trackings(),
         'unassignedMail': unassigned_mail(),
         'notifications': notifications(),
         'notificationSamples': notification_samples(),

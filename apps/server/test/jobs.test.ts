@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createJobHandlers, eventRegistry, jobDefinitions } from '../src/jobs';
+import { createJobHandlers, eventRegistry, jobDefinitions, WORKER_POOL_MAX } from '../src/jobs';
+import { PIPELINE_CONCURRENCY, pipelineBackfillJob, pipelineJob } from '../src/modules/ai';
 import {
   DEAD_LETTER_QUEUE,
   LONG_TASK_HEARTBEAT_SECONDS,
@@ -164,10 +165,13 @@ const SPEC_QUEUES: Readonly<Record<string, SpecQueue>> = {
   // 3.2 的异步回执轮询（待办 23）：每 5 分钟的扫描
   'integration.feeds_poll': { kind: 'scan', cron: '*/5 * * * *' },
   'integration.jijia_poll': { kind: 'scan', cron: '*/5 * * * *' },
+  // 3.2 的 17TRACK 轮询（待办 17）：每 4 小时的周期任务（兼作 17TRACK 的连接状态）
+  'integration.tracking_poll': { kind: 'periodic', cron: '0 */4 * * *' },
   'integration.model_availability_watch': { kind: 'scan', cron: '* * * * *' },
   'approval.execute': { kind: 'object' },
   'channel.send_outbound': { kind: 'object' },
   'ai.pipeline': { kind: 'object' },
+  'ai.pipeline_backfill': { kind: 'object' },
   'ai.translate': { kind: 'object' },
   'ai.summarize': { kind: 'object' },
 };
@@ -176,7 +180,6 @@ const SPEC_QUEUES: Readonly<Record<string, SpecQueue>> = {
 const QUEUES_NOT_YET_DEFINED: readonly string[] = [
   'approval.due_executions',
   'ai.auto_send_due',
-  'ai.triage_watchdog',
   'ai.draft_reconcile',
   'ai.gate_runs',
   'factory.time_limits',
@@ -188,7 +191,6 @@ const QUEUES_NOT_YET_DEFINED: readonly string[] = [
   'knowledge.expiry_reminders',
   'aftersales.month_end_batches',
   'approval.execute',
-  'ai.pipeline',
 ];
 
 /**
@@ -345,5 +347,26 @@ describe('队列策略逐项核对（规格 1.2「队列策略」、1.4）', () 
         deadLetter: job.queue?.deadLetter,
       }).toEqual({ name: job.name, ...PHASE1_QUEUES[job.name], deadLetter: undefined });
     }
+  });
+});
+
+describe('流水线的两个队列与并发（规格 4.1 ⓪ M-07，待办 13）', () => {
+  it('实时 ai.pipeline 并发 4、补跑 ai.pipeline_backfill 并发 2，都按工单串行（singletonKey = 工单 id）', () => {
+    expect(PIPELINE_CONCURRENCY).toEqual({ realtime: 4, backfill: 2 });
+    expect(pipelineJob.concurrency).toBe(PIPELINE_CONCURRENCY.realtime);
+    expect(pipelineBackfillJob.concurrency).toBe(PIPELINE_CONCURRENCY.backfill);
+    const payload = {
+      ticketId: '0190a8a0-0000-7000-8000-000000000001',
+      runId: '0190a8a0-0000-7000-8000-000000000002',
+    };
+    expect(pipelineJob.singletonKeyOf!(payload)).toBe(payload.ticketId);
+    expect(pipelineBackfillJob.singletonKeyOf!(payload)).toBe(payload.ticketId);
+  });
+
+  it('两者合计不超过 worker 数据库连接池（起点 20）的一半', () => {
+    expect(WORKER_POOL_MAX).toBe(20);
+    expect(PIPELINE_CONCURRENCY.realtime + PIPELINE_CONCURRENCY.backfill).toBeLessThanOrEqual(
+      WORKER_POOL_MAX / 2,
+    );
   });
 });

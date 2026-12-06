@@ -49,6 +49,7 @@ import {
   ticketListSchema,
   ticketReportSchema,
   costReportSchema,
+  trackingRefreshResultSchema,
   unassignedMailListSchema,
   type ActionMapping,
   type ActionMappingUpdate,
@@ -122,6 +123,7 @@ import {
   type TicketListQuery,
   type ReportQuery,
   type TicketReport,
+  type TrackingRefreshResult,
   type UnassignedMailList,
 } from '@forcome/contracts';
 import type { z } from 'zod';
@@ -447,6 +449,21 @@ export const api = {
   /** P01–P03 中栏与右栏的工单（P05 详情 + 负责人与优先级；店铺范围外 403 带店铺名、没有 404） */
   inboxTicket: (number: string, mode?: FetchMode): Promise<InboxTicket> =>
     call(`/api/inbox/tickets/${encodeURIComponent(number)}`, inboxTicketSchema, modeInit(mode)),
+
+  /**
+   * 收件箱右栏订单卡打开时即时查一次物流轨迹（待办 17，协调者 Q1 ②）：没注册的单号注册 17TRACK、15 分钟内没查过的查一次；
+   * 打开工单时自动发出、不是人的操作，按后台请求发（不续期会话）。refreshed 为查到了（界面重新取工单）
+   */
+  refreshTracking: (number: string): Promise<TrackingRefreshResult> =>
+    call(
+      `/api/inbox/tickets/${encodeURIComponent(number)}/tracking-refresh`,
+      trackingRefreshResultSchema,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', [BACKGROUND_REQUEST_HEADER]: '1' },
+        body: '{}',
+      },
+    ),
 
   /**
    * 回复框的状态（P01–P03 与 P05 同一个组件，待办 10）：编辑锁、发信邮箱、最近一封我方回复的发信状态、编辑期间又来的信。只读取，没有副作用

@@ -7,9 +7,9 @@ import type { ChannelAlert } from '@forcome/contracts';
  * 亚马逊、Shopify 为完整版（合并期第 7 片，E-01）：在「恢复后自动补拉订单」之后接已批准的写动作排队——亚马逊照 K7，Shopify 原型没画，
  * 照 PRD G4 正文「Shopify 同样接『；已批准的退款、改地址、取消排队，恢复后按顺序执行』」；Gmail 与 163 企业邮箱为完整版（合并期待办 09，
  * 原型 G4_BANNER_FULL、G4_BANNER_QIYE_FULL）：在「SLA 从原到达时间计算」之后接回复进待发队列；积加 ERP（待办 23）照原型
- * G4_BANNER_JIJIA（K7 积加横幅）。
+ * G4_BANNER_JIJIA（K7 积加横幅）；17TRACK（待办 17）照原型 G4_BANNER_TRACK（K7、G4 的 17TRACK 横幅）。
  * ChannelAlert 的 kind 加了渠道时这里跟着补（类型上漏了会报错）。几条同时出现时按接口给的顺序上下叠放（Gmail、163 企业邮箱、亚马逊、
- * Shopify、积加）。
+ * Shopify、积加、17TRACK）。
  */
 export const CHANNEL_ALERT_COPY: Record<
   ChannelAlert['kind'],
@@ -39,6 +39,11 @@ export const CHANNEL_ALERT_COPY: Record<
     title: '积加 ERP 连接中断，已批准的动作排队',
     description: (since) =>
       `${since} 起调用失败。库存、出库单与运费暂停更新；已批准的补发、换货出库排队，恢复后按顺序执行。管理员、客服主管已收到通知。`,
+  },
+  track17: {
+    title: '17TRACK 连接中断，物流轨迹暂停更新',
+    description: (since) =>
+      `${since} 起查询失败。恢复后自动补查；草稿依据里的物流轨迹标「暂不可用」。管理员、客服主管已收到通知。`,
   },
 };
 

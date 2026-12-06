@@ -55,6 +55,7 @@ const card = (overrides: Partial<ChannelCard>): ChannelCard => ({
   queue: null,
   backfill: null,
   writeAccess: null,
+  quota: null,
   ...overrides,
 });
 
@@ -462,6 +463,49 @@ describe('积加 ERP 卡（待办 23，原型 Settings jijia_card()；同步延�
       '库存、售后出库单、单号与运费（积加对接易仓）',
     ]);
     expect(needsRecheck(delayed)).toBe(false);
+  });
+});
+
+describe('17TRACK 物流轨迹卡（待办 17，原型 Settings 与 K7 的 track_card()）', () => {
+  const quota = { used: 3100, total: 10_000 };
+  const track17 = (overrides: Partial<ChannelCard> = {}) =>
+    card({ kind: 'track17', lastSyncAt: '2026-09-11T02:10:00.000Z', quota, ...overrides });
+
+  it('已连接：一行轮询方式与本月额度；还没查到额度（未连接）时只写轮询方式', () => {
+    expect(channelCardLines(track17(), STORES)).toEqual([
+      '每 4 小时一轮 · 工单打开时即时查询 · 本月额度 3,100 / 10,000',
+    ]);
+    expect(
+      channelCardLines(track17({ status: 'not_connected', lastSyncAt: null, quota: null }), STORES),
+    ).toEqual(['每 4 小时一轮 · 工单打开时即时查询']);
+    expect(needsRecheck(track17())).toBe(false);
+  });
+
+  it('同步延迟（超过 5 小时）：一行未同步成功的说明、一行去向，再照写已连接那一行；不给「重新检测」', () => {
+    const delayed = track17({
+      status: 'delayed',
+      lastSyncAt: '2026-09-10T20:10:00.000Z',
+      issues: [issue({ target: '17TRACK', status: 'delayed', failingSince: null, failures: 2 })],
+    });
+    expect(channelCardLines(delayed, STORES)).toEqual([
+      '04:10 后未同步成功，超过 5 小时',
+      '物流轨迹暂停更新，恢复后自动补查',
+      '每 4 小时一轮 · 工单打开时即时查询 · 本月额度 3,100 / 10,000',
+    ]);
+    expect(needsRecheck(delayed)).toBe(false);
+  });
+
+  it('连接异常：一行原因与恢复指引（次数为实际的连续失败次数）、一行去向，卡底「重新检测」', () => {
+    const failed = track17({
+      status: 'error',
+      lastSyncAt: '2026-09-11T02:04:00.000Z',
+      issues: [issue({ target: '17TRACK', failures: 3 })],
+    });
+    expect(channelCardLines(failed, STORES)).toEqual([
+      '10:05 起连续 3 次查询失败：请检查 API 密钥与本月额度',
+      '物流轨迹暂停更新，恢复后自动补查',
+    ]);
+    expect(needsRecheck(failed)).toBe(true);
   });
 });
 

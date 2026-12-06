@@ -14,12 +14,14 @@ import {
   type Platform,
   type ShopifyWriteAccess,
   type StoreConnection,
+  type Track17QuotaView,
 } from '@forcome/contracts';
 import type { DbExecutor } from '../core';
 import {
   connectionHealthOf,
   JIJIA_CONNECTION,
   shopifyWriteAccess,
+  TRACK17_CONNECTION,
   type IntegrationClients,
 } from '../integration';
 import {
@@ -48,7 +50,8 @@ import {
  *   两张卡另有订单回补一行（order 的 orderBackfills，按连接上的店铺汇总：contracts 的 orderBackfillSummary，待办 13）；
  * - 钉钉卡按通讯录的同步记录（org 的 dingtalkConnection，待办 05）；
  * - 积加 ERP 卡（待办 23）按 integration 的连接状态（jijia_poll 每 5 分钟的周期调用：连续 3 次失败为连接异常、超过 10 分钟没成功为
- *   同步延迟），真实现没配置凭据为未连接；Shopify 卡另有「写权限 write_orders」一行（accessScopes，由路由检测后传入）。
+ *   同步延迟），真实现没配置凭据为未连接；Shopify 卡另有「写权限 write_orders」一行（accessScopes，由路由检测后传入）；
+ * - 17TRACK 卡（待办 17）同积加：按 tracking_poll 每 4 小时的周期调用（超过 5 小时没成功为同步延迟），另带 tracking_poll 记下的本月额度。
  * 接模拟数据（Fake）时卡头另标「模拟数据」。连接异常的渠道（钉钉除外）出全站横幅（channelAlerts），几个渠道同时异常时各一条。
  */
 
@@ -180,6 +183,7 @@ function ordersCard(
     issues,
     queue: kind === 'amazon' ? snapshot.orderQueue : null,
     writeAccess: null,
+    quota: null,
     backfill: orderBackfillSummary(
       stores.map((store) => ({
         status: ordersStatus(store, snapshot),
@@ -230,6 +234,7 @@ function mailboxCard(
     queue: null,
     backfill: null,
     writeAccess: null,
+    quota: null,
   };
 }
 
@@ -240,8 +245,8 @@ export interface DingtalkCardSource {
   readonly lastSyncAt: Date | null;
 }
 
-/** 积加 ERP 的连接（卡片与横幅）：integration 的连接状态与运行配置 */
-export interface JijiaConnectionSource {
+/** 积加 ERP、17TRACK 的连接（卡片与横幅）：integration 的连接状态与运行配置 */
+export interface GlobalConnectionSource {
   readonly mode: AdapterMode;
   /** 真实现配了凭据（Fake 算配了） */
   readonly configured: boolean;
@@ -250,17 +255,25 @@ export interface JijiaConnectionSource {
   readonly lastSuccessAt: Date | null;
   readonly failingSince: Date | null;
   readonly failures: number;
+  /** 17TRACK：tracking_poll 记下的本月额度（还没查到过为 null）；积加为 null */
+  readonly quota: Track17QuotaView | null;
 }
+export type JijiaConnectionSource = GlobalConnectionSource;
+export type Track17ConnectionSource = GlobalConnectionSource;
 
-export async function loadJijiaConnection(
+async function loadGlobalConnection(
   db: DbExecutor,
   clients: IntegrationClients,
+  platform: 'jijia' | 'track17',
   now: Date,
-): Promise<JijiaConnectionSource> {
-  const health = await connectionHealthOf(db, JIJIA_CONNECTION);
-  const configured = clients.configured('jijia');
+): Promise<GlobalConnectionSource> {
+  const health = await connectionHealthOf(
+    db,
+    platform === 'jijia' ? JIJIA_CONNECTION : TRACK17_CONNECTION,
+  );
+  const configured = clients.configured(platform);
   return {
-    mode: clients.globalMode('jijia'),
+    mode: clients.globalMode(platform),
     configured,
     status: configured
       ? syncConnectionStatus(
@@ -268,32 +281,57 @@ export async function loadJijiaConnection(
             lastSuccessAt: health?.lastSuccessAt ?? null,
             consecutiveFailures: health?.consecutiveFailures ?? 0,
           },
-          SYNC_DELAY_MS.jijia,
+          SYNC_DELAY_MS[platform],
           now,
         )
       : 'not_connected',
     lastSuccessAt: health?.lastSuccessAt ?? null,
     failingSince: health?.failingSince ?? null,
     failures: health?.consecutiveFailures ?? 0,
+    quota:
+      platform === 'track17' && health?.quota
+        ? { used: health.quota.used, total: health.quota.total }
+        : null,
   };
+}
+
+export function loadJijiaConnection(
+  db: DbExecutor,
+  clients: IntegrationClients,
+  now: Date,
+): Promise<JijiaConnectionSource> {
+  return loadGlobalConnection(db, clients, 'jijia', now);
+}
+
+/** 17TRACK 的连接（卡片与横幅，待办 17） */
+export function loadTrack17Connection(
+  db: DbExecutor,
+  clients: IntegrationClients,
+  now: Date,
+): Promise<Track17ConnectionSource> {
+  return loadGlobalConnection(db, clients, 'track17', now);
 }
 
 /** 积加卡、店铺表与横幅里列出的名字（K7「积加 ERP」） */
 export const JIJIA_TARGET = '积加 ERP';
+/** 17TRACK 卡与横幅里列出的名字（K7「17TRACK」） */
+export const TRACK17_TARGET = '17TRACK';
 
-/** 积加 ERP 卡：不分店铺，一行连接状态；异常与延迟时 issues 带一条（「10:05 起连续 3 次调用失败」） */
-function jijiaCard(source: JijiaConnectionSource): ChannelCard {
+/**
+ * 积加 ERP、17TRACK 卡：不分店铺，一行连接状态；异常与延迟时 issues 带一条（「10:05 起连续 3 次调用失败」）；17TRACK 另带本月额度
+ */
+function globalCard(kind: 'jijia' | 'track17', source: GlobalConnectionSource): ChannelCard {
   const status = source.status;
   const failing = status === 'error' || status === 'delayed';
   return {
-    kind: 'jijia',
+    kind,
     status,
     simulated: source.mode === 'fake',
     lastSyncAt: source.lastSuccessAt?.toISOString() ?? null,
     issues: failing
       ? [
           {
-            target: JIJIA_TARGET,
+            target: kind === 'jijia' ? JIJIA_TARGET : TRACK17_TARGET,
             status,
             lastSuccessAt: source.lastSuccessAt?.toISOString() ?? null,
             failingSince: source.failingSince?.toISOString() ?? null,
@@ -304,6 +342,7 @@ function jijiaCard(source: JijiaConnectionSource): ChannelCard {
     queue: null,
     backfill: null,
     writeAccess: null,
+    quota: kind === 'track17' ? source.quota : null,
   };
 }
 
@@ -351,16 +390,17 @@ export async function shopifyWriteSummary(
   return { authorized, unauthorized: unauthorized.sort((a, b) => a.localeCompare(b)) };
 }
 
-/** 渠道卡的另几样来源：积加 ERP 的连接、Shopify 店铺的 write_orders 检测（没有 Shopify 店铺或都检测不到为 null） */
+/** 渠道卡的另几样来源：积加 ERP 与 17TRACK 的连接、Shopify 店铺的 write_orders 检测（没有 Shopify 店铺或都检测不到为 null） */
 export interface ChannelCardExtras {
   readonly jijia: JijiaConnectionSource;
+  readonly track17: Track17ConnectionSource;
   readonly shopifyWriteAccess: ShopifyWriteAccess | null;
 }
 
 /**
  * 渠道卡（原型 Settings p18_channels() 的顺序）：亚马逊 SP-API、Shopify Admin API（订单，按平台的店铺；Shopify 另有写权限）、
- * Gmail 与 163 企业邮箱（全部店铺里该服务商的邮箱，D-28）、积加 ERP（待办 23）、钉钉（全局客户端，按通讯录的同步记录）。
- * 17TRACK 随第 17 张排在积加之后；易仓海外仓是前端的虚线卡，取积加卡的同步时间与测试连接
+ * Gmail 与 163 企业邮箱（全部店铺里该服务商的邮箱，D-28）、积加 ERP（待办 23）、17TRACK（待办 17）、钉钉（全局客户端，按通讯录的同步记录）。
+ * 易仓海外仓是前端的虚线卡，取积加卡的同步时间与测试连接
  */
 export function channelCards(
   stores: readonly StoreConnectionSource[],
@@ -384,7 +424,8 @@ export function channelCards(
     },
     mailboxCard('gmail', stores, snapshot),
     mailboxCard('qiye163', stores, snapshot),
-    jijiaCard(extras.jijia),
+    globalCard('jijia', extras.jijia),
+    globalCard('track17', extras.track17),
     {
       kind: 'dingtalk',
       status: dingtalk.status,
@@ -394,6 +435,7 @@ export function channelCards(
       queue: null,
       backfill: null,
       writeAccess: null,
+      quota: null,
     },
   ];
 }
@@ -414,12 +456,16 @@ function earliestFailure(
  * 这些邮箱全都只是发信坏了时带 sendOnly（「发信中断，回复暂存待发队列」，待办 09 验收返工，协调者 2026-12-05）；亚马逊（待办 12）与 Shopify
  * （待办 11）——该平台任一店铺的订单同步连接异常就出，列出这些店铺。时刻取其中最早的一串连续失败的开始；几个渠道都异常时各一条，
  * 顺序 Gmail → 163 企业邮箱 → 亚马逊 → Shopify → 积加（contracts 的 channelAlertKinds；协调者 2026-10-06 决定，PRD G4 v2.37；
- * 积加为待办 23，K7）。积加连接异常时出一条，时刻取这一串连续失败的开始。订单通知队列（SQS）不出横幅
+ * 积加为待办 23，K7）→ 17TRACK（待办 17，K7）。积加、17TRACK 连接异常时各出一条，时刻取这一串连续失败的开始。订单通知队列（SQS）
+ * 不出横幅
  */
 export function channelAlerts(
   stores: readonly Pick<StoreConnectionSource, 'id' | 'name' | 'platform'>[],
   snapshot: ConnectionSnapshot,
-  jijia: JijiaConnectionSource,
+  globals: {
+    readonly jijia: JijiaConnectionSource;
+    readonly track17: Track17ConnectionSource;
+  },
 ): ChannelAlert[] {
   const alerts: ChannelAlert[] = [];
   for (const provider of mailProviders) {
@@ -456,11 +502,18 @@ export function channelAlerts(
       });
     }
   }
-  if (jijia.status === 'error') {
+  if (globals.jijia.status === 'error') {
     alerts.push({
       kind: 'jijia',
       targets: [JIJIA_TARGET],
-      since: earliestFailure([jijia], snapshot.now),
+      since: earliestFailure([globals.jijia], snapshot.now),
+    });
+  }
+  if (globals.track17.status === 'error') {
+    alerts.push({
+      kind: 'track17',
+      targets: [TRACK17_TARGET],
+      since: earliestFailure([globals.track17], snapshot.now),
     });
   }
   return alerts;

@@ -4,6 +4,7 @@ import {
   inboxQueueSchema,
   inboxTicketSchema,
   type InboxQueue,
+  type OrderLogistics,
   type TicketMessage,
 } from '@forcome/contracts';
 import { expect, test, type Page } from '@playwright/test';
@@ -14,6 +15,9 @@ import { expect, test, type Page } from '@playwright/test';
  * - 切分段、开关「只看我的」写进地址栏，重新从第一行选起；行数等于该分段的计数；
  * - 点一行切到该工单，刷新后回到同一张；
  * - 客户来信不止一封时，较早的往来折成历史折叠条，点「展开历史」就地展开，最新一封留在原处（接口桩加较早的往来）。
+ * - 订单卡的物流（待办 17）：「最后扫描」「预计送达」两行、「超预计送达」，已签收的状态与 P03 折叠摘要「MX$889.00 · 08-27 签收」，
+ *   17TRACK 异常时「轨迹暂不可用」；订单卡显示时发一次即时查询。e2e 用真实时间，示例订单下单都已超过 60 天、不注册 17TRACK，
+ *   物流用接口桩（取真实响应只换 order.logistics），即时查询答「没查到新的」。
  * 只读示例数据，可在开发测试环境重复执行（数据会变，断言都取当时接口的值）。
  * worker 启动后陆续回放示例来信、归并成工单（机器忙时要更久），每条用例先等收件箱「全部」稳定下来再比对。
  */
@@ -208,4 +212,146 @@ test('历史折叠：客户来信不止一封时折起较早的往来；「展�
   await strip.getByRole('button', { name: '收起历史' }).click();
   await expect(letters).toHaveCount(collapsedCount);
   await expect(letters.last()).toBeInViewport();
+});
+
+/** 工单详情的接口桩：取真实响应，只把订单卡的物流换成给定的；打开订单卡的即时查询答「没查到新的」并记下发过几次 */
+async function stubLogistics(
+  page: Page,
+  number: string,
+  logistics: OrderLogistics,
+): Promise<{ refreshes: () => number }> {
+  let refreshes = 0;
+  await page.route(`**/api/inbox/tickets/${number}`, async (route) => {
+    const body = inboxTicketSchema.parse(await (await route.fetch()).json());
+    expect(body.order, `工单 ${number} 没有关联订单`).not.toBeNull();
+    await route.fulfill({ json: { ...body, order: { ...body.order!, logistics } } });
+  });
+  await page.route(`**/api/inbox/tickets/${number}/tracking-refresh`, (route) => {
+    refreshes += 1;
+    return route.fulfill({ json: { refreshed: false } });
+  });
+  return { refreshes: () => refreshes };
+}
+
+/** 示例数据里按主题找工单（工单号随回放而定） */
+async function ticketBySubject(page: Page, subject: string) {
+  const all = await queueOf(page, '?segment=all');
+  const item = all.items.find((i) => i.subject === subject);
+  expect(item, `收件箱里没有「${subject}」`).toBeDefined();
+  return item!;
+}
+
+/** 订单卡：折叠着就展开（转人工的工单默认折叠） */
+async function openOrderCard(page: Page) {
+  const order = page.getByTestId('inbox-order');
+  const toggle = order.getByRole('button', { name: /^(展开|收起)订单$/ });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  return order;
+}
+
+/** 订单卡里一行键值的值（KeyValue：标签与值相邻） */
+const orderValue = (page: Page, label: string) =>
+  page
+    .getByTestId('inbox-order')
+    .getByText(label, { exact: true })
+    .locator('xpath=following-sibling::*[1]');
+
+test.describe('订单卡的物流（待办 17）', () => {
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
+  test('在途且超预计送达：状态旁「超预计送达」，承运商之后「最后扫描 09-05 Louisville, KY」「预计送达 09-09（已超 2 天）」（标黄）；打开时发一次即时查询', async ({
+    page,
+  }) => {
+    const sarah = await ticketBySubject(page, "Tracking hasn't updated since Sep 5");
+    const stub = await stubLogistics(page, sarah.number, {
+      tracking: 'available',
+      lastScan: { at: '2026-09-05T11:35:00.000Z', location: 'Louisville, KY' },
+      deliveredAt: null,
+      expectedDelivery: { at: '2026-09-09T15:59:00.000Z', source: 'platform' },
+      overdueDays: 2,
+    });
+    await page.goto(`/inbox?segment=all&ticket=${sarah.number}`);
+    const order = await openOrderCard(page);
+    await expect(order.getByText('超预计送达', { exact: true })).toBeVisible();
+    await expect(orderValue(page, '最后扫描')).toHaveText('09-05 Louisville, KY');
+    await expect(orderValue(page, '预计送达')).toHaveText('09-09（已超 2 天）');
+    await expect(orderValue(page, '预计送达').locator('span')).toHaveClass(/text-warning-text/);
+    // 键值的顺序：商品、承运商、最后扫描、预计送达
+    await expect(order.locator('div.justify-between > span:first-child')).toHaveText([
+      '商品',
+      '承运商',
+      '最后扫描',
+      '预计送达',
+    ]);
+    await expect.poll(stub.refreshes).toBeGreaterThanOrEqual(1);
+  });
+
+  test('已签收：状态「已签收」，不写预计送达；转人工的订单卡默认折叠，标题行「MX$889.00 · 08-27 签收」', async ({
+    page,
+  }) => {
+    const mateo = await ticketBySubject(
+      page,
+      'El aspirador dejó de funcionar en menos de una semana',
+    );
+    await stubLogistics(page, mateo.number, {
+      tracking: 'available',
+      lastScan: { at: '2026-08-27T05:05:00.000Z', location: 'Monterrey, NL' },
+      deliveredAt: '2026-08-27T05:05:00.000Z',
+      expectedDelivery: { at: '2026-08-28T05:59:59.000Z', source: 'platform' },
+      overdueDays: null,
+    });
+    await page.goto(`/inbox?segment=all&ticket=${mateo.number}`);
+    const order = page.getByTestId('inbox-order');
+    if (mateo.status === 'handoff') {
+      await expect(order.getByRole('button', { name: '展开订单' })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+      await expect(order).toContainText('MX$889.00 · 08-27 签收');
+    }
+    await openOrderCard(page);
+    await expect(order.getByText('已签收', { exact: true })).toBeVisible();
+    await expect(order.getByText('超预计送达', { exact: true })).toHaveCount(0);
+    await expect(orderValue(page, '最后扫描')).toHaveText('08-27 Monterrey, NL');
+    await expect(order.getByText('预计送达', { exact: true })).toHaveCount(0);
+  });
+
+  test('17TRACK 连接异常：「最后扫描」写「轨迹暂不可用」（标黄），不判超预计送达；轨迹还没取回写「轨迹查询中」', async ({
+    page,
+  }) => {
+    const sarah = await ticketBySubject(page, "Tracking hasn't updated since Sep 5");
+    await stubLogistics(page, sarah.number, {
+      tracking: 'unavailable',
+      lastScan: null,
+      deliveredAt: null,
+      expectedDelivery: { at: '2026-09-09T15:59:00.000Z', source: 'platform' },
+      overdueDays: null,
+    });
+    await page.goto(`/inbox?segment=all&ticket=${sarah.number}`);
+    await openOrderCard(page);
+    await expect(orderValue(page, '最后扫描')).toHaveText('轨迹暂不可用');
+    await expect(orderValue(page, '最后扫描').locator('span')).toHaveClass(/text-warning-text/);
+    await expect(orderValue(page, '预计送达')).toHaveText('09-09');
+    await expect(
+      page.getByTestId('inbox-order').getByText('超预计送达', { exact: true }),
+    ).toHaveCount(0);
+
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await stubLogistics(page, sarah.number, {
+      tracking: 'querying',
+      lastScan: null,
+      deliveredAt: null,
+      expectedDelivery: null,
+      overdueDays: null,
+    });
+    await page.reload();
+    await openOrderCard(page);
+    await expect(orderValue(page, '最后扫描')).toHaveText('轨迹查询中');
+    await expect(
+      page.getByTestId('inbox-order').getByText('预计送达', { exact: true }),
+    ).toHaveCount(0);
+  });
 });

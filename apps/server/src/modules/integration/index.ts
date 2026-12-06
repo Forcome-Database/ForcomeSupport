@@ -81,7 +81,21 @@ export {
   type JijiaFulfillmentOrder,
   type JijiaReceiver,
 } from './jijia';
-export { FakeTrack17, track17Client, type Track17Client, type TrackInfo } from './track17';
+export {
+  FakeTrack17,
+  track17Client,
+  type Track17Client,
+  type Track17Quota,
+  type TrackInfo,
+} from './track17';
+export {
+  pollTracking,
+  testTrack17Connection,
+  TRACK17_CONNECTION,
+  trackingPollJob,
+  type TrackingPollResult,
+  type TrackingStore,
+} from './tracking-poll';
 export {
   amazonFeedsClient,
   FAKE_FEED_PROCESSING,

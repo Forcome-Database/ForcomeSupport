@@ -122,6 +122,8 @@ describe('全量对账：钉钉通讯录里的人都同步成成员', () => {
       queue: null,
       backfill: null,
       writeAccess: null,
+      // 本月额度只有 17TRACK 卡有（待办 17）
+      quota: null,
     });
   });
 });
