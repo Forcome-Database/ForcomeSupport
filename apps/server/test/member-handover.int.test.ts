@@ -342,7 +342,8 @@ describe('钉钉离职自动停用：售后单进入改派队列（AC-ST-05）�
       expect.objectContaining({
         title: '售后单待改派',
         body: '王磊已停用（钉钉离职），Forcome Direct 有 2 张进行中的售后单待分配负责人',
-        object: { type: 'member', id: WANG, label: 'P13 · 待分配' },
+        // 对象是该店铺「负责人：待分配」的售后单（第 59 张；第一期为停用的成员）
+        object: { type: 'unassigned_aftersales', id: DIRECT.id, label: 'P13 · 待分配' },
       }),
     ]);
 

@@ -1,10 +1,14 @@
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-/** 图标块的色调：成功、警示、危险为浅色调底配文字色，muted 为浅线色底配次要色 */
-export type IconTileTone = 'success' | 'warning' | 'danger' | 'muted';
+/**
+ * 图标块的色调：成功、警示、危险与主色（原型 TONES 的 accent：accent_bg 底配 accent_ink 字，站内通知的新审批单等）为
+ * 浅色调底配文字色，muted 为浅线色底配次要色
+ */
+export type IconTileTone = 'success' | 'warning' | 'danger' | 'primary' | 'muted';
 
 const tones: Record<IconTileTone, string> = {
+  primary: 'bg-primary-soft text-primary-text',
   success: 'bg-success-soft text-success-text',
   warning: 'bg-warning-soft text-warning-text',
   danger: 'bg-destructive-soft text-destructive-text',
