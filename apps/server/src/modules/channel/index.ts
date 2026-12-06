@@ -25,6 +25,7 @@ export {
   listMessageSummaries,
   listReceivedMail,
   listReplyTargets,
+  systemSentMessageIds,
   type InboundMessage,
   type MessageSummary,
   type OutboundMessage,

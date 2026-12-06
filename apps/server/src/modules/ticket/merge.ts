@@ -51,8 +51,9 @@ import { applyTransition, closedTimes, createTicket } from './ticket-status';
  * 3. 新建的工单站点：Shopify 店铺关联到订单时按订单收件国家（不是 US / CA / MX 时取识别出的站点，即店铺默认站点）；
  *    其余取 channel 识别出的站点（亚马逊按发件域）。工单的来源取首封来信，追加与重开都不改（11.1 Ticket）。
  * 4. 回复与 SLA（R-SL-08，16）：来信记来源、渠道与首次回复，应回复来信（来源为客户）另记 SLA 截止与结果（sla.ts）。
- *    晚到的来信若早于工单里已归属的我方回复，按 internalDate 判为已被该回复结束计时：它不是未回复来信，追加时状态不变；
- *    其余新建、追加与重开按迁移表进分诊中。状态变更记下触发的来信（工单量只计客户来信触发的新建与重开）。
+ *    晚到的来信若早于工单里已归属的系统外回复，按 internalDate 判为已被该回复结束计时：它不是未回复来信，追加时状态不变；
+ *    经本系统发出的回复（「已发送」副本，对上发信记录）不算——它只覆盖提交时已归入本工单的来信（M-2），晚归并的照新来信处理
+ *    （待办 13 核对、协调者 2026-12-06 定）。其余新建、追加与重开按迁移表进分诊中。状态变更记下触发的来信（工单量只计客户来信触发的新建与重开）。
  *    归并后找等着这封来信的我方回复（回复先于来信入库），排任务重新识别（replies.ts）。
  * 5. 历史回放（tx.replay，D-36、14 节）：新建、追加与重开都按回放的显式行进「转人工 · 上线前来信」（replay_inbound、replay_reopen），
  *    回放期间不跑 AI、不发 ticket.inbound_ready。实时归并进分诊中后在同一事务里发 ticket.inbound_ready（ai 订阅启动流水线；
@@ -360,7 +361,7 @@ export async function mergeInbound(
         );
     const options = { actor: systemActor, cause: { messageId } };
     let merged: { id: string; number: string };
-    // 工单里已有、晚于这封信的第一封我方回复（乱序时才有）：有就说明它已被回复，不是未回复来信
+    // 工单里已有、晚于这封信的第一封系统外回复（乱序时才有，系统发出的不算，见文件头第 4 点）：有就说明它已被回复，不是未回复来信
     let firstReplyAt: Date | null = null;
     if (target.kind === 'create') {
       merged = await createTicket(
