@@ -46,6 +46,7 @@ export {
   type TriageTicket,
 } from './pipeline-facts';
 export { findTicketReference, ticketNumbersOfMessages, type TicketReference } from './queries';
+export { hasOtherUnrepliedInbound, recordLetterSignals, resolveThanks } from './short-circuit';
 export { findReplyTicket, type ReplyLetter, type ReplyTicket } from './reply-composer';
 export { attributeReplyJob } from './replies';
 export { clearTickets } from './reset';

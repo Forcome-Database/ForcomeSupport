@@ -48,7 +48,13 @@ import {
   releaseEditLock,
   touchEditLock,
 } from './edit-lock';
-import { inboxOrderAdminUrl, inboxOwnerOf, inboxQueue, inboxTicketDetail } from './inbox';
+import {
+  inboxHandoffOf,
+  inboxOrderAdminUrl,
+  inboxOwnerOf,
+  inboxQueue,
+  inboxTicketDetail,
+} from './inbox';
 import { markNoReply, NoReplyRefusedError, undoNoReply } from './no-reply';
 import { confirmSentReply, myOutbounds, retryReplyNow } from './outbound-replies';
 import { findTicketByNumber, listTickets, type TicketRow } from './queries';
@@ -447,11 +453,20 @@ export function createTicketRoutes(deps: {
    * 自动选中不能有副作用；编辑锁（第 9 片，待办 10）与工单操作（待办 14）只在用户自己点开或开始操作时发生，接手时照这条做）
    */
   routes.openapi(inboxTicketRoute, (c) =>
-    ownedTicketResponse(c, c.req.valid('param').number, async (found) => ({
-      ...(await inboxTicketDetail(runtime.db, c.get('access').stores, found, runtime.clock.now())),
-      head: { owner: await inboxOwnerOf(runtime.db, found), priority: found.priority },
-      orderAdminUrl: await inboxOrderAdminUrl(runtime.db, c.get('access').stores, found),
-    })),
+    ownedTicketResponse(c, c.req.valid('param').number, async (found) => {
+      const detail = await inboxTicketDetail(
+        runtime.db,
+        c.get('access').stores,
+        found,
+        runtime.clock.now(),
+      );
+      return {
+        ...detail,
+        head: { owner: await inboxOwnerOf(runtime.db, found), priority: found.priority },
+        orderAdminUrl: await inboxOrderAdminUrl(runtime.db, c.get('access').stores, found),
+        handoff: await inboxHandoffOf(runtime.db, found, detail),
+      };
+    }),
   );
 
   // 订单卡打开时即时查一次轨迹：只在用户点开工单时由界面发起（自动选中第一行时也发：只读外部状态，不改工单，不记审计）

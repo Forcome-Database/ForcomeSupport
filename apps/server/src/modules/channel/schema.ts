@@ -1,5 +1,6 @@
 import {
   adapterModes,
+  archivedReasons,
   mailProviders,
   messageDirections,
   messageSources,
@@ -165,7 +166,7 @@ export const mailboxSync = channelSchema.table(
     /** 补拉开始时取的新游标（users.getProfile 的 historyId），补拉完成后换上 */
     backfillHistoryId: text('backfill_history_id'),
     /**
-     * 有人在等这个邮箱同步的最早时刻（规格 3.5 requestMailboxSync，第五轮 C-3；待办 11，迁移 0059）：按需同步请求在为空时写，
+     * 有人在等这个邮箱同步的最早时刻（规格 3.5 requestMailboxSync，第五轮 C-3；待办 11，迁移 0061）：按需同步请求在为空时写，
      * 同步成功且它不晚于这一轮取清单的时刻时清掉、同一事务发 channel.mailbox_synced——定时与推送的同步没人等就不发。
      * 规格写在 store_mailbox 上，落在这里：编辑店铺时进线邮箱整行替换（id 也换），记在按地址的同步记录上才不会丢（待办 11 定）
      */
@@ -249,9 +250,28 @@ export const message = channelSchema.table(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    /**
+     * 被规则直接归档的来信（PRD 7.3 表下、P04「已归档来信」、I33 ②，合并期待办 15）：归档原因与保留至。平台通知、营销与垃圾、对不上
+     * 发信记录的退信在入库时归档，找不到原工单的客户自动回复在归并时归档；「保留至」= 归档时刻 + 30 天，只决定「已归档来信」里能不能
+     * 查到与恢复，原文长期保留（规格 1.6 规-16、ADR 0004）。没归档为空。迁移 0059 加列，并把之前入库的平台通知与营销按入库时刻回填。
+     * 规格原写在 ticket.ticket_message 上：归档的来信没有工单，放不进那张表（第 10 片落地改到这里，ADR 0014 修订）
+     */
+    archivedReason: text('archived_reason', { enum: archivedReasons }),
+    archivedUntil: timestamptz('archived_until'),
+    /** 从「已归档来信」恢复成工单的时刻（不留痕迹一类，提交即生效；谁恢复的记在审计）；没恢复为空。恢复后归档两列保留 */
+    restoredAt: timestamptz('restored_at'),
     createdAt: timestamptz('created_at').notNull(),
   },
   (t) => [
+    // 归档原因与保留至同时有或同时没有；只有归档过的才能恢复
+    check(
+      'message_archived_pair',
+      sql`(${t.archivedReason} IS NULL) = (${t.archivedUntil} IS NULL) AND (${t.restoredAt} IS NULL OR ${t.archivedReason} IS NOT NULL)`,
+    ),
+    // P04「已归档来信」：还没恢复的按保留至取
+    index('message_archived_idx')
+      .on(t.archivedUntil)
+      .where(sql`${t.archivedReason} IS NOT NULL AND ${t.restoredAt} IS NULL`),
     unique('message_mailbox_provider_id_key').on(t.mailbox, t.providerMessageId),
     // 163 企业邮箱的 UIDVALIDITY 变了以后同一封信的标识也变了：入库前按「同一邮箱 + 方向 + Message-ID」认出已收过的（ADR 0015）
     index('message_mailbox_rfc_message_id_idx').on(t.mailbox, t.direction, t.rfcMessageId),
@@ -403,7 +423,7 @@ export const outbound = channelSchema.table(
     /** 最近一次失败的原因（E-04、E-31 的说明） */
     lastError: text('last_error'),
     /**
-     * 失败的种类（待办 11，迁移 0059）：E-04 自动重试用尽为 exhausted，不可重试的（发信白名单拦下、发件邮箱已不在店铺或缺服务器配置，
+     * 失败的种类（待办 11，迁移 0061）：E-04 自动重试用尽为 exhausted，不可重试的（发信白名单拦下、发件邮箱已不在店铺或缺服务器配置，
      * 统一动作记 failed_permanent）为 permanent——同一个幂等键不再调用，回复框与离开页面的浮层不给「立即重试」，写原因与怎么办。
      * 不是失败的为空；「立即重试」重新排上时清空
      */
@@ -412,7 +432,7 @@ export const outbound = channelSchema.table(
     /** 「已发送」同步回来的那封（channel.message）；还没同步为空 */
     sentMessageId: uuid('sent_message_id').references((): AnyPgColumn => message.id),
     /**
-     * 每次尝试开始的时刻（待办 11，迁移 0059）：I5 ③「10:22、10:27、10:42 各重试一次」照它写；与 attempts 同步，进待发队列时清空
+     * 每次尝试开始的时刻（待办 11，迁移 0061）：I5 ③「10:22、10:27、10:42 各重试一次」照它写；与 attempts 同步，进待发队列时清空
      */
     attemptTimes: timestamptz('attempt_times')
       .array()

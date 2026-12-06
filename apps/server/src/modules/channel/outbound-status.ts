@@ -268,7 +268,7 @@ export interface OutboundOutcome {
   readonly autoSendId: string | null;
   readonly heldMessageId: string | null;
   readonly bounced: boolean;
-  /** 失败的种类（失败时才有）：退信为 bounced，其余取发信记录记下的 failure_cause（迁移 0059 已回填旧记录；万一为空按重试用尽） */
+  /** 失败的种类（失败时才有）：退信为 bounced，其余取发信记录记下的 failure_cause（迁移 0061 已回填旧记录；万一为空按重试用尽） */
   readonly cause: OutboundFailureCause | null;
   readonly lastError: string | null;
   readonly updatedAt: Date;

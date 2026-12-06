@@ -1,5 +1,5 @@
 {
-  "id": "0e844bc5-acb5-493f-bc66-2dd3ab830413",
+  "id": "76face15-1c87-4264-a5b8-a2ce676aa5a0",
   "prevId": "effc6961-3c74-43e7-8a3e-b4402df78835",
   "version": "7",
   "dialect": "postgresql",
@@ -1511,12 +1511,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "sync_requested_at": {
-          "name": "sync_requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "imap_cursor": {
           "name": "imap_cursor",
           "type": "jsonb",
@@ -2112,12 +2106,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "failure_cause": {
-          "name": "failure_cause",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "sent_at": {
           "name": "sent_at",
           "type": "timestamp with time zone",
@@ -2126,31 +2114,6 @@
         },
         "sent_message_id": {
           "name": "sent_message_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempt_times": {
-          "name": "attempt_times",
-          "type": "timestamp with time zone[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::timestamptz[]"
-        },
-        "result_unknown_at": {
-          "name": "result_unknown_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "held_message_id": {
-          "name": "held_message_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "resent_as_id": {
-          "name": "resent_as_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -2282,34 +2245,6 @@
           "schemaTo": "channel",
           "columnsFrom": [
             "sent_message_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "outbound_held_message_id_message_id_fk": {
-          "name": "outbound_held_message_id_message_id_fk",
-          "tableFrom": "outbound",
-          "tableTo": "message",
-          "schemaTo": "channel",
-          "columnsFrom": [
-            "held_message_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "outbound_resent_as_id_outbound_id_fk": {
-          "name": "outbound_resent_as_id_outbound_id_fk",
-          "tableFrom": "outbound",
-          "tableTo": "outbound",
-          "schemaTo": "channel",
-          "columnsFrom": [
-            "resent_as_id"
           ],
           "columnsTo": [
             "id"
@@ -6705,66 +6640,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "ticket.outbound_notice": {
-      "name": "outbound_notice",
-      "schema": "ticket",
-      "columns": {
-        "outbound_id": {
-          "name": "outbound_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ticket_id": {
-          "name": "ticket_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "outbound_notice_ticket_id_ticket_id_fk": {
-          "name": "outbound_notice_ticket_id_ticket_id_fk",
-          "tableFrom": "outbound_notice",
-          "tableTo": "ticket",
-          "schemaTo": "ticket",
-          "columnsFrom": [
-            "ticket_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "outbound_notice_outbound_id_kind_pk": {
-          "name": "outbound_notice_outbound_id_kind_pk",
-          "columns": [
-            "outbound_id",
-            "kind"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "ticket.pending_reply": {
       "name": "pending_reply",
       "schema": "ticket",
@@ -7590,18 +7465,6 @@
         },
         "translation_failed_at": {
           "name": "translation_failed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "archived_reason": {
-          "name": "archived_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "archived_until": {
-          "name": "archived_until",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

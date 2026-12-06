@@ -22,7 +22,7 @@ import { z } from 'zod';
 
 /**
  * P04 地址栏里的条件（TanStack Router 按它校验，ADR 0007；PRD P04「第一阶段」「条件与排序写在地址栏」）：
- * - view=unassigned 打开未归属店铺队列（只对客服主管有效，待办 15）；view=unowned 打开「未分配」（第 56 张）、view=sampling 打开
+ * - view=unassigned 打开未归属店铺队列（只对客服主管有效，待办 15）；view=archived 打开「已归档来信」（客服主管与坐席，合并期待办 15）；view=unowned 打开「未分配」（第 56 张）、view=sampling 打开
  *   「待抽检」（第 50 张）——第 59 张先登记这两个键，「工单待改派」「今日待抽检」的通知点进来带它们，视图做出来之前显示全部工单；
  * - 筛选：状态、渠道、店铺、站点、来源、最近来信（inbound，没写为近 30 天；custom 带起止 from / to）；
  * - 只走地址栏的报表下钻（drill、drillFrom、drillTo、letter、drillChannel、origin，参数名与接口相同，contracts 的 ticket-list.ts）；
@@ -31,8 +31,8 @@ import { z } from 'zod';
  *   筛选行显示为一枚可移除的「搜索：〈词〉」芯片。
  * 写错的条件丢掉。店铺筛选跟随顶栏店铺范围（R-ST-06，页面里按 lib/topbar-store.ts 的 effectiveStore 取实际值）。
  */
-/** P04 的视图：未归属店铺队列、未分配、待抽检；没写为全部工单 */
-export const ticketViews = ['unassigned', 'unowned', 'sampling'] as const;
+/** P04 的视图：未归属店铺队列、已归档来信、未分配、待抽检；没写为全部工单 */
+export const ticketViews = ['unassigned', 'archived', 'unowned', 'sampling'] as const;
 
 export const ticketsSearchSchema = z.object({
   view: z.enum(ticketViews).optional().catch(undefined),

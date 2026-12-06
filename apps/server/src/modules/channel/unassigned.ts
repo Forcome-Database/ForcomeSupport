@@ -1,6 +1,6 @@
 import {
+  archivedReasonOfSource,
   domainOf,
-  isArchivedSource,
   slaDueAt,
   ticketSources,
   unassignedNotificationCopy,
@@ -10,7 +10,7 @@ import {
   type Site,
   type UnassignedMail,
 } from '@forcome/contracts';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   announceChange,
@@ -24,6 +24,7 @@ import {
   type Tx,
 } from '../core';
 import { notifyByRule } from '../org';
+import { archiveMessage } from './archive';
 import { inboundReceivedEvent } from './events';
 import {
   addressesInHeader,
@@ -51,12 +52,16 @@ import type { SenderRule } from './recognition';
  *   自动归位的在 ticket 归并成工单后通知所归店铺范围内的客服主管（unassigned_mail_placed，只发站内）。
  */
 
-/** 队列里的来信：来信、店铺为空、不是别的邮箱已收过的副本、来源会建工单（客户、生产厂、其他供应商） */
+/**
+ * 队列里的来信：来信、店铺为空、不是别的邮箱已收过的副本、来源会建工单（客户、生产厂、其他供应商）、没被归档（入库时归档的
+ * 对不上的退信来源是客户，要另挡；从「已归档来信」恢复过的照常进队列，待办 15）
+ */
 const inQueue = and(
   eq(message.direction, 'inbound'),
   isNull(message.storeId),
   isNull(message.duplicateOfId),
   inArray(message.source, [...ticketSources]),
+  or(isNull(message.archivedReason), isNotNull(message.restoredAt)),
 );
 
 const queueColumns = {
@@ -243,7 +248,9 @@ async function place(
     before: { storeId: null, site: null, channel: row.channel, ...shared },
     after: { storeId: target.id, site: recognized.site, channel: recognized.channel, ...shared },
   });
-  if (isArchivedSource(recognized.source)) {
+  const archivedReason = archivedReasonOfSource(recognized.source);
+  if (archivedReason) {
+    await archiveMessage(tx, row.id, archivedReason);
     logger.info(
       { messageId: row.id, store: target.name, source: recognized.source },
       '归入店铺后按该店铺识别为平台通知或营销，已归档，不建工单',

@@ -11,6 +11,9 @@ export const TICKETS_QUERY_KEY = ['tickets'] as const;
 /** 未归属店铺来信队列（P04 入口计数与队列，pages/tickets/unassigned-mail.ts）；推送「来信变了」时失效 */
 export const UNASSIGNED_MAIL_QUERY_KEY = ['unassigned-mail'] as const;
 
+/** P04「已归档来信」（I33 ②，pages/tickets/archived-mail.ts）；没有实时推送，恢复提交后与打开时重新拉取 */
+export const ARCHIVED_MAIL_QUERY_KEY = ['archived-mail'] as const;
+
 /** P04 工单列表：按地址栏的条件取一页（待办 18） */
 export function ticketListQuery(query: TicketListQuery) {
   return queryOptions({
