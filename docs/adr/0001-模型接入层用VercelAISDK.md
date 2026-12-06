@@ -38,3 +38,17 @@ status: accepted
 - **思考开关**：按用途配置（ADR 0012 修订 2026-12-04），经 AI SDK 的 provider options 透传到请求体（主模型 `thinking: {"type": "disabled"}`，Qwen3.5 `enable_thinking: false`），不用 `reasoning_effort`。开关是否生效以调用记录里的推理 token 核对。
 - **时限**：后果里「60 秒总时限由应用层统一截止时间控制」改为后台与界面两档时限（ADR 0012 修订 2026-12-04）；仍由应用层按截止时间控制、关闭 SDK 自带重试，后台一档的排队重试由后台任务做（ADR 0008）。
 - **备用模型**：10-24 修订「备用模型」条的选型与使用规则见 ADR 0012 修订（2026-12-04）。
+
+## 修订（第 6 片落地，2026-12-05，合并期待办 07）
+
+依据：合并期待办 07「模型接入层」的实现（`apps/server/src/modules/integration/model-client-real.ts`、`model-gateway.ts`）。
+
+- **版本**：AI SDK 7 + `@ai-sdk/openai-compatible`，锁定版本；`@ai-sdk/deepseek` 不用（缓存用量从原始 usage 补读即可）。
+- **结构化输出**：照 2026-12-04 修订用一个工具承载输出模式、`toolChoice` 指定这个工具；不用 SDK 的 `Output.object`（它走 `response_format: json_schema`，主模型不支持）。客户端只做 JSON 解析，按 zod 校验与带错误重试 1 次在网关。目录里的三个对话模型都支持指定工具，`json_object` 的退路先不写，等目录加进不支持的模型时再加。
+- **system 的写法**：SDK 7 不收 messages 里的 system 消息，提示词的 system 几段按顺序合成 `instructions`（发到 OpenAI 兼容接口时仍是第一条 system 消息），其余照原样作为 messages。
+- **思考开关**：按用途的三态（模型默认 · 关 · 开，ADR 0012 本节同名修订）。模型默认不传；关与开经 providerOptions 透传：deepseek 系 `thinking.type`、Qwen 系 `enable_thinking`；不知道怎么关的模型（gemini）不透传，生效与否以调用记录的推理 token 核对（进真实环境验收矩阵）。
+- **重试与时限**：`maxRetries: 0` 关掉 SDK 自带重试；时限由网关按用途的截止时间用 AbortSignal 控制；排队重试走 E-03 的时间线（ADR 0012 本节同名修订）。
+- **用量与实际型号**：SDK 7 的缓存读 token 只映射 `prompt_tokens_details.cached_tokens`，DeepSeek 原生的 `prompt_cache_hit_tokens` 从 `usage.raw` 补读；实际型号取 `response.modelId`，与请求的模型名一起记进调用记录，供型号漂移比较。
+- **重排**：OpenAI 兼容接口没有重排，自写 `POST {baseUrl}/rerank`（2026-10-24 修订实测可用）；嵌入用 SDK 的 `embedMany`。
+- **出站**：fetch 用共用的 undici 分流连接（ADR 0003）。
+- **流式**：客户端有 `streamChat`（真实现用 `streamText`），网关的界面一档流式调用随第一个用到它的待办接上。

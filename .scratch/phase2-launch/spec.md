@@ -410,7 +410,7 @@ PRD 里有两类「5 秒撤销」：
   - `integration.call_record`：第一期已有；加 `idempotency_key`、`ticket_id`、`approval_item_id`（动作名沿用第一期已有的 `operation` 列，不另加 `action`）；保留 90 天（1.6）。
   - `integration.action_attempt`：外部写动作与发信的意图记录（1.2，M-05）——对象（审批项或发信记录）、动作、幂等键（唯一）、请求摘要、状态（`submitting`、`accepted` 只用于 163 SMTP——服务器已返回 250、`APPEND` 还没补写（第四轮，N-S11）、`succeeded`、`pending`、`failed_retryable`、`failed_permanent`、`unknown`）、外部回执（feedId、补单号、Shopify 退款 id、Message-ID）、对账结果与时刻。Feeds 的「幂等键 → feedId」就记在这里，不另建映射表。
   - `integration.connection_health`：积加与 17TRACK 的连接状态，按「平台 × 店铺」记（17TRACK 不分店铺，记一行）。照 PRD 6.9，只看该数据源自己已有的周期调用（第五轮改，S-4，协调者定）：积加看 `integration.jijia_poll`（每 5 分钟；没有待查回执时也按更新时间调一次配货单列表增量，算作这一轮的周期调用，用的是与业务同一个接口），17TRACK 看 `integration.tracking_poll`（每 4 小时；没有在途运单时查一次额度）；连续 3 次调用失败为连接异常，超过 6.9 的延迟阈值（积加 10 分钟、17TRACK 5 小时）为延迟，一次成功即清零。写动作（积加补单、Feeds、Shopify 写动作）自身的失败不计入连接状态（PRD E-01 v2.55，D-45）。亚马逊与 Shopify 的连接状态沿用第一期 `order/sync-health.ts`（订单增量同步：连续 3 次失败为异常、超过 10 分钟为延迟、同步成功清零），由 `order.orderConnectionStatus` 读出（3.4）；邮箱的状态仍在第一期的同步记录里；NewAPI 不进连接状态，模型可用只看 `integration.model_breaker`（4.6）。第四轮「以统一动作与模型网关的调用结果为准、异常时每分钟只读探测」作废：一次探测成功就恢复用的正是 6.9 说不改连接状态的「能否访问」，读接口通、写接口不通时会在异常与恢复之间来回翻转（review-04 S-4）。
-  - `integration.model_use`：每个用途一行（P25）——主模型、备用模型、思考开关、单次时限、输出上限、`prompt_version` 提示词版本、`schema_version` 输出模式版本（P25 可改，M-10）、单价（输入、输出、缓存命中分开，4.6 算成本用）、启用状态、`version`；`triage`、`draft`、`check` 三行另有备用模型的硬规则层结果（`passed` / `failed` 与时刻，由 `ai` 跑完写回，4.6）。
+  - `integration.model_use`：每个用途一行（P25）——主模型、备用模型、思考开关（三态：模型默认 · 关 · 开，PRD v2.60；第 6 片落地）、单次时限、输出上限、`prompt_version` 提示词版本、`schema_version` 输出模式版本（P25 可改，M-10）、单价（输入、输出、缓存命中分开，按模型名记在 `prices` 里、换模型不丢价，4.6 算成本用；第 6 片落地）、启用状态、`version`；`triage`、`draft`、`check` 三行另有备用模型的硬规则层结果（`passed` / `failed` 与时刻，由 `ai` 跑完写回，4.6）。
   - `integration.model_breaker`：「用途 × 模型」的熔断状态，api 与 worker 共用。
   - `integration.model_call`（元数据，长期）与 `integration.model_call_body`（提示词与响应全文，30 天）：字段照 ADR 0012 修订（2026-12-04、第二批）——用途、请求模型、响应实际型号、提示词版本、模式版本、思考开关、首字耗时与总耗时、输入 / 输出 / 推理 / 缓存 token、成本、停止原因、结构化校验结果、降级路径（第几次重试、是否改用备用）、上下文清单（知识条目与版本、订单快照哈希）、补查与改写与代码改判标记、试运行分在哪一侧、关联对象（工单、来信、草稿、售后单）。
   - `integration.model_observed`：「用途 × 请求模型」最近一次看到的实际型号与首次看到时刻，用于发现型号变化（4.6）。
@@ -420,7 +420,7 @@ PRD 里有两类「5 秒撤销」：
   - `connectionStatus(platform, storeId)` → `ok` / `delayed` / `abnormal`（读 `connection_health`，只有积加与 17TRACK）：`approval` 执行前与 `approval.time_limits` 判断 E-01 排队的项能不能继续用它；亚马逊、Shopify 问 `order.orderConnectionStatus(storeId)`（第五轮，S-4）。`runAction` 不再自己判 `queued_outage`，由 `approval` 在执行前按连接状态判（5.1）。
   - 模型网关：`callModel(use, { messages, schema?, stream?, context, attempt })`，内部按 4.6 选模型（熔断打开时直接用备用；调用方传本封的第几次尝试，按 PRD E-03 的时间线决定这次打主模型还是备用，第四轮，N-S17）、计时、熔断、写调用记录，返回结构化结果或流；`embed(texts)`、`rerank(query, docs)`。
   - HTTP：`/api/settings/action-mapping`（P22）、`/api/settings/models`（P25）、`/api/system/*`（P26 的连接与调用记录部分，K26）。
-- **任务**：`integration.feeds_poll`（每 5 分钟查 Feeds 处理报告）、`integration.jijia_poll`（每 5 分钟查补单与配货单状态，限流见 6.2；兼作积加的连接状态，没有待查回执时也调一次配货单增量）、`integration.tracking_poll`（17TRACK 每 4 小时一轮；兼作 17TRACK 的连接状态，没有在途运单时查一次额度）、`integration.purge_call_records`（每天）。第四轮的 `integration.connection_probe` 删掉（第五轮，S-4，不设探测任务）：恢复由上面两个轮询与第一期订单同步判，`pending` 超上限转结果不明移到 `approval.time_limits`（1.4、1.8）。
+- **任务**：`integration.feeds_poll`（每 5 分钟查 Feeds 处理报告）、`integration.jijia_poll`（每 5 分钟查补单与配货单状态，限流见 6.2；兼作积加的连接状态，没有待查回执时也调一次配货单增量）、`integration.tracking_poll`（17TRACK 每 4 小时一轮；兼作 17TRACK 的连接状态，没有在途运单时查一次额度）、`integration.model_availability_watch`（每分钟，判「AI 起草」可用与恢复，4.6；第 6 片落地）、`integration.purge_call_records`（每天；含模型调用正文 `model_call_body` 的 30 天清理）。第四轮的 `integration.connection_probe` 删掉（第五轮，S-4，不设探测任务）：恢复由上面两个轮询与第一期订单同步判，`pending` 超上限转结果不明移到 `approval.time_limits`（1.4、1.8）。
 - **事件**：`integration.action_settled`（`pending` 的动作有了终态，带审批项 id；`approval` 订阅回写审批项，`aftersales` 订阅推进补单执行线）、`integration.model_drift_detected`（实际型号变了；`ai` 订阅）、`integration.model_availability_changed`（主备都不可用满 10 分钟、恢复；`ai` 订阅，用于 E-03 通知与恢复补跑）、`integration.connection_changed`（积加、17TRACK 的连接异常与恢复；亚马逊、Shopify 的异常与恢复沿用第一期订单同步的通知，第五轮，S-4；订阅方 `org`（按 6.9、11.4 选人通知，M-09 的残留，N-S3）、`approval`（只加速：积加、17TRACK 排队的项立即继续；兜底是 `approval.time_limits` 每分钟按连接状态判，亚马逊、Shopify 的恢复也由它扫到，N-M3））。
 
 #### 3.3 `org`
@@ -593,7 +593,7 @@ PRD 里有两类「5 秒撤销」：
 
   - 不进放开与熔断统计、单独记的：坐席发起（`agent_requested`）、风险工单（`risk_ticket`）、备用模型（`fallback_model`）三类草稿（R-SD-04）。进展回复（`progress_fallback`、`progress_with_approval`）按 P19 第 13 行单独计，不占这封来信在意图下的那一个结果；随审批一并发出的取消勾选的不进分母。
   - 系统判定的转人工、标记无需回复的来信不进分母。
-- **任务**：`ai.pipeline`、`ai.pipeline_backfill`（4.1 ⓪）、`ai.auto_send_due`、`ai.triage_watchdog`（4.0 兜底）、`ai.draft_reconcile`（草稿的兜底，1.4）、`ai.gate_runs`（暂停中的意图与格的门，4.4）、`ai.breaker_hourly`、`ai.breaker_cell`（撤销与抽检标注后顺带算一格，`singletonKey` = 格，5.2）、`ai.pick_samples`（两类抽检一起挑、发一条通知，1.4）、`ai.release_check`、`ai.nightly_regression`（每晚给上一轮没过的排一轮门，4.4）、`ai.knowledge_weekly`（每周一 09:30，K13：缺口聚类与自动起草 ≤ 10 条、本周修改建议、修改类别归类的汇总）、`ai.recovery_rerun`（模型恢复后把积压排进补跑队列；逐张核对 PRD 6.1 的三个条件——工单仍有未回复的客户来信、没人持编辑锁、坐席没开始手写——不满足的原样留在转人工、「AI 未处理」保留。第一期没有服务端保存的未发送手写稿，「开始手写」就以持编辑锁为准，不加前端上报（第四轮，N-S12，协调者定）；恢复事件只加速，`ai.triage_watchdog` ③ 每 5 分钟兜底）。
+- **任务**：`ai.pipeline`、`ai.pipeline_backfill`（4.1 ⓪）、`ai.translate`、`ai.summarize`（4 节「其余用途」；摘要延后 60 秒开始、同一工单同时只跑一条，第 6 片落地）、`ai.on_model_availability_changed`、`ai.on_model_drift_detected`（订阅 `integration` 的两个事件发通知，4.6）、`ai.auto_send_due`、`ai.triage_watchdog`（4.0 兜底）、`ai.draft_reconcile`（草稿的兜底，1.4）、`ai.gate_runs`（暂停中的意图与格的门，4.4）、`ai.breaker_hourly`、`ai.breaker_cell`（撤销与抽检标注后顺带算一格，`singletonKey` = 格，5.2）、`ai.pick_samples`（两类抽检一起挑、发一条通知，1.4）、`ai.release_check`、`ai.nightly_regression`（每晚给上一轮没过的排一轮门，4.4）、`ai.knowledge_weekly`（每周一 09:30，K13：缺口聚类与自动起草 ≤ 10 条、本周修改建议、修改类别归类的汇总）、`ai.recovery_rerun`（模型恢复后把积压排进补跑队列；逐张核对 PRD 6.1 的三个条件——工单仍有未回复的客户来信、没人持编辑锁、坐席没开始手写——不满足的原样留在转人工、「AI 未处理」保留。第一期没有服务端保存的未发送手写稿，「开始手写」就以持编辑锁为准，不加前端上报（第四轮，N-S12，协调者定）；恢复事件只加速，`ai.triage_watchdog` ③ 每 5 分钟兜底）。
 - **事件**：发出 `ai.draft_ready`、`ai.auto_sent`；订阅：
   - 流水线与时限：`ticket.inbound_ready`、`ticket.inbound_appended`、`ticket.sla_two_hours_left`（自己判断要不要兜底起草进展回复，S-08）、`ticket.progress_template_changed`；
   - 草稿处置（上表）：`approval.decided`、`approval.rejected`、`approval.withdrawn`、`approval.cancelled`、`ticket.reply_sent`、`ticket.no_reply_marked`、`ticket.status_changed`、`ticket.merged`、`channel.outbound_sent`、`channel.outbound_failed`、`channel.outbound_unknown`、`channel.outbound_held`（N-S3）；
@@ -824,6 +824,15 @@ PRD 里有两类「5 秒撤销」：
 - **P25 的显示**（业务取舍第 6 条）：这三行的备用模型旁标「硬规则层已过 · 日期」或「未过 · 已停用」；任一用途响应返回的实际型号与配置名不一致时（取 `integration.model_observed`），在该模型名下写「实际 xxx」并标黄，悬停写首次看到的时刻与影响（主模型暂停并跑回归、备用重跑硬规则层、其余用途只记录）。
 - **成本**：每次调用按 `integration.model_use` 里的单价（输入、输出、缓存命中分开，3.2）算成本记在调用记录；P25、P26 的成本只读元数据。
 - **限流**：对每个渠道自己限速（令牌桶，起点每分钟 120 次，回放评测与批量嵌入另设一半额度），不依赖响应头（ADR 0012 修订 2026-12-04）。
+- **第 6 片落地**（合并期待办 07，2026-12-05；细节见 ADR 0012、0001 的同名修订）：
+  - 限速按进程切份额：api（界面一档）1/4、worker（后台与批量）3/4，批量最多占 worker 份额的一半；环境变量 `MODEL_RATE_PER_MINUTE`、`MODEL_RATE_API_SHARE`、`MODEL_RATE_WORKER_SHARE`、`MODEL_RATE_BATCH_SHARE`，两份之和不超过 1（协调者定）。
+  - 译文与摘要的后台任务把第几次尝试与第一次失败的时刻带在任务载荷里，按 E-03 的时间线自己重排（不交给 pg-boss 重试）；分诊流水线的尝试次数照上文记在 `ai.pipeline_run`（第 18 张）。
+  - 「AI 起草」的可用：`triage` 或 `draft` 任一主备都不可用连续满 10 分钟发 `integration.model_availability_changed { available: false }`（→ 11.4「AI 起草暂不可用」，G10 ⑭）；两个用途都有模型能用时发 `{ available: true }`。「AI 起草已恢复」由第 18 张的恢复补跑跑完后发，本片只留挂点（协调者定）。
+  - 实际型号变了：`judge` 与不涉及意图的用途发站内通知「模型实际型号变了」给管理员（11.4 v2.60，通知类型 `model_drift`）；`triage`、`draft`、`check` 的暂停与回归、备用硬规则层由第 45、48 张接。
+  - 思考三态：「模型默认」不传思考参数，「关」「开」显式传；输出上限的下限只在「开」时校验（K28）。
+  - 提示词的不可信占位（来信、对话）只能进 user 消息，system 里出现即登记失败（S-12，协调者定）。
+  - 调用记录：成本 `cost_usd` 为 `numeric(14,8)`；K26 列表把 `model_call` 与 `call_record` 并成一张（`uses` 筛选），进 K26 的地址由 contracts 的 `callRecordsHref` 生成（抽屉归第 60 张）。
+  - 流式：客户端有流式接口，网关的界面一档流式调用随第一个用到它的待办接上。
 
 **4.7 自动发送、试运行、熔断与抽检**（R-SD-02、R-SD-03、R-SD-08）
 
@@ -1565,3 +1574,4 @@ PRD 里有两类「5 秒撤销」：
 - 2026-12-05（拆待办后对齐，任务 task_f7df1e01f137）：待办已拆出 56 张（`b95b3b1`），实施切片一节去掉「草案」，开头写明片与待办的对应、依赖与开工顺序以 `issues/` 与 `delivery-plan.md` 为准、片号只作规格内部索引；按拆待办时发现的出入订正切片表四处：第 3 片改 `applyTransition` 的部分另依赖第 2 片（C-1）；第 10 片的「完整重判发送方式」只做挂点、逐项测试随第 37、38 片；`ai.triage_watchdog` 的扫描在第 10 片、1.8 两行的兜底测试在第 12 片（1.8 表「片」列本来就是 12，不用改）；第 41 片另依赖第 37、39 片（5.3「合并或关闭工单 vs 自动发送到点、一步确认到点」的测试）。
 - 2026-12-05（review-05 处置，任务 task_6d0c50899f17）：待办按 review-05 改为 61 张并按依赖重新编号（新旧对照见 `delivery-plan.md`）。本规格只改让规格与待办一致的几处，别处不动：第 7 节开头一句（核对依据是原型画板，第一期参照图只作追溯）；切片表第 1 片（`factory_portal_only` 与 G12 第四种、GlobalStates 第一期卡删除、三张开发占位页，M3）、第 4 片（G12 第四种移出，M3）、第 9 片与表前「没有条目编号的四组规则」一句（素材库的表与读接口随第 9 片，M5）、第 37、41 片（`ticket.merged` 的定义、登记与取消排队的订阅在第 41 片，S5）；反查表 P26 一行补第 12 片（S8）、G12 改落第 1 片（M3 的结果）。与待办的三处字面出入已订正（任务 task_e11b8d402479）：第 9 片 I5 ⑤ 与 AC-TK-34 写明随 `OutboundGate` 归第 8 片的第二张待办，「拆成三张」① 的括号去掉 I5 ⑤；第 10 片「扫描本身在本片」改为 `ai.triage_watchdog` ① ② 的扫描在本片、③ 随第 12 片，② 的测试与 1.8 两行的兜底测试在第 12 片（第 12 片一格同改，S3、C4）；反查表后「第一期已实现、本期不改的画面」一条改为依据是原型画板与状态板本身、`design/spec/shots/phase1/` 只作追溯，与第 7 节开头、`prototype.md` 一致。
 - 2026-12-05（待办 36 验收后订正，任务 task_3b0aec5cb80e）：Testing「必须在真实环境验证的」里第 26 片公网会话 Cookie 那一行补上「从工作台与工作通知打开公网链接免登后是否落回原链接」与先决条件 8，与待办 36 的「需要外部条件的部分」对上；别处不动。
+- 2026-12-05（待办 07 落地回写，任务 task_e067e3c094f2）：3.2 `model_use` 的思考三态与按模型名的单价、`integration.model_availability_watch` 与正文清理；3.8 任务加 `ai.translate`、`ai.summarize` 与两个订阅；4.6 末尾加「第 6 片落地」一条（限速份额、尝试次数在任务载荷、AI 起草可用与恢复的挂点、`model_drift` 通知、思考三态、不可信占位、调用记录与 K26 地址、流式）。规则本身没改，只补实现口径。
