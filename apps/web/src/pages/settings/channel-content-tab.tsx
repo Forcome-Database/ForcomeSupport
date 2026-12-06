@@ -67,7 +67,9 @@ function AddDomainRow({
       return;
     }
     onAdd(result.edits);
+    // 行留着继续加：输入框清空，「适用店铺」回到默认的「全部店铺」，免得下一条误加到上一个店铺（协调者 2026-12-06）
     setValue('');
+    setStore(ALL);
     setError(null);
   }
 

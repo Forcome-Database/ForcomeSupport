@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { linkInputError } from '@/components/link-insert-popover';
 import { filterAssets } from './asset-picker';
 import {
+  chineseToggleBlocked,
   contentKey,
   failedFor,
   freshTranslation,
@@ -64,6 +65,15 @@ describe('用中文写：译文对不对得上（AC-AI-09）', () => {
     );
     expect(replyContentOf({ ...base, chineseMode: true, translation: null }).body).toBe('');
     expect(replyContentOf({ ...base, chineseMode: false, translation: RESULT }).body).toBe('Hola');
+  });
+});
+
+describe('「用中文写」开关与模型不可用（I4 ②）', () => {
+  it('最近一次回复检查说模型不可用：关着的不能打开；开着的保持开着、可以关；没检查过或恢复了照常能开', () => {
+    expect(chineseToggleBlocked({ chineseMode: false, modelAvailable: false })).toBe(true);
+    expect(chineseToggleBlocked({ chineseMode: true, modelAvailable: false })).toBe(false);
+    expect(chineseToggleBlocked({ chineseMode: false, modelAvailable: null })).toBe(false);
+    expect(chineseToggleBlocked({ chineseMode: false, modelAvailable: true })).toBe(false);
   });
 });
 

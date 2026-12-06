@@ -37,7 +37,13 @@ import { TICKETS_QUERY_KEY, useServerNow } from '@/lib/tickets';
 import { cn } from '@/lib/utils';
 import { AssetPickerDialog } from './asset-picker';
 import { AssistToolbar, ChinesePanes, InsertCards, insertsFull } from './reply-assist';
-import { contentKey, replyContentOf, withImage, withLink } from './reply-assist-state';
+import {
+  chineseToggleBlocked,
+  contentKey,
+  replyContentOf,
+  withImage,
+  withLink,
+} from './reply-assist-state';
 import { CHECK, COMPOSER, CONCURRENCY, DRAFT_SAVED, EDIT_LOCK, SENT } from './reply-copy';
 import { useReplyTranslation } from './use-reply-translation';
 import {
@@ -279,6 +285,8 @@ function ComposerCard({
   const [seenInbound, setSeenInbound] = useState<string | null>(null);
   const [language, setLanguage] = useState<ReplyLanguage>(composer.replyLanguage);
   const [chineseMode, setChineseMode] = useState(false);
+  /** 模型服务的最近已知状态：最近一次回复检查的 modelAvailable（第 10 张 I4 的同一个信号；没检查过为 null） */
+  const [modelAvailable, setModelAvailable] = useState<boolean | null>(null);
   const [chinese, setChinese] = useState('');
   const [backOpen, setBackOpen] = useState(false);
   const [images, setImages] = useState<AssetCard[]>([]);
@@ -450,6 +458,7 @@ function ComposerCard({
       return;
     }
     setCheck({ kind: 'checked', key: sentKey, content: sentContent, result });
+    setModelAvailable(result.modelAvailable);
     setAcknowledged(new Set());
     if (!ruleCheckFailed(result) && acknowledgementsNeeded(result).length === 0) {
       await submit(result, new Set(), sentContent);
@@ -535,6 +544,7 @@ function ComposerCard({
             setLanguage(value);
           }}
           chineseMode={chineseMode}
+          chineseBlocked={chineseToggleBlocked({ chineseMode, modelAvailable })}
           onChineseMode={(on) => {
             lock.touch();
             setChineseMode(on);

@@ -13,7 +13,10 @@ import { expect, test, type Page } from '@playwright/test';
  *   图片卡；卡可移除（AC-AI-07、E-22）。不发出（不改示例工单的状态）；
  * - 用中文写：停输后生成译文与回译（e2e 是 Fake 模型的默认应答「（模拟）」）；改了中文稿马上点「发送」先生成、展开回译、不发出，
  *   再点一次才检查并发出译文（AC-AI-09，协调者 2026-12-06 定）；
- * - K16：「添加域名」行内报错（只填域名、重复），加一个限定店铺的域名在底部保存，P18「覆盖项」的白名单计数随之加一；
+ * - I4 ②：回复检查说模型不可用（接口桩）时，开着的「用中文写」保持开着、中文稿不丢，译文没生成出来可重试；关掉后置灰、悬停写原因；
+ *   之后的检查说可用了照常能开（协调者 2026-12-06 定）；
+ * - K16：「添加域名」行内报错（只填域名、重复），加一个限定店铺的域名在底部保存（加完输入行清空、店铺回到「全部店铺」），P18「覆盖项」
+ *   的白名单计数随之加一；
  * - K24：编辑模板保存时检查「by Friday」，渠道含亚马逊时「插入链接」置灰。
  * 别的用例按状态断言的示例工单（RESERVED）不碰；真的发出一封的挑队列里最后一张亚马逊工单，留前面的给 reply.spec。
  */
@@ -193,6 +196,91 @@ test.describe('收件箱的回复框', () => {
       .poll(async () => (await composerOf(page, target!.number)).lastOutbound !== null)
       .toBe(true);
   });
+
+  test('I4 ② 模型不可用：开着的「用中文写」保持开着、中文稿不丢、译文没生成出来可重试；关掉后置灰、悬停写原因；检查说可用了照常能开', async ({
+    page,
+  }) => {
+    const target = (await queueOf(page, '?segment=all')).items.find(
+      (item) => item.channel === 'amazon' && !RESERVED.has(item.customer.name),
+    );
+    test.skip(!target, '没有亚马逊工单');
+    test.skip(!(await composerOf(page, target!.number)).open, '这张亚马逊工单已关闭');
+    // 「模型不可用」是第 10 张回复检查的同一个信号（modelAvailable）：接口桩先返回不可用，恢复后返回可用、标一句可疑（要勾选，不会直接发出）
+    let modelAvailable = false;
+    await page.route('**/api/ai/tickets/*/reply-check', (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              item: 'facts',
+              status: modelAvailable ? 'suspicious' : 'unavailable',
+              findings: modelAvailable
+                ? [{ excerpt: 'checking with UPS', reason: '来信与订单里没有 UPS 的记录' }]
+                : [],
+            },
+            { item: 'policy', status: modelAvailable ? 'passed' : 'unavailable', findings: [] },
+            { item: 'channel', status: 'passed', findings: [] },
+            { item: 'language', status: 'passed', findings: [] },
+            { item: 'internal', status: 'passed', findings: [] },
+          ],
+          modelAvailable,
+          token: 'e2e-stub',
+          expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        },
+      }),
+    );
+    const composer = await openComposer(page, target!.number);
+    const toggle = composer.getByTestId('reply-chinese-toggle');
+    const chinese = composer.getByTestId('reply-chinese-body');
+    const translation = composer.getByTestId('reply-translation');
+    await toggle.click();
+    const draft = '您好，物流从 9 月 5 日起没有更新，我正在和 UPS 核实。';
+    await chinese.fill(draft);
+    await expect(translation).toHaveText('（模拟）', { timeout: 15_000 });
+
+    // 检查说模型不可用：开着的保持开着、可以关，中文稿还在
+    await composer.getByTestId('reply-send').click();
+    await expect(composer.getByTestId('reply-check-unavailable')).toBeVisible();
+    await expect(toggle).toBeChecked();
+    await expect(toggle).toBeEnabled();
+    await expect(chinese).toHaveValue(draft);
+    // 生成译文走 I32 的失败与重试
+    await page.route('**/api/ai/tickets/*/reply-translation', (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: 'translation_unavailable', message: 'AI 暂时没有生成出来' },
+      }),
+    );
+    await chinese.fill(`${draft}有消息第一时间告诉您。`);
+    await expect(composer.getByTestId('reply-translation-failed')).toBeVisible({
+      timeout: 15_000,
+    });
+    await page.unroute('**/api/ai/tickets/*/reply-translation');
+    await composer
+      .getByTestId('reply-translation-failed')
+      .getByRole('button', { name: '重试' })
+      .click();
+    await expect(translation).toHaveText('（模拟）', { timeout: 15_000 });
+
+    // 关掉后不能再打开：置灰，悬停写原因
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toBeDisabled();
+    await toggle.hover({ force: true });
+    await expect(page.getByRole('tooltip')).toHaveText(
+      '模型服务暂不可用，不能自动翻译；请直接用客户语言写，恢复后可切回中文写',
+    );
+
+    // 恢复：下一次检查说模型可用了，开关照常能开，中文稿没丢
+    modelAvailable = true;
+    await composer.getByTestId('reply-body').fill("Hi, I'm checking with UPS now.");
+    await composer.getByTestId('reply-send').click();
+    await expect(composer.getByTestId('reply-check-suspicious')).toBeVisible();
+    await expect(toggle).toBeEnabled();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(chinese).toHaveValue(`${draft}有消息第一时间告诉您。`);
+  });
 });
 
 test.describe('设置', () => {
@@ -229,6 +317,9 @@ test.describe('设置', () => {
     const added = domains.filter({ hasText: 'manuals.example.com' });
     await expect(added).toContainText('forcome.com');
     await expect(added).toHaveAttribute('data-pending', 'true');
+    // 加完输入行留着继续加：输入框清空，「适用店铺」回到默认的「全部店铺」（免得下一条误加到上一个店铺）
+    await expect(input).toHaveValue('');
+    await expect(tab.getByTestId('whitelist-store')).toHaveText('全部店铺');
     const bar = page.getByTestId('save-bar');
     await expect(bar).toContainText('有 1 项未保存修改');
     await expect(bar).toContainText('链接白名单 · 添加 manuals.example.com（forcome.com）');

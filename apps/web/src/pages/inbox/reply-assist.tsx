@@ -34,6 +34,7 @@ import { ASSIST, INSERT_CARD } from './reply-copy';
  * 的中文两栏，TicketEmail 的图片卡与链接卡）：
  * - 工具行：「回复语言」English / Español（默认等于来信语言，R-LG-02）· 「用中文写」开关（开着写「用中文写，自动译成西班牙语」）·
  *   竖线 ·「插入图片」「插入链接」。亚马逊工单两个插入按钮置灰、悬停「亚马逊站内信不支持图片和链接」，末尾「ⓘ 站内信不支持」（AC-AI-06）。
+ *   最近一次回复检查说模型不可用时，关着的「用中文写」置灰、悬停写原因（I4 ②）。
  * - 中文两栏：左「中文（可编辑）」与字数「46 / 1000」；右「✦ 西班牙语译文 · 将发送」，右上「10:20 生成 · 依据中文稿」「查看回译」，
  *   下面是只读的译文（发出去的就是它）；展开回译在译文下方。生成中淡显上一份；没生成出来就地写原因与「重试」。
  * - 插入卡：正文（或两栏）下方两列，图片卡（缩略图、标题、「IMG-V2-014 · 图文版」「✓ 素材库」）与链接卡（显示文字、网址、
@@ -45,6 +46,7 @@ export function AssistToolbar({
   onLanguage,
   chineseMode,
   onChineseMode,
+  chineseBlocked,
   viaAmazon,
   locked,
   imagesFull,
@@ -57,6 +59,8 @@ export function AssistToolbar({
   onLanguage: (language: ReplyLanguage) => void;
   chineseMode: boolean;
   onChineseMode: (on: boolean) => void;
+  /** 模型不可用、开关关着：不能打开，悬停写原因（I4 ②） */
+  chineseBlocked: boolean;
   viaAmazon: boolean;
   /** 别人持锁、检查或发送中：工具行不能用；字符串为悬停写的原因 */
   locked: string | boolean;
@@ -120,11 +124,16 @@ export function AssistToolbar({
           </SelectContent>
         </Select>
       </DisabledReason>
-      <DisabledReason reason={lockReason}>
-        <label className="flex items-center gap-2 text-13 whitespace-nowrap text-foreground">
+      <DisabledReason reason={lockReason ?? (chineseBlocked ? ASSIST.chineseUnavailable : null)}>
+        <label
+          className={cn(
+            'flex items-center gap-2 text-13 whitespace-nowrap',
+            chineseBlocked ? 'text-muted-foreground' : 'text-foreground',
+          )}
+        >
           <Switch
             checked={chineseMode}
-            disabled={disabled}
+            disabled={disabled || chineseBlocked}
             onCheckedChange={onChineseMode}
             data-testid="reply-chinese-toggle"
           />

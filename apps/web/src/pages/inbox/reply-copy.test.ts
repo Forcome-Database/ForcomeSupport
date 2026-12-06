@@ -137,6 +137,10 @@ describe('回复辅助（合并期待办 12：P03 与 I4 的工具行、I13、�
     expectText(STATES_INBOX, ASSIST.retry);
   });
 
+  it('I4 ② 模型不可用：「用中文写」置灰，悬停写原因', () => {
+    expect(STATES_INBOX.includes(`title="${ASSIST.chineseUnavailable}"`)).toBe(true);
+  });
+
   it('I13 插入链接浮层：标题、字段、按钮、报错与「插入」置灰的悬停', () => {
     expectText(STATES_INBOX, LINK_INSERT.title);
     expectText(STATES_INBOX, LINK_INSERT.url);

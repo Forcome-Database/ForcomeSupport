@@ -9,7 +9,7 @@ import type {
 /*
  * 回复辅助的纯函数（合并期待办 12；回复框 reply-composer.tsx 用）：
  * - 中文写的译文是否对得上当前的中文稿与回复语言（对不上就是过期：停输约 1.5 秒或失焦重新生成；点「发送」时先生成、展开回译、
- *   不发出，协调者 2026-12-06 定）；
+ *   不发出，协调者 2026-12-06 定）；模型不可用时「用中文写」能不能打开（I4 ②）；
  * - 要检查、发送的回复内容（中文写时正文是译文），与检查结果对应的内容键（正文、插入的图片与链接任一变了都要重新检查）；
  * - 插入图片与链接（不重复、不超上限）。
  */
@@ -43,6 +43,18 @@ export function failedFor(
   language: ReplyLanguage,
 ): boolean {
   return failure !== null && failure.source === chinese.trim() && failure.language === language;
+}
+
+/**
+ * 「用中文写」开关能不能打开（I4 ②，协调者 2026-12-06 定）：「模型不可用」用第 10 张回复检查的同一个信号——最近一次检查结果的
+ * modelAvailable（还没检查过为 null，按可用算），不另做判断。不可用时关着的不能打开（悬停写原因）；已经开着的保持开着、可以关，
+ * 中文稿不丢，生成译文没成走 I32 的失败与重试；之后哪次检查说可用了就恢复。
+ */
+export function chineseToggleBlocked(input: {
+  readonly chineseMode: boolean;
+  readonly modelAvailable: boolean | null;
+}): boolean {
+  return !input.chineseMode && input.modelAvailable === false;
 }
 
 /** 右栏的状态：没写中文、译文对得上、生成中（含等停输）、没生成出来 */
