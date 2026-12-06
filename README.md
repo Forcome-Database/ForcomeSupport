@@ -138,7 +138,7 @@ deploy/                  部署（ADR 0013 修订，docs/部署说明.md）
 | `pnpm lint:workflows` | 用 actionlint（Docker）校验工作流语法，并用同一镜像的 shellcheck 检查部署用的 shell 脚本（文件经标准输入送进容器，远端 Docker 上下文也能用） |
 | `pnpm fixtures:generate` · `pnpm fixtures:verify` | 从 `design/spec/data.py` 重新生成示例数据夹具 · 核对产物与 data.py 一致 |
 | `pnpm test:unit` · `pnpm test:integration` | 单元测试 · 集成测试（需要 `pnpm db:up`；CI 经 `TEST_DATABASE_URL` 指向服务容器） |
-| `pnpm test:e2e` | Playwright 端到端（需要 `pnpm db:up`；自己起 4518、4519 两个服务，用 e2e 专用库 `forcome_e2e`） |
+| `pnpm test:e2e` | Playwright 端到端（需要 `pnpm db:up`；自己起 4518、4519 两个服务，用 e2e 专用库 `forcome_e2e`；本机一次只跑一个，别的工作区在跑时排队，见下方「本机 e2e 一次只跑一个」） |
 | `pnpm ci:local` | 本机跑一遍与 CI 相同的检查（先 `pnpm db:up`，并且需要 Docker 构建镜像） |
 | `pnpm deploy:staging` | 部署到开发测试环境（本机 Docker）：构建镜像 → migrate → 示例数据 → 起服务 → 用根证书核对 HTTPS → Playwright 冒烟，报告在 `deploy/.state/staging/`（`docs/部署说明.md`）；识别或归并口径变了的版本加 `--reset-inbound`，起服务前先重放来信 |
 | `pnpm staging smoke` · `cert` · `compose …` · `down` · `reset-inbound` · `import-aftersales …` · `order-backfill …` · `mail-replay …` | 对开发测试环境：重跑 HTTPS 核对与冒烟 · 导出根证书 · 执行 docker compose · 停止（保留数据） · 重放来信（停 worker、清空收信与工单、起 worker，`docs/部署说明.md`） · 导入售后登记表（第 10 节） · 开始订单回补（第 15 节） · 历史邮件回放与 T0 切换（第 16 节，加 `--confirm` 时自动停起 worker） |
@@ -146,6 +146,14 @@ deploy/                  部署（ADR 0013 修订，docs/部署说明.md）
 | `pnpm deploy:verify` | 部署配置检查：Compose 文件（开发测试与生产两份模板）、前端镜像、Caddyfile、PostgreSQL 镜像（CI 与 `ci:local` 执行） |
 
 **测试**：`*.test.ts` 是单元测试；`*.int.test.ts` 是集成测试，用真实 PostgreSQL 18（带 pgvector）——每次运行先建模板库并迁移，各测试文件再复制出自己的库，互不干扰；迁移另在空库与第一期库（夹具 `apps/server/test/fixtures/phase1-db/`）上各跑一遍，见 `apps/server/test/migrations.int.test.ts`。集成测试只经主接缝（规格「测试接缝」）：用 `apps/server/test/harness.ts` 的 `startTestHarness()` 在测试进程内调用 HTTP 接口，`t.loginAs('坐席')` 以某个角色登录（`t.addMember(…)` 建多角色、店铺范围受限等示例数据里没有的成员后用 `t.loginAs({ memberId })`），`t.clients.fake(…)` 往 Fake 里放数据、注入故障，`t.clock` 推进时钟，`t.runJobs()` 把 worker 跑到空闲（每轮先拉常驻拉取源，如 Fake Gmail 的推送通知，再跑已排队的任务），`t.auditRecords()` 核对审计；要验证生产环境的限制时用 `startTestHarness({ appEnv: 'production' })`（应用按生产组装，测试工具另用非生产实例做开发登录，见 `apps/server/test/stores.int.test.ts`）；样板见 `apps/server/test/dev-login.int.test.ts`；还没有业务接口使用的公共工具（店铺范围、越权审计、财务字段过滤）用 `startTestHarness({ routes })` 挂示范接口来测，见 `apps/server/test/access-tools.int.test.ts`。外部客户端的「接口 + 真实现 + Fake」写法见 `apps/server/src/modules/integration/fake-framework.test.ts`。来信用 `t.clients.fake(gmailClient).deliver(…)` 放进 Fake Gmail（邮箱要先开始监听：灌完店铺先 `t.runJobs()` 一次），见 `apps/server/test/inbound-to-ticket.int.test.ts`。历史导入的售后单经 `t.importAftersales({ file } | { rows })` 走售后登记表导入命令的同一个函数（默认用合成样本的映射表），见 `apps/server/test/aftersales-history-import.int.test.ts`。实时推送（`/api/live`，SSE）在进程内打开读事件流，会话中途结束的用例用 `startTestHarness({ liveHeartbeatMs })` 调短心跳，见 `apps/server/test/live.int.test.ts`。
+
+**本机 e2e 一次只跑一个**：几个工作区（worktree）共用开发库服务器（4520）、e2e 库 `forcome_e2e` 和端口 4518、4519，而 e2e api 每次启动都删库重建，两个工作区同时跑，后起的会把先起的库删掉。所以 `pnpm test:e2e`（即 `pnpm --filter @forcome/web test:e2e`，后面的参数原样交给 Playwright，如 `pnpm --filter @forcome/web test:e2e e2e/topbar.spec.ts`）先在开发库服务器的 `postgres` 库上拿会话级 advisory lock（键 `45184519`，`apps/server/scripts/e2e-lock.ts`），拿到才起 Playwright，跑完断开连接即释放；进程被杀、崩溃时连接一断，锁由数据库释放，不留锁文件。拿不到就排队：先报一行占用方，之后每 30 秒报一次「另一个工作区正在跑 e2e，排队中（已等 N 分钟）」，最多等 40 分钟，超时报错退出。持锁会话的 pid 经环境变量 `FORCOME_E2E_LOCK_PID` 交给 Playwright 起的 e2e api，e2e api 到 `pg_locks` 核对这个会话确实持锁才删库；绕过脚本直接运行 `playwright test` 时，e2e api 删库前自己试拿锁并持有到退出，拿不到就报「forcome_e2e 正被另一个工作区使用」退出，不删库。设了 `E2E_BASE_URL`（对开发测试环境的冒烟）时不连本机库、不拿锁；集成测试各用临时库，不受影响。排队太久时查是谁占着（`application_name` 是「forcome-e2e 工作区目录名 进程号」；开发库容器可能是别的工作区起的，按端口找）：
+
+```sh
+docker exec $(docker ps -q --filter publish=4520) psql -U forcome -d postgres -c "SELECT a.pid, a.application_name, a.backend_start, a.state FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE l.locktype = 'advisory' AND l.classid = 0 AND l.objid = 45184519 AND l.objsubid = 1 AND l.granted"
+```
+
+查到的工作区确实已经不跑了（进程卡住、终端忘了关），先结束那边的进程；万不得已才在库里 `SELECT pg_terminate_backend(<pid>)` 断开它的持锁连接（那边的 e2e 会随之失败）。
 
 **开发登录**：只在非生产环境、`DEV_LOGIN_ENABLED=true` 时开启（`dev.env` 已开启），从成员表里的在职成员（示例数据灌入）里选一位直接登录，换出与钉钉扫码登录相同的会话，能不能进入与正式登录同一套判断（第一期只有生产厂对接人角色的陈工、张工会看到「暂时无法进入」）；生产环境配置了就拒绝启动（ADR 0010 修订）。
 
