@@ -12,7 +12,7 @@ import {
   type ReconcileFinding,
 } from './actions';
 import { amazonOrdersClient } from './amazon-orders';
-import { ExternalCallFailedError, ExternalTimeoutError } from './faults';
+import { ExternalCallFailedError, ExternalServiceError, ExternalTimeoutError } from './faults';
 import { JIJIA_CODES, jijiaClient, type JijiaClient, type JijiaFulfillmentOrder } from './jijia';
 import {
   shopifyClient,
@@ -523,7 +523,13 @@ export const refundAmazon = defineAction({
     );
     if (feed) return feedFinding(client, feed);
     const total = input.items.reduce((sum, item) => sum + Number(item.amount), 0);
-    const events = await client.refundEvents(input.orderId);
+    // 财务事件只是给人核对的线索：查不成（没有 Finance and Accounting 角色的 403、接口失败）照常交人核对，只是没有线索
+    let events: Awaited<ReturnType<AmazonFeedsClient['refundEvents']>> = [];
+    try {
+      events = await client.refundEvents(input.orderId);
+    } catch (error) {
+      if (!(error instanceof ExternalServiceError)) throw error;
+    }
     const clues = events
       .filter((e) => e.postedAt.getTime() >= attempt.submittedAt.getTime() - 3_600_000)
       .map(

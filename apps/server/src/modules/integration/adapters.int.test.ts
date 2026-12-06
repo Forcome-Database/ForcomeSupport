@@ -593,6 +593,20 @@ describe('退款 · 亚马逊（Feeds 订单调整：异步回执，重做有损
     });
   });
 
+  it('财务事件查不成（没有 Finance and Accounting 角色，403）：线索只是补充，照常交人核对', async () => {
+    feeds.faults.failNext({ kind: 'timeout' }, { operation: 'createFeed' });
+    const first = await run(refundAmazon, amazonRefundInput, AMAZON);
+    expect(first.outcome).toBe('unknown');
+    feeds.faults.failNext(
+      { kind: 'error', status: 403, message: 'Access to requested resource is denied.' },
+      { operation: 'listFinancialEventsByOrderId' },
+    );
+    t.clock.advance({ minutes: 6 });
+    const settled = await runner.reconcileAction(first.attemptId);
+    expect(settled).toMatchObject({ outcome: 'unknown', needsReview: true });
+    expect(settled.receipt?.clues).toBeUndefined();
+  });
+
   it('已生效但响应前断开：对账按「提交前 5 分钟起」列出 feed、在输入文档里认出 FS-ref，按处理报告写成功', async () => {
     feeds.faults.failNext({ kind: 'lost_after_effect' }, { operation: 'createFeed' });
     const first = await run(refundAmazon, amazonRefundInput, AMAZON);
