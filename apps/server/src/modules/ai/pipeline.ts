@@ -268,14 +268,17 @@ async function realtimeRunAhead(db: DbExecutor, run: RunRow, now: Date): Promise
   return Boolean(ahead);
 }
 
+/** 开始计算时记下的两个水位：已归入的来信封数、本封是否已被回复（ticket.lockTicketForPipeline） */
+interface Seen {
+  readonly inbound: number;
+  readonly replied: boolean;
+}
+
 /** 开始计算前（前提 ①、本封之后有别的来信归入）与提交时（三条）核对；都过返回 null */
-function failedPremise(
-  state: PipelineTicketState | null,
-  seen?: { readonly inbound: number; readonly replies: number },
-): PipelinePremise | null {
+function failedPremise(state: PipelineTicketState | null, seen?: Seen): PipelinePremise | null {
   if (!state || state.status !== 'triage') return 'not_in_triage';
   if (state.newerInbound || (seen && state.inbound > seen.inbound)) return 'new_inbound';
-  if (seen && state.replies > seen.replies) return 'reply_sent';
+  if (seen && state.replied && !seen.replied) return 'reply_sent';
   return null;
 }
 
@@ -349,7 +352,7 @@ async function commit(
   runtime: Runtime,
   deps: PipelineDeps,
   run: PipelineRunView,
-  seen: { readonly inbound: number; readonly replies: number },
+  seen: Seen,
   outcome: Exclude<PipelineOutcome, { kind: 'model_unavailable' }>,
 ): Promise<Committed> {
   return transaction(runtime, async (tx): Promise<Committed> => {
@@ -493,7 +496,7 @@ async function runPipeline(
         status: 'running',
         computeStartedAt: tx.now,
         seenInbound: state!.inbound,
-        seenReplies: state!.replies,
+        seenReplied: state!.replied,
         nextAttemptAt: null,
         lastActivityAt: tx.now,
       },
@@ -502,7 +505,7 @@ async function runPipeline(
     return {
       kind: 'computing' as const,
       computeStartedAt: tx.now,
-      seen: { inbound: state!.inbound, replies: state!.replies },
+      seen: { inbound: state!.inbound, replied: state!.replied },
     };
   });
   if (started.kind !== 'computing') {

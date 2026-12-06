@@ -1,5 +1,15 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, text, unique, uuid, pgSchema } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgSchema,
+  text,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { primaryId, timestamptz } from '../core';
 
 /** ai 模块的数据库 schema（一个模块一个 schema，ADR 0006）；表随各期待办加入 */
@@ -60,8 +70,9 @@ function oneOf(values: readonly string[]) {
  * 流水线运行记录（规格 3.8 `ai.pipeline_run`、4.0、4.1 ⓪；合并期待办 13）：每封需处理的来信每触发一次一行，「来信 + 触发原因 +
  * trigger_ref」唯一（trigger_ref 为空也算一个值）。在 ai.on_inbound_ready（或看门狗、补跑）与排任务同一事务写入，比任务表更早可见：
  * 补跑让出实时、看门狗判活都只看这里。
- * - compute_started_at 与 seen_inbound、seen_replies：开始计算时锁住工单后记下——计算开始的时刻，与此刻已归入本工单的来信封数、
- *   已发出的我方回复数（水位）。提交段同样锁工单后再取一次比：多了来信即前提 ②、多了回复即前提 ③（ADR 0014 第 10 片修订）；
+ * - compute_started_at 与 seen_inbound、seen_replied：开始计算时锁住工单后记下——计算开始的时刻，与此刻已归入本工单的来信封数、
+ *   本封是否已被回复（水位）。提交段同样锁工单后再取一次比：多了来信即前提 ②；本封从未回复变成已回复（有覆盖本封的回复发出或
+ *   被识别到，与 SLA 结束同一判定）即前提 ③（ADR 0014 第 10 片修订）；
  * - model_attempt、first_failure_at、next_attempt_at：本封第几次模型尝试与 E-03 时间线（integration.nextModelAttemptAt）；
  * - last_activity_at：排上、开始、每一步开始结束、进出 waiting_model 都更新；判死只看它与 next_attempt_at（1.8）；
  * - steps、degradation、result：各步时刻、降级路径与提交的结果（第 18、21 张往 result 里加分析与草稿）。
@@ -81,7 +92,7 @@ export const pipelineRun = aiSchema.table(
     discardedPremise: text('discarded_premise', { enum: pipelinePremises }),
     computeStartedAt: timestamptz('compute_started_at'),
     seenInbound: integer('seen_inbound'),
-    seenReplies: integer('seen_replies'),
+    seenReplied: boolean('seen_replied'),
     steps: jsonb('steps')
       .$type<PipelineStepRecord[]>()
       .notNull()

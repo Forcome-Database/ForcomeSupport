@@ -1,5 +1,5 @@
 {
-  "id": "0a184db7-e8e9-41de-89fe-742baee69c5d",
+  "id": "555349bf-878c-4cd7-82a5-3238261877ab",
   "prevId": "1e54b8a2-1be0-4bf0-b696-06739c42aeaa",
   "version": "7",
   "dialect": "postgresql",
@@ -799,9 +799,9 @@
           "primaryKey": false,
           "notNull": false
         },
-        "seen_replies": {
-          "name": "seen_replies",
-          "type": "integer",
+        "seen_replied": {
+          "name": "seen_replied",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },

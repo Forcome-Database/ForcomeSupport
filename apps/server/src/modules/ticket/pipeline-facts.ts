@@ -1,6 +1,5 @@
 import type { TicketStatus } from '@forcome/contracts';
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { countSentReplies, systemReplyCopies } from '../channel';
 import { lockForUpdate, type DbExecutor, type Tx } from '../core';
 import { earliestPendingLetters, slaShownFor } from './queries';
 import { ticket, ticketMessage } from './schema';
@@ -9,9 +8,12 @@ import { enteredCurrentStatusAt } from './ticket-status';
 /*
  * 给 ai 流水线与 ai.triage_watchdog 的工单事实（规格 4.0、4.1 ⓪、1.8 前两行；合并期待办 13）：
  * - lockTicketForPipeline：开始计算与提交段各调一次，在调用方的事务里锁住工单行（加锁顺序 1.2：工单最先）后读状态与两个水位——
- *   已归入的来信封数、已发出的我方回复封数。来信归入（归并、合并）、回复发出（ticket.on_outbound_sent）与识别到系统外回复都要锁这
- *   一行，所以锁住之后读到的水位不会漏掉已开始、未提交的那一次；提交时水位比开始计算时多了，就是「计算开始之后」有新来信（前提 ②）、
- *   有回复发出（前提 ③）。按归入顺序比，不按到达时刻（第五轮 M-2），也不受 tx.now 取在事务开始的影响（ADR 0014 第 10 片修订）；
+ *   已归入的来信封数（前提 ②）、本封有没有被回复（前提 ③）。「被回复」不另起一套，就是 SLA 结束逻辑写下的本封首次回复（sla.ts）：
+ *   系统发出的回复覆盖提交它之前归入的来信（endTimersForSentReply），识别到的系统外回复覆盖它发出之前到达的来信（endTimersBefore）；
+ *   本封到达之前就排着、计算期间才发出的回复不覆盖本封，不算（PRD D-06：SLA 的终点是对它的第一封回复；协调者定）。
+ *   来信归入（归并、合并）、回复发出（ticket.on_outbound_sent）与识别到系统外回复都要锁这一行，所以锁住之后读到的水位不会漏掉
+ *   已开始、未提交的那一次；提交时来信多了是「计算开始之后」有新来信（前提 ②），本封从未回复变成已回复是有覆盖本封的回复（前提 ③）。
+ *   按归入顺序比，不按到达时刻（第五轮 M-2），也不受 tx.now 取在事务开始的影响（ADR 0014 第 10 片修订）；
  * - listInTriageSince：分诊中满一段时间、或 SLA 将到的工单，带进入分诊中的时刻、最早的 SLA 截止（收件箱 R-SL-04 同一口径：
  *   earliestPendingLetters 与 slaShownFor）与「本封」（按归入顺序最后一封来信）；
  * - pendingSlaDueAt：一张工单最早的 SLA 截止（同上口径），流水线等模型重试前判「SLA 剩余不足 2 小时」用。
@@ -22,8 +24,8 @@ export interface PipelineTicketState {
   readonly number: string;
   /** 已归入本工单的来信封数（前提 ② 的水位） */
   readonly inbound: number;
-  /** 已发出的我方回复封数：本系统发出的（发信记录有发出时刻）与识别到的系统外回复（不含自动回复）；前提 ③ 的水位 */
-  readonly replies: number;
+  /** 本封已被回复（SLA 结束逻辑记下了它的首次回复）；不在本工单里为 false。前提 ③ 的水位 */
+  readonly replied: boolean;
   /** 按归入顺序，这封来信之后还有别的来信归入本工单（「本封」已不是它；不在本工单里也算） */
   readonly newerInbound: boolean;
 }
@@ -39,7 +41,7 @@ export async function lockTicketForPipeline(
     .select({
       channelMessageId: ticketMessage.channelMessageId,
       direction: ticketMessage.direction,
-      autoReply: ticketMessage.autoReply,
+      firstReplyAt: ticketMessage.firstReplyAt,
       attachedAt: ticketMessage.attachedAt,
       receivedAt: ticketMessage.receivedAt,
     })
@@ -54,17 +56,11 @@ export async function lockTicketForPipeline(
           (m.attachedAt.getTime() === self.attachedAt.getTime() && m.receivedAt > self.receivedAt),
       )
     : true;
-  // 我方回复里的系统外回复：除去自动回复与系统发出的回信同步回来的那封（那封已按发信记录计过）
-  const outboundIds = messages
-    .filter((m) => m.direction === 'outbound' && !m.autoReply)
-    .map((m) => m.channelMessageId);
-  const copies = await systemReplyCopies(tx.db, outboundIds);
-  const external = outboundIds.filter((id) => !copies.has(id)).length;
   return {
     status: row.status,
     number: row.number,
     inbound: inbound.length,
-    replies: (await countSentReplies(tx.db, ticketId)) + external,
+    replied: Boolean(self?.firstReplyAt),
     newerInbound,
   };
 }

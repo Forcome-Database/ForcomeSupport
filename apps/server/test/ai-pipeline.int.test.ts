@@ -253,6 +253,15 @@ async function ticketRow(ticketId: string) {
   return rows[0]!;
 }
 
+/** 一封来信的首次回复时刻（SLA 结束逻辑写下的，sla.ts）；还没有为 null */
+async function firstReplyOf(messageId: string): Promise<string | null> {
+  const { rows } = await t.runtime.db.execute<{ first_reply_at: string | null }>(sql`
+    SELECT first_reply_at FROM ticket.ticket_message
+     WHERE channel_message_id = ${messageId} AND direction = 'inbound'`);
+  expect(rows).toHaveLength(1);
+  return rows[0]!.first_reply_at;
+}
+
 /** 状态变更：事件、来源状态、目标状态、引起迁移的消息 */
 async function statusChanges(ticketId: string) {
   const { rows } = await t.runtime.db.execute<{
@@ -448,7 +457,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     ]);
   });
 
-  it('③ 计算期间之前排着的回复才发出、工单还有未回复来信留在分诊中 → 作废（reply_sent）；满 15 分钟看门狗补排、按本封出结果', async () => {
+  it('③ 只算覆盖本封的回复：本封到达前就排着（E-04 重试）的回复计算期间才发出、只覆盖前一封 → 不算，照常提交（PRD D-06）', async () => {
     const T = '2026-10-12T14:00:00+08:00';
     t.clock.set(at(T, 1));
     gmail.deliver(letter('Eve Queued', 1, T));
@@ -483,32 +492,79 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     };
     const job = runPipeline(l2);
     await g.reached;
-    // 计算期间，排着的回复到点发出：只覆盖第一封，第二封仍未回复，工单留在分诊中（M-03）
+    // 计算期间，排着的回复到点发出：只结束第一封的 SLA（提交它之前归入的来信），第二封仍未回复，工单留在分诊中（M-03）
     t.clock.set(at(T, 4));
     await t.enqueue(sendOutboundJob, { outboundId });
     await t.runJobs({ only: exceptQueues() });
     expect((await ticketRow(l1.ticketId)).status).toBe('triage');
+    expect(iso((await firstReplyOf(l1.messageId))!)).toBe(iso(at(T, 4)));
+    expect(await firstReplyOf(l2.messageId)).toBeNull();
     g.release();
     await job;
-    const run2 = (await runsOf(l1.ticketId)).find((r) => r.id === l2.runId)!;
-    expect(run2).toMatchObject({ status: 'discarded', discarded_premise: 'reply_sent' });
-    expect((await ticketRow(l1.ticketId)).status).toBe('triage');
-
-    // 没有别的处理接上：满 15 分钟看门狗按本封补排一次，补排那次出结果
-    compute = skeletonCompute;
-    await watchdog(at(T, 18));
-    const retrigger = (await runsOf(l1.ticketId)).at(-1)!;
-    expect(retrigger).toMatchObject({
-      trigger: 'stuck_retrigger',
-      message_id: l2.messageId,
-      status: 'running',
-    });
-    await t.runJobs();
-    expect((await runsOf(l1.ticketId)).at(-1)).toMatchObject({
+    // 那封回复不是对本封的回复：本封这次照常提交
+    expect((await runsOf(l1.ticketId)).find((r) => r.id === l2.runId)).toMatchObject({
       status: 'done',
+      discarded_premise: null,
       result: STUB_HANDOFF,
     });
-    expect((await ticketRow(l1.ticketId)).status).toBe('handoff');
+    expect(await ticketRow(l1.ticketId)).toMatchObject({
+      status: 'handoff',
+      handoff_reason: 'pipeline_stub',
+    });
+    expect((await statusChanges(l1.ticketId)).at(-1)).toEqual([
+      'triage_handoff',
+      'triage',
+      'handoff',
+      l2.messageId,
+    ]);
+  });
+
+  it('③ 覆盖本封的回复（在本封之后提交、E-04 重试中）计算期间才发出 → 作废；工单按「回复已发出」转等客户', async () => {
+    const T = '2026-10-12T14:30:00+08:00';
+    t.clock.set(at(T, 1));
+    const l1 = await pending('Ida Covered', 1, T);
+    // 坐席在分诊中直接回了本封（提交在本封归入之后），Gmail 503：按 E-04 1 分钟后重试
+    t.clock.set(at(T, 2));
+    gmail.faults.failNext(
+      { kind: 'error', status: 503, message: 'Backend Error' },
+      { operation: 'users.messages.send', times: 1 },
+    );
+    const { outboundId } = await transaction(t.runtime, (tx) =>
+      sendReply(tx, {
+        ticketId: l1.ticketId,
+        inReplyTo: l1.messageId,
+        body: 'Hi, your order is on the way.',
+        replyType: 'conclusive',
+        senderId: liTing.id,
+        idempotencyKey: 'req-ida-1',
+      }),
+    );
+    await t.runJobs({ only: exceptQueues(), allowFailures: true });
+    expect((await ticketRow(l1.ticketId)).status).toBe('triage');
+    expect(await firstReplyOf(l1.messageId)).toBeNull();
+
+    const g = gate();
+    compute = async () => {
+      await g.wait();
+      return { kind: 'handoff', reason: 'pipeline_stub' };
+    };
+    const job = runPipeline(l1);
+    await g.reached;
+    // 计算期间重试发出：覆盖本封，结束它的 SLA，没有未回复来信 → 按「回复已发出」转等客户
+    t.clock.set(at(T, 3));
+    await t.enqueue(sendOutboundJob, { outboundId });
+    await t.runJobs({ only: exceptQueues() });
+    expect((await ticketRow(l1.ticketId)).status).toBe('awaiting_customer');
+    expect(iso((await firstReplyOf(l1.messageId))!)).toBe(iso(at(T, 3)));
+    g.release();
+    await job;
+    // 回复事件先处理完、工单已不在分诊中：照 4.0 表记在前提 ① 下（③ 的情形）
+    expect((await runsOf(l1.ticketId))[0]).toMatchObject({
+      status: 'discarded',
+      discarded_premise: 'not_in_triage',
+    });
+    expect((await ticketRow(l1.ticketId)).status).toBe('awaiting_customer');
+    expect((await statusChanges(l1.ticketId)).map((c) => c[0])).toEqual(['inbound', 'reply_sent']);
   });
 
   it('计算期间认领、改优先级（改了工单的 version）→ 不碰三条前提，照常提交，负责人与优先级取当前值', async () => {
@@ -579,7 +635,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     });
   });
 
-  it('水位按归入工单的来信封数与已发出的回复封数算：系统回信「已发送」同步回来的那封不重复计；本封之后有来信归入即不是最后一封', async () => {
+  it('水位：归入本工单的来信封数；本封是否已被回复取 SLA 结束逻辑记下的首次回复（回前一封的不算本封）；本封之后有来信归入即不是最后一封', async () => {
     t.clock.set('2026-10-12T17:01:00+08:00');
     gmail.deliver(letter('Hal Mark', 1, '2026-10-12T17:00:00+08:00'));
     await t.runJobs();
@@ -600,7 +656,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     gmail.deliver(letter('Hal Mark', 2, '2026-10-12T17:10:00+08:00'));
     await t.runJobs();
     const l2 = await letterOf(rfcOf('Hal Mark', 2));
-    // 「已发送」里的系统回信已同步、挂进工单
+    // 「已发送」里的系统回信已同步、挂进工单（不另算回复）
     const { rows } = await t.runtime.db.execute<{ n: number }>(sql`
       SELECT count(*)::int AS n FROM ticket.ticket_message
        WHERE ticket_id = ${l1.ticketId} AND direction = 'outbound'`);
@@ -611,10 +667,11 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
       );
     expect(await state(l2.messageId)).toMatchObject({
       inbound: 2,
-      replies: 1,
+      replied: false,
       newerInbound: false,
     });
-    expect(await state(l1.messageId)).toMatchObject({ newerInbound: true });
+    expect(await state(l1.messageId)).toMatchObject({ replied: true, newerInbound: true });
+    expect(await state(randomUUID())).toMatchObject({ replied: false, newerInbound: true });
   });
 });
 

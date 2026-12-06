@@ -10,7 +10,7 @@ CREATE TABLE "ai"."pipeline_run" (
 	"discarded_premise" text,
 	"compute_started_at" timestamp with time zone,
 	"seen_inbound" integer,
-	"seen_replies" integer,
+	"seen_replied" boolean,
 	"steps" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"degradation" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"result" jsonb,
