@@ -152,3 +152,9 @@ status: accepted
 - **怎么判**：请求带了平台订单号（`orderId`）的按「店铺」或「店铺/订单」条目判，没带订单号的只按店铺级条目判。拦下的请求记一条调用记录，结果 `blocked`（耗时 0、没有状态码），抛 `WriteNotAllowedError`（不可重试），统一动作记 `failed_permanent`。生产环境默认不检查。
 - **配置**：`WRITE_ALLOWLIST_ONLY`（不填时非生产 `true`、生产 `false`）、`WRITE_ALLOWLIST`（逗号分隔；条目是店铺的平台标识——Shopify 店铺域名、亚马逊卖家 ID——或「平台标识/平台订单号」，按第一个斜杠拆开，格式不对启动即失败）。写进两份 `.env*.example`、`deploy/compose.yml` 与 `docs/部署说明.md`；api、worker 的启动日志带 `writeAllowlistOnly`。
 - **测试不连真实平台**：真实现的测试用 undici 的 MockAgent 拦网络；拦下与放行、没标任何选项的 POST 发往平台主机被拦下、拦下的调用记录不含凭证，都有测试（`http.test.ts`、`write-guard.test.ts`、`actions.int.test.ts`）。
+
+## 修订（2026-12-05，本机 e2e 跨工作区互斥）
+
+- **本机 e2e 一次只跑一个**：本机常有几个工作区（worktree）同时跑 e2e，共用开发库服务器（4520）、e2e 库 `forcome_e2e` 和端口 4518、4519（本期本机只能用 4510–4520，开不出第二套）；e2e api 每次启动都 `DROP DATABASE … WITH (FORCE)`，后起的一方会把正在跑的一方的库删掉（待办 09、59 撞上过）。改为用开发库服务器 `postgres` 库上的会话级 advisory lock 互斥，键固定为 `45184519`（`apps/server/scripts/e2e-lock.ts`）：`pnpm test:e2e` 经 `apps/server/scripts/e2e-run.ts` 排队拿锁（每 30 秒报一次，最多等 40 分钟，超时报错）再起 Playwright，持锁会话的 pid 经环境变量 `FORCOME_E2E_LOCK_PID` 交给 e2e api，e2e api 到 `pg_locks` 核对这个会话确实持锁才删库；直接运行 `playwright test` 时 e2e api 删库前自己 try-lock 并持有到退出，拿不到就退出、不删库。
+- **不用锁文件**：会话级锁随持锁连接断开由数据库释放，进程正常退出、被杀、崩溃都不会残留。排队用 `pg_advisory_lock` 加 `lock_timeout`，按先来后到轮转；排队的会话设 `client_connection_check_interval`，排队中被杀的进程不会留在队里。
+- **范围**：设了 `E2E_BASE_URL` 的冒烟不连本机库、不拿锁；集成测试各用临时库，不在此列。以后再加删库重建本机共用资源的脚本，也先拿这把锁。查占用方与处理见 README「开发」一节的「本机 e2e 一次只跑一个」。
