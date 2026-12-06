@@ -514,16 +514,20 @@ export function authCodeRenewedWords(address: string): string {
   return `进线邮箱 ${address}：客户端授权码已重新填写`;
 }
 
-/** 进线邮箱的服务商：「amz-auto@forcome.com：163 企业邮箱（imap.qiye.163.com:993）」，Gmail 只写服务商 */
+/**
+ * 进线邮箱的服务商：「amz-auto@forcome.com：163 企业邮箱（imap.qiye.163.com:993）」，Gmail 只写服务商；记了 SMTP 的（待办 09 起）
+ * 括号里接着写「，SMTP smtp.qiye.163.com:465」（原型没有带 SMTP 的小样，照 IMAP 的写法扩）
+ */
 function mailboxServerWords(value: unknown): string {
   const parsed = storeAuditSnapshotSchema.shape.mailboxServers.safeParse(value);
   if (!parsed.success || !parsed.data) return EMPTY;
   return parsed.data
     .map((mailbox) => {
       const provider = mailProviderLabels[mailbox.provider];
+      const smtp = mailbox.smtpHost ? `，SMTP ${mailbox.smtpHost}:${mailbox.smtpPort ?? ''}` : '';
       const server =
         mailbox.provider === 'qiye163' && mailbox.imapHost
-          ? `（${mailbox.imapHost}:${mailbox.imapPort ?? ''}）`
+          ? `（${mailbox.imapHost}:${mailbox.imapPort ?? ''}${smtp}）`
           : '';
       return `${mailbox.address}：${provider}${server}`;
     })

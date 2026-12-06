@@ -35,7 +35,8 @@ export const CALL_RECORD_PAGE_MAX = 200;
 
 /**
  * K26 的筛选（GET /api/system/call-records 的查询参数）：渠道按外部系统多选（逗号分隔，如 sp_api,amazon_sqs）、店铺、
- * 时间（默认近 24 小时）、只看失败；按时间倒序翻页（cursor 为上一页给的 nextCursor）。店铺邮箱一维随第 09 张（SMTP、IMAP 的调用记录加邮箱列）
+ * 时间（默认近 24 小时）、只看失败；按时间倒序翻页（cursor 为上一页给的 nextCursor）。店铺邮箱（规格 K26「店铺邮箱另带该邮箱」，第 09 张）：
+ * Gmail、IMAP、SMTP 的调用记录带邮箱地址，mailbox 按它筛（不分大小写）
  */
 export const callRecordQuerySchema = z.object({
   systems: z
@@ -43,6 +44,7 @@ export const callRecordQuerySchema = z.object({
     .regex(/^[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*$/, '外部系统名用小写、逗号分隔')
     .optional(),
   storeId: z.uuid().optional(),
+  mailbox: z.string().trim().min(1).optional(),
   since: z.iso.datetime({ offset: true }).optional(),
   until: z.iso.datetime({ offset: true }).optional(),
   failedOnly: z.enum(['true', 'false']).optional(),
@@ -72,6 +74,8 @@ export const CALL_RECORDS_PAGE_PATH = '/settings/health';
 export interface CallRecordFilters {
   readonly systems?: readonly string[];
   readonly storeId?: string;
+  /** 店铺邮箱（P18 邮箱的异常卡带上，第 09 张）：调用记录里存小写，按它筛不分大小写 */
+  readonly mailbox?: string;
   readonly uses?: readonly ModelUse[];
   readonly since?: string;
   readonly until?: string;
@@ -86,6 +90,7 @@ export interface CallRecordsSearch {
   readonly calls: 1;
   readonly systems?: string;
   readonly storeId?: string;
+  readonly mailbox?: string;
   readonly uses?: string;
   readonly since?: string;
   readonly until?: string;
@@ -100,6 +105,7 @@ export function callRecordsSearch(filters: CallRecordFilters = {}): CallRecordsS
     calls: 1,
     ...(filters.systems?.length ? { systems: filters.systems.join(',') } : {}),
     ...(filters.storeId ? { storeId: filters.storeId } : {}),
+    ...(filters.mailbox ? { mailbox: filters.mailbox } : {}),
     ...(filters.uses?.length ? { uses: filters.uses.join(',') } : {}),
     ...(filters.since ? { since: filters.since } : {}),
     ...(filters.until ? { until: filters.until } : {}),
@@ -142,6 +148,7 @@ export function callRecordFiltersOf(
     ?.split(',')
     .filter((u): u is ModelUse => (modelUses as readonly string[]).includes(u));
   const storeId = z.uuid().safeParse(get('storeId'));
+  const mailbox = text(get('mailbox'))?.trim();
   const datetime = z.iso.datetime({ offset: true });
   const since = datetime.safeParse(get('since'));
   const until = datetime.safeParse(get('until'));
@@ -149,6 +156,7 @@ export function callRecordFiltersOf(
   return {
     ...(systems?.length ? { systems } : {}),
     ...(storeId.success ? { storeId: storeId.data } : {}),
+    ...(mailbox ? { mailbox } : {}),
     ...(uses?.length ? { uses } : {}),
     ...(since.success ? { since: since.data } : {}),
     ...(until.success ? { until: until.data } : {}),
@@ -161,6 +169,7 @@ export function callRecordQueryOf(filters: CallRecordFilters): CallRecordQuery {
   return {
     ...(filters.systems?.length ? { systems: filters.systems.join(',') } : {}),
     ...(filters.storeId ? { storeId: filters.storeId } : {}),
+    ...(filters.mailbox ? { mailbox: filters.mailbox } : {}),
     ...(filters.uses?.length ? { uses: filters.uses.join(',') } : {}),
     ...(filters.since ? { since: filters.since } : {}),
     ...(filters.until ? { until: filters.until } : {}),
@@ -191,6 +200,8 @@ export const callRecordSchema = z.object({
   status: z.number().int().nullable(),
   request: z.string(),
   response: z.string().nullable(),
+  /** 店铺邮箱的调用（Gmail、IMAP、SMTP）：哪个邮箱（小写）；别的为空（第 09 张） */
+  mailbox: z.string().nullable(),
   /** 统一动作里发的调用：意图记录的幂等键、工单、审批项 */
   idempotencyKey: z.string().nullable(),
   ticketId: z.uuid().nullable(),

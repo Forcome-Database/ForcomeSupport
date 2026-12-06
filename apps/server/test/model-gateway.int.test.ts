@@ -36,7 +36,7 @@ import { startTestHarness, type TestHarness } from './harness';
  * 校验不合格、finish_reason=length 与实际型号变化，核对 E-03 的选模型（第 1 次主模型失败不当场改备用、第 2 次起失败当场改备用、
  * 熔断打开直接用备用）、熔断按「用途 × 模型」的开合与半开试探（4xx 请求错误不计）、调用记录的字段与 30 天正文清理、实际型号变化与
  * AI 起草主备都不可用的通知。按尝试次数再排（1、5、15 分钟）的时间线由调用方（ai.translate）按 nextModelAttemptAt 排，见
- * model-translate.int.test.ts。用途用 summarize（主 deepseek-v4.1-flash、备 gemini-3.5-flash，迁移 0049 的起点配置）。
+ * model-translate.int.test.ts。用途用 summarize（主 deepseek-v4.1-flash、备 gemini-3.5-flash，迁移 0053 的起点配置）。
  */
 
 const MAIN = 'deepseek-v4.1-flash';
@@ -349,7 +349,7 @@ describe('调用记录（规格 3.2，ADR 0012 修订第二批）与 30 天正�
       messageId,
     });
     expect(row!.durationMs).toBeGreaterThanOrEqual(0);
-    // 成本按迁移 0049 的起点单价：(200 × 输入 + 1000 × 缓存命中 + 300 × 输出) / 1,000,000
+    // 成本按迁移 0053 的起点单价：(200 × 输入 + 1000 × 缓存命中 + 300 × 输出) / 1,000,000
     expect(Number(row!.costUsd)).toBeGreaterThan(0);
     const [body] = await t.runtime.db
       .select()

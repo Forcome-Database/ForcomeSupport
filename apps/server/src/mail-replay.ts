@@ -30,6 +30,7 @@ try {
         logger,
         events: eventRegistry,
         lockOrderViolation: lockOrderViolationFor(config.appEnv),
+        attachmentDir: config.attachmentDir,
         // 会话级咨询锁占一条，回放的查询与写入用其余的
         poolMax: 3,
         clock: config.clockStart ? startingAt(config.clockStart) : undefined,

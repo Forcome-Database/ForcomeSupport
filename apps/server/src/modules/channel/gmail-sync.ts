@@ -35,6 +35,7 @@ import {
   type MailOutcome,
 } from './mail-ingest';
 import { recordMailboxSuccess, type SyncedMail } from './mailbox-health';
+import { verifyMailboxSend } from './mailbox-send-check';
 import type { SenderRule } from './recognition';
 import { mailboxSync } from './schema';
 import { loadSenderRules } from './sender-rules';
@@ -474,9 +475,10 @@ export async function syncMailbox(
 }
 
 /**
- * 「测试连接」（K20，2026-10-06 用户确认）：逐个 Gmail 进线邮箱取 users.getProfile，看能不能以该邮箱身份访问；不改连接状态
- * （状态只看同步记录）。能访问但还没 watch 成功的邮箱当场 watch（「重新检测」立即重测并补拉，不用等 worker 的退避；
- * watch 失败算访问不了），测完给每个已 watch 的邮箱排一次同步——能访问了就马上补拉、恢复
+ * 「测试连接」（K20，2026-10-06 用户确认）：逐个 Gmail 进线邮箱取 users.getProfile，看能不能以该邮箱身份访问，再换一个发信权限的
+ * 新令牌（待办 09 验收返工）；收信一侧不改连接状态（状态只看同步记录），发信权限通过清零发信一侧的连续失败（mailbox-send-check.ts）。
+ * 能访问但还没 watch 成功的邮箱当场 watch（「重新检测」立即重测并补拉，不用等 worker 的退避；watch 失败、发信权限没通过都算访问不了），
+ * 测完给每个已 watch 的邮箱排一次同步——能访问了就马上补拉、恢复
  */
 export async function testGmailConnection(
   runtime: Runtime,
@@ -495,7 +497,9 @@ export async function testGmailConnection(
     try {
       await gmail.profile(target.address);
       if (unwatched.has(target.address)) await startWatching(runtime, gmail, target, logger);
-      reachable.push(target.address);
+      // 发信权限（换 gmail.send 的新令牌）：通过清零发信一侧的连续失败（待办 09 验收返工，mailbox-send-check.ts）
+      if (await verifyMailboxSend(runtime, clients, target, logger)) reachable.push(target.address);
+      else unreachable.push(target.address);
     } catch (error) {
       logger.warn({ err: error, mailbox: target.address }, '测试连接：邮箱无法访问');
       unreachable.push(target.address);

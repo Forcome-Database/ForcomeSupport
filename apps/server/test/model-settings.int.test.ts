@@ -14,7 +14,7 @@ import { startTestHarness, type TestHarness } from './harness';
 
 /*
  * P25 设置 · 模型与 K28 模型编辑抽屉的接口（合并期第 6 片，待办 07；规格 3.2 HTTP、4.6，PRD P25，原型 SettingsModels、K28）：
- * GET /api/settings/models 列 11 个用途（迁移 0049 的起点配置）、可选的模型与 ai 登记的提示词与模式版本；PUT 保存栏一次保存几行，
+ * GET /api/settings/models 列 11 个用途（迁移 0053 的起点配置）、可选的模型与 ai 登记的提示词与模式版本；PUT 保存栏一次保存几行，
  * 按行版本做乐观并发（任一行被别人改过整批不存，409），字段不对 400，改了的行各记一条审计「修改模型配置」；POST pause-preview 是
  * K28 二次确认里「会被暂停的意图与格」的接口位置（第 47、51 张接上，本张为空）；GET /api/system/model-breakers 是 P26 模型熔断卡。
  * 只有管理员（settings.admin_system）。
@@ -65,7 +65,7 @@ afterAll(async () => {
 });
 
 describe('GET /api/settings/models（P25）', () => {
-  it('11 个用途按 P25 的顺序，起点配置（迁移 0049）：主备模型、思考、输出上限、时限、版本', async () => {
+  it('11 个用途按 P25 的顺序，起点配置（迁移 0053）：主备模型、思考、输出上限、时限、版本', async () => {
     const s = await settings();
     expect(s.rows.map((r) => r.use)).toEqual([...modelUses]);
     expect(

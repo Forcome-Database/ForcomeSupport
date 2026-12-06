@@ -31,6 +31,8 @@ const gmailOut = (address: string) => ({
   provider: 'gmail',
   imapHost: null,
   imapPort: null,
+  smtpHost: null,
+  smtpPort: null,
   authCodeSaved: false,
 });
 
@@ -110,13 +112,16 @@ describe('P18 店铺表（非生产环境）', () => {
         platform: 'amazon',
         sites: ['US'],
         defaultSite: 'US',
-        // 示例里 Forcome Auto 的买家消息邮箱是 163 企业邮箱（D-28，待办 35）：IMAP 服务器与端口为默认值，示例存了模拟授权码，接口只说「已保存」
+        // 示例里 Forcome Auto 的买家消息邮箱是 163 企业邮箱（D-28，待办 35）：IMAP 服务器与端口为默认值，示例存了模拟授权码，接口只说「已保存」；
+        // SMTP 服务器与端口按 IMAP 推出的默认值（K8 完整版，合并期待办 09）
         mailboxes: [
           {
             address: 'amz-auto@forcome.com',
             provider: 'qiye163',
             imapHost: 'imap.qiye.163.com',
             imapPort: 993,
+            smtpHost: 'smtp.qiye.163.com',
+            smtpPort: 465,
             authCodeSaved: true,
           },
         ],

@@ -64,6 +64,8 @@ export interface HttpRequestOptions {
   readonly readOnly?: boolean;
   /** 写请求针对的平台订单号：写操作白名单可以细到订单（「平台标识/平台订单号」）；不带时只按店铺级白名单判断 */
   readonly orderId?: string;
+  /** 店铺邮箱的调用（Gmail）：写进调用记录的邮箱一列（K26 按邮箱筛，第 09 张） */
+  readonly mailbox?: string;
 }
 
 export interface HttpClient {
@@ -196,6 +198,7 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
       status: null,
       request: requestSummary(method, url),
       response: summarize(error.message),
+      mailbox: request.mailbox ?? null,
       ...related(),
     });
     throw error;
@@ -272,6 +275,7 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
         status,
         request: requestSummary(method, url),
         response: summarize(response),
+        mailbox: request.mailbox ?? null,
         ...related(),
       });
     }

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { inArray } from 'drizzle-orm';
 import { callRecordListSchema, type CallOutcome, type CallRecordList } from '@forcome/contracts';
 import { getDemoFixture } from '@forcome/fixtures';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -11,6 +12,7 @@ import { startTestHarness, type TestHarness } from './harness';
  * P26 系统状态 · 外部调用记录的数据（待办 08，合并期第 7 片；规格 3.2 HTTP /api/system/*、K26，PRD P26）：
  * GET /api/system/call-records 按渠道（外部系统多选）、店铺、时间（默认近 24 小时）、只看失败筛，按时间倒序翻页，total、failed
  * 是整个筛选范围的条数；只有管理员（settings.admin_system）。页面上的卡与抽屉在第 45 / 60 张。
+ * 店铺邮箱（Gmail、IMAP、SMTP）的调用记录另带邮箱，可按邮箱筛（K26「店铺邮箱另带该邮箱」，待办 09）。
  * 另验 90 天清理（integration.purge_call_records）：只删 90 天前的，分批删到没有为止。
  * 调用记录直接写进表（真实现的 HTTP 客户端怎样记见 integration/http.test.ts），店铺用示例数据里的。
  */
@@ -34,6 +36,8 @@ interface Seed {
   readonly outcome?: CallOutcome;
   readonly status?: number | null;
   readonly idempotencyKey?: string;
+  /** 店铺邮箱（Gmail、IMAP、SMTP 的调用，小写） */
+  readonly mailbox?: string | null;
 }
 
 async function seed(rows: readonly Seed[]): Promise<string[]> {
@@ -50,6 +54,7 @@ async function seed(rows: readonly Seed[]): Promise<string[]> {
     request: `POST https://example.test/${row.operation}`,
     response: row.outcome && row.outcome !== 'ok' ? '调用失败' : '{"ok":true}',
     idempotencyKey: row.idempotencyKey ?? null,
+    mailbox: row.mailbox ?? null,
   }));
   await t.runtime.db.insert(callRecord).values(values);
   return values.map((v) => v.id);
@@ -161,6 +166,55 @@ describe('GET /api/system/call-records（K26 的数据）', () => {
       'searchOrders',
     ]);
     expect(window).toMatchObject({ total: 3, failed: 1 });
+  });
+
+  it('店铺邮箱的调用带邮箱，按邮箱筛（不分大小写），可与渠道、只看失败一起用（K26，待办 09）', async () => {
+    const AUTO = storeNamed('Forcome Auto');
+    const ids = await seed([
+      {
+        system: 'gmail',
+        operation: 'users.messages.send',
+        storeId: MX.id,
+        mailbox: MX.mailbox,
+        ago: 0.5 * HOUR,
+      },
+      {
+        system: 'qiye163',
+        operation: 'smtp.send',
+        storeId: AUTO.id,
+        mailbox: AUTO.mailbox,
+        ago: 0.6 * HOUR,
+        outcome: 'failed',
+        status: 451,
+      },
+      {
+        system: 'qiye163',
+        operation: 'imap.append',
+        storeId: AUTO.id,
+        mailbox: AUTO.mailbox,
+        ago: 0.7 * HOUR,
+      },
+    ]);
+    try {
+      const byMailbox = await list(`?mailbox=${encodeURIComponent(AUTO.mailbox.toUpperCase())}`);
+      expect(byMailbox.items.map((r) => [r.operation, r.mailbox])).toEqual([
+        ['smtp.send', AUTO.mailbox],
+        ['imap.append', AUTO.mailbox],
+      ]);
+      expect(byMailbox).toMatchObject({ total: 2, failed: 1 });
+      expect(
+        (await list(`?systems=qiye163&mailbox=${AUTO.mailbox}&failedOnly=true`)).items.map(
+          (r) => r.operation,
+        ),
+      ).toEqual(['smtp.send']);
+      expect((await list(`?mailbox=${MX.mailbox}`)).items).toEqual([
+        expect.objectContaining({ system: 'gmail', storeId: MX.id, mailbox: MX.mailbox }),
+      ]);
+      // 不是店铺邮箱的调用不带邮箱
+      expect((await list('?systems=shopify')).items.map((r) => r.mailbox)).toEqual([null, null]);
+    } finally {
+      await t.runtime.db.delete(callRecord).where(inArray(callRecord.id, ids));
+    }
   });
 
   it('翻页：nextCursor 接着上一页往前取，同一时刻的记录不漏不重', async () => {

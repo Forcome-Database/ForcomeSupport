@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { adapterModeSchema, type AdapterMode } from '@forcome/contracts';
 import { z } from 'zod';
 
@@ -135,6 +136,7 @@ const envSchema = z.object({
     )
     .optional(),
   DINGTALK_ROBOT_SECRET: z.string().optional(),
+  ATTACHMENT_DIR: z.string().optional(),
 });
 
 /** 一个 ALERT_* 阈值：正数（分钟、小时、次数或百分数，看变量名） */
@@ -404,7 +406,15 @@ export interface AppConfig {
   newApi: NewApiCredentials | null;
   /** 模型渠道的限速与进程份额 */
   modelRate: ModelRateSettings;
+  /**
+   * 来信附件的存放目录（ATTACHMENT_DIR，规格 3.5 channel.attachment，待办 09）：部署时是附件卷（deploy/compose.yml 的 attachments，
+   * 随备份）；不设时生产为 /var/lib/forcome/attachments，其余为当前目录下的 data/attachments
+   */
+  attachmentDir: string;
 }
+
+/** 生产环境不设 ATTACHMENT_DIR 时的附件目录（deploy/compose.yml 把附件卷挂在这里） */
+export const PRODUCTION_ATTACHMENT_DIR = '/var/lib/forcome/attachments';
 
 export interface MailSendPolicy {
   readonly allowlistOnly: boolean;
@@ -689,6 +699,7 @@ export function loadConfig(
     MODEL_RATE_API_SHARE,
     MODEL_RATE_WORKER_SHARE,
     MODEL_RATE_BATCH_SHARE,
+    ATTACHMENT_DIR,
   } = result.data;
   return {
     appEnv: APP_ENV,
@@ -723,5 +734,8 @@ export function loadConfig(
       workerShare: MODEL_RATE_WORKER_SHARE,
       batchShare: MODEL_RATE_BATCH_SHARE,
     },
+    attachmentDir: resolve(
+      ATTACHMENT_DIR ?? (APP_ENV === 'production' ? PRODUCTION_ATTACHMENT_DIR : 'data/attachments'),
+    ),
   };
 }

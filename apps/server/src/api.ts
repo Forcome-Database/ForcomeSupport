@@ -24,6 +24,7 @@ const { runtime, stop } = await startRuntime(config.databaseUrl, {
   logger,
   events: eventRegistry,
   lockOrderViolation: lockOrderViolationFor(config.appEnv),
+  attachmentDir: config.attachmentDir,
   // 非生产环境可设起始时刻（CLOCK_START），截图与演示对上原型的演示时刻
   clock: config.clockStart ? startingAt(config.clockStart) : undefined,
 });

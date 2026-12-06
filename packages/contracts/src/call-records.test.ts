@@ -17,6 +17,7 @@ const STORE = '0190b7a2-3c4d-7e8f-9a0b-1c2d3e4f5a6b';
 const FULL: CallRecordFilters = {
   systems: ['sp_api', 'amazon_sqs'],
   storeId: STORE,
+  mailbox: 'support@forcome.com',
   uses: ['summarize', 'translate'],
   since: '2026-09-10T02:00:00.000Z',
   until: '2026-09-11T02:00:00.000Z',
@@ -29,6 +30,12 @@ describe('callRecordsHref', () => {
   it('P25「查看失败记录」：带用途与只看失败', () => {
     expect(callRecordsHref({ uses: ['summarize'], failedOnly: true })).toBe(
       '/settings/health?calls=1&uses=summarize&failedOnly=true',
+    );
+  });
+
+  it('P18 邮箱的异常卡（第 09 张）：带渠道与店铺邮箱', () => {
+    expect(callRecordsHref({ systems: ['gmail'], mailbox: 'support@forcome.com' })).toBe(
+      '/settings/health?calls=1&systems=gmail&mailbox=support%40forcome.com',
     );
   });
 
@@ -77,6 +84,7 @@ describe('callRecordQueryOf', () => {
     expect(query).toEqual({
       systems: 'sp_api,amazon_sqs',
       storeId: STORE,
+      mailbox: 'support@forcome.com',
       uses: 'summarize,translate',
       since: FULL.since,
       until: FULL.until,

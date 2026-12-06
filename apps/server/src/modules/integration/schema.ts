@@ -53,6 +53,8 @@ export const callRecord = integrationSchema.table(
     request: text('request').notNull(),
     /** 响应摘要：响应体的前一段，或错误说明 */
     response: text('response'),
+    /** 店铺邮箱的调用（Gmail、IMAP、SMTP）：哪个邮箱（小写），K26 按它筛（规格 K26「店铺邮箱另带该邮箱」，第 09 张）；别的为空 */
+    mailbox: text('mailbox'),
     /** 统一动作里发的调用：意图记录的幂等键（规格 3.2，第 7 片）；别处的调用为空 */
     idempotencyKey: text('idempotency_key'),
     /** 统一动作里发的调用：关联的工单 */
@@ -64,6 +66,8 @@ export const callRecord = integrationSchema.table(
     index('call_record_system_started_idx').on(t.system, t.startedAt),
     // K26 按时间倒序翻页、90 天清理按时间删（第 7 片）
     index('call_record_started_idx').on(t.startedAt),
+    // K26 按店铺邮箱筛（第 09 张）
+    index('call_record_mailbox_started_idx').on(t.mailbox, t.startedAt),
   ],
 );
 

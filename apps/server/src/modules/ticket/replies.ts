@@ -41,6 +41,7 @@ import { transitionIfAllowed } from './ticket-status';
  * 回复与来信的「找不到 → 等着」和「归并 → 找等着的」要互斥，否则两边同时进行时谁也看不到谁：双方都先按「Message-ID」与
  * 「邮箱 + 线程」取咨询锁（排序后依次取，不会互相等死），归并在锁工单行之前取。
  * 任务幂等：一封回复只归属一次（工单消息按邮件 id 唯一），重跑结果不变。
+ * 系统发出的回信（合并期待办 09：Message-ID 对上发信记录）不走上面这些，直接挂到发信记录的工单上（attachSystemReply）。
  */
 
 /** 回复最多等它所回复的来信多久（规格「回复找不到对应来信时任务延后重试（最长 24 小时）」） */
@@ -187,6 +188,10 @@ export async function attributeReply(
     return;
   }
   if (await transaction(runtime, (tx) => alreadyLinked(tx, messageId))) return;
+  if (reply.outbound) {
+    await attachSystemReply(reply, reply.outbound.ticketId, { runtime, logger });
+    return;
+  }
 
   await transaction(runtime, async (tx) => {
     await lockReplyLinks(tx, {
@@ -248,6 +253,40 @@ export async function attributeReply(
     logger.info(
       { messageId, ticket: current.number, status: moved ? moved.status : current.status },
       moved ? '我方回复已归到工单' : '我方回复已归到工单，工单状态不变',
+    );
+  });
+}
+
+/**
+ * 系统发出的回信（「已发送」同步回来、Message-ID 对上发信记录，合并期待办 09）：直接挂到发信记录的工单上（全程记录），不再找
+ * 它回复的来信、不结束计时、不迁移——这些由「回复已发出」（channel.outbound_sent，outbound-replies.ts）按发信记录做过了
+ */
+async function attachSystemReply(
+  reply: OutboundMessage,
+  ticketId: string,
+  { runtime, logger }: Pick<JobContext, 'runtime' | 'logger'>,
+): Promise<void> {
+  await transaction(runtime, async (tx) => {
+    const [current] = await tx.db
+      .select({ number: ticket.number })
+      .from(ticket)
+      .where(eq(ticket.id, ticketId))
+      .for('update');
+    if (!current) throw new Error(`工单 ${ticketId} 不在了`);
+    if (await alreadyLinked(tx, reply.id)) return;
+    await tx.db.insert(ticketMessage).values({
+      ticketId,
+      channelMessageId: reply.id,
+      direction: 'outbound',
+      receivedAt: reply.receivedAt,
+      autoReply: false,
+      attachedAt: tx.now,
+      createdAt: tx.now,
+    });
+    await ticketsChanged(tx);
+    logger.info(
+      { messageId: reply.id, ticket: current.number, outboundId: reply.outbound?.id },
+      '系统发出的回信已归到工单（计时与迁移由「回复已发出」处理）',
     );
   });
 }

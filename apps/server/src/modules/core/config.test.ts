@@ -1,7 +1,8 @@
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { PRODUCTION_ATTACHMENT_DIR } from './config';
 import { ConfigError, DEFAULT_ALERT_SETTINGS, loadConfig } from './index';
 
 const DATABASE_URL = 'postgres://forcome:secret@127.0.0.1:4520/forcome';
@@ -54,7 +55,17 @@ describe('配置读取', () => {
       alerts: DEFAULT_ALERT_SETTINGS,
       newApi: null,
       modelRate: { perMinute: 120, apiShare: 0.25, workerShare: 0.75, batchShare: 0.5 },
+      attachmentDir: resolve('data/attachments'),
     });
+  });
+
+  it('来信附件目录：ATTACHMENT_DIR 优先；不设时生产为附件卷的挂载点，其余为 data/attachments（待办 09）', () => {
+    expect(loadConfig({ DATABASE_URL, ATTACHMENT_DIR: '/srv/att' }).attachmentDir).toBe(
+      resolve('/srv/att'),
+    );
+    expect(loadConfig({ DATABASE_URL, ...REAL, APP_ENV: 'production' }).attachmentDir).toBe(
+      resolve(PRODUCTION_ATTACHMENT_DIR),
+    );
   });
 
   it('读取环境、端口与日志级别', () => {

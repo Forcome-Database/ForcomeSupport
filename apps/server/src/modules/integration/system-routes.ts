@@ -66,6 +66,7 @@ interface CallRecordRow extends Record<string, unknown> {
   status: number | null;
   request: string;
   response: string | null;
+  mailbox: string | null;
   idempotency_key: string | null;
   ticket_id: string | null;
   approval_item_id: string | null;
@@ -77,7 +78,7 @@ interface CallRecordRow extends Record<string, unknown> {
 /**
  * 按 K26 的筛选列调用记录（时间倒序）；total、failed 为整个筛选范围的条数。模型调用（integration.model_call）并在同一列表里
  * （合并期第 6 片，协调者 2026-12-05 定）：系统写 newapi、接口写用途；给了 uses 只列这些用途的模型调用；按店铺筛时不列模型调用
- * （模型调用不属于店铺）
+ * （模型调用不属于店铺）；按店铺邮箱筛时同样不列（第 09 张）
  */
 export async function listCallRecords(
   db: DbExecutor,
@@ -100,15 +101,17 @@ export async function listCallRecords(
     ];
     if (systems) filters.push(sql`${callRecord.system} IN ${systems}`);
     if (query.storeId) filters.push(sql`${callRecord.storeId} = ${query.storeId}`);
+    // 店铺邮箱（K26「店铺邮箱另带该邮箱」，第 09 张）：调用记录里存小写
+    if (query.mailbox) filters.push(sql`${callRecord.mailbox} = ${query.mailbox.toLowerCase()}`);
     if (failedOnly) filters.push(sql`${callRecord.outcome} <> 'ok'`);
     parts.push(sql`
       SELECT id, 'external'::text AS kind, system, operation, store_id, started_at, duration_ms, outcome, status,
-             request, response, idempotency_key, ticket_id, approval_item_id,
+             request, response, mailbox, idempotency_key, ticket_id, approval_item_id,
              NULL::text AS use, NULL::text AS requested_model, NULL::text AS actual_model
         FROM ${callRecord}
        WHERE ${sql.join(filters, sql` AND `)}`);
   }
-  if ((!systems || systems.includes(MODEL_CALL_SYSTEM)) && !query.storeId) {
+  if ((!systems || systems.includes(MODEL_CALL_SYSTEM)) && !query.storeId && !query.mailbox) {
     const filters: SQL[] = [
       sql`${modelCall.startedAt} >= ${since}`,
       sql`${modelCall.startedAt} < ${until}`,
@@ -127,7 +130,7 @@ export async function listCallRecords(
                AS request,
              COALESCE(error, 'finish ' || COALESCE(finish_reason, '—') || ' · 输入 ' || COALESCE(input_tokens::text, '—')
                || ' / 输出 ' || COALESCE(output_tokens::text, '—') || ' tokens') AS response,
-             NULL::text AS idempotency_key, ticket_id, NULL::uuid AS approval_item_id,
+             NULL::text AS mailbox, NULL::text AS idempotency_key, ticket_id, NULL::uuid AS approval_item_id,
              use, requested_model, actual_model
         FROM ${modelCall}
        WHERE ${sql.join(filters, sql` AND `)}`);
@@ -166,6 +169,7 @@ export async function listCallRecords(
     status: row.status,
     request: row.request,
     response: row.response,
+    mailbox: row.mailbox,
     idempotencyKey: row.idempotency_key,
     ticketId: row.ticket_id,
     approvalItemId: row.approval_item_id,

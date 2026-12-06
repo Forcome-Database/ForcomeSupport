@@ -83,7 +83,7 @@ export const SYSTEM_ACTOR_NAME = '系统';
 
 /**
  * 店铺（P18 抽屉的全部字段，K8）。进线邮箱的地址仍在 mailboxes；服务商、163 企业邮箱的 IMAP 服务器与端口在 mailboxServers
- * （D-28，待办 35 起才有）。客户端授权码不记内容：这次保存重新填写了授权码的进线邮箱只把地址记在后值的 authCodeRenewed，
+ * （D-28，待办 35 起才有；SMTP 服务器与端口待办 09 起才有）。客户端授权码不记内容：这次保存重新填写了授权码的进线邮箱只把地址记在后值的 authCodeRenewed，
  * P27 写「进线邮箱 <地址>：客户端授权码已重新填写」（PRD P27、AC-P1-23）
  */
 export const storeAuditSnapshotSchema = z.object({
@@ -99,6 +99,9 @@ export const storeAuditSnapshotSchema = z.object({
         provider: mailProviderSchema,
         imapHost: z.string().nullable(),
         imapPort: z.int().nullable(),
+        /** SMTP 服务器与端口（K8 完整版，待办 09 起才有；之前的记录没有） */
+        smtpHost: z.string().nullable().optional(),
+        smtpPort: z.int().nullable().optional(),
       }),
     )
     .optional(),

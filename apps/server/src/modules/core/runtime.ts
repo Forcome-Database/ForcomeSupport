@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { fromDrizzle, type JobOptions, type PgBoss } from 'pg-boss';
 import { systemClock, type Clock } from './clock';
@@ -36,6 +37,8 @@ export interface Runtime {
    * 回放的入口用 replay: true 组装运行时；不填为实时
    */
   readonly replay?: boolean;
+  /** 来信附件的存放目录（绝对路径，配置 ATTACHMENT_DIR；channel 的附件存储用，待办 09） */
+  readonly attachmentDir: string;
 }
 
 /** 一个业务事务：所有写入、审计与发出的任务同时提交或同时回滚 */
@@ -172,6 +175,8 @@ export interface RuntimeOptions {
   replay?: boolean;
   /** 加锁顺序不对时怎么办，默认 throw；生产环境传 log（lockOrderViolationFor） */
   lockOrderViolation?: LockOrderViolation;
+  /** 来信附件的存放目录（AppConfig.attachmentDir）；收信的进程（api、worker、历史回放）必传，不填为当前目录下的 data/attachments */
+  attachmentDir?: string;
 }
 
 export interface RunningRuntime {
@@ -205,6 +210,7 @@ export async function startRuntime(
       logger: options.logger,
       lockOrderViolation: options.lockOrderViolation ?? 'throw',
       replay: options.replay === true,
+      attachmentDir: resolve(options.attachmentDir ?? 'data/attachments'),
     },
     async stop({ graceful = true, timeoutMs } = {}) {
       try {

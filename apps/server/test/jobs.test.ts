@@ -77,9 +77,7 @@ const SUBSCRIPTIONS_NOT_YET_WIRED: readonly string[] = [
   'integration.action_settled → aftersales',
   'integration.connection_changed → approval',
   'order.tracking_updated → ticket',
-  'channel.outbound_sent → ticket',
   'channel.outbound_sent → ai',
-  'channel.outbound_failed → ticket',
   'channel.outbound_failed → ai',
   'channel.outbound_failed → approval',
   'channel.outbound_unknown → ticket',
@@ -191,7 +189,6 @@ const QUEUES_NOT_YET_DEFINED: readonly string[] = [
   'knowledge.expiry_reminders',
   'aftersales.month_end_batches',
   'approval.execute',
-  'channel.send_outbound',
   'ai.pipeline',
 ];
 

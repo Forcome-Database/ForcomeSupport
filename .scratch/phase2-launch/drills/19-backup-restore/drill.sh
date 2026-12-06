@@ -3,7 +3,8 @@
 # 在临时实例上做（Compose 项目 fs19-verify，源库 127.0.0.1:4517），不碰开发测试环境（forcome-staging-*）与共用开发库（4520）：
 #   1. 用 deploy/postgres/Dockerfile 构建镜像（标签 fs19-verify-postgres:18），起源库（开着连续归档，同生产）；
 #   2. 源库 = 第一期库（apps/server/test/fixtures/phase1-db）补跑迁移到最新（含 0040 CREATE EXTENSION vector），
-#      再建一张带 vector(1536) 列与 HNSW 索引的表写 500 行；附件卷写 42 个文件（按内容哈希分目录、中文文件名、空文件）；
+#      再建一张带 vector(1536) 列与 HNSW 索引的表写 500 行；附件卷写 42 个文件（按内容哈希分目录、中文文件名、空文件），
+#      其中按内容哈希存的 40 个照来信附件的存法（channel.attachment，合并期待办 09）各记一行附件记录；
 #   3. 整库备份：备份服务执行 forcome-backup run manual（WAL-G 物理基础备份 → pg_dump 经 restic → 附件卷经 restic），记下快照 S1；
 #   4. 备份之后再改：向量表加 100 行、改 10 行、删 5 行，写一行审计，切 WAL 段并等归档，记下快照 S2；
 #   5. 物理恢复到另一个临时实例（physical）：forcome-restore prepare 取回基础备份，起库重放归档的 WAL 到最新、promote，
@@ -11,6 +12,7 @@
 #   6. 逻辑恢复到第三个临时实例（logical）：先建集群级角色 report_reader（pg_dump 不含角色），restic dump 出 pg_dump、pg_restore；
 #      与 S1 逐表核对（core.backup_run 那一行例外：pg_dump 取快照时这次备份还没结束）；
 #   7. 附件卷：restic restore（按 --path 选附件卷那份快照）到新卷，逐个文件核对大小、权限与 sha256；
+#      两个恢复出来的库里每条附件记录（channel.attachment）的文件都在恢复出来的附件卷里，大小与 sha256 与记录对得上（待办 09）；
 #   8. 两个恢复出来的库上：vector 扩展版本、HNSW 索引有效、按余弦距离取前 5 条走索引且与精确结果一致。
 # 逐表核对 = 每张表（含 drizzle、pgboss）的行数与「全部行按文本排序后的 md5」，另比序列、索引定义与扩展。
 # 结果写到 DRILL_OUT（默认临时目录）的 report.md；KEEP=1 时不删临时项目与卷。
@@ -118,7 +120,14 @@ find . -type f -exec stat -c '%a %s %n' {} + | sort -k3 | while read -r mode siz
   echo "$mode $size $(sha256sum "$name" | cut -c1-64) $name"
 done
 SH
-log "   附件卷 $(wc -l <"$OUT/attachments-source.txt") 个文件，$(awk '{s+=$2} END {print s}' "$OUT/attachments-source.txt") 字节；用时 $(elapsed "$t")"
+# 按内容哈希存的文件照来信附件的存法各记一行附件记录（相对路径「哈希前两位/哈希」，同 apps/server 的 attachmentStoragePath）
+awk '$4 ~ /^\.\/[0-9a-f][0-9a-f]\/[0-9a-f]+$/ && length($3) == 64 {
+  q = sprintf("%c", 39)
+  print "INSERT INTO channel.attachment (content_hash, content_type, size, storage_path, created_at) VALUES (" \
+    q $3 q ", " q "application/octet-stream" q ", " $2 ", " q substr($4, 3) q ", now());"
+}' "$OUT/attachments-source.txt" | sql postgres
+log "   附件卷 $(wc -l <"$OUT/attachments-source.txt") 个文件，$(awk '{s+=$2} END {print s}' "$OUT/attachments-source.txt") 字节；\
+附件记录 $(sql postgres -c 'SELECT count(*) FROM channel.attachment') 条；用时 $(elapsed "$t")"
 
 log "3. 整库备份（备份服务 forcome-backup run manual）"
 t=$(date +%s)
@@ -137,8 +146,8 @@ SELECT 'after ' || i, (SELECT array_agg(random()::real) FROM generate_series(1, 
 UPDATE knowledge.s19_drill_entry SET embedding = (SELECT array_agg(0.01::real * g) FROM generate_series(1, 1536) g)::vector,
        title = title || ' (改)' WHERE title IN (SELECT 'entry ' || g FROM generate_series(11, 20) g);
 DELETE FROM knowledge.s19_drill_entry WHERE title IN ('entry 1', 'entry 2', 'entry 3', 'entry 4', 'entry 5');
-INSERT INTO core.audit_log (occurred_at, actor_type, actor_name, action, object_type, object_id)
-VALUES (now(), 'system', '系统', 'store.create', 'store', 's19-after-backup');
+INSERT INTO core.audit_log (occurred_at, actor_type, actor_name, source, action, object_type, object_id)
+VALUES (now(), 'system', '系统', 'system', 'store.create', 'store', 's19-after-backup');
 SQL
 wal=$(sql postgres -c "SELECT pg_walfile_name(pg_switch_wal())")
 for _ in $(seq 1 120); do
@@ -228,6 +237,20 @@ if diff -u "$OUT/attachments-source.txt" "$OUT/attachments-restored.txt" >"$OUT/
 else
   log "   附件卷：有差异（$OUT/diff-attachments.txt）"
 fi
+# 附件记录与恢复出来的附件卷（待办 09）：恢复出来的库里每条 channel.attachment 的文件都在，大小与 sha256 与记录一致
+awk '{print $2, $3, $4}' "$OUT/attachments-restored.txt" | sort >"$OUT/attachments-restored-files.txt"
+for svc in physical logical; do
+  sql "$svc" -F ' ' -c "SELECT size, content_hash, './' || storage_path FROM channel.attachment" |
+    sort >"$OUT/attachment-rows-$svc.txt"
+  rows=$(wc -l <"$OUT/attachment-rows-$svc.txt")
+  comm -23 "$OUT/attachment-rows-$svc.txt" "$OUT/attachments-restored-files.txt" >"$OUT/attachment-missing-$svc.txt"
+  if [ "$rows" -gt 0 ] && [ ! -s "$OUT/attachment-missing-$svc.txt" ]; then
+    log "   附件记录（$svc）：channel.attachment $rows 条，文件都在恢复出来的附件卷里，大小与 sha256 与记录一致"
+  else
+    log "   附件记录（$svc）：$rows 条，对不上的（大小 哈希 路径）："
+    tee -a "$OUT/drill.log" <"$OUT/attachment-missing-$svc.txt"
+  fi
+done
 cat "$OUT/vector-check.txt" | tee -a "$OUT/drill.log"
 
 log "合计用时 $(elapsed "$started")"

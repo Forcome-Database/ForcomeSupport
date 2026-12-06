@@ -30,9 +30,11 @@ import {
   gmailSyncJob,
   imapPollJob,
   imapSyncJob,
+  flushOutboxJob,
   listOrderStores,
   placeUnassignedJob,
   reportAcceptanceJob,
+  sendOutboundJob,
   storeChangedJob,
   storeNamesById,
 } from './modules/channel';
@@ -85,6 +87,8 @@ import {
   attributeReplyJob,
   createTicketJobHandlers,
   onInboundReceived,
+  onOutboundFailed,
+  onOutboundSent,
   onOutboundSynced,
   ticketTimeLimitsJob,
 } from './modules/ticket';
@@ -97,6 +101,9 @@ export const eventRegistry = createEventRegistry([
   // channel「来信已接收」→ 归并成工单；「我方发信已同步」→ 回复识别
   onInboundReceived,
   onOutboundSynced,
+  // channel「回复已发出」→ 结束 SLA、按「回复已发出」迁移；「回复发送失败」→ 通知发送人（合并期待办 09；ai、approval 的订阅随后续待办）
+  onOutboundSent,
+  onOutboundFailed,
   // org「成员已停用」→ 售后单进入改派队列（待办 23）
   onMemberDisabled,
   // ticket「来信已归并到工单」→ 流水线（待办 02 是流水线桩；第 13 张换成真正的流水线）
@@ -123,6 +130,8 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   gmailRenewWatchJob,
   imapSyncJob,
   imapPollJob,
+  sendOutboundJob,
+  flushOutboxJob,
   attributeReplyJob,
   ticketTimeLimitsJob,
   aftersalesTimeLimitsJob,

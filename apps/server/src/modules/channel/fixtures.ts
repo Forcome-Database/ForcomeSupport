@@ -1,4 +1,4 @@
-import { QIYE_IMAP_DEFAULTS, type Platform } from '@forcome/contracts';
+import { QIYE_IMAP_DEFAULTS, QIYE_SMTP_DEFAULTS, type Platform } from '@forcome/contracts';
 import type { FixtureStore } from '@forcome/fixtures';
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import { defineFixtureStep } from '../core';
@@ -14,7 +14,8 @@ const PLATFORM: Record<FixtureStore['platform'], Platform> = {
  * 示例店铺（原型 data.py 的 STORES，待办 07 种子）：4 个店铺沿用夹具里确定的 id，已存在则跳过；
  * 数据来源一律模拟数据（加载器只在非生产环境运行）。建立时间按示例数据的顺序错开 1 毫秒，
  * 店铺表按建立先后排序时与原型一致（Forcome Direct、Forcome Auto、forcome.com、forcome.mx）。
- * 进线邮箱的服务商按夹具（待办 35：Forcome Auto 的 amz-auto@forcome.com 为 163 企业邮箱，IMAP 服务器与端口取默认值）；
+ * 进线邮箱的服务商按夹具（待办 35：Forcome Auto 的 amz-auto@forcome.com 为 163 企业邮箱，IMAP 与 SMTP 的服务器与端口取默认值，
+ * SMTP 随待办 09）；
  * 加服务商之前灌进库的示例店铺（迁移 0038 一律补成 Gmail）在没被人改过（updated_by_name 为空）时按夹具改过来。
  * 163 企业邮箱的模拟授权码要主密钥加密，不在这一步：灌完数据后由 seedDemoData 存（integration 的 seedFixtureMailboxAuthCodes）。
  */
@@ -38,10 +39,13 @@ export const channelStoresFixtureStep = defineFixtureStep({
           updatedByName: null,
         })
         .onConflictDoNothing({ target: store.id });
+      const qiye = fixtureStore.provider === 'qiye163';
       const mailbox = {
         provider: fixtureStore.provider,
-        imapHost: fixtureStore.provider === 'qiye163' ? QIYE_IMAP_DEFAULTS.host : null,
-        imapPort: fixtureStore.provider === 'qiye163' ? QIYE_IMAP_DEFAULTS.port : null,
+        imapHost: qiye ? QIYE_IMAP_DEFAULTS.host : null,
+        imapPort: qiye ? QIYE_IMAP_DEFAULTS.port : null,
+        smtpHost: qiye ? QIYE_SMTP_DEFAULTS.host : null,
+        smtpPort: qiye ? QIYE_SMTP_DEFAULTS.port : null,
       };
       const address = fixtureStore.mailbox.toLowerCase();
       await tx.db

@@ -90,7 +90,7 @@ function recipientWords(recipients: readonly NotificationRecipient[]): string[] 
 
 /** 11.4 各行的事件原文（照表抄，作为对照表的键） */
 const ROW = {
-  channelDown: '渠道连接异常（钉钉除外）',
+  channelDown: '渠道连接异常（钉钉除外；店铺邮箱分收信异常与只有发信异常两种说明，见下方写法）',
   channelUp: '渠道连接恢复（钉钉除外）',
   dingtalkSync: '钉钉同步失败（E-32）',
   unassigned: '未归属店铺来信（E-13）；登记新店铺后来信自动归位',

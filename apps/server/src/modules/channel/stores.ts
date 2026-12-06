@@ -52,12 +52,14 @@ import { mailboxSync, store, storeMailbox } from './schema';
 
 type StoreRow = typeof store.$inferSelect;
 
-/** 店铺的一个进线邮箱：地址、服务商；163 企业邮箱另有 IMAP 服务器与端口 */
+/** 店铺的一个进线邮箱：地址、服务商；163 企业邮箱另有 IMAP 与 SMTP 的服务器与端口（SMTP 随待办 09） */
 export interface StoreMailboxRecord {
   readonly address: string;
   readonly provider: MailProvider;
   readonly imapHost: string | null;
   readonly imapPort: number | null;
+  readonly smtpHost: string | null;
+  readonly smtpPort: number | null;
 }
 
 /** 店铺与它的进线邮箱（按显示顺序） */
@@ -74,6 +76,8 @@ async function withMailboxes(db: DbExecutor, rows: readonly StoreRow[]): Promise
       provider: storeMailbox.provider,
       imapHost: storeMailbox.imapHost,
       imapPort: storeMailbox.imapPort,
+      smtpHost: storeMailbox.smtpHost,
+      smtpPort: storeMailbox.smtpPort,
     })
     .from(storeMailbox)
     .where(
@@ -87,11 +91,13 @@ async function withMailboxes(db: DbExecutor, rows: readonly StoreRow[]): Promise
     ...row,
     mailboxes: boxes
       .filter((box) => box.storeId === row.id)
-      .map(({ address, provider, imapHost, imapPort }) => ({
+      .map(({ address, provider, imapHost, imapPort, smtpHost, smtpPort }) => ({
         address,
         provider,
         imapHost,
         imapPort,
+        smtpHost,
+        smtpPort,
       })),
   }));
 }
@@ -255,7 +261,7 @@ type StoreContent = Pick<
 >;
 
 /**
- * 审计的前后值：进线邮箱的地址照旧在 mailboxes，服务商与 IMAP 服务器、端口在 mailboxServers；这次重新填写了客户端授权码的邮箱只记地址
+ * 审计的前后值：进线邮箱的地址照旧在 mailboxes，服务商与 IMAP、SMTP 的服务器与端口在 mailboxServers；这次重新填写了客户端授权码的邮箱只记地址
  * （authCodeRenewed，只在后值里有），不记授权码（PRD P27、AC-P1-23）
  */
 function snapshot(record: StoreContent, authCodeRenewed: readonly string[] = []) {
@@ -265,12 +271,16 @@ function snapshot(record: StoreContent, authCodeRenewed: readonly string[] = [])
     sites: [...record.sites],
     defaultSite: record.defaultSite,
     mailboxes: record.mailboxes.map((mailbox) => mailbox.address),
-    mailboxServers: record.mailboxes.map(({ address, provider, imapHost, imapPort }) => ({
-      address,
-      provider,
-      imapHost,
-      imapPort,
-    })),
+    mailboxServers: record.mailboxes.map(
+      ({ address, provider, imapHost, imapPort, smtpHost, smtpPort }) => ({
+        address,
+        provider,
+        imapHost,
+        imapPort,
+        smtpHost,
+        smtpPort,
+      }),
+    ),
     ...(authCodeRenewed.length > 0 ? { authCodeRenewed: [...authCodeRenewed] } : {}),
     platformId: record.platformId,
     adapterMode: record.adapterMode,
@@ -389,7 +399,10 @@ function actorName(actor: Actor): string | null {
   return actor.kind === 'member' ? actor.name : null;
 }
 
-/** 进线邮箱写库的样子：Gmail 没有服务器与端口（已校验过，163 企业邮箱的端口是 1–65535 的整数） */
+/**
+ * 进线邮箱写库的样子：Gmail 没有服务器与端口（已校验过，163 企业邮箱的端口是 1–65535 的整数；没传 SMTP 的已按 IMAP 推出，
+ * normalizeStoreMailbox）
+ */
 function mailboxRecord(mailbox: StoreMailboxInput): StoreMailboxRecord {
   return mailbox.provider === 'qiye163'
     ? {
@@ -397,8 +410,17 @@ function mailboxRecord(mailbox: StoreMailboxInput): StoreMailboxRecord {
         provider: 'qiye163',
         imapHost: mailbox.imapHost ?? null,
         imapPort: typeof mailbox.imapPort === 'number' ? mailbox.imapPort : null,
+        smtpHost: mailbox.smtpHost ?? null,
+        smtpPort: typeof mailbox.smtpPort === 'number' ? mailbox.smtpPort : null,
       }
-    : { address: mailbox.address, provider: 'gmail', imapHost: null, imapPort: null };
+    : {
+        address: mailbox.address,
+        provider: 'gmail',
+        imapHost: null,
+        imapPort: null,
+        smtpHost: null,
+        smtpPort: null,
+      };
 }
 
 async function insertMailboxes(tx: Tx, storeId: string, mailboxes: readonly StoreMailboxRecord[]) {

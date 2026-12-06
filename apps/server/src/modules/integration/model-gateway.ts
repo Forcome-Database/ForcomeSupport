@@ -94,7 +94,7 @@ export type ModelUseConfig = typeof modelUse.$inferSelect;
 
 export async function loadModelUse(db: DbExecutor, use: ModelUse): Promise<ModelUseConfig> {
   const [row] = await db.select().from(modelUse).where(eq(modelUse.use, use));
-  if (!row) throw new Error(`没有用途 ${use} 的模型配置（integration.model_use，迁移 0049 写入）`);
+  if (!row) throw new Error(`没有用途 ${use} 的模型配置（integration.model_use，迁移 0053 写入）`);
   return row;
 }
 

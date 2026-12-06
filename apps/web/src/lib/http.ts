@@ -2,15 +2,18 @@ import {
   apiErrorSchema,
   loginDeniedSchema,
   loginFailedSchema,
+  mailboxTestFailureSchema,
+  mailboxTestResultSchema,
   outOfScopeErrorSchema,
   type FieldErrors,
   type LoginDenialReason,
   type LoginFailureReason,
+  type MailboxTestResult,
 } from '@forcome/contracts';
 
 /*
  * 发请求与接口错误（主应用 lib/api.ts 与公网入口 portal/ 共用，待办 36 从 api.ts 拆出）：fetch 失败是 NetworkError，
- * 非 2xx 按 contracts 的错误形状换成 ApiRequestError 及其子类（登录被拒、登录失败、店铺范围外）。
+ * 非 2xx 按 contracts 的错误形状换成 ApiRequestError 及其子类（登录被拒、登录失败、店铺范围外、按行测试连接没通过）。
  * 这里不写任何接口路径：公网入口的产物只带它自己调的接口（portal/isolation.test.ts 核对）。
  */
 
@@ -80,6 +83,27 @@ export class OutOfScopeError extends ApiRequestError {
   }
 }
 
+/**
+ * 按行测试连接没通过（502 connection_test_failed，K8 完整版，待办 09）：IMAP、SMTP 两行结果都在 result 里（同通过时的 200）；
+ * message 为没通过的那几行接起来，当普通接口错误用时也看得懂
+ */
+export class MailboxTestFailedError extends ApiRequestError {
+  override name = 'MailboxTestFailedError';
+  readonly result: MailboxTestResult;
+
+  constructor(result: MailboxTestResult) {
+    super(
+      502,
+      'connection_test_failed',
+      [result.imap, result.smtp]
+        .filter((line) => !line.ok)
+        .map((line) => line.message)
+        .join('；'),
+    );
+    this.result = result;
+  }
+}
+
 /** 发请求：带 accept: application/json；连不上抛 NetworkError，非 2xx 抛 ApiRequestError（或子类） */
 export async function send(path: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(path, {
@@ -103,6 +127,11 @@ export async function send(path: string, init?: RequestInit): Promise<Response> 
     const outOfScope = outOfScopeErrorSchema.safeParse(body);
     if (response.status === 403 && outOfScope.success) {
       throw new OutOfScopeError(outOfScope.data.message, outOfScope.data.store.name);
+    }
+    const testFailed = mailboxTestFailureSchema.safeParse(body);
+    if (response.status === 502 && testFailed.success) {
+      // 去掉错误码，只留两行结果（zod 对象默认丢掉多出来的键）
+      throw new MailboxTestFailedError(mailboxTestResultSchema.parse(testFailed.data));
     }
     const error = apiErrorSchema.safeParse(body);
     throw new ApiRequestError(
