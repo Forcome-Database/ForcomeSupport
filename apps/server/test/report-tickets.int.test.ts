@@ -286,6 +286,8 @@ describe('P17 与 P04 一致、店铺范围与权限（AC-P1-14 验收夹具，�
   let gmail: FakeGmail;
   let supervisor: ApiClient;
 
+  // 投 73 封验收来信并跑完任务：合并期待办 07 起每封来信另排译文与摘要（各调一次 Fake 模型），单独跑约 60 秒，超过默认的
+  // hookTimeout（60 秒），放宽到 120 秒；断言不变
   beforeAll(async () => {
     t = await startTestHarness({ now: '2026-09-11T10:20:00+08:00' });
     await t.loadFixtures();
@@ -307,7 +309,7 @@ describe('P17 与 P04 一致、店铺范围与权限（AC-P1-14 验收夹具，�
     await t.runJobs();
     await t.scanTimeLimits();
     supervisor = await t.loginAs('客服主管');
-  });
+  }, 120_000);
 
   afterAll(async () => {
     await t.close();
