@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createJobHandlers, eventRegistry } from '../src/jobs';
+import { devFakeMailJob } from '../src/modules/channel';
 import {
   CHANGE_CHANNEL,
   createEventRegistry,
@@ -1042,5 +1043,73 @@ describe('order.tracking_updated（第 17 张）：等外部 · 承运商查件�
       listener.release();
     }
     expect((await ticketRow(number)).status).toBe('awaiting_external');
+  });
+});
+
+/*
+ * 开发投信（channel.dev_fake_mail，POST /api/dev/fake-mail 排它；合并期待办 14）：Playwright 截图要的带附件来信与系统外回复照真实流程
+ * 进来——worker 把信投进 Fake 店铺邮箱的收件箱或「已发送」，同步、归并、回复识别都照常走
+ */
+describe('开发投信：投进 Fake 店铺邮箱，照常同步与归并', () => {
+  it('收件箱：带附件的客户来信归并成工单、附件条可下载；「已发送」：系统外回复识别到这张工单、转等客户', async () => {
+    tick();
+    seq += 1;
+    const rfc = `<nia.dev-${seq}@buyer.example>`;
+    const customer = { name: 'Nia Dev', address: 'nia.dev@marketplace.amazon.com' };
+    await t.enqueue(devFakeMailJob, {
+      mailbox: DIRECT.mailbox,
+      folder: 'inbox',
+      from: customer,
+      to: [DIRECT.mailbox],
+      subject: 'Photo of the broken latch',
+      text: 'The dust bin latch snapped, photo attached.',
+      messageId: rfc,
+      attachments: [
+        {
+          filename: 'latch.jpg',
+          contentType: 'image/jpeg',
+          base64: Buffer.from('fake jpeg bytes').toString('base64'),
+        },
+      ],
+    });
+    await t.runJobs();
+    const { rows } = await t.runtime.db.execute<{ number: string; message_id: string }>(sql`
+      SELECT k.number, m.id AS message_id
+        FROM channel.message m
+        JOIN ticket.ticket_message tm ON tm.channel_message_id = m.id
+        JOIN ticket.ticket k ON k.id = tm.ticket_id
+       WHERE m.rfc_message_id = ${rfc} AND m.direction = 'inbound'`);
+    expect(rows).toHaveLength(1);
+    const { number, message_id: messageId } = rows[0]!;
+    const detail = await inboxTicket(number);
+    const letterCard = detail.messages.find((m) => m.id === messageId);
+    expect(letterCard?.attachments).toEqual([
+      expect.objectContaining({ position: 0, filename: 'latch.jpg', kind: 'photo' }),
+    ]);
+    const download = await liting.get(`/api/tickets/${number}/messages/${messageId}/attachments/0`);
+    expect(download.status).toBe(200);
+    expect(Buffer.from(await download.arrayBuffer()).toString()).toBe('fake jpeg bytes');
+
+    tick(20);
+    await t.enqueue(devFakeMailJob, {
+      mailbox: DIRECT.mailbox,
+      folder: 'sent',
+      from: { address: DIRECT.mailbox },
+      to: [customer.address],
+      subject: 'Re: Photo of the broken latch',
+      text: 'Hi Nia, a new dust bin is on its way.',
+      messageId: `<dev-outside-${seq}@forcome.com>`,
+      inReplyTo: rfc,
+      references: [rfc],
+    });
+    await t.runJobs();
+    const after = await inboxTicket(number);
+    const outside = after.messages.filter((m) => m.direction === 'outbound');
+    expect(outside).toHaveLength(1);
+    expect(outside[0]).toMatchObject({
+      from: { address: DIRECT.mailbox },
+      reply: { outside: true, sender: null, replyType: null },
+    });
+    expect((await ticketRow(number)).status).toBe('awaiting_customer');
   });
 });

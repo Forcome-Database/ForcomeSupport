@@ -11,6 +11,7 @@ import {
   syncMailbox,
 } from './gmail-sync';
 import { deliverReportAcceptance, reportAcceptanceJob } from './dev-acceptance';
+import { deliverDevFakeMail, devFakeMailJob } from './dev-fake-mail';
 import {
   createImapIdleFeed,
   imapPollJob,
@@ -93,6 +94,10 @@ export function createChannelJobHandlers(deps: {
     // AC-P1-14 的验收夹具（只在非生产环境由开发接口排入，待办 24）
     handleJob(reportAcceptanceJob, (_payload, context) =>
       deliverReportAcceptance(deps.clients, context),
+    ),
+    // 开发投信（只在非生产环境由开发接口排入，合并期待办 14）
+    handleJob(devFakeMailJob, (payload, context) =>
+      deliverDevFakeMail(deps.clients, payload, context),
     ),
   ];
 }

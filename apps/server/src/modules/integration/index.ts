@@ -234,11 +234,13 @@ export {
 export { type FakeMailInput } from './gmail-mime';
 export {
   buildBounceMail,
+  composeDevMail,
   composeMail,
   newMessageId,
   rawHeader,
   replySubject,
   type BounceMailInput,
+  type DevMail,
   type OutgoingMail,
 } from './mail-compose';
 export {

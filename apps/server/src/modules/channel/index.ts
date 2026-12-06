@@ -7,6 +7,7 @@ export {
   type SentReplyInfo,
 } from './reply-records';
 export { createDevAcceptanceRoutes, reportAcceptanceJob } from './dev-acceptance';
+export { createDevFakeMailRoutes, devFakeMailJob } from './dev-fake-mail';
 export { channelSenderRulesFixtureStep, channelStoresFixtureStep } from './fixtures';
 export {
   inboundReceivedEvent,
