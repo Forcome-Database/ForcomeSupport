@@ -286,7 +286,7 @@ export function createApp(deps: AppDeps) {
     app.route('/', createDevLoginRoutes({ runtime, appEnv: config.appEnv }));
     // 示例通知与开发登录同一个开关（产生通知的业务上线前，演示与 Playwright 用）
     app.route('/', createDevNotificationRoutes({ runtime, appEnv: config.appEnv }));
-    // AC-P1-14 的验收夹具（P17 的 Playwright 用，待办 24）：worker 在验收日投 73 封客户来信
+    // 验收夹具的来信：AC-P1-14（P17 的 Playwright 用，待办 24）worker 在验收日投 73 封客户来信；风险样例来信（P03 横幅，待办 16）
     app.route('/', createDevAcceptanceRoutes({ runtime, appEnv: config.appEnv }));
   }
   if (devDingtalkScanAvailable(config, clients)) {

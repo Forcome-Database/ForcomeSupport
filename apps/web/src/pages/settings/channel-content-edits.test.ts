@@ -7,6 +7,7 @@ import {
   shownWhitelist,
   whitelistChangeLines,
   whitelistEditCount,
+  whitelistEditsLeft,
   whitelistErrorsOf,
   whitelistSaveOf,
   type WhitelistEdits,
@@ -81,5 +82,21 @@ describe('删除与保存', () => {
     expect(whitelistErrorsOf(edits, { 'add.0': linkMessages.duplicate('youtube.com') })).toEqual(
       new Map([['youtube.com', linkMessages.duplicate('youtube.com')]]),
     );
+  });
+});
+
+describe('保存之后', () => {
+  it('保存途中没再改：修改清空', () => {
+    const sent = added(addDomain(SAVED, NO_WHITELIST_EDITS, 'youtube.com', []));
+    expect(whitelistEditsLeft(sent, sent)).toEqual(NO_WHITELIST_EDITS);
+  });
+
+  it('保存途中又加、又删的留着，已提交的去掉（与风险信号一起保存时，两次请求之间还能改）', () => {
+    const sent = added(addDomain(SAVED, removeDomain(NO_WHITELIST_EDITS, 'ups.com'), 'a.com', []));
+    const current = removeDomain(added(addDomain(SAVED, sent, 'b.com', [COM])), 'forcome.com');
+    expect(whitelistEditsLeft(current, sent)).toEqual({
+      add: [{ domain: 'b.com', storeIds: [COM] }],
+      remove: ['forcome.com'],
+    });
   });
 });

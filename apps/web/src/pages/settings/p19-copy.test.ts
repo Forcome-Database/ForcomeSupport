@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { pages } from '@/lib/pages';
 import { linkMessages } from '@forcome/contracts';
-import { CHANNEL_CONTENT, PAGE_DESCRIPTION, PAGE_TITLE, TABS, WHITELIST } from './p19-copy';
+import { CHANNEL_CONTENT, PAGE_DESCRIPTION, PAGE_TITLE, RULE_TABS, WHITELIST } from './p19-copy';
 
 /* P19 页头与设置菜单里的页面名与原型画板 SettingsRules 逐字一致（CLAUDE.md「文案逐字照原型」） */
 
@@ -31,7 +31,7 @@ describe('P19 处理规则（待办 05 的页头框架）', () => {
 
 describe('P19 的页签与 K16 渠道内容能力（合并期待办 12）', () => {
   it('五个页签名', () => {
-    for (const tab of Object.values(TABS)) expectText(tab);
+    for (const { label } of RULE_TABS) expectText(label);
   });
 
   it('渠道表：标题、说明、表头与两行', () => {

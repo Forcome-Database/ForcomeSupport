@@ -11,7 +11,9 @@ import {
   outboundActionRequestSchema,
   outboundActionResultSchema,
   outOfScopeErrorSchema,
+  removeSafetyTagRequestSchema,
   replyComposerSchema,
+  safetyTagMessages,
   ticketDetailSchema,
   ticketListQuerySchema,
   ticketListSchema,
@@ -60,6 +62,7 @@ import { confirmSentReply, myOutbounds, retryReplyNow } from './outbound-replies
 import { findTicketByNumber, listTickets, type TicketRow } from './queries';
 import { addReplyAssistRoutes } from './reply-assist-routes';
 import { replyComposer } from './reply-composer';
+import { getRepeatContactCount, removeSafetyTag, SafetyTagNotFoundError } from './risk';
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
   description,
@@ -215,6 +218,27 @@ const composerRoute = createRoute({
   },
 });
 
+const removeSafetyTagRoute = createRoute({
+  method: 'post',
+  path: '/api/inbox/tickets/{number}/safety-tag/remove',
+  summary:
+    '去掉系统标签「安全事故」（18-7、AC-AI-36，合并期待办 16）：只有客服主管（改派、强制接手能力）能去掉，仅在误报时；原因必填，记审计「去掉安全事故标签」。返回最新的工单（同中栏）',
+  request: {
+    ...numberParam,
+    body: { content: { 'application/json': { schema: removeSafetyTagRequestSchema } } },
+  },
+  responses: {
+    200: json(inboxTicketSchema, '去掉后的工单详情与工单头'),
+    400: json(apiErrorSchema, '没填原因（「请填写去掉的原因」）'),
+    401: unauthenticated,
+    403: json(
+      outOfScopeErrorSchema.partial({ store: true }),
+      '不是客服主管（坐席不能去掉系统标签）；或工单不在店铺范围内（E-24，记审计）',
+    ),
+    404: json(apiErrorSchema, '没有这张工单，或工单上没有「安全事故」标签'),
+  },
+});
+
 const lockState = json(editLockStateSchema, '此刻的编辑锁与服务端时刻');
 const lockRefused = json(
   apiErrorSchema.extend({ editLock: editLockStateSchema.shape.editLock }),
@@ -364,10 +388,12 @@ export function createTicketRoutes(deps: {
   for (const path of ['/api/inbox/queue', '/api/inbox/tickets/*', '/api/inbox/outbounds']) {
     routes.use(path, requireSession(runtime, appEnv), requireCapability('ticket.handle'));
   }
-  routes.use(
+  for (const path of [
     '/api/inbox/tickets/:number/edit-lock/take-over',
-    requireCapability('ticket.supervise'),
-  );
+    '/api/inbox/tickets/:number/safety-tag/remove',
+  ]) {
+    routes.use(path, requireCapability('ticket.supervise'));
+  }
 
   /**
    * 按工单号取工单；范围外的记越权审计并 403（findOwned），没有为 null。onStore 拿到工单的店铺（取出就给，不论在不在范围内）
@@ -453,21 +479,59 @@ export function createTicketRoutes(deps: {
    * 中栏工单：只读取，没有副作用——不加编辑锁、不记「查看」类的审计、不改已读状态（协调者 2026-12-05：收件箱进来时自动选中第一行，
    * 自动选中不能有副作用；编辑锁（第 9 片，待办 10）与工单操作（待办 14）只在用户自己点开或开始操作时发生，接手时照这条做）
    */
+  /**
+   * 中栏工单的返回体：工单详情（含系统标签）+ 工单头（负责人、优先级、重复联系次数）+ 订单后台链接 + 转人工原因横幅（第 15 张起，
+   * 风险信号的写法第 16 张补进）
+   */
+  async function inboxTicketBody(c: Context<{ Variables: AccessVariables }>, found: TicketRow) {
+    const stores = c.get('access').stores;
+    const detail = await inboxTicketDetail(runtime.db, stores, found, runtime.clock.now());
+    return {
+      ...detail,
+      head: {
+        owner: await inboxOwnerOf(runtime.db, found),
+        priority: found.priority,
+        repeatContactCount: await transaction(runtime, (tx) => getRepeatContactCount(tx, found.id)),
+      },
+      orderAdminUrl: await inboxOrderAdminUrl(runtime.db, stores, found),
+      handoff: await inboxHandoffOf(runtime.db, found, detail),
+    };
+  }
+
   routes.openapi(inboxTicketRoute, (c) =>
-    ownedTicketResponse(c, c.req.valid('param').number, async (found) => {
-      const detail = await inboxTicketDetail(
-        runtime.db,
-        c.get('access').stores,
-        found,
-        runtime.clock.now(),
-      );
-      return {
-        ...detail,
-        head: { owner: await inboxOwnerOf(runtime.db, found), priority: found.priority },
-        orderAdminUrl: await inboxOrderAdminUrl(runtime.db, c.get('access').stores, found),
-        handoff: await inboxHandoffOf(runtime.db, found, detail),
-      };
-    }),
+    ownedTicketResponse(c, c.req.valid('param').number, (found) => inboxTicketBody(c, found)),
+  );
+
+  routes.openapi(
+    removeSafetyTagRoute,
+    async (c) => {
+      const access = c.get('access');
+      const { number } = c.req.valid('param');
+      const { reason } = c.req.valid('json');
+      const found = await findOwnedTicket(access, number);
+      if (!found) return c.json({ error: 'not_found', message: '没有这张工单' }, 404);
+      try {
+        await transaction(runtime, (tx) =>
+          removeSafetyTag(tx, access.actor, { ticketId: found.id, reason }),
+        );
+      } catch (error) {
+        if (!(error instanceof SafetyTagNotFoundError)) throw error;
+        return c.json({ error: 'not_found', message: error.message }, 404);
+      }
+      return ownedTicketResponse(c, number, (row) => inboxTicketBody(c, row));
+    },
+    // 原因没填：照界面上的话回「请填写去掉的原因」（不套「请求参数不对：……」）
+    (result, c) => {
+      if (!result.success) {
+        const reasonIssue = result.error.issues.find(
+          (issue) => issue.path[0] === 'reason' && issue.code !== 'too_big',
+        );
+        const message = reasonIssue
+          ? safetyTagMessages.reasonRequired
+          : `请求参数不对：${result.error.issues.map((issue) => issue.message).join('；')}`;
+        return c.json({ error: 'invalid_request', message }, 400);
+      }
+    },
   );
 
   // 订单卡打开时即时查一次轨迹：只在用户点开工单时由界面发起（自动选中第一行时也发：只读外部状态，不改工单，不记审计）

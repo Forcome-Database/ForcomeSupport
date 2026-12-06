@@ -13,6 +13,8 @@ import {
   replyTranslateFailureSchema,
   replyTranslateRequestSchema,
   replyTranslationSchema,
+  riskSignalSettingsSchema,
+  riskSignalSettingsUpdateSchema,
 } from '@forcome/contracts';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
@@ -40,6 +42,11 @@ import { CheckTokenSigner } from './check-token';
 import { checkReply } from './reply-check';
 import { ReplySendRefusedError, resendUnknownReply, sendCheckedReply } from './reply-send';
 import { ReplyTranslateFailedError, translateReply } from './reply-translate';
+import {
+  RiskSignalConfigConflictError,
+  riskSignalSettings,
+  saveRiskSignalConfig,
+} from './risk-config';
 
 /*
  * ai 的接口（合并期待办 10）：P01–P03 与 P05 回复框的「检查」与「发送」（规格 3.8 ai.checkReply、ai.sendReply）。路径放在
@@ -159,6 +166,40 @@ const saveChannelContentRoute = createRoute({
   },
 });
 
+const riskSignalsForbidden = json(
+  apiErrorSchema,
+  '没有处理规则的能力（PRD 10.1「处理规则」：客服主管）',
+);
+
+const riskSignalsRoute = createRoute({
+  method: 'get',
+  path: '/api/settings/rules/risk-signals',
+  summary:
+    'P19「风险信号」页签（K15，合并期待办 16）：7 个信号按原型顺序（优先级、锁定、开关、命中后预先起草、只读的关键词清单）、高价值阈值、可关的两类的关闭影响（近 30 天只因它转人工的封数）与改阈值影响要用的金额',
+  responses: {
+    200: json(riskSignalSettingsSchema, 'K15 的当前值与影响'),
+    401: unauthenticated,
+    403: riskSignalsForbidden,
+  },
+});
+
+const saveRiskSignalsRoute = createRoute({
+  method: 'put',
+  path: '/api/settings/rules/risk-signals',
+  summary:
+    '保存 K15（底部保存条）：重复联系与高价值的开关、高价值阈值（$1–$100000）、四类的命中后预先起草；带 version，别人先保存过 409；改了才记审计「修改风险信号」，保存后对之后的来信生效',
+  request: {
+    body: { content: { 'application/json': { schema: riskSignalSettingsUpdateSchema } } },
+  },
+  responses: {
+    200: json(riskSignalSettingsSchema, '保存后的 K15'),
+    400: json(apiErrorSchema, '请求参数不对（阈值超出范围等）'),
+    401: unauthenticated,
+    403: riskSignalsForbidden,
+    409: json(apiErrorSchema, '风险信号的设置刚被别人改过，没有保存（G7）'),
+  },
+});
+
 const resendRoute = createRoute({
   method: 'post',
   path: '/api/ai/tickets/{number}/outbounds/{outboundId}/resend',
@@ -208,11 +249,13 @@ export function createAiRoutes(deps: {
     });
   }
   routes.use('/api/ai/tickets/*', requireCapability('ticket.handle'));
-  routes.use(
-    '/api/settings/channel-content',
-    requireSession(runtime, appEnv),
-    requireCapability('settings.processing_rules'),
-  );
+  for (const path of ['/api/settings/channel-content', '/api/settings/rules/risk-signals']) {
+    routes.use(
+      path,
+      requireSession(runtime, appEnv),
+      requireCapability('settings.processing_rules'),
+    );
+  }
 
   function findOwnedTicket(access: Access, number: string) {
     return access.findOwned(
@@ -309,6 +352,21 @@ export function createAiRoutes(deps: {
       }
       throw error;
     }
+  });
+
+  routes.openapi(riskSignalsRoute, async (c) =>
+    c.json(await riskSignalSettings(runtime.db, runtime.clock.now()), 200),
+  );
+
+  routes.openapi(saveRiskSignalsRoute, async (c) => {
+    const { actor } = c.get('access');
+    try {
+      await transaction(runtime, (tx) => saveRiskSignalConfig(tx, actor, c.req.valid('json')));
+    } catch (error) {
+      if (!(error instanceof RiskSignalConfigConflictError)) throw error;
+      return c.json({ error: 'optimistic_lock', message: error.message }, 409);
+    }
+    return c.json(await riskSignalSettings(runtime.db, runtime.clock.now()), 200);
   });
 
   routes.openapi(resendRoute, async (c) => {

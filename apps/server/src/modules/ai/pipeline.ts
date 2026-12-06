@@ -1,4 +1,4 @@
-import type { FlowKey, HandoffReason, LetterRiskSignal, NoReplyRule } from '@forcome/contracts';
+import type { FlowKey, HandoffReason, NoReplyRule, RiskSignalHit } from '@forcome/contracts';
 import { and, eq, inArray, ne, not, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -30,6 +30,8 @@ import {
   type PipelineTicketState,
 } from '../ticket';
 import { enqueueTranslateAndSummarize } from './model-jobs';
+import { commitRisk, riskResultOf, withRiskSignals } from './risk-step';
+import type { RiskAssessment } from './risk-signals';
 import {
   pipelineRun,
   type PipelineDegradation,
@@ -52,7 +54,8 @@ import { withShortCircuit } from './short-circuit-step';
  *   时刻与两个水位（已归入的来信、已发出的回复，ticket 的 lockTicketForPipeline）。
  * - 计算段（compute，由组装根注入；第 18 张接分诊、第 21 张接起草）：不写业务表、不碰外部适配器，模型经网关；每一步经 step 记开始
  *   结束、更新最近一次活动。第一步是 ① 短路（short-circuit-step.ts，第 15 张）：生产厂与其他供应商、致谢与确认、无法处理的内容由代码
- *   判、不进模型；没命中的交给后面的步骤——骨架一律给出「按 pipeline_stub 转人工」（与桩同一结果、同一文案）。
+ *   判、不进模型；没命中的交给 ② 代码风险信号（risk-step.ts，待办 16：关键词、重复联系、高价值，命中即按 risk_signal 转人工、不进模型）；
+ *   再没命中的交给后面的步骤——骨架一律给出「按 pipeline_stub 转人工」（与桩同一结果、同一文案）。
  * - 模型主备都不可用（model_unavailable）：按 E-03 时间线（integration.nextModelAttemptAt）置 waiting_model、模型尝试次数加 1、
  *   写下次重试时刻，同一事务里排一条 startAfter = 下次重试时刻的任务；用尽或 SLA 剩余不足 2 小时 → 按 ai_unprocessed 转人工（走提交段）。
  * - 提交段：一个事务里锁工单，核对三条前提（4.0）——① 仍在分诊中；② 计算开始之后没有新来信归入（水位多了，或本封已不是最后一封）；
@@ -184,16 +187,18 @@ export interface PipelineComputeContext {
 /**
  * 计算段的结果：
  * - handoff：转人工（骨架一律 pipeline_stub；ai_unprocessed 走「AI 未处理」那一行；① 短路的生产厂、其他供应商走 supplier_source
- *   那一行；带风险信号的先在来信上记信号与判出的语言，第 15 张起）；
+ *   那一行；① 短路的无法处理的内容带 signals，先在来信上记信号与判出的语言，第 15 张起；② 代码风险信号命中为 risk_signal，待办 16）；
  * - no_reply：① 短路的致谢与确认——标记无需回复、转已解决（第 15 张）；
  * - reply：带回复（草稿、自动发送；第 21 张起）：提交段先重判发送方式，再交给 commitReply 写；
  * - model_unavailable：主备都不可用，按 E-03 等下次重试。
+ * 过了 ① 短路的结果都可带 ② 的代码风险信号（risk，待办 16）：提交段先写它（命中、优先级、注入嫌疑、安全事故标签与通知），再迁移或写回复。
+ * 来信上的风险信号只有一种写法（契约 riskSignalHitSchema）：① 短路的 signals 与 ② 的命中不会同时出现。
  */
-export type PipelineOutcome =
+export type PipelineOutcome = (
   | {
       readonly kind: 'handoff';
       readonly reason: HandoffReason;
-      readonly signals?: readonly LetterRiskSignal[];
+      readonly signals?: readonly RiskSignalHit[];
       readonly language?: string | null;
     }
   | { readonly kind: 'no_reply'; readonly rule: Extract<NoReplyRule, 'thanks'> }
@@ -208,13 +213,20 @@ export type PipelineOutcome =
       readonly step: string;
       readonly message: string;
       readonly retryAfterMs: number | null;
-    };
+    }
+) & { readonly risk?: RiskAssessment };
 
 export type PipelineCompute = (context: PipelineComputeContext) => Promise<PipelineOutcome>;
 
 /** 骨架的计算段（待办 13）：分诊与起草接上之前一律按 pipeline_stub 转人工；第 18 张接上分诊时换成 N-C4 过渡规则 */
 export const skeletonCompute: PipelineCompute = () =>
   Promise.resolve({ kind: 'handoff', reason: 'pipeline_stub' });
+
+/**
+ * 不注入计算段时用的（规格 4.1 的顺序）：① 短路（第 15 张）在最前，② 代码风险信号（待办 16，命中即按 risk_signal 转人工）其次，
+ * 都包在骨架外面；第 18、21 张接上分诊与起草后换掉里面的骨架
+ */
+export const defaultCompute: PipelineCompute = withShortCircuit(withRiskSignals(skeletonCompute));
 
 /** 运行记录已被判死（degraded）或已结束：计算段停下，不再提交 */
 export class PipelineRunAbandonedError extends Error {
@@ -226,7 +238,7 @@ export class PipelineRunAbandonedError extends Error {
 
 export interface PipelineDeps {
   readonly clients: IntegrationClients;
-  /** 计算段；不给用 ① 短路 + 骨架（withShortCircuit(skeletonCompute)） */
+  /** 计算段；不给用 defaultCompute（① 短路 + ② 代码风险信号 + 骨架） */
   readonly compute?: PipelineCompute;
   /** 写带回复的结果（草稿、自动发送排队与工单迁移，第 21、49 张给）；sendMode 是提交段重判后的 */
   readonly commitReply?: (
@@ -395,8 +407,8 @@ async function commit(
             computed: outcome.sendMode,
           })
         : null;
-    const result =
-      outcome.kind === 'handoff'
+    const result = {
+      ...(outcome.kind === 'handoff'
         ? {
             kind: 'handoff',
             reason: outcome.reason,
@@ -404,8 +416,11 @@ async function commit(
           }
         : outcome.kind === 'no_reply'
           ? { kind: 'no_reply', rule: outcome.rule }
-          : { kind: 'reply', flow: outcome.flow, sendMode, computedSendMode: outcome.sendMode };
+          : { kind: 'reply', flow: outcome.flow, sendMode, computedSendMode: outcome.sendMode }),
+      ...(outcome.risk ? { risk: riskResultOf(outcome.risk) } : {}),
+    };
     if (!(await finishRun(tx, run.id, { status: 'done', result }))) return { kind: 'lost' };
+    if (outcome.risk) await commitRisk(tx, run, outcome.risk);
     if (outcome.kind === 'handoff') {
       if (outcome.signals?.length) {
         await recordLetterSignals(tx, {
@@ -557,8 +572,7 @@ async function runPipeline(
     modelAttempt: row.modelAttempt,
     computeStartedAt: started.computeStartedAt,
   };
-  // 默认：① 短路（第 15 张）接在骨架前面；第 18 张接分诊时换成 withShortCircuit(分诊)
-  const compute = deps.compute ?? withShortCircuit(skeletonCompute);
+  const compute = deps.compute ?? defaultCompute;
   let outcome: PipelineOutcome;
   try {
     outcome = await compute({
@@ -597,8 +611,8 @@ async function runPipeline(
       );
       return;
     }
-    // 用尽或 SLA 剩余不足 2 小时：按 AI 未处理转人工（同样经提交段核对三条前提）
-    outcome = { kind: 'handoff', reason: 'ai_unprocessed' };
+    // 用尽或 SLA 剩余不足 2 小时：按 AI 未处理转人工（同样经提交段核对三条前提）；计算 ① 的代码风险信号照写
+    outcome = { kind: 'handoff', reason: 'ai_unprocessed', risk: outcome.risk };
   }
 
   const committed = await commit(runtime, deps, run, started.seen, outcome);

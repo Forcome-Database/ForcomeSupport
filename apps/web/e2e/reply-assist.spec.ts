@@ -17,6 +17,8 @@ import { expect, test, type Page } from '@playwright/test';
  *   之后的检查说可用了照常能开（协调者 2026-12-06 定）；
  * - K16：「添加域名」行内报错（只填域名、重复），加一个限定店铺的域名在底部保存（加完输入行清空、店铺回到「全部店铺」），P18「覆盖项」
  *   的白名单计数随之加一；
+ * - P19 的保存栏（与待办 16 合入时定）：风险信号与渠道内容能力的修改合在一条栏里，计数相加、两个页签名旁都有圆点，一起保存；
+ *   处理说明、动作分级不带保存栏。阈值在 300 与 400 之间来回改、加的域名最后删掉，可重复执行；
  * - K24：编辑模板保存时检查「by Friday」，渠道含亚马逊时「插入链接」置灰。
  * 别的用例按状态断言的示例工单（RESERVED）不碰；真的发出一封的挑队列里最后一张亚马逊工单，留前面的给 reply.spec。
  */
@@ -360,6 +362,60 @@ test.describe('设置', () => {
       .click();
     await page.getByTestId('save-bar').getByRole('button', { name: '保存' }).click();
     await expect(page.getByTestId('whitelist-domain')).toHaveCount(savedCount);
+  });
+
+  test('P19 风险信号与渠道内容能力的修改合在一条保存栏，一起保存；处理说明不带保存栏（K6）', async ({
+    page,
+  }) => {
+    await loginAs(page, '周敏');
+    await page.goto('/settings/rules?tab=risk_signals');
+    const threshold = page.getByLabel('高价值阈值（美元）');
+    await expect(threshold).toBeVisible();
+    const from = await threshold.inputValue();
+    const to = from === '300' ? '400' : '300';
+    await threshold.fill(to);
+    await threshold.press('Enter');
+    await page.getByRole('alertdialog').getByRole('button', { name: '确定' }).click();
+
+    await page.getByRole('tab', { name: /渠道内容能力/ }).click();
+    const tab = page.getByTestId('channel-content');
+    await tab.getByTestId('whitelist-open-add').click();
+    await tab.getByTestId('whitelist-domain-input').fill('help.example.com');
+    await tab.getByTestId('whitelist-add').click();
+
+    const bar = page.getByTestId('save-bar');
+    await expect(bar).toContainText('有 2 项未保存修改');
+    await expect(bar).toContainText(
+      `高价值阈值：$${from} → $${to}；链接白名单 · 添加 help.example.com；离开页面前会提示`,
+    );
+    for (const name of [/风险信号/, /渠道内容能力/]) {
+      await expect(
+        page.getByRole('tab', { name }).getByRole('img', { name: '有未保存修改' }),
+      ).toBeVisible();
+    }
+    // 处理说明另行发布：不带保存栏，切回来修改还在
+    await page.getByRole('tab', { name: '处理说明' }).click();
+    await expect(bar).toHaveCount(0);
+    await page.getByRole('tab', { name: /渠道内容能力/ }).click();
+    await expect(bar).toContainText('有 2 项未保存修改');
+
+    await bar.getByRole('button', { name: '保存' }).click();
+    await expect(page.getByText('设置已保存', { exact: true })).toBeVisible();
+    await expect(bar).toContainText('没有未保存的修改');
+    await page.reload();
+    await expect(
+      page.getByTestId('whitelist-domain').filter({ hasText: 'help.example.com' }),
+    ).not.toHaveAttribute('data-pending');
+    await page.getByRole('tab', { name: /风险信号/ }).click();
+    await expect(threshold).toHaveValue(to);
+
+    // 删掉刚加的域名，恢复示例数据
+    await page.getByRole('tab', { name: /渠道内容能力/ }).click();
+    await page.getByRole('button', { name: '删除 help.example.com' }).click();
+    await bar.getByRole('button', { name: '保存' }).click();
+    await expect(
+      page.getByTestId('whitelist-domain').filter({ hasText: 'help.example.com' }),
+    ).toHaveCount(0);
   });
 
   test('K24 模板：编辑抽屉保存时检查「by Friday」，渠道含亚马逊时插入链接置灰；有未保存的输入关闭先确认（R-SL-05、G8）', async ({

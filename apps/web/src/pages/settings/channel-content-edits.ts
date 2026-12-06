@@ -89,6 +89,15 @@ export function whitelistChangeLines(
   ];
 }
 
+/** 保存成功后页面上还剩的修改：去掉已提交的增删，保存途中又改的留着 */
+export function whitelistEditsLeft(current: WhitelistEdits, sent: WhitelistEdits): WhitelistEdits {
+  if (current === sent) return NO_WHITELIST_EDITS;
+  return {
+    add: current.add.filter((entry) => !sent.add.includes(entry)),
+    remove: current.remove.filter((domain) => !sent.remove.includes(domain)),
+  };
+}
+
 export function whitelistSaveOf(edits: WhitelistEdits): ChannelContentSave {
   return { add: [...edits.add], remove: [...edits.remove] };
 }

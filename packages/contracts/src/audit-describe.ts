@@ -60,6 +60,7 @@ import { roleLabels, roles } from './roles';
 import { storeScopeWords } from './team';
 import { messageSourceLabels, ticketChannelLabels, ticketStatusLabels } from './ticket';
 import { reportPeriodLabels } from './report';
+import { riskHitSourceLabels, riskSignalLabels } from './risk-signals';
 import { recipientHeaderLabels } from './unassigned-mail';
 
 /*
@@ -120,7 +121,9 @@ type ValueKind =
   | 'whoAt'
   | 'mailboxServers'
   | 'authCodes'
-  | 'mappingCells';
+  | 'mappingCells'
+  | 'switch'
+  | 'usd';
 
 interface FieldDefinition {
   /** 快照里的路径（点分） */
@@ -139,6 +142,11 @@ const field = (
 ): FieldDefinition => ({ path, label, kind, labels });
 
 const registration = registrationFieldLabels;
+
+/** 命中来源的写法（安全事故留档）：关键词规则、模型、关键词规则与模型 */
+const RISK_SOURCE_WORDS: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(riskHitSourceLabels).filter(([, words]) => words !== null),
+) as Record<string, string>;
 
 /**
  * 各种快照在展开里列哪些字段、按什么顺序：售后单先写状态与完成、取消，再按抽屉自上而下（S14），
@@ -281,6 +289,27 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
     field('platform', '渠道', 'text', platformLabels),
     field('storeIds', '适用店铺', 'stores'),
     field('body', '正文'),
+  ],
+  // 安全事故留档（待办 16，18-7）：命中的信号、原文片段与命中来源
+  ticketRiskHit: [
+    field('signal', '信号', 'text', riskSignalLabels),
+    field('excerpt', '原文片段'),
+    field('source', '命中来源', 'text', RISK_SOURCE_WORDS),
+  ],
+  // 去掉系统标签「安全事故」（待办 16，AC-AI-36）：标签在不在、去掉的原因
+  ticketSafetyTag: [
+    field('tagged', '系统标签「安全事故」', 'boolean'),
+    field('reason', '去掉的原因'),
+  ],
+  // P19「风险信号」页签（待办 16，K15）：按页签自上而下
+  riskSignalSettings: [
+    field('predraft.platform_risk', '平台风险 · 命中后预先起草', 'boolean'),
+    field('repeatContactEnabled', '重复联系', 'switch'),
+    field('predraft.repeat_contact', '重复联系 · 命中后预先起草', 'boolean'),
+    field('highValueEnabled', '高价值', 'switch'),
+    field('highValueThresholdUsd', '高价值阈值', 'usd'),
+    field('predraft.high_value', '高价值 · 命中后预先起草', 'boolean'),
+    field('predraft.human_requested', '要求真人 · 命中后预先起草', 'boolean'),
   ],
   accessDenied: [
     field('reason', '原因', 'text', {
@@ -534,6 +563,10 @@ function valueWords(definition: FieldDefinition, value: unknown, ctx: FormatCont
         : EMPTY;
     case 'boolean':
       return value === true ? '是' : value === false ? '否' : EMPTY;
+    case 'switch':
+      return value === true ? '开' : value === false ? '关' : EMPTY;
+    case 'usd':
+      return typeof value === 'number' ? `$${value}` : EMPTY;
     case 'ledgerFilters':
       return ledgerFilterWords(value, ctx);
     case 'auditFilters':
