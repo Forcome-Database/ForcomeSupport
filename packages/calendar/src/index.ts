@@ -12,5 +12,11 @@ export {
   addWorkingHours,
   DEFAULT_WORK_CALENDAR,
   workingHoursBetween,
+  workingHoursPerDay,
   type WorkCalendar,
 } from './work-calendar';
+export {
+  formatBusinessMoment,
+  formatWorkingDeadline,
+  type WorkingDeadlineText,
+} from './working-deadline';

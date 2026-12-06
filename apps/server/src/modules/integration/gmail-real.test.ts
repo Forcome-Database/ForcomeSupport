@@ -287,6 +287,8 @@ describe('Gmail 接口', () => {
       spApi: null,
       amazonSqs: null,
       dingtalkRobot: null,
+      jijia: null,
+      track17: null,
       credentialVault: null,
       clock: systemClock,
     });

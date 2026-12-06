@@ -112,7 +112,7 @@ def a5():
 # ---------------------------------------------------------------- A6 / A7 人工操作清单回填
 def manual_head():
     return between(row(icon('handoff', 16, T['ink2'], 2) + text('亚马逊退款 MX$889.00', 14, T['ink'], 700) + state('待操作'), 8),
-                   row(sla('剩 3h 45m', 'warning') + nowrap('4 个工作小时 · 10:45 生成 · 14:45 截止', 12, T['ink3']), 8)) + \
+                   row(sla('剩 4 个工作小时', 'warning') + nowrap('4 个工作小时 · 10:45 生成 · 14:45 截止', 12, T['ink3']), 8)) + \
         row(nowrap('AP-20260911-001', 12, T['accent'], 600) + nowrap('Mateo Rivas', 12, T['ink2']) + channel('亚马逊', 'MX', 'Forcome Direct') + nowrap('订单 302-8811234-9901122', 12, T['ink3']), 8)
 
 

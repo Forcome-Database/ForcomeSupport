@@ -11,6 +11,7 @@ import {
   responsibilitySchema,
   shipperSchema,
 } from './aftersales';
+import { actionExecutorSchema, actionPlatformSchema, unifiedActionSchema } from './actions';
 import { memberStatusSchema, sessionOriginSchema, storeScopeSchema } from './auth';
 import { connectionStatusSchema, mailProviderSchema, platformSchema, siteSchema } from './channel';
 import { financeField } from './finance';
@@ -247,7 +248,7 @@ export const accessDeniedAuditSnapshotSchema = z.object({
  * channel 写是哪个渠道（决定「补拉」的单位）；待办 09 写下的记录没有它，是 Gmail
  */
 /** 渠道连接记录的渠道（快照的 channel） */
-export const auditChannels = ['gmail', 'qiye163', 'shopify', 'amazon'] as const;
+export const auditChannels = ['gmail', 'qiye163', 'shopify', 'amazon', 'jijia'] as const;
 export type AuditChannel = (typeof auditChannels)[number];
 
 export const channelAuditSnapshotSchema = z.object({
@@ -288,6 +289,20 @@ export const ticketNoReplyAuditSnapshotSchema = z.object({
   status: ticketStatusSchema,
 });
 
+/**
+ * 动作映射（P22，待办 23）：底部统一保存一次记一条，前后值为这次改动的格（统一动作 × 店铺平台 → 执行方式）；
+ * P27 写「退款 · 亚马逊店铺：SP-API → 人工操作清单」
+ */
+export const actionMappingAuditSnapshotSchema = z.object({
+  cells: z.array(
+    z.object({
+      action: unifiedActionSchema,
+      platform: actionPlatformSchema,
+      executor: actionExecutorSchema,
+    }),
+  ),
+});
+
 /** 没有前后值的动作（如退出登录） */
 export const emptyAuditSnapshotSchema = z.object({});
 
@@ -303,6 +318,7 @@ export const auditSnapshotSchemas = {
   channel: channelAuditSnapshotSchema,
   messageStore: messageStoreAuditSnapshotSchema,
   ticketNoReply: ticketNoReplyAuditSnapshotSchema,
+  actionMapping: actionMappingAuditSnapshotSchema,
   empty: emptyAuditSnapshotSchema,
 } as const;
 export type AuditSnapshotKind = keyof typeof auditSnapshotSchemas;
@@ -403,6 +419,12 @@ export const auditActions = {
     label: '撤销标记无需回复',
     objectType: 'ticket',
     snapshot: 'ticketNoReply',
+  },
+  // P22 动作映射（待办 23）：管理员在底部统一保存改过的格
+  'setting.action_mapping': {
+    label: '修改动作映射',
+    objectType: 'setting',
+    snapshot: 'actionMapping',
   },
 } as const satisfies Record<string, AuditActionDefinition>;
 

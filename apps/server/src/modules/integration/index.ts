@@ -6,6 +6,7 @@ export {
   ATTEMPT_STALE_GRACE,
   createActionRunner,
   defineAction,
+  fsRef,
   IdempotencyConflictError,
   postSendKey,
   settleAttempt,
@@ -21,9 +22,71 @@ export {
   type ActionStoreSource,
   type ActionSubject,
   type AnyActionDefinition,
+  type QueryResult,
   type ReconcileFinding,
   type RunActionOptions,
 } from './actions';
+export {
+  actionAdapterFor,
+  adapterActions,
+  amazonAdjustmentReasons,
+  amazonCancelReasons,
+  cancelAmazon,
+  cancelShopify,
+  changeAddressShopify,
+  createOutbound,
+  fulfillmentOutcome,
+  inventoryLookup,
+  judgeFeed,
+  orderLookupAmazon,
+  orderLookupShopify,
+  orderNoteAmazon,
+  orderNoteShopify,
+  refundAmazon,
+  refundShopify,
+  SHOPIFY_CANCEL_JOB_WAIT_MS,
+  shopifyCancelAction,
+  trackingLookup,
+  type FeedVerdict,
+  type StorePlatform,
+} from './adapters';
+export {
+  actionCapability,
+  actionMappingView,
+  isActionPlatform,
+  saveActionMapping,
+  type ActionCapability,
+} from './action-mapping';
+export { createActionMappingRoutes } from './action-mapping-routes';
+export {
+  feedsPollJob,
+  JIJIA_CONNECTION,
+  jijiaPollJob,
+  pollFeeds,
+  pollJijia,
+  testJijiaConnection,
+} from './action-polls';
+export { clearShopifyScopeCache, shopifyWriteAccess, WRITE_SCOPE_CACHE_MS } from './shopify-scopes';
+export {
+  FAKE_PUSH_AFTER,
+  FakeJijia,
+  JIJIA_CODES,
+  jijiaClient,
+  type FakeReissueOutcome,
+  type JijiaClient,
+  type JijiaFulfillmentOrder,
+  type JijiaReceiver,
+} from './jijia';
+export { FakeTrack17, track17Client, type Track17Client, type TrackInfo } from './track17';
+export {
+  amazonFeedsClient,
+  FAKE_FEED_PROCESSING,
+  FakeFeeds,
+  FEED_TYPES,
+  type AmazonFeedsClient,
+  type FakeFeedOutcome,
+} from './sp-api-feeds';
+export { RateLimitWaitError } from './faults';
 export {
   CALL_RECORD_RETENTION_DAYS,
   databaseCallRecorder,
@@ -148,6 +211,7 @@ export {
   type ShopifyOrder,
   type ShopifyOrderPage,
   type ShopifyTracking,
+  WRITE_ORDERS,
 } from './shopify';
 export { sameShopifyOrder, shopifyOrderNumber } from './shopify-order-name';
 export {

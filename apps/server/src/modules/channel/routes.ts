@@ -25,7 +25,12 @@ import {
   type Logger,
   type Runtime,
 } from '../core';
-import { dingtalkClient, savedMailboxAuthCodes, type IntegrationClients } from '../integration';
+import {
+  dingtalkClient,
+  savedMailboxAuthCodes,
+  testJijiaConnection,
+  type IntegrationClients,
+} from '../integration';
 import { testAmazonConnection, testShopifyConnection } from '../order';
 import {
   checkDingtalkDirectory,
@@ -34,7 +39,14 @@ import {
   requireSession,
   type AccessVariables,
 } from '../org';
-import { channelAlerts, channelCards, loadConnections } from './connections';
+import {
+  channelAlerts,
+  channelCards,
+  loadConnections,
+  JIJIA_TARGET,
+  loadJijiaConnection,
+  shopifyWriteSummary,
+} from './connections';
 import { testGmailConnection } from './gmail-sync';
 import { testImapConnection, testMailboxRow } from './imap-sync';
 import {
@@ -157,7 +169,7 @@ const connectionTestRoute = createRoute({
   method: 'post',
   path: '/api/channel/connection-tests/{kind}',
   summary:
-    '测试连接（K20）：Gmail 逐个进线邮箱试访问、163 企业邮箱逐个登录看收件箱与「已发送」、Shopify 逐个店铺读店铺信息、亚马逊逐个店铺读卖家参与的站点并探一次订单通知队列，测完立即排一次同步；钉钉取根部门。不改连接状态',
+    '测试连接（K20）：Gmail 逐个进线邮箱试访问、163 企业邮箱逐个登录看收件箱与「已发送」、Shopify 逐个店铺读店铺信息（并重查 write_orders）、亚马逊逐个店铺读卖家参与的站点并探一次订单通知队列，测完立即排一次同步；钉钉取根部门；积加 ERP（易仓经积加）调一次配货单列表。不改连接状态',
   request: { params: z.object({ kind: connectionTestKindSchema }) },
   responses: {
     200: json(connectionTestResultSchema, '全部可访问'),
@@ -250,12 +262,17 @@ export function createChannelRoutes(deps: {
     // 钉钉卡按通讯录的同步记录（org，待办 05）
     const dingtalk = await dingtalkConnection(runtime.db, now);
     const saved = await savedMailboxAuthCodes(runtime.db);
+    // 积加卡按 jijia_poll 的连接记录；Shopify 卡的写权限行按各店铺的 write_orders（缓存 10 分钟）
+    const jijia = await loadJijiaConnection(runtime.db, clients, now);
+    const shopifyWriteAccess = await shopifyWriteSummary(clients, stores, now);
     return c.json(
       {
-        channels: channelCards(stores, connections, {
-          mode: clients.globalMode('dingtalk'),
-          ...dingtalk,
-        }),
+        channels: channelCards(
+          stores,
+          connections,
+          { mode: clients.globalMode('dingtalk'), ...dingtalk },
+          { jijia, shopifyWriteAccess },
+        ),
         stores: stores.map((record) => toStore(record, connections, saved)),
         dataSourceEditable: appEnv !== 'production',
       },
@@ -357,9 +374,11 @@ export function createChannelRoutes(deps: {
 
   routes.openapi(alertsRoute, async (c) => {
     // 横幅是系统状态（哪个渠道断了），对所有登录成员一样，不按成员的店铺范围过滤（ADR 0010 修订登记的例外）
+    const now = runtime.clock.now();
     const stores = await listOrderStores(runtime.db);
-    const connections = await loadConnections(runtime.db, runtime.clock.now());
-    return c.json({ alerts: channelAlerts(stores, connections) }, 200);
+    const connections = await loadConnections(runtime.db, now);
+    const jijia = await loadJijiaConnection(runtime.db, clients, now);
+    return c.json({ alerts: channelAlerts(stores, connections, jijia) }, 200);
   });
 
   routes.openapi(connectionTestRoute, async (c) => {
@@ -376,6 +395,18 @@ export function createChannelRoutes(deps: {
             502,
           );
     }
+    if (kind === 'jijia') {
+      const ok = await testJijiaConnection(clients, runtime.clock.now(), logger);
+      return ok
+        ? c.json({ kind, targets: [JIJIA_TARGET] }, 200)
+        : c.json(
+            {
+              error: 'connection_test_failed',
+              message: connectionTestMessages.unreachable([JIJIA_TARGET]),
+            },
+            502,
+          );
+    }
     const tests = {
       gmail: () => testGmailConnection(runtime, clients, logger),
       qiye163: () => testImapConnection(runtime, clients, logger),
@@ -383,15 +414,29 @@ export function createChannelRoutes(deps: {
       amazon: () => testAmazonConnection(runtime, clients, listOrderStores, logger),
     } as const;
     const result = await tests[kind]();
-    return result.unreachable.length === 0
-      ? c.json({ kind, targets: result.reachable }, 200)
-      : c.json(
-          {
-            error: 'connection_test_failed',
-            message: connectionTestMessages.unreachable(result.unreachable),
-          },
-          502,
-        );
+    if (result.unreachable.length > 0) {
+      return c.json(
+        {
+          error: 'connection_test_failed',
+          message: connectionTestMessages.unreachable(result.unreachable),
+        },
+        502,
+      );
+    }
+    if (kind === 'shopify') {
+      // 测试连接强制重查各店铺的 write_orders（规格 6.2）：没授权的店铺随结果给出（成功浮层「连接正常 · <店铺> 未授权 write_orders」）
+      const write = await shopifyWriteSummary(
+        clients,
+        await listOrderStores(runtime.db),
+        runtime.clock.now(),
+        { refresh: true },
+      );
+      return c.json(
+        { kind, targets: result.reachable, writeUnauthorized: write?.unauthorized ?? [] },
+        200,
+      );
+    }
+    return c.json({ kind, targets: result.reachable }, 200);
   });
 
   return routes;

@@ -131,6 +131,83 @@ const graphqlSchema = z.object({
     )
     .optional(),
 });
+// ---------------------------------------------------------------- 写动作（待办 23）
+
+const WRITE_ORDER_QUERY = `query OrderForWrite($id: ID!) {
+  order(id: $id) {
+    id name note cancelledAt displayFulfillmentStatus
+    shippingAddress { name address1 address2 city provinceCode zip countryCodeV2 phone }
+    refunds(first: 50) { id note createdAt totalRefundedSet { shopMoney { amount currencyCode } } }
+    transactions(first: 20) { id gateway kind status }
+  }
+}`;
+const ORDER_UPDATE_MUTATION = `mutation OrderUpdate($input: OrderInput!) {
+  orderUpdate(input: $input) { order { id } userErrors { field message } }
+}`;
+/** refundCreate 带 @idempotent（2026-04 起必填）：同一个键 24 小时内对方只执行一次、返回原结果（待办 23，协调者过审第 4 条） */
+const REFUND_CREATE_MUTATION = `mutation RefundCreate($input: RefundInput!, $key: String!) {
+  refundCreate(input: $input) @idempotent(key: $key) {
+    refund { id }
+    userErrors { field message code }
+  }
+}`;
+const ORDER_CANCEL_MUTATION = `mutation OrderCancel($orderId: ID!, $staffNote: String) {
+  orderCancel(
+    orderId: $orderId
+    reason: CUSTOMER
+    restock: true
+    notifyCustomer: false
+    refundMethod: { originalPaymentMethodsRefund: true }
+    staffNote: $staffNote
+  ) {
+    job { id done }
+    orderCancelUserErrors { field message code }
+  }
+}`;
+const JOB_QUERY = 'query Job($id: ID!) { job(id: $id) { id done } }';
+
+const userErrorsSchema = z.array(z.object({ message: z.string(), code: z.string().nullish() }));
+const writeOrderSchema = z.object({
+  order: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      note: nullableString,
+      cancelledAt: z.iso.datetime({ offset: true }).nullable(),
+      displayFulfillmentStatus: z.string(),
+      shippingAddress: orderSchemaAddress(),
+      refunds: z.array(
+        z.object({
+          id: z.string(),
+          note: nullableString,
+          createdAt: z.iso.datetime({ offset: true }),
+          totalRefundedSet: z.object({
+            shopMoney: z.object({ amount: z.string(), currencyCode: z.string() }),
+          }),
+        }),
+      ),
+      transactions: z.array(
+        z.object({ id: z.string(), gateway: z.string(), kind: z.string(), status: z.string() }),
+      ),
+    })
+    .nullable(),
+});
+
+function orderSchemaAddress() {
+  return z
+    .object({
+      name: nullableString,
+      address1: nullableString,
+      address2: nullableString,
+      city: nullableString,
+      provinceCode: nullableString,
+      zip: nullableString,
+      countryCodeV2: nullableString,
+      phone: nullableString,
+    })
+    .nullable();
+}
+
 const ordersDataSchema = z.object({
   orders: z.object({
     pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
@@ -257,14 +334,15 @@ export function createRealShopifyClient(
     token: string,
     body: unknown,
     priority: CallPriority,
+    write?: { readonly orderId: string },
   ): Promise<unknown> {
     await quota.acquire(shop, operation, priority);
-    // 目前的操作都是查询（GraphQL 也是 POST）：标 readOnly 不过写操作守卫。写操作（退款、改地址、取消、订单备注，第 23 张）
-    // 另走不带 readOnly、带订单号的请求，非生产环境由守卫按白名单放行
+    // 查询（GraphQL 也是 POST）标 readOnly 不过写操作守卫；写操作（退款、改地址、取消、订单备注，第 23 张）不带 readOnly、
+    // 带订单号，非生产环境由守卫按白名单放行
     return http.postJson(endpoint, body, {
       operation,
       headers: { 'X-Shopify-Access-Token': token },
-      readOnly: true,
+      ...(write ? { orderId: write.orderId } : { readOnly: true }),
     });
   }
 
@@ -274,23 +352,28 @@ export function createRealShopifyClient(
     query: string,
     variables: Record<string, unknown>,
     priority: CallPriority = 'high',
+    write?: { readonly orderId: string },
   ): Promise<unknown> {
     const body = { query, variables };
     let response: unknown;
     try {
-      response = await post(operation, await tokens.get(), body, priority);
+      response = await post(operation, await tokens.get(), body, priority, write);
     } catch (error) {
       if (!(error instanceof ExternalCallFailedError) || error.status !== 401) throw error;
-      response = await post(operation, await tokens.renew(), body, priority);
+      response = await post(operation, await tokens.renew(), body, priority, write);
     }
     const parsed = graphqlSchema.safeParse(response);
     if (!parsed.success) throw contractError(operation);
     quota.observe(shop, operation, parsed.data.extensions?.cost);
     const errors = parsed.data.errors ?? [];
     if (errors.length > 0) {
-      // 超出查询成本（THROTTLED）稍后再试即可；其余（权限不够、查询写错）原样重试没用
+      // 超出查询成本（THROTTLED）稍后再试即可（按 429：写动作也是可重试，不是结果不明）；其余（权限不够 ACCESS_DENIED、
+      // 查询写错）原样重试没用
       const throttled = errors.some((e) => e.extensions?.code === 'THROTTLED');
       throw new ExternalCallFailedError(SYSTEM, operation, {
+        // 写动作要有状态码（没有状态码的按「没拿到响应」记结果不明）；查询照旧
+        ...(write ? { status: throttled ? 429 : 200 } : {}),
+        code: errors[0]?.extensions?.code ?? null,
         message: errors.map((e) => e.message).join('；'),
         retryable: throttled,
       });
@@ -373,7 +456,164 @@ export function createRealShopifyClient(
       if (!data.success) throw contractError('shop');
       return data.data.shop;
     },
+    async accessScopes() {
+      const data = scopesDataSchema.safeParse(await graphql('access_scopes', SCOPES_QUERY, {}));
+      if (!data.success) throw contractError('access_scopes');
+      return data.data.currentAppInstallation.accessScopes.map((s) => s.handle);
+    },
+    async orderForWrite(orderId) {
+      const data = writeOrderSchema.safeParse(
+        await graphql('order_for_write', WRITE_ORDER_QUERY, { id: orderId }),
+      );
+      if (!data.success) throw contractError('order_for_write');
+      const order = data.data.order;
+      if (!order) return null;
+      const address = order.shippingAddress;
+      return {
+        id: order.id,
+        name: order.name,
+        note: order.note,
+        cancelledAt: order.cancelledAt ? new Date(order.cancelledAt) : null,
+        fulfillmentStatus: order.displayFulfillmentStatus,
+        shippingAddress: address
+          ? {
+              name: address.name,
+              address1: address.address1,
+              address2: address.address2,
+              city: address.city,
+              province: address.provinceCode,
+              zip: address.zip,
+              country: address.countryCodeV2,
+              phone: address.phone,
+            }
+          : null,
+        refunds: order.refunds.map((r) => ({
+          id: r.id,
+          note: r.note,
+          createdAt: new Date(r.createdAt),
+          amount: r.totalRefundedSet.shopMoney.amount,
+          currency: r.totalRefundedSet.shopMoney.currencyCode,
+        })),
+        transactions: order.transactions
+          .filter((t) => (t.kind === 'SALE' || t.kind === 'CAPTURE') && t.status === 'SUCCESS')
+          .map((t) => ({ id: t.id, gateway: t.gateway })),
+      };
+    },
+    async updateOrder(orderId, patch) {
+      const a = patch.shippingAddress;
+      const input = {
+        id: orderId,
+        ...(patch.note === undefined ? {} : { note: patch.note }),
+        ...(a
+          ? {
+              shippingAddress: {
+                ...(a.name ? { firstName: '', lastName: a.name } : {}),
+                address1: a.address1,
+                ...(a.address2 ? { address2: a.address2 } : {}),
+                city: a.city,
+                ...(a.province ? { provinceCode: a.province } : {}),
+                zip: a.zip,
+                countryCode: a.country,
+                ...(a.phone ? { phone: a.phone } : {}),
+              },
+            }
+          : {}),
+      };
+      const data = z
+        .object({ orderUpdate: z.object({ userErrors: userErrorsSchema }) })
+        .safeParse(
+          await graphql('order_update', ORDER_UPDATE_MUTATION, { input }, 'high', { orderId }),
+        );
+      if (!data.success) throw contractError('order_update');
+      throwUserErrors('order_update', data.data.orderUpdate.userErrors);
+    },
+    async createRefund(input) {
+      const data = z
+        .object({
+          refundCreate: z.object({
+            refund: z.object({ id: z.string() }).nullable(),
+            userErrors: userErrorsSchema,
+          }),
+        })
+        .safeParse(
+          await graphql(
+            'refund_create',
+            REFUND_CREATE_MUTATION,
+            {
+              key: input.idempotencyKey,
+              input: {
+                orderId: input.orderId,
+                note: input.note,
+                notify: false,
+                transactions: [
+                  {
+                    orderId: input.orderId,
+                    parentId: input.transaction.id,
+                    gateway: input.transaction.gateway,
+                    kind: 'REFUND',
+                    amount: input.amount,
+                  },
+                ],
+              },
+            },
+            'high',
+            { orderId: input.orderId },
+          ),
+        );
+      if (!data.success) throw contractError('refund_create');
+      throwUserErrors('refund_create', data.data.refundCreate.userErrors);
+      const refund = data.data.refundCreate.refund;
+      if (!refund) throw contractError('refund_create');
+      return { refundId: refund.id };
+    },
+    async cancelOrder(input) {
+      const data = z
+        .object({
+          orderCancel: z.object({
+            job: z.object({ id: z.string(), done: z.boolean() }).nullable(),
+            orderCancelUserErrors: userErrorsSchema,
+          }),
+        })
+        .safeParse(
+          await graphql(
+            'order_cancel',
+            ORDER_CANCEL_MUTATION,
+            { orderId: input.orderId, staffNote: input.staffNote },
+            'high',
+            { orderId: input.orderId },
+          ),
+        );
+      if (!data.success) throw contractError('order_cancel');
+      throwUserErrors('order_cancel', data.data.orderCancel.orderCancelUserErrors);
+      const job = data.data.orderCancel.job;
+      return { jobId: job?.id ?? null, done: job?.done ?? true };
+    },
+    async jobDone(jobId) {
+      const data = z
+        .object({ job: z.object({ done: z.boolean() }).nullable() })
+        .safeParse(await graphql('job', JOB_QUERY, { id: jobId }));
+      if (!data.success) throw contractError('job');
+      return data.data.job?.done ?? false;
+    },
   };
+}
+
+/**
+ * 写动作的 userErrors：对方明确拒绝（不可重试，failed_permanent）；IDEMPOTENCY_CONCURRENT_REQUEST（同一个键的请求还在处理）
+ * 同键再来是安全的，按可重试（429）
+ */
+function throwUserErrors(
+  operation: ShopifyOperation,
+  errors: readonly { readonly message: string; readonly code?: string | null }[],
+): void {
+  if (errors.length === 0) return;
+  const concurrent = errors.some((e) => e.code === 'IDEMPOTENCY_CONCURRENT_REQUEST');
+  throw new ExternalCallFailedError(SYSTEM, operation, {
+    status: concurrent ? 429 : 200,
+    code: errors[0]?.code ?? null,
+    message: errors.map((e) => e.message).join('；'),
+    retryable: concurrent,
+  });
 }
 
 /** 每个调用都以这个错误失败（不在构造时抛：取客户端的代码照常运行，调用时才知道） */
@@ -383,6 +623,12 @@ function failing(error: (operation: string) => Error): ShopifyClient {
     listOrders: () => fail('orders'),
     findOrderByName: () => fail('order_by_name'),
     shop: () => fail('shop'),
+    accessScopes: () => fail('access_scopes'),
+    orderForWrite: () => fail('order_for_write'),
+    updateOrder: () => fail('order_update'),
+    createRefund: () => fail('refund_create'),
+    cancelOrder: () => fail('order_cancel'),
+    jobDone: () => fail('job'),
   };
 }
 

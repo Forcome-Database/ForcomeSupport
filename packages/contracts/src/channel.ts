@@ -387,10 +387,10 @@ export const storeSchema = z.object({
 export type Store = z.infer<typeof storeSchema>;
 
 /**
- * 渠道卡（K20）：第一期五张——亚马逊 SP-API、Shopify Admin API、Gmail、163 企业邮箱（D-28）、钉钉；
- * 积加与易仓是静态的「第二阶段接入」卡
+ * 渠道卡（K20、P18 正文，按原型 Settings 的顺序）：亚马逊 SP-API、Shopify Admin API、Gmail、163 企业邮箱（D-28）、积加 ERP（待办 23）、
+ * 钉钉；17TRACK 随第 17 张排在积加之后、钉钉之前。易仓海外仓是前端的虚线卡（经积加对接，同步时间与测试连接取积加的）
  */
-export const channelKinds = ['amazon', 'shopify', 'gmail', 'qiye163', 'dingtalk'] as const;
+export const channelKinds = ['amazon', 'shopify', 'gmail', 'qiye163', 'jijia', 'dingtalk'] as const;
 export const channelKindSchema = z.enum(channelKinds);
 export type ChannelKind = z.infer<typeof channelKindSchema>;
 
@@ -512,6 +512,23 @@ export function orderBackfillSummary(
   };
 }
 
+/**
+ * Shopify 卡的「写权限 write_orders」（PRD P18，D-33 ⑪；待办 23）：accessScopes 检测（缓存 10 分钟，测试连接刷新）。全部店铺已授权写
+ * 「N 个店铺已授权」（绿），有店铺没授权写「forcome.mx 未授权」（黄）。检测不到的店铺（Shopify 访问不了）不计入，卡上另有连接状态
+ */
+export const shopifyWriteAccessSchema = z.object({
+  /** 已授权的店铺数 */
+  authorized: z.int().nonnegative(),
+  /** 没授权的店铺名（按店铺名排序） */
+  unauthorized: z.array(z.string()),
+});
+export type ShopifyWriteAccess = z.infer<typeof shopifyWriteAccessSchema>;
+
+/** 积加 ERP 卡的恢复指引与去向（PRD P18、K7） */
+export const JIJIA_GUIDE = '请检查 appId、appKey 与出口 IP 白名单';
+/** Shopify 店铺没授权 write_orders 时（P18 浮层说明、执行前的提示） */
+export const SHOPIFY_WRITE_DENIED = '该店铺的退款、改地址、取消不能执行，请在 Shopify 应用里补授权';
+
 export const channelCardSchema = z.object({
   kind: channelKindSchema,
   /** 该渠道下最差的状态（6.9） */
@@ -529,15 +546,18 @@ export const channelCardSchema = z.object({
   queue: orderQueueSchema.nullable(),
   /** 订单回补：只有亚马逊与 Shopify 卡有，且只在有连接上的店铺时有（待办 13）；其余为 null */
   backfill: orderBackfillSchema.nullable(),
+  /** 写权限 write_orders：只有 Shopify 卡有，且只在检测到至少一个店铺时有（待办 23）；其余为 null */
+  writeAccess: shopifyWriteAccessSchema.nullable(),
 });
 export type ChannelCard = z.infer<typeof channelCardSchema>;
 
 /**
  * 全站横幅（G4，GET /api/channel/alerts）：连接异常的渠道（钉钉除外，6.9），所有登录成员都看得到，恢复后自动消失。
- * Gmail（09）、163 企业邮箱（35，D-28）、亚马逊订单（12）与 Shopify 订单（11）；几个渠道同时异常时各一条、按这里的顺序上下叠放
- * （Gmail 在上，协调者 2026-10-06 决定；163 企业邮箱紧随 Gmail，PRD G4 v2.37；亚马逊在 Shopify 前同渠道卡的顺序，待办 12 Q3）
+ * Gmail（09）、163 企业邮箱（35，D-28）、亚马逊订单（12）、Shopify 订单（11）与积加 ERP（23）；几个渠道同时异常时各一条、按这里的顺序
+ * 上下叠放（Gmail 在上，协调者 2026-10-06 决定；163 企业邮箱紧随 Gmail，PRD G4 v2.37；亚马逊在 Shopify 前同渠道卡的顺序，待办 12 Q3；
+ * 积加在 Shopify 之后、17TRACK 之前，K7）
  */
-export const channelAlertKinds = ['gmail', 'qiye163', 'amazon', 'shopify'] as const;
+export const channelAlertKinds = ['gmail', 'qiye163', 'amazon', 'shopify', 'jijia'] as const;
 export const channelAlertSchema = z.object({
   kind: z.enum(channelAlertKinds),
   /** 连接异常的邮箱（按地址排序，Gmail 与 163 企业邮箱各列各的）或店铺（按店铺名排序） */
@@ -554,7 +574,14 @@ export type ChannelAlerts = z.infer<typeof channelAlertsSchema>;
  * 测试连接不改连接状态（状态只看同步记录），Gmail、Shopify、亚马逊测完立即排一次同步（2026-10-06 用户确认，Shopify、亚马逊为协调者同日套用）。
  * 亚马逊另探一次订单通知队列（SQS）。全部可访问时 200 返回测过的对象；有访问不了的返回 502，message 写哪些访问不了（connectionTestMessages）
  */
-export const connectionTestKinds = ['gmail', 'qiye163', 'dingtalk', 'shopify', 'amazon'] as const;
+export const connectionTestKinds = [
+  'gmail',
+  'qiye163',
+  'dingtalk',
+  'shopify',
+  'amazon',
+  'jijia',
+] as const;
 export const connectionTestKindSchema = z.enum(connectionTestKinds);
 export type ConnectionTestKind = z.infer<typeof connectionTestKindSchema>;
 export const connectionTestResultSchema = z.object({
@@ -563,6 +590,11 @@ export const connectionTestResultSchema = z.object({
    * 测过且可访问的：Gmail、163 企业邮箱为该服务商的全部进线邮箱，钉钉为通讯录，Shopify、亚马逊为该平台的全部店铺（店铺名；亚马逊的订单通知队列不列在这里）
    */
   targets: z.array(z.string()),
+  /**
+   * Shopify：可访问、但没授权 write_orders 的店铺（测试连接时重新检测 accessScopes，待办 23）；浮层写「连接正常 · forcome.mx 未授权 write_orders」。
+   * 其余渠道没有
+   */
+  writeUnauthorized: z.array(z.string()).optional(),
 });
 export type ConnectionTestResult = z.infer<typeof connectionTestResultSchema>;
 

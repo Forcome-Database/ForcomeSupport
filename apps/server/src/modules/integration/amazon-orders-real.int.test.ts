@@ -298,6 +298,8 @@ describe('SP-API 卖家授权与访问令牌', () => {
       shopify: null,
       amazonSqs: null,
       dingtalkRobot: null,
+      jijia: null,
+      track17: null,
       callRecorder: noCallRecords,
       credentialVault: vault(),
       clock: t.clock,

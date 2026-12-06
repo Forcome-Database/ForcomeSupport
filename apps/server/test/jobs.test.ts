@@ -167,6 +167,9 @@ const SPEC_QUEUES: Readonly<Record<string, SpecQueue>> = {
     businessDate: { unit: 'month', offset: 1, lookback: 3 },
   },
   'integration.purge_call_records': { kind: 'periodic', cron: '30 3 * * *', expireInSeconds: 3600 },
+  // 3.2 的异步回执轮询（待办 23）：每 5 分钟的扫描
+  'integration.feeds_poll': { kind: 'scan', cron: '*/5 * * * *' },
+  'integration.jijia_poll': { kind: 'scan', cron: '*/5 * * * *' },
   'approval.execute': { kind: 'object' },
   'channel.send_outbound': { kind: 'object' },
   'ai.pipeline': { kind: 'object' },
@@ -179,7 +182,6 @@ const QUEUES_NOT_YET_DEFINED: readonly string[] = [
   'ai.triage_watchdog',
   'ai.draft_reconcile',
   'ai.gate_runs',
-  'approval.time_limits',
   'channel.outbound_watchdog',
   'factory.time_limits',
   'ai.breaker_hourly',

@@ -43,6 +43,12 @@ import { z } from 'zod';
  *   worker 每分钟自检发现异常时发到这个群（待办 28，ADR 0013 修订）。全局客户端 dingtalk_robot 按 `CLIENT_MODE_DINGTALK_ROBOT`
  *   选择（生产默认真实接口）；用真实接口但没填 Webhook 时照常启动，告警只写日志（协调者 2026-10-14 决定 Q1）。生产环境的 Webhook
  *   必须是 https://oapi.dingtalk.com/robot/send。
+ * - `JIJIA_BASE_URL` / `JIJIA_APP_ID` / `JIJIA_APP_KEY`：积加开放平台的网关地址与应用凭据（待办 23）。三项要么都不填、要么都填；
+ *   都不填时照常启动（生产也一样，用户 2026-10-04 口径），真实接口的积加调用以「未配置」失败，P18 积加卡为「未连接」。
+ *   补单的其余字段（《积加技术问题清单》1–3 条待答复，协调者 2026-12-05 答 Q6，先做成配置）：`JIJIA_SOURCE_CHANNEL` 来源渠道
+ *   （默认 CUSTOM 自定义）、`JIJIA_WAREHOUSE_ID` 易仓仓库 id（建补单必填，没填时建补单以「未配置」失败）、`JIJIA_MARKET_ID` 站点
+ *   （默认 0 共享）、`JIJIA_SHOP_IDS` 店铺平台标识到积加店铺 id（逗号分隔的「平台标识=店铺id」，可不填）。
+ * - `TRACK17_API_KEY`：17TRACK 的 API 密钥（请求头 17token，待办 23）；不填照常启动，真实接口的 17TRACK 调用以「未配置」失败。
  * - `ALERT_*`：自检的阈值（协调者 2026-10-14 决定 Q2、Q3，默认值见 DEFAULT_ALERT_SETTINGS）；各数据源的同步阈值是 PRD 6.9 的口径，
  *   在 contracts 的 SYNC_DELAY_MS，不在这里。
  * 空值视同未设置。
@@ -118,6 +124,23 @@ const envSchema = z.object({
     )
     .optional(),
   DINGTALK_ROBOT_SECRET: z.string().optional(),
+  JIJIA_BASE_URL: z
+    .url({ error: '必须是积加开放平台网关的 https 地址' })
+    .refine((value) => value.startsWith('https://'), '必须是 https 地址')
+    .optional(),
+  JIJIA_APP_ID: z.string().optional(),
+  JIJIA_APP_KEY: z.string().optional(),
+  JIJIA_SOURCE_CHANNEL: z
+    .string()
+    .regex(/^[A-Z_]+$/, '写积加的多平台编码，如 CUSTOM、AMAZON')
+    .optional(),
+  JIJIA_WAREHOUSE_ID: z.coerce.number({ error: '必须是整数' }).int('必须是整数').optional(),
+  JIJIA_MARKET_ID: z.coerce.number({ error: '必须是整数' }).int('必须是整数').optional(),
+  JIJIA_SHOP_IDS: z
+    .string()
+    .regex(/^[^\s,=]+=[^\s,=]+(,[^\s,=]+=[^\s,=]+)*$/, '写成「平台标识=店铺id」，逗号分隔')
+    .optional(),
+  TRACK17_API_KEY: z.string().optional(),
 });
 
 /** 一个 ALERT_* 阈值：正数（分钟、小时、次数或百分数，看变量名） */
@@ -311,6 +334,29 @@ export interface SpApiCredentials {
 
 const SP_API_VARIABLES = ['SP_API_CLIENT_ID', 'SP_API_CLIENT_SECRET'] as const;
 
+/** 积加开放平台（待办 23）：网关地址、应用凭据与补单的配置项 */
+export interface JijiaConfig {
+  readonly baseUrl: string;
+  readonly appId: string;
+  readonly appKey: string;
+  readonly reissue: {
+    /** 来源渠道（积加多平台编码） */
+    readonly sourceChannel: string;
+    /** 易仓仓库 id；没填为 null（建补单以「未配置」失败） */
+    readonly warehouseId: number | null;
+    readonly marketId: number;
+    /** 店铺平台标识（小写不变，原样）→ 积加店铺 id */
+    readonly shopIds: Readonly<Record<string, string>>;
+  };
+}
+
+const JIJIA_VARIABLES = ['JIJIA_BASE_URL', 'JIJIA_APP_ID', 'JIJIA_APP_KEY'] as const;
+
+/** 17TRACK（待办 23） */
+export interface Track17Config {
+  readonly apiKey: string;
+}
+
 /** 接收 ORDER_CHANGE 通知的 SQS 队列与访问密钥（待办 12）；区域从队列地址取 */
 export interface AmazonSqsConfig {
   readonly queueUrl: string;
@@ -361,6 +407,10 @@ export interface AppConfig {
   credentialMasterKey: Buffer | null;
   /** 运维群的钉钉自定义机器人；没填 Webhook 为 null（用真实接口时告警只写日志） */
   dingtalkRobot: DingtalkRobotConfig | null;
+  /** 积加开放平台；三项都没填为 null（照常启动，真实接口的积加为未连接） */
+  jijia: JijiaConfig | null;
+  /** 17TRACK；没填为 null */
+  track17: Track17Config | null;
   /** 自检的阈值 */
   alerts: AlertSettings;
 }
@@ -595,6 +645,36 @@ export function loadConfig(
     }
   }
 
+  // 积加：网关地址与凭据三项要么都填要么都不填（都不填照常启动，积加为未连接）
+  let jijia: JijiaConfig | null = null;
+  if (result.success) {
+    const given = JIJIA_VARIABLES.filter((name) => result.data[name]);
+    if (given.length > 0) {
+      const missing = JIJIA_VARIABLES.filter((name) => !result.data[name]);
+      for (const name of missing) problems.push(`${name}：与另两项积加配置一起填`);
+      if (missing.length === 0) {
+        jijia = {
+          baseUrl: (result.data.JIJIA_BASE_URL ?? '').replace(/\/+$/, ''),
+          appId: result.data.JIJIA_APP_ID ?? '',
+          appKey: result.data.JIJIA_APP_KEY ?? '',
+          reissue: {
+            sourceChannel: result.data.JIJIA_SOURCE_CHANNEL ?? 'CUSTOM',
+            warehouseId: result.data.JIJIA_WAREHOUSE_ID ?? null,
+            marketId: result.data.JIJIA_MARKET_ID ?? 0,
+            shopIds: Object.fromEntries(
+              (result.data.JIJIA_SHOP_IDS ?? '')
+                .split(',')
+                .filter(Boolean)
+                .map((pair) => pair.split('=') as [string, string]),
+            ),
+          },
+        };
+      }
+    }
+  }
+  const track17: Track17Config | null =
+    result.success && result.data.TRACK17_API_KEY ? { apiKey: result.data.TRACK17_API_KEY } : null;
+
   const alerts: Record<string, number> = {};
   for (const { variable, key, unitMs, value } of ALERT_VARIABLES) {
     const given = env[variable];
@@ -645,6 +725,8 @@ export function loadConfig(
       ? Buffer.from(CREDENTIAL_MASTER_KEY, 'base64')
       : null,
     dingtalkRobot,
+    jijia,
+    track17,
     alerts: alerts as unknown as AlertSettings,
   };
 }

@@ -22,12 +22,14 @@ import type { WriteGuard } from './write-guard';
  */
 
 /**
- * 平台写接口所在的主机：Shopify Admin API（店铺域名 *.myshopify.com）、SP-API（含沙箱）。积加随第 23 张加。
- * 发往这些主机的非 GET 请求没标 readOnly 的，一律按写操作过守卫
+ * 平台写接口所在的主机：Shopify Admin API（店铺域名 *.myshopify.com）、SP-API（含沙箱）、积加开放平台网关（*.gerpgo.com，
+ * 待办 23：建补单会让易仓真的发货）。发往这些主机的非 GET 请求没标 readOnly 的，一律按写操作过守卫。
+ * 17TRACK 不在其中：注册单号只占额度、不改任何平台或客户的数据
  */
 export const PLATFORM_WRITE_HOSTS: readonly RegExp[] = [
   /(^|\.)myshopify\.com$/i,
   /^(sandbox\.)?sellingpartnerapi-(na|eu|fe)\.amazon\.com$/i,
+  /(^|\.)gerpgo\.com$/i,
 ];
 
 function isPlatformWriteHost(url: string): boolean {
@@ -64,6 +66,11 @@ export interface HttpRequestOptions {
   readonly readOnly?: boolean;
   /** 写请求针对的平台订单号：写操作白名单可以细到订单（「平台标识/平台订单号」）；不带时只按店铺级白名单判断 */
   readonly orderId?: string;
+  /**
+   * 写请求针对的店铺平台标识：全局客户端（积加）一个实例服务全部店铺，按这次写的是哪个店铺的单判断白名单；
+   * 不带时取客户端的 writeGuard.storePlatformId
+   */
+  readonly storePlatformId?: string | null;
 }
 
 export interface HttpClient {
@@ -79,6 +86,15 @@ export interface HttpClient {
     form: Readonly<Record<string, string>>,
     options: HttpRequestOptions,
   ): Promise<unknown>;
+  /** PUT 文本（SP-API Feeds 把 feed 文档上传到预签名地址，待办 23）；返回响应体文本 */
+  putText(
+    url: string,
+    body: string,
+    contentType: string,
+    options: HttpRequestOptions,
+  ): Promise<string>;
+  /** GET 并读成字节（压缩的报告文档） */
+  getBytes(url: string, options: HttpRequestOptions): Promise<Buffer>;
 }
 
 /** 一个接口每秒最多几次 */
@@ -127,7 +143,8 @@ function throttled(
 type Body =
   | { readonly kind: 'none' }
   | { readonly kind: 'json'; readonly value: unknown }
-  | { readonly kind: 'form'; readonly value: Readonly<Record<string, string>> };
+  | { readonly kind: 'form'; readonly value: Readonly<Record<string, string>> }
+  | { readonly kind: 'put'; readonly value: string; readonly contentType: string };
 
 /** 查询参数里像凭证的（access_token、appsecret、appkey、授权码、分页令牌等）：调用记录里写成 *** */
 const SECRET_PARAM = /token|secret|key|password|assertion|code|ticket|signature|sig/i;
@@ -181,7 +198,10 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
       );
     }
     const target = {
-      storePlatformId: options.writeGuard.storePlatformId,
+      storePlatformId:
+        request.storePlatformId === undefined
+          ? options.writeGuard.storePlatformId
+          : request.storePlatformId,
       ...(request.orderId === undefined ? {} : { orderId: request.orderId }),
     };
     const error = options.writeGuard.guard.check(system, request.operation, target);
@@ -201,9 +221,14 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
     throw error;
   }
 
-  /** 发一次请求并把响应体读成文本；非 2xx、超时、网络错误翻译成 faults.ts 的错误。每次都写一条调用记录 */
-  async function exchange(url: string, request: HttpRequestOptions, body: Body): Promise<string> {
-    const method = body.kind === 'none' ? 'GET' : 'POST';
+  /** 发一次请求并把响应体读成文本（bytes 时为字节）；非 2xx、超时、网络错误翻译成 faults.ts 的错误。每次都写一条调用记录 */
+  async function exchange(
+    url: string,
+    request: HttpRequestOptions,
+    body: Body,
+    bytes = false,
+  ): Promise<string | Buffer> {
+    const method = body.kind === 'none' ? 'GET' : body.kind === 'put' ? 'PUT' : 'POST';
     await guardWrite(url, method, request);
     const startedAt = new Date();
     const began = performance.now();
@@ -226,7 +251,9 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
                     'content-type': 'application/x-www-form-urlencoded',
                     accept: 'application/json',
                   }
-                : {}),
+                : body.kind === 'put'
+                  ? { 'content-type': body.contentType }
+                  : {}),
             ...request.headers,
           },
           body:
@@ -234,7 +261,9 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
               ? JSON.stringify(body.value)
               : body.kind === 'form'
                 ? new URLSearchParams(body.value).toString()
-                : undefined,
+                : body.kind === 'put'
+                  ? body.value
+                  : undefined,
         });
       } catch (error) {
         throw translate(error, request.operation, signal);
@@ -242,8 +271,14 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
       status = res.status;
       request.onResponse?.(res.status, res.headers);
       let text: string;
+      let buffer: Buffer | null = null;
       try {
-        text = await res.text();
+        if (bytes && res.ok) {
+          buffer = Buffer.from(await res.arrayBuffer());
+          text = `（${buffer.length} 字节）`;
+        } else {
+          text = await res.text();
+        }
       } catch (error) {
         throw translate(error, request.operation, signal);
       }
@@ -255,7 +290,7 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
         });
       }
       if (request.secretResponse) response = '（凭证，不记录）';
-      return text;
+      return buffer ?? text;
     } catch (error) {
       outcome =
         error instanceof ExternalTimeoutError ? 'timeout' : status === null ? 'network' : 'failed';
@@ -279,7 +314,17 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
 
   function send(url: string, request: HttpRequestOptions, body: Body): Promise<string> {
     const throttle = throttled(system, request.operation, options.rateLimits);
-    return throttle ? throttle(() => exchange(url, request, body)) : exchange(url, request, body);
+    const run = async () => String(await exchange(url, request, body));
+    return throttle ? throttle(run) : run();
+  }
+
+  function sendBytes(url: string, request: HttpRequestOptions): Promise<Buffer> {
+    const throttle = throttled(system, request.operation, options.rateLimits);
+    const run = async () => {
+      const result = await exchange(url, request, { kind: 'none' }, true);
+      return Buffer.isBuffer(result) ? result : Buffer.from(result);
+    };
+    return throttle ? throttle(run) : run();
   }
 
   function parseJson(text: string, request: HttpRequestOptions): unknown {
@@ -305,5 +350,8 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
     async postForm(url, form, request) {
       return parseJson(await send(url, request, { kind: 'form', value: form }), request);
     },
+    putText: (url, body, contentType, request) =>
+      send(url, request, { kind: 'put', value: body, contentType }),
+    getBytes: (url, request) => sendBytes(url, request),
   };
 }

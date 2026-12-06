@@ -104,6 +104,8 @@ export {
   type AppEnv,
   type DingtalkCredentials,
   type DingtalkRobotConfig,
+  type JijiaConfig,
+  type Track17Config,
   type GoogleCredentials,
   type MailSendPolicy,
   type WriteGuardPolicy,

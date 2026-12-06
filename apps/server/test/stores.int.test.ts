@@ -154,20 +154,28 @@ describe('P18 店铺表（非生产环境）', () => {
       ]);
       expect(store.updatedBy).toBeNull();
     }
-    // 渠道卡：亚马逊 SP-API、Shopify Admin API、Gmail、钉钉，都按同步记录（待办 12、11、09、05），这里都还没同步过，为未连接；
-    // 亚马逊卡另有订单通知队列（SQS）一行，还没拉过也是未连接；没有连接上的店铺，没有订单回补行（待办 13）
+    // 渠道卡：亚马逊 SP-API、Shopify Admin API、Gmail、163 企业邮箱、积加 ERP、钉钉，都按同步记录（待办 12、11、09、35、23、05），
+    // 这里都还没同步过，为未连接；亚马逊卡另有订单通知队列（SQS）一行，还没拉过也是未连接；没有连接上的店铺，没有订单回补行（待办 13）；
+    // Shopify 卡另有写权限行（待办 23）：两个 Shopify 店铺都授权了 write_orders
     const empty = {
       status: 'not_connected',
       simulated: true,
       lastSyncAt: null,
       issues: [],
       backfill: null,
+      writeAccess: null,
     };
     expect(data.channels).toEqual([
       { kind: 'amazon', ...empty, queue: { status: 'not_connected', backlog: null } },
-      { kind: 'shopify', ...empty, queue: null },
+      {
+        kind: 'shopify',
+        ...empty,
+        queue: null,
+        writeAccess: { authorized: 2, unauthorized: [] },
+      },
       { kind: 'gmail', ...empty, queue: null },
       { kind: 'qiye163', ...empty, queue: null },
+      { kind: 'jijia', ...empty, queue: null },
       { kind: 'dingtalk', ...empty, queue: null },
     ]);
   });
@@ -516,8 +524,12 @@ describe('P18 店铺表（生产环境配置）', () => {
       ['shopify', 'not_connected', false],
       ['gmail', 'not_connected', false],
       ['qiye163', 'not_connected', false],
+      // 积加 ERP（待办 23）：生产环境没配凭据，未连接
+      ['jijia', 'not_connected', false],
       ['dingtalk', 'not_connected', false],
     ]);
+    // 没有 Shopify 店铺：没有写权限行
+    expect(data.channels.find((c) => c.kind === 'shopify')?.writeAccess).toBeNull();
   });
 
   it('提交「模拟数据」被拒绝，不保存', async () => {

@@ -148,6 +148,26 @@ export async function listOrderStores(db: DbExecutor) {
 }
 
 /**
+ * 统一动作要的店铺（integration 的 ActionStoreSource：数据来源选真实现或 Fake、平台标识过写操作守卫、平台按 P22 映射；待办 23）。
+ * 执行与轮询是系统操作，不按范围过滤（同 listOrderStores）；平台标识没填的店铺给 undefined（真实现会以「未配置」失败）
+ */
+export async function findActionStore(db: DbExecutor, storeId: string) {
+  const [row] = await db
+    .select(orderStoreColumns)
+    .from(store)
+    .where(eq(store.id, storeId))
+    .limit(1);
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    platform: row.platform,
+    adapterMode: row.adapterMode,
+    ...(row.platformId ? { platformId: row.platformId } : {}),
+  };
+}
+
+/**
  * 店铺范围内的一个店铺，写成 order 要的样子（OrderStore）：按订单归并时把来信所在的店铺交给 order 查订单（ticket，待办 14；
  * 系统操作用 SYSTEM_STORE_SCOPE）。没有或不在范围内为 null
  */

@@ -117,6 +117,12 @@ export function addWorkingHours(from: Date, hours: number, calendar: WorkCalenda
   }
 }
 
+/** 1 个工作日有几个工作小时（时段长度；默认 9，R-CL-01）：「剩 N 个工作日」按它换算 */
+export function workingHoursPerDay(calendar: WorkCalendar): number {
+  const cal = resolve(calendar, 'workingHoursPerDay');
+  return (cal.end - cal.start) / HOUR;
+}
+
 /**
  * 两时刻之间的工作小时（只算工作时间内的部分，可有小数）；to 早于 from 时为负数，即已超时多少个工作小时。
  * 剩余的显示（「剩 N 个工作日」= 剩余工作小时 ÷ 每日工作小时，向上取整）由调用方按它换算

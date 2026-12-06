@@ -15,9 +15,11 @@ import {
   responsibilityLabels,
   shipperLabels,
 } from './aftersales';
+import { actionExecutorLabel, actionPlatformLabels, unifiedActionLabels } from './actions';
 import {
   ACCESS_DENIED_ACTION,
   SYSTEM_ACTOR_NAME,
+  actionMappingAuditSnapshotSchema,
   auditActions,
   auditChannels,
   auditSnapshotSchemas,
@@ -113,7 +115,8 @@ type ValueKind =
   | 'sameDayTime'
   | 'whoAt'
   | 'mailboxServers'
-  | 'authCodes';
+  | 'authCodes'
+  | 'mappingCells';
 
 interface FieldDefinition {
   /** 快照里的路径（点分） */
@@ -229,6 +232,8 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
     field('status', '工单状态', 'text', ticketStatusLabels),
     field('noReply', '无需回复', 'whoAt'),
   ],
+  // P22 动作映射（待办 23）：改动的格
+  actionMapping: [field('cells', '接口映射', 'mappingCells')],
   accessDenied: [
     field('reason', '原因', 'text', {
       store_scope: '店铺不在授权范围内',
@@ -323,6 +328,11 @@ const BACKFILL_WORDS: Record<
   qiye163: MAIL_BACKFILL,
   shopify: ORDER_BACKFILL,
   amazon: ORDER_BACKFILL,
+  // 积加（待办 23）：恢复时没有补拉，排队动作的执行归审批（第 26 张），记录只写状态的变化
+  jijia: {
+    count: (n: number) => `排队的 ${n} 个动作`,
+    range: (from: string, to: string) => `${from}–${to}`,
+  },
 };
 
 /** 快照里写的渠道；待办 09 写下的记录没有它，是 Gmail */
@@ -487,9 +497,24 @@ function valueWords(definition: FieldDefinition, value: unknown, ctx: FormatCont
       return Array.isArray(value)
         ? value.map((address) => authCodeRenewedWords(text(address))).join('；')
         : EMPTY;
+    case 'mappingCells':
+      return mappingCellWords(value);
     default:
       return labelOf(value);
   }
+}
+
+/** 动作映射的格：「退款 · 亚马逊店铺：人工操作清单」，多格用「；」隔开 */
+function mappingCellWords(value: unknown): string {
+  const parsed = actionMappingAuditSnapshotSchema.shape.cells.safeParse(value);
+  if (!parsed.success || parsed.data.length === 0) return EMPTY;
+  return parsed.data
+    .map(
+      (cell) =>
+        `${unifiedActionLabels[cell.action]} · ${actionPlatformLabels[cell.platform]}：` +
+        actionExecutorLabel(cell.action, cell.platform, cell.executor),
+    )
+    .join('；');
 }
 
 /** 改了客户端授权码的写法（PRD P27、AC-P1-23，原型 K18 补充小样）：不记授权码本身 */

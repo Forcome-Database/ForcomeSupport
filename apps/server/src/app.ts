@@ -10,6 +10,7 @@ import { sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import type { ServerDeps } from './deps';
 import { aftersalesHandover, createAftersalesRoutes, searchAftersales } from './modules/aftersales';
+import { createApprovalRoutes, manualTaskBadge } from './modules/approval';
 import {
   createChannelRoutes,
   createDevAcceptanceRoutes,
@@ -26,7 +27,7 @@ import {
   type Logger,
   type Runtime,
 } from './modules/core';
-import { createSystemRoutes } from './modules/integration';
+import { createActionMappingRoutes, createSystemRoutes } from './modules/integration';
 import {
   createAuditLogRoutes,
   createDevDingtalkRoutes,
@@ -92,9 +93,12 @@ async function databaseIsUp(runtime: Runtime, logger: Logger): Promise<boolean> 
 
 /**
  * 导航角标各入口挂上的计数函数（PRD 4.1 角标表，待办 05 搭架子）：收件箱「待审草稿 + 转人工」由第 5 片（待办 06）挂，
- * 审批「待我审批 + 待我确认 + 待我执行」与售后「需我处理」由审批、售后那几片（待办 24、29 等）挂；挂上之前为 0，不显示
+ * 审批「待我审批 + 待我确认 + 待我执行」与售后「需我处理」由审批、售后那几片（待办 24、29 等）挂；挂上之前为 0，不显示。
+ * 审批的「待我执行」（指派给我的待操作清单，加上等我确认的回填差异）由待办 23 挂
  */
-const NAV_BADGE_COUNTERS: NavBadgeCounters = {};
+const NAV_BADGE_COUNTERS: NavBadgeCounters = {
+  approvals: [manualTaskBadge],
+};
 
 /** HTTP 应用另需的依赖：数据变化的来源（实时推送 /api/live，待办 18；只在 api 进程里有，worker 不用） */
 export interface AppDeps extends ServerDeps {
@@ -183,6 +187,8 @@ export function createApp(deps: AppDeps) {
     }),
   );
   app.route('/', createReportRoutes({ runtime, appEnv: config.appEnv }));
+  // P15 审批（待办 23 起：页签上的数与「人工操作清单」页签）
+  app.route('/', createApprovalRoutes({ runtime, appEnv: config.appEnv }));
   // 顶栏的导航角标与全局搜索在 org（按会话与顶栏店铺范围）；各入口的计数、工单与售后单的搜索由这里注入（org 不依赖它们）
   app.route(
     '/',
@@ -216,6 +222,15 @@ export function createApp(deps: AppDeps) {
   );
   system.route('/', createSystemRoutes({ runtime }));
   app.route('/', system);
+  // P22 动作映射（待办 23）在 integration；会话与「动作映射」权限（settings.admin_system，只有管理员）在这里加上
+  const actionMapping = new OpenAPIHono<{ Variables: AccessVariables }>();
+  actionMapping.use(
+    '/api/settings/action-mapping',
+    requireSession(runtime, config.appEnv),
+    requireCapability('settings.admin_system'),
+  );
+  actionMapping.route('/', createActionMappingRoutes({ runtime }));
+  app.route('/', actionMapping);
   if (devLoginAvailable(config)) {
     app.route('/', createDevLoginRoutes({ runtime, appEnv: config.appEnv }));
     // 示例通知与开发登录同一个开关（产生通知的业务上线前，演示与 Playwright 用）

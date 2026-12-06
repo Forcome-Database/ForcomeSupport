@@ -13,6 +13,7 @@ import {
   onMemberDisabled,
 } from './modules/aftersales';
 import { createPipelineStubHandlers, onInboundReady } from './modules/ai';
+import { approvalTimeLimitsJob, createApprovalJobHandlers } from './modules/approval';
 import {
   channelSelfCheckProbe,
   createChannelFeeds,
@@ -22,6 +23,7 @@ import {
   gmailSyncJob,
   imapPollJob,
   imapSyncJob,
+  findActionStore,
   listOrderStores,
   placeUnassignedJob,
   reportAcceptanceJob,
@@ -45,8 +47,10 @@ import {
   dingtalkClient,
   dingtalkRobotClient,
   exchangeRateClient,
+  feedsPollJob,
   fixtureNoReplyMarks,
   integrationSelfCheckProbe,
+  jijiaPollJob,
   purgeCallRecordsJob,
 } from './modules/integration';
 import {
@@ -114,6 +118,7 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   attributeReplyJob,
   ticketTimeLimitsJob,
   aftersalesTimeLimitsJob,
+  approvalTimeLimitsJob,
   shopifyPollJob,
   shopifySyncJob,
   amazonPollJob,
@@ -123,6 +128,8 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   orderSweepResumeJob,
   orderReconcileJob,
   purgeCallRecordsJob,
+  jijiaPollJob,
+  feedsPollJob,
 ];
 
 export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
@@ -151,11 +158,13 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
     ...createOrgJobHandlers({ dingtalk: () => deps.clients.global(dingtalkClient) }),
     // 积加、17TRACK 连接异常与恢复 → 通知管理员与客服主管（第 7 片）
     ...createConnectionNoticeHandlers(),
-    // 每天 03:30 清理 90 天前的调用记录（第 7 片）
-    ...createIntegrationJobHandlers(),
+    // 每天 03:30 清理 90 天前的调用记录（第 7 片）；积加与 Feeds 的回执轮询（待办 23），店铺来自 channel 的店铺配置
+    ...createIntegrationJobHandlers({ clients: deps.clients, stores: findActionStore }),
     ...createChannelJobHandlers(deps),
     // 「成员已停用」→ 售后单进入改派队列（待办 23）
     ...createAftersalesJobHandlers(),
+    // 审批的每分钟时限扫描（待办 23 起：人工操作清单的到时提醒）
+    ...createApprovalJobHandlers(),
     // 订单同步要的店铺来自 channel 的店铺配置（order 不依赖 channel）
     ...createOrderJobHandlers({ clients: deps.clients, stores: listOrderStores }),
     // 按订单归并：镜像没有时经 order 去平台补拉，用同一组外部客户端；非生产环境的示例回放另按示例数据标记无需回复（待办 17）

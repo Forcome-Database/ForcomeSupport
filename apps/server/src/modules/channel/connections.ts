@@ -1,6 +1,8 @@
 import {
   mailProviders,
   orderBackfillSummary,
+  SYNC_DELAY_MS,
+  syncConnectionStatus,
   worstConnectionStatus,
   type AdapterMode,
   type MailProvider,
@@ -10,9 +12,16 @@ import {
   type ConnectionStatus,
   type OrderQueue,
   type Platform,
+  type ShopifyWriteAccess,
   type StoreConnection,
 } from '@forcome/contracts';
 import type { DbExecutor } from '../core';
+import {
+  connectionHealthOf,
+  JIJIA_CONNECTION,
+  shopifyWriteAccess,
+  type IntegrationClients,
+} from '../integration';
 import {
   orderBackfills,
   orderQueueState,
@@ -32,7 +41,9 @@ import { mailboxHealths, mailboxStatus, type MailboxHealth } from './mailbox-hea
  *   （订单 10 分钟为同步延迟），卡片取该平台各店铺中最差的并列出延迟与异常的店铺（按店铺名），最近同步时间取各店铺中最旧的一次；
  *   亚马逊卡另有订单通知队列（SQS）一行（order 的 orderQueueState），只影响这一行，不进卡片与店铺的状态（待办 12 Q7）；
  *   两张卡另有订单回补一行（order 的 orderBackfills，按连接上的店铺汇总：contracts 的 orderBackfillSummary，待办 13）；
- * - 钉钉卡按通讯录的同步记录（org 的 dingtalkConnection，待办 05）。
+ * - 钉钉卡按通讯录的同步记录（org 的 dingtalkConnection，待办 05）；
+ * - 积加 ERP 卡（待办 23）按 integration 的连接状态（jijia_poll 每 5 分钟的周期调用：连续 3 次失败为连接异常、超过 10 分钟没成功为
+ *   同步延迟），真实现没配置凭据为未连接；Shopify 卡另有「写权限 write_orders」一行（accessScopes，由路由检测后传入）。
  * 接模拟数据（Fake）时卡头另标「模拟数据」。连接异常的渠道（钉钉除外）出全站横幅（channelAlerts），几个渠道同时异常时各一条。
  */
 
@@ -156,6 +167,7 @@ function ordersCard(
     lastSyncAt: oldest?.toISOString() ?? null,
     issues,
     queue: kind === 'amazon' ? snapshot.orderQueue : null,
+    writeAccess: null,
     backfill: orderBackfillSummary(
       stores.map((store) => ({
         status: ordersStatus(store, snapshot),
@@ -202,6 +214,7 @@ function mailboxCard(
     issues,
     queue: null,
     backfill: null,
+    writeAccess: null,
   };
 }
 
@@ -212,14 +225,133 @@ export interface DingtalkCardSource {
   readonly lastSyncAt: Date | null;
 }
 
+/** 积加 ERP 的连接（卡片与横幅）：integration 的连接状态与运行配置 */
+export interface JijiaConnectionSource {
+  readonly mode: AdapterMode;
+  /** 真实现配了凭据（Fake 算配了） */
+  readonly configured: boolean;
+  /** 渠道卡的四态（同其他渠道：从没成功过为未连接、连续 3 次失败为连接异常、超过 10 分钟没成功为同步延迟） */
+  readonly status: ConnectionStatus;
+  readonly lastSuccessAt: Date | null;
+  readonly failingSince: Date | null;
+  readonly failures: number;
+}
+
+export async function loadJijiaConnection(
+  db: DbExecutor,
+  clients: IntegrationClients,
+  now: Date,
+): Promise<JijiaConnectionSource> {
+  const health = await connectionHealthOf(db, JIJIA_CONNECTION);
+  const configured = clients.configured('jijia');
+  return {
+    mode: clients.globalMode('jijia'),
+    configured,
+    status: configured
+      ? syncConnectionStatus(
+          {
+            lastSuccessAt: health?.lastSuccessAt ?? null,
+            consecutiveFailures: health?.consecutiveFailures ?? 0,
+          },
+          SYNC_DELAY_MS.jijia,
+          now,
+        )
+      : 'not_connected',
+    lastSuccessAt: health?.lastSuccessAt ?? null,
+    failingSince: health?.failingSince ?? null,
+    failures: health?.consecutiveFailures ?? 0,
+  };
+}
+
+/** 积加卡、店铺表与横幅里列出的名字（K7「积加 ERP」） */
+export const JIJIA_TARGET = '积加 ERP';
+
+/** 积加 ERP 卡：不分店铺，一行连接状态；异常与延迟时 issues 带一条（「10:05 起连续 3 次调用失败」） */
+function jijiaCard(source: JijiaConnectionSource): ChannelCard {
+  const status = source.status;
+  const failing = status === 'error' || status === 'delayed';
+  return {
+    kind: 'jijia',
+    status,
+    simulated: source.mode === 'fake',
+    lastSyncAt: source.lastSuccessAt?.toISOString() ?? null,
+    issues: failing
+      ? [
+          {
+            target: JIJIA_TARGET,
+            status,
+            lastSuccessAt: source.lastSuccessAt?.toISOString() ?? null,
+            failingSince: source.failingSince?.toISOString() ?? null,
+            failures: source.failures,
+          },
+        ]
+      : [],
+    queue: null,
+    backfill: null,
+    writeAccess: null,
+  };
+}
+
+/** 查写权限要的店铺字段 */
+export interface WriteAccessStore {
+  readonly id: string;
+  readonly name: string;
+  readonly platform: Platform;
+  readonly platformId: string | null;
+  readonly adapterMode: AdapterMode;
+}
+
 /**
- * 第一期五张渠道卡（K20 的顺序）：亚马逊 SP-API、Shopify Admin API（订单，按平台的店铺）、Gmail 与 163 企业邮箱（全部店铺里
- * 该服务商的邮箱，D-28）、钉钉（全局客户端，按通讯录的同步记录）。积加、易仓是前端的静态卡「第二阶段接入」。
+ * P18 Shopify 卡「写权限 write_orders」行（规格 6.2）：逐个 Shopify 店铺查 write_orders（integration 进程内缓存 10 分钟，
+ * 「测试连接」refresh 强制重查）。查不成的店铺（连不上，结果 null）不计入，那一家的连接问题由连接状态行报；
+ * 没有 Shopify 店铺或一家都查不成时为 null（前端不显示这一行）。未授权的按店铺名排序
+ */
+export async function shopifyWriteSummary(
+  clients: IntegrationClients,
+  stores: readonly WriteAccessStore[],
+  now: Date,
+  options: { readonly refresh?: boolean } = {},
+): Promise<ShopifyWriteAccess | null> {
+  let authorized = 0;
+  const unauthorized: string[] = [];
+  let checked = 0;
+  for (const store of stores) {
+    if (store.platform !== 'shopify') continue;
+    const granted = await shopifyWriteAccess(
+      clients,
+      {
+        id: store.id,
+        adapterMode: store.adapterMode,
+        ...(store.platformId ? { platformId: store.platformId } : {}),
+      },
+      now,
+      options,
+    );
+    if (granted === null) continue;
+    checked += 1;
+    if (granted) authorized += 1;
+    else unauthorized.push(store.name);
+  }
+  if (checked === 0) return null;
+  return { authorized, unauthorized: unauthorized.sort((a, b) => a.localeCompare(b)) };
+}
+
+/** 渠道卡的另几样来源：积加 ERP 的连接、Shopify 店铺的 write_orders 检测（没有 Shopify 店铺或都检测不到为 null） */
+export interface ChannelCardExtras {
+  readonly jijia: JijiaConnectionSource;
+  readonly shopifyWriteAccess: ShopifyWriteAccess | null;
+}
+
+/**
+ * 渠道卡（原型 Settings p18_channels() 的顺序）：亚马逊 SP-API、Shopify Admin API（订单，按平台的店铺；Shopify 另有写权限）、
+ * Gmail 与 163 企业邮箱（全部店铺里该服务商的邮箱，D-28）、积加 ERP（待办 23）、钉钉（全局客户端，按通讯录的同步记录）。
+ * 17TRACK 随第 17 张排在积加之后；易仓海外仓是前端的虚线卡，取积加卡的同步时间与测试连接
  */
 export function channelCards(
   stores: readonly StoreConnectionSource[],
   snapshot: ConnectionSnapshot,
   dingtalk: DingtalkCardSource,
+  extras: ChannelCardExtras,
 ): ChannelCard[] {
   return [
     ordersCard(
@@ -227,13 +359,17 @@ export function channelCards(
       stores.filter((s) => s.platform === 'amazon'),
       snapshot,
     ),
-    ordersCard(
-      'shopify',
-      stores.filter((s) => s.platform === 'shopify'),
-      snapshot,
-    ),
+    {
+      ...ordersCard(
+        'shopify',
+        stores.filter((s) => s.platform === 'shopify'),
+        snapshot,
+      ),
+      writeAccess: extras.shopifyWriteAccess,
+    },
     mailboxCard('gmail', stores, snapshot),
     mailboxCard('qiye163', stores, snapshot),
+    jijiaCard(extras.jijia),
     {
       kind: 'dingtalk',
       status: dingtalk.status,
@@ -242,6 +378,7 @@ export function channelCards(
       issues: [],
       queue: null,
       backfill: null,
+      writeAccess: null,
     },
   ];
 }
@@ -260,12 +397,13 @@ function earliestFailure(
 /**
  * 全站横幅（G4）：连接异常的渠道，钉钉除外（6.9）。Gmail 与 163 企业邮箱——该服务商任一进线邮箱连接异常就出，列出这些邮箱（各一条）；亚马逊（待办 12）与 Shopify
  * （待办 11）——该平台任一店铺的订单同步连接异常就出，列出这些店铺。时刻取其中最早的一串连续失败的开始；几个渠道都异常时各一条，
- * 顺序 Gmail → 163 企业邮箱 → 亚马逊 → Shopify（contracts 的 channelAlertKinds；协调者 2026-10-06 决定，PRD G4 v2.37）。
- * 订单通知队列（SQS）不出横幅
+ * 顺序 Gmail → 163 企业邮箱 → 亚马逊 → Shopify → 积加（contracts 的 channelAlertKinds；协调者 2026-10-06 决定，PRD G4 v2.37；
+ * 积加为待办 23，K7）。积加连接异常时出一条，时刻取这一串连续失败的开始。订单通知队列（SQS）不出横幅
  */
 export function channelAlerts(
   stores: readonly Pick<StoreConnectionSource, 'id' | 'name' | 'platform'>[],
   snapshot: ConnectionSnapshot,
+  jijia: JijiaConnectionSource,
 ): ChannelAlert[] {
   const alerts: ChannelAlert[] = [];
   for (const provider of mailProviders) {
@@ -298,6 +436,13 @@ export function channelAlerts(
         ),
       });
     }
+  }
+  if (jijia.status === 'error') {
+    alerts.push({
+      kind: 'jijia',
+      targets: [JIJIA_TARGET],
+      since: earliestFailure([jijia], snapshot.now),
+    });
   }
   return alerts;
 }

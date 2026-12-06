@@ -67,7 +67,12 @@ export type ActionCallResult =
   | { readonly status: 'succeeded'; readonly receipt?: ActionReceipt }
   | { readonly status: 'pending'; readonly receipt: ActionReceipt }
   | { readonly status: 'failed_retryable'; readonly error: string }
-  | { readonly status: 'failed_permanent'; readonly error: string };
+  | {
+      readonly status: 'failed_permanent';
+      readonly error: string;
+      /** 失败也可能有回执（积加缺货时的配货单号，第 34 张的取消清单要用；协调者 2026-12-05 答 Q2） */
+      readonly receipt?: ActionReceipt;
+    };
 
 /** 对账查到的结果：成功、还在等回执、不可重试的失败 */
 export type ReconcileFinding =
@@ -78,7 +83,14 @@ export type ReconcileFinding =
         { status: 'succeeded' | 'pending' | 'failed_permanent' }
       >;
     }
-  | { readonly found: false };
+  | {
+      readonly found: false;
+      /**
+       * 查不到时的线索（亚马逊退款的财务事件等，协调者过审第 3 条）：只给人看，不据此判成功；记进意图记录回执的 clues，
+       * 第 26 张写进「核对后确认」清单
+       */
+      readonly clues?: readonly string[];
+    };
 
 /** 适配器执行与对账时拿到的上下文 */
 export interface ActionContext<C> {
@@ -99,6 +111,8 @@ export interface ActionContext<C> {
    * 再做 APPEND；别的动作用不到
    */
   readonly markAccepted: (receipt: ActionReceipt) => Promise<void>;
+  /** 注入的时钟（对账按日期查对方列表时用；测试里是手动时钟） */
+  readonly now: () => Date;
 }
 
 /** 对账时可参考的意图记录 */
@@ -116,7 +130,10 @@ export interface ActionDefinition<I, C> {
   readonly name: string;
   readonly riskLevel: ActionRiskLevel;
   readonly redo: ActionRedo;
-  /** 执行用的外部客户端（店铺级） */
+  /**
+   * 执行用的外部客户端：店铺级的按店铺配置选真实现或 Fake；全局的（积加、17TRACK，待办 23）按 CLIENT_MODE_<系统> 选。
+   * 一个动作在两类店铺上落到不同的接口时，按平台各定义一个（`adapters.ts` 的 actionAdapterFor）
+   */
   readonly client: ClientDefinition<C>;
   /** 输入的模式：请求摘要原样存它，所以不收凭证与令牌（凭证由真实现自己从运行配置或凭据保管取） */
   readonly input: z.ZodType<I>;
@@ -129,6 +146,12 @@ export interface ActionDefinition<I, C> {
   readonly reconcileAfter: Duration;
   /** 重做有损失的动作：5xx 里对方文档明确写「未处理」的（返回 true 的按可重试，其余 5xx 按结果不明） */
   readonly notProcessed?: (error: ExternalCallFailedError) => boolean;
+  /**
+   * 对方按我们的幂等键去重、并保留一段时间（Shopify refundCreate 的 @idempotent 保留 24 小时；待办 23，协调者过审第 4 条）：
+   * 首次提交起这段时间内，结果不明且对账查不到的，用同一个键再调一次（对方去重，重发无害），不转人工核对；过了保留期
+   * 按 redo 走。动作的 redo 不因此改变（仍是 lossy：过了保留期、换新键都会造成损失）
+   */
+  readonly upstreamIdempotency?: { readonly retention: Duration };
   /** 调用一次（把我们的幂等键写进对方支持的字段） */
   execute(ctx: ActionContext<C>, input: I): Promise<ActionCallResult>;
   /** 对账：按我们的幂等键（或注释里写明的字段）查对方有没有执行过 */
@@ -181,6 +204,30 @@ export function postSendKey(outboundId: string, line: number): string {
   return `post_send:${outboundId}:${line}`;
 }
 
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+/**
+ * 交给对方的短参考号 FS-ref（待办 23，协调者过审）：「FS-」+ 幂等键 SHA-256 的前 20 位 base32（100 位，确定性）。
+ * 积加的 sourceCode、Feeds 的 MerchantAdjustmentItemID、Shopify 备注与退款说明里写它（对方字段长度文档没写，用短形式）；
+ * 完整键留在意图记录，人工核对时清单上显示 FS-ref
+ */
+export function fsRef(idempotencyKey: string): string {
+  const digest = createHash('sha256').update(idempotencyKey).digest();
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (const byte of digest) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5 && out.length < 20) {
+      out += BASE32[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+    if (out.length >= 20) break;
+  }
+  return `FS-${out}`;
+}
+
 /** 同一个幂等键配了不同的动作或输入：调用方的编程错误 */
 export class IdempotencyConflictError extends Error {
   override name = 'IdempotencyConflictError';
@@ -213,7 +260,8 @@ export const actionSettledEvent = defineEvent(
     idempotencyKey: z.string(),
     subjectType: z.enum(actionSubjectTypes),
     subjectId: z.uuid(),
-    status: z.enum(['succeeded', 'failed_permanent']),
+    /** unknown：异步回执说部分生效或结果说不清（Feeds FATAL、部分成功），第 26 张据此转「核对后确认」（协调者 2026-12-05 答 Q2） */
+    status: z.enum(['succeeded', 'failed_permanent', 'unknown']),
   }),
 );
 
@@ -313,7 +361,25 @@ export interface ActionRunnerOptions {
   readonly actions: readonly AnyActionDefinition[];
 }
 
+/** 只读动作的结果（查订单、查物流、查库存）：查到的数据，或换成结果的错误 */
+export type QueryResult =
+  | { readonly ok: true; readonly data: ActionReceipt }
+  | {
+      readonly ok: false;
+      readonly outcome: 'failed_retryable' | 'failed_permanent' | 'unknown';
+      readonly error: string;
+    };
+
 export interface ActionRunner {
+  /**
+   * 执行只读动作（风险等级 read_only，协调者 2026-12-05 答 Q1）：同样按店铺选真实现或 Fake、同样翻译错误、写调用记录，
+   * 不写意图记录——意图记录为写动作的幂等与对账，读没有审批项、发信记录这类对象。只收 read_only 的动作
+   */
+  query<I, C>(
+    action: ActionDefinition<I, C>,
+    input: I,
+    options: { readonly storeId: string; readonly ticketId?: string | null },
+  ): Promise<QueryResult>;
   runAction<I, C>(
     action: ActionDefinition<I, C>,
     input: I,
@@ -384,7 +450,10 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
     row: AttemptRow,
   ): ActionContext<C> {
     return {
-      client: clients.forStore(action.client, store),
+      client:
+        action.client.scope === 'global'
+          ? clients.global(action.client)
+          : clients.forStore(action.client, store),
       store: { id: store.id, platformId: store.platformId ?? null },
       idempotencyKey: row.idempotencyKey,
       actorId: row.actorId,
@@ -402,15 +471,18 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
             );
         });
       },
+      now: () => runtime.clock.now(),
     };
   }
 
   function inContext<T>(row: AttemptRow, run: () => Promise<T>): Promise<T> {
+    const action = registry.get(row.action);
     return withCallContext(
       {
         idempotencyKey: row.idempotencyKey,
         ticketId: row.ticketId,
         approvalItemId: row.subjectType === 'approval_item' ? row.subjectId : null,
+        ...(action ? { callTimeoutMs: toMilliseconds(action.callTimeout) } : {}),
       },
       run,
     );
@@ -508,8 +580,12 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
       const current = back ?? (await readById(row.id)) ?? row;
       return { ...stored(current), outcome: back ? 'in_progress' : stored(current).outcome };
     }
-    if (action.redo === 'safe' && retry) {
-      // 重做无害：同一个键再调一次
+    const retained =
+      action.upstreamIdempotency !== undefined &&
+      now.getTime() - row.createdAt.getTime() <
+        toMilliseconds(action.upstreamIdempotency.retention);
+    if ((action.redo === 'safe' || retained) && retry) {
+      // 重做无害，或对方还留着这个键（同键重发由对方去重）：同一个键再调一次
       const again = await claim(row, (at) => ({
         status: 'submitting',
         tries: row.tries + 1,
@@ -525,6 +601,9 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
       reconcileResult: 'not_found',
       reconciledAt: at,
       lastError: '结果不明，对账没查到',
+      ...(finding.clues && finding.clues.length > 0
+        ? { receipt: { ...row.receipt, clues: [...finding.clues] } }
+        : {}),
     }));
     const current = written ?? (await readById(row.id)) ?? row;
     return stored(current, written !== null && action.redo === 'lossy');
@@ -581,6 +660,45 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
   }
 
   return {
+    async query(definition, rawInput, run) {
+      const action = registered(definition);
+      if (action.riskLevel !== 'read_only') {
+        throw new Error(`${action.name} 不是只读动作，用 runAction（先记意图再调用）`);
+      }
+      const input = definition.input.parse(rawInput);
+      const store = await storeOf(run.storeId);
+      const client =
+        action.client.scope === 'global'
+          ? clients.global(action.client)
+          : clients.forStore(action.client, store);
+      const context: ActionContext<unknown> = {
+        client,
+        store: { id: store.id, platformId: store.platformId ?? null },
+        idempotencyKey: `query:${action.name}`,
+        actorId: null,
+        markAccepted: () => Promise.reject(new Error('只读动作没有「已接受」')),
+        now: () => runtime.clock.now(),
+      };
+      try {
+        const result = await withCallContext(
+          {
+            idempotencyKey: null,
+            ticketId: run.ticketId ?? null,
+            approvalItemId: null,
+            callTimeoutMs: toMilliseconds(action.callTimeout),
+          },
+          () => action.execute(context, input),
+        );
+        if (result.status === 'succeeded') return { ok: true, data: result.receipt ?? {} };
+        if (result.status === 'pending') return { ok: true, data: result.receipt };
+        return { ok: false, outcome: result.status, error: result.error };
+      } catch (error) {
+        const mapped = outcomeOfError(error, action);
+        if (!mapped) throw error;
+        return { ok: false, outcome: mapped.status, error: mapped.error };
+      }
+    },
+
     async runAction(definition, rawInput, run) {
       const action = registered(definition);
       const input = definition.input.parse(rawInput);
@@ -650,6 +768,7 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
 /**
  * 补写异步动作的终态（规格 3.2、1.8「意图记录 · pending / accepted」）：等回执的（Feeds、积加补单，第 23 张的轮询）或已接受的
  * （163 SMTP 补写 APPEND 后，第 09 张）在调用方的事务里条件更新为成功或不可重试的失败，同一事务发 integration.action_settled。
+ * 回执说部分生效或说不清（Feeds FATAL、部分成功）的写 unknown，同样发事件（第 26 张转「核对后确认」）；失败也可带回执。
  * 记录已不在这两种状态（别的轮询或对账已经写了）返回 false、不发事件
  */
 export async function settleAttempt(
@@ -657,7 +776,11 @@ export async function settleAttempt(
   attemptId: string,
   result:
     | { readonly status: 'succeeded'; readonly receipt?: ActionReceipt }
-    | { readonly status: 'failed_permanent'; readonly error: string },
+    | {
+        readonly status: 'failed_permanent' | 'unknown';
+        readonly error: string;
+        readonly receipt?: ActionReceipt;
+      },
 ): Promise<boolean> {
   const [row] = await tx.db
     .select()
@@ -669,9 +792,10 @@ export async function settleAttempt(
     .update(actionAttempt)
     .set({
       status: result.status,
-      receipt: result.status === 'succeeded' ? { ...row.receipt, ...result.receipt } : row.receipt,
-      lastError: result.status === 'failed_permanent' ? result.error : row.lastError,
-      completedAt: tx.now,
+      receipt: result.receipt ? { ...row.receipt, ...result.receipt } : row.receipt,
+      lastError: result.status === 'succeeded' ? row.lastError : result.error,
+      // unknown 不是终态：交人核对（第 26 张转「核对后确认」），核对后再写
+      completedAt: result.status === 'unknown' ? null : tx.now,
       updatedAt: tx.now,
     })
     .where(eq(actionAttempt.id, attemptId));
