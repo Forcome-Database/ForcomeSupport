@@ -43,3 +43,12 @@ export function replyComposerQuery(number: string) {
     retry: retryUnless4xx,
   });
 }
+
+/** 改派、转客服主管子菜单的候选（合并期待办 14，I22 ③）：只在打开「更多」菜单时取；改派之后随工单这一组刷新 */
+export function ownerCandidatesQuery(number: string) {
+  return queryOptions({
+    queryKey: [...TICKETS_QUERY_KEY, 'owner-candidates', number],
+    queryFn: () => api.ownerCandidates(number),
+    retry: retryUnless4xx,
+  });
+}

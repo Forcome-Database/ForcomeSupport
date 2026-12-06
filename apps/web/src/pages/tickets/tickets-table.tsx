@@ -1,9 +1,15 @@
-import type { TicketListItem, TicketListSort, TicketStatus } from '@forcome/contracts';
+import {
+  waitingText,
+  type TicketListItem,
+  type TicketListSort,
+  type TicketStatus,
+} from '@forcome/contracts';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { EmptyState } from '@/components/empty-state';
 import {
+  ExecutionFailedBadge,
   SlaBadge,
   TicketChannelStore,
   TicketSourceLabel,
@@ -39,10 +45,23 @@ const REPLIED_STATUSES: ReadonlySet<TicketStatus> = new Set([
 ]);
 
 /**
- * SLA 剩余（PRD P04 表格列）：有计时中的 SLA 写剩余或「已超时」（带「· 内部」与颜色），不看状态；没有的，等客户、等内部写
- * 「已回复」，其余写「—」
+ * SLA 剩余（PRD P04 表格列）：等外部写「在等：承运商查件 · 已等 3 天」（I24 ①、D-32 ⑤，合并期待办 14；在等谁不进状态列）；
+ * 有计时中的 SLA 写剩余或「已超时」（带「· 内部」与颜色），不看状态；没有的，等客户、等内部写「已回复」，其余写「—」
  */
 function SlaCell({ ticket, now }: { ticket: TicketListItem; now: Date }) {
+  if (ticket.waiting) {
+    // 真实数据比示例长（在等谁、天数）放不下时截断，悬停看全文
+    const text = waitingText(ticket.waiting.on, new Date(ticket.waiting.since), now);
+    return (
+      <span
+        className="block truncate text-12 text-muted-foreground"
+        title={text}
+        data-testid="sla-waiting"
+      >
+        {text}
+      </span>
+    );
+  }
   if (ticket.sla) {
     return <SlaBadge dueAt={ticket.sla.dueAt} now={now} target={ticket.sla.target} />;
   }
@@ -100,7 +119,10 @@ function TicketRow({ ticket, now }: { ticket: TicketListItem; now: Date }) {
         </span>
       </TableCell>
       <TableCell className="py-1.75">
-        <TicketStatusBadge status={ticket.status} />
+        <span className="flex items-center gap-1">
+          <TicketStatusBadge status={ticket.status} />
+          {ticket.executionFailed && <ExecutionFailedBadge />}
+        </span>
       </TableCell>
       <TableCell className="py-1.75" data-testid="ticket-sla">
         <SlaCell ticket={ticket} now={now} />
@@ -183,7 +205,8 @@ export function TicketsTable({
         <col className="w-31" />
         <col className="w-40" />
         <col className="w-20.5" />
-        <col className="w-36" />
+        {/* SLA 剩余：等外部写「在等：承运商查件 · 已等 3 天」，宽 180 照原型 I24 的 P04 局部（合并期待办 14） */}
+        <col className="w-45" />
         <col className="w-24.5" />
       </colgroup>
       <TableHeader>

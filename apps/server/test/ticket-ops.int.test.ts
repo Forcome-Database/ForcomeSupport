@@ -17,7 +17,6 @@ import { getDemoFixture } from '@forcome/fixtures';
 import { sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
-import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createJobHandlers, eventRegistry } from '../src/jobs';
 import {
@@ -217,93 +216,104 @@ async function notices(client: ApiClient, type: string) {
     .map((n) => ({ title: n.title, body: n.body, object: n.object?.label ?? null }));
 }
 
-describe('等外部每满 3 个工作日提醒（R-SL-09、AC-TK-33；1.8「工单 · 等外部」）', () => {
-  async function intoWaiting(
-    customer: string,
-    enteredAt: string,
-    waitingOn: TicketWaitingOn,
-    owner: { client: ApiClient; id: string } | null,
-  ) {
-    t.clock.set(at(enteredAt, -60_000));
-    const { number } = await letter(customer);
-    if (owner) await owner.client.post(`/api/tickets/${number}/claim`, {});
-    t.clock.set(enteredAt);
-    await reply(owner?.client ?? zhoumin, owner?.id ?? ZHOU_MIN.id, number, { waitingOn });
-    expect((await ticketRow(number)).status).toBe('awaiting_external');
-    return number;
-  }
+// 每条都要回放来信、跑流水线与发信任务、拨手动时钟扫描几轮；全量并发跑、机器忙时会超过默认的 30 秒
+describe(
+  '等外部每满 3 个工作日提醒（R-SL-09、AC-TK-33；1.8「工单 · 等外部」）',
+  { timeout: 120_000 },
+  () => {
+    async function intoWaiting(
+      customer: string,
+      enteredAt: string,
+      waitingOn: TicketWaitingOn,
+      owner: { client: ApiClient; id: string } | null,
+    ) {
+      t.clock.set(at(enteredAt, -60_000));
+      const { number } = await letter(customer);
+      if (owner) await owner.client.post(`/api/tickets/${number}/claim`, {});
+      t.clock.set(enteredAt);
+      await reply(owner?.client ?? zhoumin, owner?.id ?? ZHOU_MIN.id, number, { waitingOn });
+      expect((await ticketRow(number)).status).toBe('awaiting_external');
+      return number;
+    }
 
-  it('AC-TK-33：09-07 10:00 进入等外部（平台申诉，负责人陈晨）→ 09-10 10:00 提醒陈晨；之后每满 3 个工作日再提醒，直到离开', async () => {
-    const number = await intoWaiting(
-      'Daniel Brooks',
-      '2026-09-07T10:00:00+08:00',
-      'platform_appeal',
-      {
-        client: chenchen,
-        id: CHEN_CHEN.id,
-      },
-    );
-    // 不满 3 个工作日不提醒（1.8 兜底：没有人推进，也只有扫描在看）
-    t.clock.set('2026-09-10T09:59:00+08:00');
-    await t.scanTimeLimits();
-    expect(await notices(chenchen, 'awaiting_external_due')).toEqual([]);
+    it('AC-TK-33：09-07 10:00 进入等外部（平台申诉，负责人陈晨）→ 09-10 10:00 提醒陈晨；之后每满 3 个工作日再提醒，直到离开', async () => {
+      const number = await intoWaiting(
+        'Daniel Brooks',
+        '2026-09-07T10:00:00+08:00',
+        'platform_appeal',
+        {
+          client: chenchen,
+          id: CHEN_CHEN.id,
+        },
+      );
+      // 不满 3 个工作日不提醒（1.8 兜底：没有人推进，也只有扫描在看）
+      t.clock.set('2026-09-10T09:59:00+08:00');
+      await t.scanTimeLimits();
+      expect(await notices(chenchen, 'awaiting_external_due')).toEqual([]);
 
-    t.clock.set('2026-09-10T10:00:00+08:00');
-    await t.scanTimeLimits();
-    await t.runJobs();
-    expect(await notices(chenchen, 'awaiting_external_due')).toEqual([
-      {
+      t.clock.set('2026-09-10T10:00:00+08:00');
+      await t.scanTimeLimits();
+      await t.runJobs();
+      expect(await notices(chenchen, 'awaiting_external_due')).toEqual([
+        {
+          title: '等外部已满 3 个工作日',
+          body: 'Daniel Brooks · 在等：平台申诉 · 已等 3 天',
+          object: number,
+        },
+      ]);
+      // 同一轮不重复：再扫一次不再发
+      t.clock.set('2026-09-10T10:01:00+08:00');
+      await t.scanTimeLimits();
+      expect(await notices(chenchen, 'awaiting_external_due')).toHaveLength(1);
+
+      // 下一次：09-10 10:00 之后再满 3 个工作日（周五、周一、周二）→ 09-15 10:00；那一分钟的扫描丢了，下一分钟照样提醒（1.8）
+      t.clock.set('2026-09-15T10:00:00+08:00');
+      await relogin();
+      await t.enqueue(ticketTimeLimitsJob, {});
+      expect(await t.dropJobs(ticketTimeLimitsJob)).toBe(1);
+      t.clock.set('2026-09-15T10:01:00+08:00');
+      await t.scanTimeLimits();
+      await t.runJobs();
+      expect((await notices(chenchen, 'awaiting_external_due'))[0]).toEqual({
         title: '等外部已满 3 个工作日',
-        body: 'Daniel Brooks · 在等：平台申诉 · 已等 3 天',
+        body: 'Daniel Brooks · 在等：平台申诉 · 已等 8 天',
         object: number,
-      },
-    ]);
-    // 同一轮不重复：再扫一次不再发
-    t.clock.set('2026-09-10T10:01:00+08:00');
-    await t.scanTimeLimits();
-    expect(await notices(chenchen, 'awaiting_external_due')).toHaveLength(1);
-
-    // 下一次：09-10 10:00 之后再满 3 个工作日（周五、周一、周二）→ 09-15 10:00；那一分钟的扫描丢了，下一分钟照样提醒（1.8）
-    t.clock.set('2026-09-15T10:00:00+08:00');
-    await relogin();
-    await t.enqueue(ticketTimeLimitsJob, {});
-    expect(await t.dropJobs(ticketTimeLimitsJob)).toBe(1);
-    t.clock.set('2026-09-15T10:01:00+08:00');
-    await t.scanTimeLimits();
-    await t.runJobs();
-    expect((await notices(chenchen, 'awaiting_external_due'))[0]).toEqual({
-      title: '等外部已满 3 个工作日',
-      body: 'Daniel Brooks · 在等：平台申诉 · 已等 8 天',
-      object: number,
+      });
+      // 不自动关闭
+      expect((await ticketRow(number)).status).toBe('awaiting_external');
     });
-    // 不自动关闭
-    expect((await ticketRow(number)).status).toBe('awaiting_external');
-  });
 
-  it('没有负责人时提醒客服主管；停了很久的扫描只补一次提醒，不连发', async () => {
-    t.clock.set('2026-09-21T14:00:00+08:00');
-    await relogin();
-    const before = (await notices(zhoumin, 'awaiting_external_due')).length;
-    const number = await intoWaiting('Ray Nobody', '2026-09-21T15:00:00+08:00', 'warehouse', null);
-    await t.runtime.db.execute(
-      sql`UPDATE ticket.ticket SET owner_id = NULL WHERE number = ${number}`,
-    );
-    // 6 个工作日之后才扫到：只提醒一次，下一次按「满 3 个工作日」的整数倍往后排
-    t.clock.set('2026-09-29T16:00:00+08:00');
-    await relogin();
-    await t.scanTimeLimits();
-    await t.runJobs();
-    const got = await notices(zhoumin, 'awaiting_external_due');
-    expect(got.length - before).toBe(1);
-    expect(got[0]).toEqual({
-      title: '等外部已满 3 个工作日',
-      body: 'Ray Nobody · 在等：易仓 · 已等 8 天',
-      object: number,
+    it('没有负责人时提醒客服主管；停了很久的扫描只补一次提醒，不连发', async () => {
+      t.clock.set('2026-09-21T14:00:00+08:00');
+      await relogin();
+      const before = (await notices(zhoumin, 'awaiting_external_due')).length;
+      const number = await intoWaiting(
+        'Ray Nobody',
+        '2026-09-21T15:00:00+08:00',
+        'warehouse',
+        null,
+      );
+      await t.runtime.db.execute(
+        sql`UPDATE ticket.ticket SET owner_id = NULL WHERE number = ${number}`,
+      );
+      // 6 个工作日之后才扫到：只提醒一次，下一次按「满 3 个工作日」的整数倍往后排
+      t.clock.set('2026-09-29T16:00:00+08:00');
+      await relogin();
+      await t.scanTimeLimits();
+      await t.runJobs();
+      const got = await notices(zhoumin, 'awaiting_external_due');
+      expect(got.length - before).toBe(1);
+      expect(got[0]).toEqual({
+        title: '等外部已满 3 个工作日',
+        body: 'Ray Nobody · 在等：易仓 · 已等 8 天',
+        object: number,
+      });
     });
-  });
-});
+  },
+);
 
-describe('回复类型与重复联系（R-TK-03、AC-TK-01、AC-TK-15）', () => {
+// 每条都要回放来信、跑流水线与发信任务、拨手动时钟扫描几轮；全量并发跑、机器忙时会超过默认的 30 秒
+describe('回复类型与重复联系（R-TK-03、AC-TK-01、AC-TK-15）', { timeout: 120_000 }, () => {
   it('手写回复不选回复类型按结论性回复记；选了的照选的记', async () => {
     tick();
     const first = await letter('Una Default');
@@ -404,7 +414,8 @@ describe('回复类型与重复联系（R-TK-03、AC-TK-01、AC-TK-15）', () =>
   });
 });
 
-describe('发送后转「等外部」（I24 ②、6.1 补充说明 5）', () => {
+// 每条都要回放来信、跑流水线与发信任务、拨手动时钟扫描几轮；全量并发跑、机器忙时会超过默认的 30 秒
+describe('发送后转「等外部」（I24 ②、6.1 补充说明 5）', { timeout: 120_000 }, () => {
   it('勾选「发送后转『等外部』」写了在等谁：回复真正发出后工单转等外部，队列行与工单写在等谁；不勾选的照 6.1 转等客户', async () => {
     tick();
     const waiting = await letter('Dee Carrier');

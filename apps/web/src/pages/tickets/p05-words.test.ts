@@ -274,6 +274,8 @@ describe('SLA 结果一行（Q6 b、c）', () => {
     sla: { target: 'platform', dueAt: iso('2026-09-11T04:40:00+08:00'), result: 'pending' },
     body: 'Hi',
     noReply: null,
+    reply: null,
+    attachments: [],
     ...overrides,
   });
 

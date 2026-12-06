@@ -42,6 +42,8 @@ function message(
     sla: null,
     body,
     noReply: null,
+    reply: inbound ? null : { outside: false, sender: null, replyType: null },
+    attachments: [],
   };
 }
 
@@ -64,6 +66,8 @@ function detailWith(
       closeReason: null,
       lastInboundAt: messages.at(-1)!.arrivedAt,
       sla: null,
+      waiting: null,
+      executionFailed: false,
     },
     mailbox: 'amz-direct@forcome.com',
     now: NOW,
@@ -74,7 +78,7 @@ function detailWith(
     order: null,
     translations,
     summary: null,
-    head: { owner: null, priority: 'urgent' },
+    head: { owner: null, priority: 'urgent', repeatContacts: 0 },
     orderAdminUrl: null,
     mailboxProviders: {},
   });
@@ -170,5 +174,111 @@ describe('来信卡的「并排 / 原文 / 译文」切换（待办 07，R-LG-01
   it('原文语言没判出来：标注写「依据原文」', () => {
     const html = panel(detailWith([LATEST], [zh(LATEST, null)]));
     expect(html).toContain('· 11:15 生成 · 依据原文');
+  });
+});
+
+/*
+ * 工单操作在中栏的样子（合并期待办 14；I22 ②、I24 ① ③）：负责人为空时「未分配」后接「认领」、等外部写「等外部 · 在等谁」、
+ * 执行失败加红色「执行失败」标；我方回复卡「发送人 · 经〈进线邮箱〉· 时刻 · 回复类型」与「系统外回复」；来信附件条；
+ * 有「标记无需回复」能力时未回复来信卡右上出按钮。「更多」菜单与认领的点击、浮层由 e2e inbox.spec.ts 覆盖。
+ */
+describe('工单操作：标题区、我方回复卡与附件条（待办 14）', () => {
+  const withTicket = (patch: Partial<InboxTicket['ticket']>, messages = [LATEST]) => {
+    const detail = detailWith(messages);
+    return { ...detail, ticket: { ...detail.ticket, ...patch } };
+  };
+
+  it('负责人为空：「未分配」后面接 slots.claim（认领按钮）', () => {
+    const html = renderToStaticMarkup(
+      <InboxTicketPanel
+        detail={detailWith([LATEST])}
+        now={new Date(NOW)}
+        slots={{ claim: <button type="button">认领</button> }}
+      />,
+    );
+    expect(html).toMatch(/data-testid="inbox-owner-empty".*未分配.*认领/);
+  });
+
+  it('等外部写「等外部 · 承运商查件」，执行失败加「执行失败」标', () => {
+    const html = panel(
+      withTicket({
+        status: 'awaiting_external',
+        waiting: { on: 'carrier_inquiry', since: '2026-09-10T10:41:00+08:00' },
+        executionFailed: true,
+      }),
+    );
+    expect(html).toContain('>等外部 · 承运商查件<');
+    expect(html).toContain('data-testid="execution-failed"');
+    expect(html).toContain('执行失败');
+  });
+
+  it('我方回复卡：手写回复写发送人、经进线邮箱、时刻与回复类型；系统外回复写邮箱地址与灰色小标', () => {
+    const handwritten = {
+      ...REPLY,
+      reply: { outside: false, sender: { name: '陈晨' }, replyType: 'progress' as const },
+    };
+    const outside = {
+      ...message(4, 'outbound', '2026-09-03T09:30:00+08:00', 'Hola, ya lo revisamos.'),
+      from: { name: '', address: 'support@forcome.mx' },
+      reply: { outside: true, sender: null, replyType: null },
+    };
+    const parts = threadParts([FIRST, handwritten, outside, LATEST]);
+    const html = renderToStaticMarkup(
+      <ThreadView
+        detail={detailWith([FIRST, handwritten, outside, LATEST])}
+        parts={parts}
+        expanded
+      />,
+    );
+    expect(html).toContain('>陈晨<');
+    expect(html).toContain('>经 amz-direct@forcome.com · 09-02 11:30 · 进展回复<');
+    expect(html).toContain('>support@forcome.mx<');
+    expect(html).toContain('>系统外回复<');
+  });
+
+  it('来信附件条：「种类 · 大小」，悬停看原文件名；白名单内的新标签页预览，其余下载', () => {
+    const letter: TicketMessage = {
+      ...LATEST,
+      attachments: [
+        {
+          position: 0,
+          filename: 'IMG_4127.jpg',
+          contentType: 'image/jpeg',
+          size: 1_258_291,
+          kind: 'photo',
+          previewable: true,
+        },
+        {
+          position: 1,
+          filename: 'receipt.html',
+          contentType: 'text/html',
+          size: 2048,
+          kind: 'file',
+          previewable: false,
+        },
+      ],
+    };
+    const html = panel(detailWith([letter]));
+    expect(html).toContain('>照片 · 1.2 MB<');
+    expect(html).toContain('>文件 · 2 KB<');
+    expect(html).toContain('title="IMG_4127.jpg"');
+    expect(html).toContain(
+      `href="/api/tickets/T-20260902-0071/messages/${letter.id}/attachments/0?preview=1" target="_blank"`,
+    );
+    expect(html).toContain(
+      `href="/api/tickets/T-20260902-0071/messages/${letter.id}/attachments/1" download="receipt.html"`,
+    );
+  });
+
+  it('「标记无需回复」：给了能力才出，只对未回复来信', () => {
+    expect(panel(detailWith([LATEST]))).not.toContain('标记无需回复');
+    const html = renderToStaticMarkup(
+      <InboxTicketPanel
+        detail={detailWith([LATEST])}
+        now={new Date(NOW)}
+        noReply={{ marking: new Set(), onMark: () => undefined }}
+      />,
+    );
+    expect(html).toContain('标记无需回复');
   });
 });

@@ -53,6 +53,8 @@ const TABLES_WITHOUT_UUID_ID = new Set([
   'channel.message_attachment',
   // 编辑锁是一张工单最多一行的租约，主键就是工单 id（合并期待办 10，规格 3.6 ticket.edit_lock），不是业务实体
   'ticket.edit_lock',
+  // 发信记录的后续事项（发送后转「等外部」与在等谁）与发信记录一对一，主键就是发信记录 id（合并期待办 14），不是业务实体
+  'ticket.outbound_follow_up',
 ]);
 const NUMERIC_COLUMNS_NOT_MONEY = new Set<string>([
   // 汇率 numeric(12,6)：1 USD = 汇率 原币（R-FL-06），不是金额

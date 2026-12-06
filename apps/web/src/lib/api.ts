@@ -18,6 +18,9 @@ import {
   editLockStateSchema,
   inboxQueueSchema,
   inboxTicketSchema,
+  markResolvedResultSchema,
+  ownerCandidatesSchema,
+  ownerChangeResultSchema,
   replyCheckResultSchema,
   replyComposerSchema,
   replySendResultSchema,
@@ -76,6 +79,9 @@ import {
   type InboxQueue,
   type InboxQueueQuery,
   type InboxTicket,
+  type MarkResolvedResult,
+  type OwnerCandidates,
+  type OwnerChangeResult,
   type Ledger,
   type ManualTaskList,
   type LedgerItem,
@@ -120,8 +126,22 @@ import {
   type TrackingRefreshResult,
   type UnassignedMailList,
 } from '@forcome/contracts';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { jsonBody, MailboxTestFailedError, send } from './http';
+
+const undoResolvedSchema = z.object({ ok: z.literal(true) });
+
+/**
+ * 来信附件的地址（I24 ③ 附件条）：下载为 Content-Disposition: attachment；preview 只对白名单内的图片、视频内联返回（服务端判定）
+ */
+export function attachmentUrl(
+  number: string,
+  messageId: string,
+  position: number,
+  preview = false,
+): string {
+  return `/api/tickets/${encodeURIComponent(number)}/messages/${encodeURIComponent(messageId)}/attachments/${position}${preview ? '?preview=1' : ''}`;
+}
 
 // 接口错误与发请求在 http.ts（公网入口共用，待办 36）；这里照旧导出，页面仍从 api.ts 取
 export {
@@ -531,6 +551,56 @@ export const api = {
     call(
       `/api/tickets/${encodeURIComponent(number)}/messages/${encodeURIComponent(messageId)}/no-reply`,
       ticketDetailSchema,
+      jsonBody('POST', {}),
+    ),
+
+  /** 认领（I22 ②）：负责人为空时负责人为自己；已有负责人（别人刚认领）409 */
+  claimTicket: (number: string): Promise<OwnerChangeResult> =>
+    call(
+      `/api/tickets/${encodeURIComponent(number)}/claim`,
+      ownerChangeResultSchema,
+      jsonBody('POST', {}),
+    ),
+
+  /** 改派子菜单的候选（I22 ③）：店铺范围包含工单店铺的在职坐席与客服主管，不含现负责人，带未结工单数 */
+  ownerCandidates: (number: string): Promise<OwnerCandidates> =>
+    call(`/api/tickets/${encodeURIComponent(number)}/owner-candidates`, ownerCandidatesSchema),
+
+  /**
+   * 改派（客服主管）或转客服主管（toSupervisor，坐席也能用，只能转给客服主管）：点了即生效；接手人不在候选里 400
+   */
+  reassignTicket: (
+    number: string,
+    ownerId: string,
+    toSupervisor = false,
+  ): Promise<OwnerChangeResult> =>
+    call(
+      `/api/tickets/${encodeURIComponent(number)}/${toSupervisor ? 'transfer-to-supervisor' : 'reassign'}`,
+      ownerChangeResultSchema,
+      jsonBody('POST', { ownerId }),
+    ),
+
+  /** 撤销改派或转客服主管（10 秒内、操作的人）：过了时限或之后负责人又变过 409 */
+  undoOwnerChange: (number: string, changeId: string): Promise<OwnerChangeResult> =>
+    call(
+      `/api/tickets/${encodeURIComponent(number)}/owner-changes/${encodeURIComponent(changeId)}/undo`,
+      ownerChangeResultSchema,
+      jsonBody('POST', {}),
+    ),
+
+  /** 标记解决（I23 ①）：返回 7 天无来信自动关闭的时刻；当前状态不能标记解决 409 */
+  markResolved: (number: string): Promise<MarkResolvedResult> =>
+    call(
+      `/api/tickets/${encodeURIComponent(number)}/resolve`,
+      markResolvedResultSchema,
+      jsonBody('POST', {}),
+    ),
+
+  /** 撤销标记解决（10 秒内、标记的人）：工单已有新的变化或已超过撤销时限 409 */
+  undoMarkResolved: (number: string): Promise<{ ok: true }> =>
+    call(
+      `/api/tickets/${encodeURIComponent(number)}/undo-resolve`,
+      undoResolvedSchema,
       jsonBody('POST', {}),
     ),
 

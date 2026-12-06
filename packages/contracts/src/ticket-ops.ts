@@ -17,6 +17,9 @@ import {
  *   （留痕迹，ticket.time_limits settle）。
  */
 
+/** 改派、转客服主管与标记解决的撤销浮层秒数（G5：5 秒；服务端另留 5 秒网络时间） */
+export const TICKET_OPS_UNDO_SECONDS = 5;
+
 /** 候选人的角色（子菜单每行「姓名（角色）」）：坐席、客服主管；两个角色都有的写客服主管 */
 export const ownerCandidateRoles = ['agent', 'supervisor'] as const;
 export const ownerCandidateRoleSchema = z.enum(ownerCandidateRoles);

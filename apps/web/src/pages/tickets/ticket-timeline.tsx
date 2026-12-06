@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
+import { AttachmentStrip, OurReplyCard } from './message-parts';
 import { A11Y, INBOUND_VIA, LETTER, OUTBOUND, TIMELINE } from './p05-copy';
 import { clockOf, dayClockOf, dayLabel, eventWords } from './p05-words';
 
@@ -23,8 +24,8 @@ import { clockOf, dayClockOf, dayLabel, eventWords } from './p05-words';
  * - 来信卡：头像（客户为姓名首字母的灰色渐变，生产厂、其他供应商为浅紫底的工厂、货车图标）、名字、「渠道 · 时刻」，
  *   生产厂与其他供应商带来源徽标与「不计（…）」；直邮的正文顶部写「发件人 … → 进线邮箱」与粗体主题；
  *   被标记的写「无需回复 · 李婷 · 09:05」，未关闭工单里的未回复来信有「标记无需回复」（只对有这项能力的成员显示）。
- * - 我方回复卡：「我方 · 发件邮箱」（亚马逊工单加「经亚马逊买家消息」）、浅主色底；自动回复为灰色虚线卡「自动回复 · 不算回复」，
- *   正文顶部写认出它的标记头。
+ * - 我方回复卡（合并期待办 14 起与收件箱共用 message-parts.tsx）：「发送人 · 经〈进线邮箱〉· 时刻 · 回复类型」，系统外发出的写邮箱地址
+ *   与「系统外回复」；自动回复为灰色虚线卡「自动回复 · 不算回复」，正文顶部写认出它的标记头。来信正文下方是附件条（合并期待办 14）。
  * - 事件行：分隔线 · 时刻 · 系统 / 人工 · 事件。
  */
 
@@ -138,12 +139,14 @@ export function MailHeader({ children }: { children: ReactNode }) {
 }
 
 function InboundCard({
+  number,
   message,
   status,
   canMark,
   marking,
   onMark,
 }: {
+  number: string;
   message: TicketMessage;
   status: TicketDetail['ticket']['status'];
   canMark: boolean;
@@ -216,6 +219,7 @@ function InboundCard({
             </>
           )}
           {message.body}
+          <AttachmentStrip number={number} message={message} />
         </div>
       }
     />
@@ -253,26 +257,7 @@ function OutboundCard({ message, viaAmazon }: { message: TicketMessage; viaAmazo
     );
   }
   return (
-    <MessageCard
-      testId="timeline-outbound"
-      avatar={
-        <MessageAvatar tone="grey">
-          <Send className="size-3.25 text-ink-2" strokeWidth={2} />
-        </MessageAvatar>
-      }
-      name={<span className="text-13 font-semibold text-foreground">{OUTBOUND.sender}</span>}
-      meta={[message.from.address, ...(viaAmazon ? [OUTBOUND.viaAmazon] : []), at].join(' · ')}
-      bubble={
-        <div
-          className={cn(
-            bubbleClass,
-            'border-primary-line bg-message-out py-2.25 text-foreground shadow-xs',
-          )}
-        >
-          {message.body}
-        </div>
-      }
-    />
+    <OurReplyCard message={message} at={at} viaAmazon={viaAmazon} testId="timeline-outbound" />
   );
 }
 
@@ -304,6 +289,7 @@ export function TicketTimeline({
       rows.push(
         <InboundCard
           key={item.message.id}
+          number={detail.ticket.number}
           message={item.message}
           status={detail.ticket.status}
           canMark={canMark}

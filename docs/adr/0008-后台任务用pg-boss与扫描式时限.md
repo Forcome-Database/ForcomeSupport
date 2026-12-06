@@ -339,3 +339,15 @@ status: accepted
 - **已知的代价**：排着还没开始的实时任务，运行记录也是 `running`、最近一次活动是写入时刻；实时队列积压超过 15 分钟时会被判死、补排一次（补排同样进实时队列，原任务轮到时看到已判死就不做事）。只是推迟、不丢；第 61 张演练时一并量排队时长。恢复补跑（第 18 张）要在补跑任务快开始时才把工单带回分诊中，否则同样会被看门狗按满 15 分钟补排进实时队列；上线补跑的兜底补排也进实时队列，第 61 张再定要不要分开。
 - **`ai.triage_watchdog`**（每 5 分钟，`defineScan`，一轮 200 张）：先判死（条件更新抢占、带读到的状态与活动时刻，`claimEach` 一条一个事务），再经 `ticket.listInTriageSince` 取分诊中满 15 分钟或 SLA 剩余不足 2 小时的工单，逐张一个事务、先锁工单再判 ① ②（判法见 ADR 0014 本片修订）。补排一次写 worker 的结构化日志（带工单号，即规格的「工单日志」；P05 时间线的系统操作记录随后续待办），并由自检项「AI 流水线」（`aiSelfCheckProbe`）告警运维，补排满 30 分钟自动恢复。③ 恢复补跑的兜底随第 18 张。
 - **流水线桩删掉**：第 2 片的 `ai/pipeline-stub.ts` 与 `ticket.triageTrigger` 删掉，订阅 `ai.on_inbound_ready` 由流水线接手（一个事务里排译文与摘要、写运行记录、排 `ai.pipeline`；摘要照旧延后 60 秒，计算 ① 不等它，C-03）。「过时的任务不做事」改由开始计算前与提交段的前提 ①② 保证（记 `discarded`、不迁移）；`afterTriage` 保留，流水线提交或丢弃之后调用。骨架的计算段一律按 `pipeline_stub` 转人工，原因码随接上分诊的那一片删。
+
+## 修订（第 9 片落地，2026-12-06，合并期待办 14）
+
+依据：合并期规格 1.3（留痕迹一类）、1.4 `ticket.time_limits`、1.5（工作日历）、1.8「工单 · 等外部」「留痕迹操作 · 已生效未 settle」、3.6 `ticket`；PRD R-SL-09、R-TK-03、AC-TK-33，I22–I24；协调者对待办 14 的六条答复。
+
+- **改派、转客服主管的撤销不走 settle**：负责人变更记在 `ticket.owner_change`（迁移 0059：种类 认领 · 改派 · 转客服主管 · 撤销，变更前后的负责人、操作人、`undoes_id`、`undone_at`、生效时刻）。改派没有对外的事件与通知，生效即最终结果，不留 `settled_at`、不进 `ticket.time_limits` 的 settle 步；撤销仍按 `withinUndoWindow`（10 秒内、只有操作的人），超时或之后负责人又变过一律 `UndoConflictError` 409。认领没有撤销。以后「只改归属、不对外发事件」的可撤销操作照这个写法：记变更行、条件更新置 `undone_at`，不另设 settle。
+- **标记解决按留痕迹 settle**：迁移表的 `mark_resolved` / `undo_mark_resolved` 归入 `UNDOABLE_EVENTS`，由 `ticket.time_limits` 第 4 步 settle 后才发 `ticket.status_changed`；撤销按 C-1（工单之后又迁移过 409「工单已有新的变化」）。
+- **等外部的跟进提醒是 `ticket.time_limits` 第 6 步**（`waiting-reminders.ts`）：下一次提醒时刻落在工单上（`ticket.waiting_remind_at`，部分索引只覆盖等外部）。迁入等外部时留空，扫描按进入时刻与那一刻生效的工作日历补算（`addWorkingDays(进入时刻, 3)`，规格 1.5：算出的时刻落在对象上，改了工作时间不重算）；到点就站内提醒负责人（没有负责人提醒客服主管，`awaiting_external_due`），再往后推到扫描时刻之后——扫描停了很久再恢复时只补一次，不连发。一张工单一个事务、先锁再核状态与时刻；不改工单版本。这一步也是 1.8「工单 · 等外部」的兜底：没人推进时把工单交给人。
+- **发送后转「等外部」**：在等谁随发信记录存在 `ticket.outbound_follow_up`（发信记录 id 为主键），发出（`channel.outbound_sent`）时由 `ticket` 按它迁到等外部，没有这一行的照 6.1 转等客户或等内部。
+- **重复联系逐封记在来信上**：`ticket.ticket_message.repeat_contact`（只能是来信，带部分索引），在来信归入工单的同一事务里判、写；工单的次数是计了的封数，不另存计数器（只增不减，之后的回复不清零）。第 15 张在致谢短路、自动回复追加的同一事务里调 `excludeFromRepeatContact` 撤出；第 16 张经 `getRepeatContactCount` 读。
+- **订阅 `order.tracking_updated`**（`ticket.on_tracking_updated`）：有「等外部 · 承运商查件」的工单时只推送一次工单变化（`ticketsChanged`，打开的页面重新拉取），不改状态、不写文案（协调者 ④），不新开推送通道。
+- **来信附件的下载接口**：`GET /api/tickets/{number}/messages/{messageId}/attachments/{position}`，按工单的店铺范围鉴权（范围外 403 带店铺名，同 G7）。响应一律 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; sandbox`、`Cache-Control: private, no-store`；默认 `Content-Disposition: attachment` 且类型写 `application/octet-stream`；`?preview=1` 只对 contracts 的白名单（JPEG、PNG、GIF、WebP、MP4、WebM、QuickTime；SVG 不在内）给 `inline` 与原类型，其余照旧下载。文件名同时给 ASCII 退化名与 `filename*=UTF-8''…`。
