@@ -64,14 +64,27 @@ async function waitForReplay(page: Page): Promise<void> {
   }).toPass({ intervals: [3_000], timeout: 90_000 });
 }
 
-/** 北京时间的「时:分」（回复框里当天的时刻只写时分） */
-function hhmm(ms: number): string {
-  return new Intl.DateTimeFormat('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(new Date(ms));
+/** 北京时间的时刻，同回复框的写法：当天的只写「时:分」，不是当天的带「月-日」（零点前后跑也对得上） */
+function hhmm(ms: number, now: number = Date.now()): string {
+  const parts = (at: number) =>
+    Object.fromEntries(
+      new Intl.DateTimeFormat('zh-CN', {
+        timeZone: 'Asia/Shanghai',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      })
+        .formatToParts(new Date(at))
+        .map((part) => [part.type, part.value]),
+    ) as Record<'month' | 'day' | 'hour' | 'minute', string>;
+  const at = parts(ms);
+  const today = parts(now);
+  const clock = `${at.hour}:${at.minute}`;
+  return at.month === today.month && at.day === today.day
+    ? clock
+    : `${at.month}-${at.day} ${clock}`;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -275,7 +288,10 @@ test('③ 3 次自动重试均失败：主按钮「立即重试」，状态框�
     `${hhmm(times[3]!)} 发送失败：3 次自动重试均失败 · 草稿已保留`,
   );
   await expect(status).toContainText(
-    `${times.slice(1).map(hhmm).join('、')} 各重试一次 · 已站内通知发送人 · SLA 继续计时`,
+    `${times
+      .slice(1)
+      .map((at) => hhmm(at))
+      .join('、')} 各重试一次 · 已站内通知发送人 · SLA 继续计时`,
   );
   await expect(composer.getByRole('button', { name: '立即重试' })).toBeEnabled();
   await expect(composer.getByRole('button', { name: '复制草稿' })).toBeVisible();
