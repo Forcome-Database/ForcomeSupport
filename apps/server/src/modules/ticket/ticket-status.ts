@@ -493,21 +493,6 @@ export async function settleStatusChanges(tx: Tx, ticketId: string): Promise<num
 }
 
 /**
- * 工单这次进分诊中是哪封来信引起的（新建、新来信、重开时记下的那封，channel.message 的 id）：工单不在分诊中、或这次不是来信引起的
- * 为 null。流水线（现在是流水线桩）据此丢掉过时的触发——批量补拉时几封来信的 ticket.inbound_ready 一起排着，只有最近进分诊中的那封
- * 该处理（分诊中又来信是追加，不记迁移，仍由引起这次进分诊中的那封处理）
- */
-export async function triageTrigger(db: DbExecutor, ticketId: string): Promise<string | null> {
-  const [last] = await db
-    .select({ toStatus: statusChange.toStatus, messageId: statusChange.channelMessageId })
-    .from(statusChange)
-    .where(eq(statusChange.ticketId, ticketId))
-    .orderBy(desc(statusChange.id))
-    .limit(1);
-  return last?.toStatus === 'triage' ? last.messageId : null;
-}
-
-/**
  * 迁移表里有这一行才迁移，没有就状态不变、返回 null（规格 3.6「回复已发出不当普通迁移」，M-03：回复发出或识别到时工单可能已因
  * 新来信回到分诊中等状态）；ticket 模块内部用
  */
@@ -552,6 +537,26 @@ export async function closedTimes(
     times.set(row.ticketId, row.occurredAt);
   }
   return times;
+}
+
+/**
+ * 几张工单进入当前状态的时刻（ai.triage_watchdog 判「分诊中满 15 分钟」，合并期待办 13）：最近一条状态变更（同数据库守卫的「最近」，
+ * 按写入先后）的发生时刻；没有状态变更的工单不在结果里
+ */
+export async function enteredCurrentStatusAt(
+  db: DbExecutor,
+  ticketIds: readonly string[],
+): Promise<Map<string, Date>> {
+  if (ticketIds.length === 0) return new Map();
+  const rows = await db
+    .selectDistinctOn([statusChange.ticketId], {
+      ticketId: statusChange.ticketId,
+      occurredAt: statusChange.occurredAt,
+    })
+    .from(statusChange)
+    .where(inArray(statusChange.ticketId, [...ticketIds]))
+    .orderBy(statusChange.ticketId, desc(statusChange.id));
+  return new Map(rows.map((row) => [row.ticketId, row.occurredAt]));
 }
 
 /** 一张工单的状态变更记录（P05 的状态流转与事件行，17），按写入先后（UUIDv7 主键，同数据库守卫的「最近」） */

@@ -13,13 +13,18 @@ import {
   onMemberDisabled,
 } from './modules/aftersales';
 import {
+  aiSelfCheckProbe,
   createModelJobHandlers,
-  createPipelineStubHandlers,
+  createPipelineHandlers,
+  createTriageWatchdogHandlers,
   onInboundReady,
   onModelAvailabilityChanged,
   onModelDriftDetected,
+  pipelineBackfillJob,
+  pipelineJob,
   summarizeTicketJob,
   translateMessageJob,
+  triageWatchdogJob,
 } from './modules/ai';
 import { approvalTimeLimitsJob, createApprovalJobHandlers } from './modules/approval';
 import {
@@ -114,7 +119,7 @@ export const eventRegistry = createEventRegistry([
   onOutboundFailed,
   // org「成员已停用」→ 售后单进入改派队列（待办 23）
   onMemberDisabled,
-  // ticket「来信已归并到工单」→ 流水线（待办 02 是流水线桩；第 13 张换成真正的流水线）
+  // ticket「来信已归并到工单」→ 译文与摘要、AI 流水线（第 13 张接手第 02 张流水线桩的订阅）
   onInboundReady,
   // integration「积加、17TRACK 连接异常 / 恢复」→ org 按 11.4 选人通知（合并期第 7 片；approval 的订阅随第 26 张）
   onConnectionChanged,
@@ -161,7 +166,16 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   modelAvailabilityWatchJob,
   translateMessageJob,
   summarizeTicketJob,
+  pipelineJob,
+  pipelineBackfillJob,
+  triageWatchdogJob,
 ];
+
+/**
+ * worker 的数据库连接池上限（规格 4.1 ⓪ M-07 起点 20）：流水线实时与补跑两个队列的并发合计不超过它的一半（test/jobs.test.ts 核对），
+ * 余下留给别的任务与常驻拉取。上线演练实测调整（第 61 张）
+ */
+export const WORKER_POOL_MAX = 20;
 
 export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
   const fixtureMarks =
@@ -179,6 +193,8 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
           ...createOrderSelfCheckProbes({ storeNames: storeNamesById }),
           orgSelfCheckProbe,
           integrationSelfCheckProbe,
+          // 分诊中兜底补排过的来信（第 13 张，规格 4.0「告警运维」）
+          aiSelfCheckProbe,
           // 按业务日期幂等的周期任务：窗口内失败的期、过了回看窗口仍没做完的期（规格 1.4、1.8）
           periodicRunProbe(jobDefinitions),
         ],
@@ -205,10 +221,13 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
     ...createOrderJobHandlers({ clients: deps.clients, stores: listOrderStores }),
     // 按订单归并：镜像没有时经 order 去平台补拉，用同一组外部客户端；非生产环境的示例回放另按示例数据标记无需回复（待办 17）
     ...createTicketJobHandlers({ appEnv: deps.config.appEnv, clients: deps.clients, fixtureMarks }),
-    // 来信已归并到工单 → 流水线桩（待办 02；第 13 张换成真正的流水线）；分诊中的工单处理完再按示例数据标记无需回复
-    ...createPipelineStubHandlers({
+    // 来信已归并到工单 → AI 流水线（第 13 张：骨架，分诊与起草接上之前一律按 pipeline_stub 转人工）；处理完再按示例数据标记无需回复
+    ...createPipelineHandlers({
+      clients: deps.clients,
       afterTriage: (messageId, context) => applyFixtureMark(fixtureMarks, messageId, context),
     }),
+    // 分诊中的兜底：判死、补排一次、再卡住或 SLA 将到转人工「AI 未处理」（第 13 张；③ 恢复补跑兜底随第 18 张）
+    ...createTriageWatchdogHandlers(),
     // 来信的译文与摘要、模型的通知（第 6 片）：模型经 NewAPI 网关这个全局外部客户端调用
     ...createModelJobHandlers({ clients: deps.clients }),
   ];
