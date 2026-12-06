@@ -5,9 +5,13 @@ import { applyFixtureMark } from './fixture-marks';
 import { mergeInbound } from './merge';
 import {
   handleOutboundFailed,
+  handleOutboundHeld,
   handleOutboundSent,
+  handleOutboundUnknown,
   onOutboundFailed,
+  onOutboundHeld,
   onOutboundSent,
+  onOutboundUnknown,
 } from './outbound-replies';
 import { attributeReply, attributeReplyJob } from './replies';
 import { scanTimeLimits, ticketTimeLimitsJob } from './time-limits';
@@ -24,6 +28,7 @@ export const onOutboundSynced = subscribe(outboundSyncedEvent, 'ticket');
  *   外部客户端由组装根给出（测试里是 Fake）；示例回放里被标记无需回复的来信归并后随即标记（fixtureMarks，非生产环境，17）；
  * - channel「我方发信已同步」与等着的回复重新识别 → 回复识别（16）；
  * - channel「回复已发出」→ 结束 SLA、按「回复已发出」规则迁移、发 ticket.reply_sent；「回复发送失败」→ 通知发送人（合并期待办 09）；
+ *   「回复发送结果不明」→ 标记工单、通知发送人；「回复未发出」→ 客户又来信的手动发送通知发送人（待办 11）；
  * - 每分钟的时限扫描：SLA 到期、按时关闭、不再等的回复（16），「当前时间」取运行时的时钟。
  */
 export function createTicketJobHandlers(deps: {
@@ -40,6 +45,8 @@ export function createTicketJobHandlers(deps: {
     handleJob(attributeReplyJob, (payload, context) => attributeReply(payload, context, true)),
     handleJob(onOutboundSent, (payload, context) => handleOutboundSent(payload, context)),
     handleJob(onOutboundFailed, (payload, context) => handleOutboundFailed(payload, context)),
+    handleJob(onOutboundUnknown, (payload, context) => handleOutboundUnknown(payload, context)),
+    handleJob(onOutboundHeld, (payload, context) => handleOutboundHeld(payload, context)),
     handleJob(ticketTimeLimitsJob, async (_payload, { runtime, logger }) => {
       await scanTimeLimits(runtime, deps.appEnv, runtime.clock.now(), logger);
     }),

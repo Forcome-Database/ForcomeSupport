@@ -4,11 +4,15 @@ export { createDevAcceptanceRoutes, reportAcceptanceJob } from './dev-acceptance
 export { channelSenderRulesFixtureStep, channelStoresFixtureStep } from './fixtures';
 export {
   inboundReceivedEvent,
+  mailboxSyncedEvent,
   outboundFailedEvent,
+  outboundHeldEvent,
+  outboundHeldReasons,
   outboundSentEvent,
   outboundSyncedEvent,
   outboundUnknownEvent,
   type OutboundFailureCause,
+  type OutboundHeldReason,
 } from './events';
 export { gmailPollJob, gmailRenewWatchJob, gmailSyncJob } from './gmail-sync';
 export { imapPollJob, imapSyncJob } from './imap-sync';
@@ -32,15 +36,48 @@ export {
   type ReplyTarget,
 } from './messages';
 export {
+  confirmOutboundSent,
   CrossStoreReplyError,
+  OutboundStateError,
   ReplyTargetError,
+  resendOutbound,
+  retryOutboundNow,
   SEND_RETRY_DELAYS,
+  SENT_CHECK_AFTER,
+  SENT_CHECK_GIVE_UP,
   sendReply,
   type SendReplyInput,
   type SentReply,
 } from './outbound';
+export {
+  MANUAL_SYNC_WAIT,
+  mailSeenBefore,
+  requestMailboxSync,
+  UNSYNCED_DEFER,
+  UNSYNCED_LIMIT,
+  type ManualSyncWait,
+  type NewInbound,
+  type OutboundGate,
+} from './outbound-gate';
 export { flushOutboxJob, sendOutboundJob } from './outbound-jobs';
-export { latestOutboundOf, outboundState, type OutboundState } from './outbound-status';
+export {
+  ACCEPTED_STALE,
+  OUTBOUND_STALE,
+  outboundWatchdogJob,
+  watchOutbounds,
+} from './outbound-watchdog';
+export {
+  latestOutboundDetailOf,
+  latestOutboundOf,
+  listOutboundOutcomes,
+  outboundDetail,
+  outboundDetails,
+  outboundState,
+  sendFailureReason,
+  type OutboundDetail,
+  type OutboundOutcome,
+  type OutboundState,
+} from './outbound-status';
 export { listMessageAttachments, type MessageAttachmentInfo } from './attachments';
 export { type MailAddress, type Recognition, type SenderRule } from './recognition';
 export { mailboxHealths, mailSyncedThrough, type MailboxHealth } from './mailbox-health';

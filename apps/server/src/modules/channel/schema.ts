@@ -165,6 +165,12 @@ export const mailboxSync = channelSchema.table(
     /** 补拉开始时取的新游标（users.getProfile 的 historyId），补拉完成后换上 */
     backfillHistoryId: text('backfill_history_id'),
     /**
+     * 有人在等这个邮箱同步的最早时刻（规格 3.5 requestMailboxSync，第五轮 C-3；待办 11，迁移 0057）：按需同步请求在为空时写，
+     * 同步成功且它不晚于这一轮取清单的时刻时清掉、同一事务发 channel.mailbox_synced——定时与推送的同步没人等就不发。
+     * 规格写在 store_mailbox 上，落在这里：编辑店铺时进线邮箱整行替换（id 也换），记在按地址的同步记录上才不会丢（待办 11 定）
+     */
+    syncRequestedAt: timestamptz('sync_requested_at'),
+    /**
      * 163 企业邮箱的增量游标（ADR 0015，待办 35）：第一次记下两个文件夹的位置即「开始监听」（同 Gmail 的 watch，写 watched_at）；
      * Gmail 邮箱为空。「已开始监听」= 有 Gmail 游标（history_id）或 IMAP 游标
      */
@@ -399,6 +405,22 @@ export const outbound = channelSchema.table(
     sentAt: timestamptz('sent_at'),
     /** 「已发送」同步回来的那封（channel.message）；还没同步为空 */
     sentMessageId: uuid('sent_message_id').references((): AnyPgColumn => message.id),
+    /**
+     * 每次尝试开始的时刻（待办 11，迁移 0057）：I5 ③「10:22、10:27、10:42 各重试一次」照它写；与 attempts 同步，进待发队列时清空
+     */
+    attemptTimes: timestamptz('attempt_times')
+      .array()
+      .notNull()
+      .default(sql`'{}'::timestamptz[]`),
+    /**
+     * 结果不明的那次调用的时刻（超时、连接在提交后断开，M-05；待办 11）：先过一会儿查「已发送」，查到记已发送；查不到置 unknown；
+     * 一直查不成满 10 分钟也置 unknown 交人。I5 ④「10:21 发送结果不明」照它写
+     */
+    resultUnknownAt: timestamptz('result_unknown_at'),
+    /** 发出前复核拦下它的那封新来信（held_new_inbound，channel.message；I5 ⑤「查看新来信」定位到它，待办 11） */
+    heldMessageId: uuid('held_message_id').references((): AnyPgColumn => message.id),
+    /** 结果不明后人点「重新发送」新建的那条发信记录（E-35；原来这条留在 unknown，之后不能再确认或重发，待办 11） */
+    resentAsId: uuid('resent_as_id').references((): AnyPgColumn => outbound.id),
     /** 退信（AC-TK-30、E-31）：收到退信的时刻、拒收原因与退信那封 */
     bouncedAt: timestamptz('bounced_at'),
     bounceReason: text('bounce_reason'),

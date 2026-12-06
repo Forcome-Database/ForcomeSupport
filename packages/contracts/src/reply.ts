@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { outboundStatusSchema } from './channel';
+import { ticketStatusSchema } from './ticket';
 
 /*
  * 回复框（合并期第 9 片 ①，待办 10；PRD R-TK-06、7.5 R-CK 手写回复部分、E-12，原型 I6、I31、G7、G8）：编辑锁、手写回复的检查与
@@ -52,6 +53,50 @@ export const editLockMessages = {
 // ---------------------------------------------------------------- 回复框的状态
 
 /**
+ * 回复框底栏要的一条发信记录（待办 10 的状态行；待办 11 的 I5 ①–⑤：发送失败与自动重试倒计时、待发队列、重试用尽、结果不明、
+ * 未发出 · 客户又来信）。时刻都是 ISO
+ */
+export const composerOutboundSchema = z.object({
+  id: z.uuid(),
+  status: outboundStatusSchema,
+  /** 提交时刻（「10:21 发送 · 已发出」） */
+  submittedAt: z.iso.datetime(),
+  /** 在待发队列（邮箱连接异常，恢复后按提交顺序自动发出） */
+  outbox: z.boolean(),
+  /** 发出后被退信 */
+  bounced: z.boolean(),
+  /** 发信邮箱（I5 ②「support@forcome.com 连接中断」、④「请到 amz-direct@forcome.com 的「已发送」…」） */
+  mailbox: z.string(),
+  /** 发送人（I5 ⑤「李婷 10:21 点发送」）；系统替人发的为 null */
+  sender: personSchema.nullable(),
+  /** 收信的客户（I5 ④ 二次确认「Sarah Mitchell 可能收到两封…」、⑤「Sarah Mitchell 10:22 又来了一封信」） */
+  customer: z.string(),
+  /**
+   * 正文（I5 ①–④ 草稿保留、「复制草稿」；⑤「填回回复框」）。⑤ 只给发送人，别人为 null；排队、发送中、已发出的不给（null）
+   */
+  body: z.string().nullable(),
+  /** 已尝试几次（I5 ①「第 1 / 3 次自动重试」） */
+  attempts: z.int().min(0),
+  /** 每次尝试开始的时刻（I5 ③「10:22、10:27、10:42 各重试一次」：第一次之后的是重试） */
+  attemptTimes: z.array(z.iso.datetime()),
+  /** 下次自动尝试的时刻（I5 ① 倒计时）；没有为 null */
+  nextAttemptAt: z.iso.datetime().nullable(),
+  /** 失败、结果不明的原因（「Gmail 返回错误（503）」「Gmail 接口超时」）；没有为 null */
+  reason: z.string().nullable(),
+  /** 状态最近一次变化的时刻（I5 ② 进待发队列、④ 在「已发送」里没查到的时刻） */
+  changedAt: z.iso.datetime(),
+  /** 结果不明的那次调用的时刻（I5 ④「10:21 发送结果不明」）；不是结果不明为 null */
+  resultUnknownAt: z.iso.datetime().nullable(),
+  /** 待发队列里排第几（I5 ②「本封排第 2」）；不在待发队列为 null */
+  queuePosition: z.int().min(1).nullable(),
+  /** 发信邮箱连接中断开始的时刻（I5 ② 悬停说明「support@forcome.com 连接中断（10:24 起）…」）；没中断为 null */
+  mailboxDownSince: z.iso.datetime().nullable(),
+  /** 拦下它的新来信（I5 ⑤「Sarah Mitchell 10:22 又来了一封信」「查看新来信」）；不是未发出 · 客户又来信为 null */
+  heldBy: z.object({ messageId: z.uuid(), receivedAt: z.iso.datetime() }).nullable(),
+});
+export type ComposerOutbound = z.infer<typeof composerOutboundSchema>;
+
+/**
  * 回复框要的工单状态（GET /api/inbox/tickets/{number}/reply；P01–P03 与 P05 同一个组件）。只读取，没有副作用（自动选中也可以取）
  */
 export const replyComposerSchema = z.object({
@@ -63,18 +108,13 @@ export const replyComposerSchema = z.object({
   /** 亚马逊买家消息（「经亚马逊买家消息以 Forcome Direct 发出」）还是邮件（「以 support@forcome.com 发出」） */
   viaAmazon: z.boolean(),
   storeName: z.string(),
+  /** 工单此刻的状态（I5「工单仍为「待审草稿」」；⑤ 工单在分诊中时写「工单已回到「分诊中」…」） */
+  ticketStatus: ticketStatusSchema,
   /**
-   * 最近一封我方回复的发信状态（回复框底栏的状态行，前面带发送时刻；状态名用 09 的写法）：最近一封客户来信之后提交的才算，没有为 null。
-   * outbox：在待发队列（邮箱连接异常，恢复后按提交顺序自动发出）；bounced：发出后被退信
+   * 底栏要的那封我方回复（状态行与 I5 ①–⑤，待办 11）：工单标着「发送结果不明」的那封；否则最近提交的一封——它是「未发出 · 客户又来信」
+   * 的照给，别的状态要在最近一封客户来信之后提交的才算。没有为 null
    */
-  lastOutbound: z
-    .object({
-      status: outboundStatusSchema,
-      submittedAt: z.iso.datetime(),
-      outbox: z.boolean(),
-      bounced: z.boolean(),
-    })
-    .nullable(),
+  lastOutbound: composerOutboundSchema.nullable(),
   /**
    * 编辑期间又来的客户来信（G7「编辑期间客户又来了一封信」）：只给持锁的人，加锁之后归入本工单的客户来信封数、最近一封的到达时刻与客户；
    * 没有为 null
@@ -197,6 +237,52 @@ export const replySendResultSchema = z.object({
   outbox: z.boolean(),
 });
 export type ReplySendResult = z.infer<typeof replySendResultSchema>;
+
+// ---------------------------------------------------------------- 发送失败、结果不明的人工处理（I5 ①③④，待办 11）
+
+/**
+ * 「立即重试」（I5 ①③）与「已发出」（I5 ④）：客户端 request_id 幂等，带点下时的成员（与会话不一致 403）
+ */
+export const outboundActionRequestSchema = z.object({
+  requestId: z.uuid(),
+  memberId: z.uuid(),
+});
+export type OutboundActionRequest = z.infer<typeof outboundActionRequestSchema>;
+
+/**
+ * 「重新发送」（I5 ④，E-35）：客户端二次确认（「客户可能收到两封」）后才带 confirmedResend: true，没有就 400（规格 3.6、口径 #61）
+ */
+export const outboundResendRequestSchema = outboundActionRequestSchema.extend({
+  confirmedResend: z.literal(true, { error: '重新发送要先二次确认（confirmedResend）' }),
+});
+export type OutboundResendRequest = z.infer<typeof outboundResendRequestSchema>;
+
+/** 三个操作的返回：这次之后的那条发信记录（重新发送为新建的那条） */
+export const outboundActionResultSchema = z.object({ outboundId: z.uuid() });
+export type OutboundActionResult = z.infer<typeof outboundActionResultSchema>;
+
+/** 离开页面的浮层轮询本人这次提交的几封（GET /api/inbox/outbounds?ids=…，逗号分隔，最多 20 条） */
+export const myOutboundsQuerySchema = z.object({
+  ids: z
+    .string()
+    .transform((value) => value.split(',').filter(Boolean))
+    .pipe(z.array(z.uuid()).min(1).max(20)),
+});
+
+/** 本人提交的一封回复此刻的发信状态（不是本人提交的、不在店铺范围内的不返回） */
+export const myOutboundSchema = z.object({
+  id: z.uuid(),
+  ticketNumber: z.string(),
+  customer: z.string(),
+  status: outboundStatusSchema,
+  outbox: z.boolean(),
+  attempts: z.int().min(0),
+  nextAttemptAt: z.iso.datetime().nullable(),
+  reason: z.string().nullable(),
+});
+export type MyOutbound = z.infer<typeof myOutboundSchema>;
+export const myOutboundsSchema = z.object({ outbounds: z.array(myOutboundSchema) });
+export type MyOutbounds = z.infer<typeof myOutboundsSchema>;
 
 /** 检查与发送被拒的写法（400 / 409） */
 export const replyMessages = {

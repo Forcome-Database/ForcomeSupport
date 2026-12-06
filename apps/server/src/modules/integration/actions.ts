@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { MailProvider } from '@forcome/contracts';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   defineEvent,
   isStale,
+  staleCondition,
   toMilliseconds,
   transaction,
   type DbExecutor,
@@ -434,6 +435,36 @@ export interface ActionRunner {
    * 记录已有结果或正在被别人处理的，原样返回
    */
   reconcileAction(attemptId: string): Promise<ActionRunResult>;
+}
+
+/**
+ * 停在 accepted、最近一次活动超过 limit 的意图记录（规格 1.8「意图记录 · accepted」，待办 11）：只读，按对象种类取，给对象所在模块的
+ * 兜底扫描（channel.outbound_watchdog）找要补写的——扫描抢占的是它自己的对象（发信记录），重排执行任务，补写仍经 runAction
+ */
+export async function staleAcceptedAttempts(
+  db: DbExecutor,
+  subjectType: ActionSubjectType,
+  limit: Duration,
+  now: Date,
+  max: number,
+): Promise<{ readonly attemptId: string; readonly subjectId: string }[]> {
+  const rows = await db
+    .select({ attemptId: actionAttempt.id, subjectId: actionAttempt.subjectId })
+    .from(actionAttempt)
+    .where(
+      and(
+        eq(actionAttempt.subjectType, subjectType),
+        eq(actionAttempt.status, 'accepted'),
+        staleCondition(
+          { lastActivityAt: actionAttempt.updatedAt },
+          { pastNextAttempt: limit, sinceLastActivity: limit },
+          now,
+        ),
+      ),
+    )
+    .orderBy(asc(actionAttempt.updatedAt))
+    .limit(max);
+  return rows;
 }
 
 /** 组装统一动作的运行者（审批执行、发信、发出后组在第 09、26 张经它调用） */
