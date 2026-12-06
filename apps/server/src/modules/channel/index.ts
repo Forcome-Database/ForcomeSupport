@@ -40,6 +40,7 @@ export {
   type SentReply,
 } from './outbound';
 export { flushOutboxJob, sendOutboundJob } from './outbound-jobs';
+export { latestOutboundOf, outboundState, type OutboundState } from './outbound-status';
 export { listMessageAttachments, type MessageAttachmentInfo } from './attachments';
 export { type MailAddress, type Recognition, type SenderRule } from './recognition';
 export { mailboxHealths, mailSyncedThrough, type MailboxHealth } from './mailbox-health';
@@ -68,7 +69,7 @@ export { type MailOutcome } from './gmail-sync';
 export { clearInboundMail } from './reset';
 export { createChannelRoutes } from './routes';
 export { assignStore, listUnassignedMail, placeMatchingMail } from './unassigned';
-export { registerSenderRule } from './sender-rules';
+export { producerPatterns, registerSenderRule } from './sender-rules';
 export {
   findOrderStore,
   findActionStore,

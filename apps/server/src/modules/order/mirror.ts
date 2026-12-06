@@ -1,5 +1,5 @@
 import type { Currency, FulfillmentChannel, Platform } from '@forcome/contracts';
-import { and, desc, eq, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { storeScopeCondition, type DbExecutor, type StoreScope, type Tx } from '../core';
 import { shopifyOrderNumber, type AmazonOrder, type ShopifyOrder } from '../integration';
@@ -395,4 +395,36 @@ export async function findOrdersByEmail(
     )
     .orderBy(desc(platformOrder.placedAt), desc(platformOrder.id));
   return rows.map(toMirrored);
+}
+
+/**
+ * 这些订单号在镜像里属于哪些店铺：亚马逊订单号（3-7-7，即平台订单号）与 Shopify 订单名（#1063）都按原样精确比对。回复检查
+ * 「不泄露内部信息」的规则项（ai，合并期待办 10）用它判回复里写的订单号是不是别的店铺的；是系统判断、不按成员的店铺范围过滤
+ * （结果只用来标出句子，不把别的店铺的订单内容给出去）。返回 订单号 → 店铺 id 的集合，镜像里没有的不在结果里
+ */
+export async function storesOfOrderNumbers(
+  db: DbExecutor,
+  numbers: readonly string[],
+): Promise<Map<string, Set<string>>> {
+  const result = new Map<string, Set<string>>();
+  if (numbers.length === 0) return result;
+  const wanted = [...new Set(numbers)];
+  const rows = await db
+    .select({
+      storeId: platformOrder.storeId,
+      name: platformOrder.name,
+      platformOrderId: platformOrder.platformOrderId,
+    })
+    .from(platformOrder)
+    .where(or(inArray(platformOrder.name, wanted), inArray(platformOrder.platformOrderId, wanted)));
+  const add = (number: string, storeId: string) => {
+    const stores = result.get(number) ?? new Set<string>();
+    stores.add(storeId);
+    result.set(number, stores);
+  };
+  for (const row of rows) {
+    if (row.name && wanted.includes(row.name)) add(row.name, row.storeId);
+    if (wanted.includes(row.platformOrderId)) add(row.platformOrderId, row.storeId);
+  }
+  return result;
 }

@@ -195,7 +195,16 @@ function OrderCard({ detail }: { detail: InboxTicket }) {
         <div className="flex flex-col gap-1">
           <KeyValue
             label={ORDER.items}
-            value={words.amount === EMPTY_VALUE ? words.items : `${words.items} · ${words.amount}`}
+            value={
+              words.amount === EMPTY_VALUE ? (
+                words.items
+              ) : (
+                // 金额与括号里的约合美元整体不断开：放不下时整段换到下一行（「MX$889.00（≈ $49.39）」不在括号中间折行）
+                <>
+                  {words.items} · <span className="whitespace-nowrap">{words.amount}</span>
+                </>
+              )
+            }
           />
           {order.tracking.length > 0 && <KeyValue label={ORDER.carrier} value={words.carrier} />}
           {logistics.lastScan && (

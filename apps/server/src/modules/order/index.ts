@@ -66,7 +66,13 @@ export {
   type UnrecoverableReason,
 } from './facts';
 export { orderLogistics } from './logistics';
-export { findOrdersByEmail, orderNumberOf, type MirroredOrder, type OrderRef } from './mirror';
+export {
+  findOrdersByEmail,
+  orderNumberOf,
+  storesOfOrderNumbers,
+  type MirroredOrder,
+  type OrderRef,
+} from './mirror';
 export {
   recordTrackingEvents,
   refreshTracking,

@@ -10,7 +10,7 @@ import { sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import type { ServerDeps } from './deps';
 import { aftersalesHandover, createAftersalesRoutes, searchAftersales } from './modules/aftersales';
-import { promptCatalog } from './modules/ai';
+import { createAiRoutes, promptCatalog } from './modules/ai';
 import { createApprovalRoutes, manualTaskBadge } from './modules/approval';
 import {
   createChannelRoutes,
@@ -190,6 +190,8 @@ export function createApp(deps: AppDeps) {
   );
   app.route('/', createChannelRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
   app.route('/', createTicketRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
+  // 回复框的检查与发送（合并期待办 10）：模型项经网关、发信经 ticket，所以在 ai
+  app.route('/', createAiRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
   // 造数用的新建登记与开发登录同一个开关（台账上没有新建登记的入口，ADR 0010 修订：第 1 片落地）
   app.route(
     '/',

@@ -20,6 +20,7 @@ import {
 } from '../core';
 import { notifyByRule } from '../org';
 import { ticketsChanged } from './changes';
+import { assertEditLockHolder } from './edit-lock';
 import { ticketReplySentEvent } from './events';
 import { ticket, ticketMessage } from './schema';
 import { endTimersForSentReply, hasUnrepliedInbound } from './sla';
@@ -28,7 +29,8 @@ import { transitionIfAllowed } from './ticket-status';
 /*
  * 工单这一侧的发信（规格 3.6「回复已发出」M-03、`sendReply`，合并期待办 09）：
  * - sendReply：上层（ai.sendReply、approval 的绑定回复、自动发送，随各自的待办接上）经它发回复：核对回复的来信在这张工单里，
- *   带上工单所在的店铺交给 channel（R-ST-03 在 channel 校验）。编辑锁的核对随第 14 张（人工回复 ①）；
+ *   带上工单所在的店铺交给 channel（R-ST-03 在 channel 校验）。坐席手动发送（manual，ai.sendReply，合并期待办 10）另核对发送人
+ *   持着这张工单的编辑锁（R-TK-06）；系统发送（绑定回复、自动发送）不看锁，到点核对「有没有人持锁」由各自的待办做；
  * - 订阅 channel.outbound_sent（「回复已发出」不当普通迁移）：一律结束这封回复覆盖的来信的 SLA（提交之前归入工单的来信，M-2），
  *   之后没有未回复来信、且当前状态在迁移表里有「回复发出」这一行才迁移，否则状态不变、记日志；一律发 ticket.reply_sent。
  *   发信从点发送到真正发出可能隔着重试与待发队列，期间客户又来信把工单转回分诊中——这时不迁移，但 SLA 照样结束、reply_sent 照样发；
@@ -42,8 +44,8 @@ export const onOutboundSent = subscribe(outboundSentEvent, 'ticket');
 /** 订阅 channel「回复发送失败」：通知发送人（队列 ticket.on_outbound_failed） */
 export const onOutboundFailed = subscribe(outboundFailedEvent, 'ticket');
 
-/** 上层发回复的入参：同 channel 的 sendReply，店铺由工单给出 */
-export type TicketReplyInput = Omit<SendReplyInput, 'storeId'>;
+/** 上层发回复的入参：同 channel 的 sendReply，店铺由工单给出；manual 为坐席手动发送（要持编辑锁） */
+export type TicketReplyInput = Omit<SendReplyInput, 'storeId'> & { readonly manual: boolean };
 
 /**
  * 给工单发一封回复（在调用方的事务里）：回复的来信必须在这张工单里，发件店铺取工单所在的店铺。返回发信记录 id；
@@ -68,7 +70,12 @@ export async function sendReply(tx: Tx, input: TicketReplyInput): Promise<SentRe
     )
     .limit(1);
   if (!linked) throw new ReplyTargetError('回复的来信不在这张工单里');
-  return channelSendReply(tx, { ...input, storeId: row.storeId });
+  const { manual, ...reply } = input;
+  if (manual) {
+    if (!reply.senderId) throw new ReplyTargetError('坐席手动发送要有发送人');
+    await assertEditLockHolder(tx, input.ticketId, reply.senderId);
+  }
+  return channelSendReply(tx, { ...reply, storeId: row.storeId });
 }
 
 type OutboundSent = z.infer<(typeof outboundSentEvent)['payload']>;

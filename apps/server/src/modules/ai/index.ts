@@ -13,3 +13,4 @@ export {
   type ModelJobDeps,
 } from './model-jobs';
 export { promptCatalog } from './prompts';
+export { createAiRoutes } from './routes';

@@ -67,11 +67,13 @@ describe('动作筛选', () => {
       { value: 'store.update', label: '编辑店铺' },
       { value: 'access.denied', label: '越权访问被拒' },
     ]);
-    // 按动作表的定义顺序；工单的两个动作随待办 17
+    // 按动作表的定义顺序；标记与撤销随待办 17，强制接手与回复检查已核对随合并期待办 10
     expect(auditActionFilterOptions('ticket').map((option) => option.label)).toEqual([
       '越权访问被拒',
       '标记无需回复',
       '撤销标记无需回复',
+      '强制接手',
+      '回复检查已核对',
     ]);
   });
 

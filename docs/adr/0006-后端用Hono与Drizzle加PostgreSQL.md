@@ -160,3 +160,15 @@ status: accepted
 
 - **迁移 0042–0044**（工单状态机换代，ADR 0008「修订（第 2 片落地）」）：照「给已有数据的表加列分三步」——0042 生成迁移按可空加列（第 19 张、第 03 张先合入占用了 0040、0041，本张的三条随之改号为 0042–0044）（工单的负责人、转人工原因与说明、优先级、紧急度、执行失败、等外部、挂着的审批单、售后两个标记、AI 未处理、注入嫌疑、发送结果不明的那封、`status_change_due_at`、`merged_into_id` 自引用外键；来信的分析结果、归档与 `attached_at`）；0043 用 `--custom` 按「第一期数据迁移映射表」改写第一期数据（待办 02 Comments，重跑无害）；0044 生成迁移把 `attached_at` 改必填、重建两个「开着的工单」部分索引（终态为已关闭、已合并）、加到期时刻、合并到、等外部三条一致性约束与 7 天关闭的部分索引，重建工单量视图。
 - **数据迁移改了带延迟约束触发器的表之后，要先当场核对再在同一批迁移里对它做 DDL**：drizzle 的 `migrate` 把待执行的迁移放在同一个事务里，0043 改了工单行，0007 的 `ticket_status_matches_log`（`DEFERRABLE INITIALLY DEFERRED`）留着待触发的检查，0044 在工单表上建索引就报 `cannot CREATE INDEX "ticket" because it has pending trigger events`——空库（测试库）里没有行被改、发现不了，有第一期数据的开发测试库才会遇到。0043 末尾 `SET CONSTRAINTS "ticket"."ticket_status_matches_log" IMMEDIATE`（当场核对、清掉待触发的事件）再 `… DEFERRED`（后面的迁移照常在提交时核对）。以后的数据迁移改了工单（或别的带延迟约束触发器的表）同样处理；集成测试 `ticket-states.int.test.ts`「第一期数据迁移映射」在只迁移到 0039 的新库里写入第一期数据再迁移到底，覆盖这条路径；第 19 张的 `migrations.int.test.ts`「第一期库」夹具（第一期示例数据归并成工单后的整库导出）也在这条路径上跑这三条迁移。
+
+## 修订（第 9 片落地，2026-12-05，合并期待办 10）
+
+依据：PRD R-TK-06、E-12，合并期规格 3.6 `ticket`「编辑锁」、3.8 `ai` 的回复检查与凭证，本 ADR「锁的活动时间」与 ADR 0008 第四批修订「锁」（口径 #23）。实现在 `apps/server/src/modules/ticket/edit-lock.ts`、`reply-composer.ts` 与 `apps/server/src/modules/ai/reply-*.ts`。
+
+- **编辑锁的租约行**：`ticket.edit_lock` 一张工单一行（持锁人、加锁时刻、最后一次用户操作时刻、被强制接手的人），主键就是工单 id（不是业务实体，登记为「主键是 UUIDv7 的 id 列」的例外，`migrations.int.test.ts`），检查约束「最后操作不早于加锁」。超时在读时按时刻判（最后一次用户操作满 5 分钟视为已释放，不等扫描），每分钟的 `ticket.time_limits` 删掉超时的行并推送工单变化，让别人的只读横幅及时消失。
+- **加锁、续期、强制接手先锁工单行**（`lockForUpdate`，加锁顺序照第四批修订：工单 → 售后单 → 审批单 → 草稿），与发送、合并等同一张工单的写操作串行；已关闭、已合并的工单拒绝（400）。别人持着、没超时时加锁 409，返回当前的锁（谁、从几点开始）。
+- **心跳只证明在线**：`POST …/edit-lock/heartbeat { idleMs }` 只对自己持着、没超时的锁生效，把最后一次操作推到「此刻 − idleMs」且只进不退；心跳不加锁、不续回已超时的锁。前端还没有用户操作时报满 5 分钟（只进不退，不会因此提前释放）。
+- **强制接手**：客服主管（`ticket.supervise`）在别人持着、没超时时可接手，接手人持锁、被接手的人记进 `takenOverFrom`（G7 横幅只给他看），记审计；没有别人在编辑 409「没有其他人在编辑这张工单」。
+- **坐席手动发送要持锁**：`ticket.sendReply` 加 `manual`，手动发送在发送的同一事务里核对发送人持着没超时的编辑锁（`assertEditLockHolder`），系统发送（自动发送、随审批发出）不核对；发出后释放。恢复补跑与自动发送到点核对用 `hasActiveEditLock` 判「有没有人持编辑锁」。
+- **回复框的状态是只读接口**：`GET /api/inbox/tickets/{number}/reply`（是否未关闭、编辑锁、发信邮箱与渠道、最近一封我方回复的发信状态、编辑期间又来的客户来信）没有副作用，自动选中时取它也不加锁（ADR 0007 第 5 片修订）。
+- **`ai` 的接口放在 `/api/ai/tickets/{number}/…`**（`reply-check`、`replies`）：Hono 的子应用中间件作用于同前缀的所有路由，与 `ticket` 的 `/api/inbox/tickets/*` 共前缀会让两个模块的中间件互相套上；分开前缀后各模块只挂自己的中间件。发送接口先 `assertSameMember`（成员已更换 403）再查能力，`request_id` 经 `runClientRequest` 按「`ai.send_reply` + request_id」去重。

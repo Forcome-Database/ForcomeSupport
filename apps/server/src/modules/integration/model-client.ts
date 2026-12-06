@@ -171,23 +171,29 @@ export class FakeModels implements FakeClient<ModelClient> {
     this.calls.push(request);
     let response: ChatResponse | null = null;
     let failure: Error | null = null;
+    let hang = false;
     try {
       const step = this.#next(request);
-      if ('hang' in step) throw new ModelCallError('aborted', '调用已停止');
-      response = this.#respond(request, step);
+      if ('hang' in step) hang = true;
+      else response = this.#respond(request, step);
     } catch (error) {
       failure = error instanceof Error ? error : new Error(String(error));
     }
+    // 一直不返回：等到请求被停止（网关的时限到了或调用方停止）才报停止
+    const stopped = hang ? hangUntilAborted(request.signal) : null;
     const chunks = response ? chunk(response.text) : [];
     return {
       textStream: (async function* () {
         await Promise.resolve();
+        if (stopped) await stopped;
         if (failure) throw failure;
         yield* chunks;
       })(),
-      result: failure
-        ? Promise.reject(failure)
-        : Promise.resolve({ ...(response as ChatResponse), firstTokenMs: 0 }),
+      result: stopped
+        ? stopped
+        : failure
+          ? Promise.reject(failure)
+          : Promise.resolve({ ...(response as ChatResponse), firstTokenMs: 0 }),
     };
   }
 

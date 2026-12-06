@@ -339,6 +339,11 @@ export interface CallModelOptions<T> {
   readonly context?: ModelCallContext;
   /** 只打配置里的主模型或备用模型、不看熔断（回归与备用硬规则层，第 48 张） */
   readonly pin?: 'primary' | 'fallback';
+  /**
+   * 流式调用（界面一档：坐席在等的换一版、让 AI 起草、手写回复的模型项检查，规格 4.6、ADR 0012 修订 2026-12-04）：经客户端的
+   * streamChat，收到的文字片段交 onText（结构化输出的检查没有文字片段，只记首字耗时）；结束、出错或停止时照常记一条调用记录
+   */
+  readonly stream?: { readonly onText?: (delta: string) => void };
 }
 
 export type ModelFailureReason = Exclude<ModelCallOutcome, 'ok'> | 'unavailable';
@@ -452,6 +457,7 @@ export class ModelGateway {
         prompt,
         signal: options.signal,
         context: options.context ?? {},
+        stream: options.stream ?? null,
       });
       callIds.push(...result.callIds);
       last = { candidate, result };
@@ -658,6 +664,23 @@ export class ModelGateway {
     };
   }
 
+  /** 流式调用一次：把文字片段交给 onText，返回流结束时的结果（出错、停止时抛 ModelCallError） */
+  async #streamed(
+    request: ChatRequest,
+    onText: ((delta: string) => void) | undefined,
+  ): Promise<ChatResponse> {
+    const stream = this.#client.streamChat(request);
+    // 先接住结果的拒绝：文字流出错时结果也会拒绝，不能留成未处理的拒绝
+    const result = stream.result.then(
+      (response) => ({ ok: true as const, response }),
+      (error: unknown) => ({ ok: false as const, error }),
+    );
+    for await (const delta of stream.textStream) onText?.(delta);
+    const done = await result;
+    if (!done.ok) throw done.error;
+    return done.response;
+  }
+
   #unavailable<T>(use: ModelUse, callIds: string[]): ModelOutcome<T> {
     return {
       ok: false,
@@ -680,6 +703,7 @@ export class ModelGateway {
       prompt: ModelPrompt<T>;
       signal: AbortSignal | undefined;
       context: ModelCallContext;
+      stream: CallModelOptions<T>['stream'] | null;
     },
   ): Promise<ModelStepResult<T>> {
     const { runtime, clients } = this.#deps;
@@ -719,7 +743,9 @@ export class ModelGateway {
       let response: ChatResponse | null = null;
       let failure: ModelCallError | null = null;
       try {
-        response = await this.#client.chat(request);
+        response = run.stream
+          ? await this.#streamed(request, run.stream.onText)
+          : await this.#client.chat(request);
       } catch (error) {
         failure =
           error instanceof ModelCallError

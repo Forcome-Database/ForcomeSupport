@@ -1,3 +1,4 @@
+import { and, eq, inArray } from 'drizzle-orm';
 import type { DbExecutor, Tx } from '../core';
 import type { SenderRule } from './recognition';
 import { senderRule } from './schema';
@@ -35,4 +36,20 @@ export async function registerSenderRule(
       createdAt: tx.now,
     })
     .onConflictDoNothing();
+}
+
+/**
+ * 生产厂的邮箱与发件域（来源规则里来源为生产厂的地址、发件域规则，小写）：回复检查「不泄露内部信息」的规则项（ai，合并期待办 10）
+ * 用来查回复里有没有写出生产厂的联系方式。头字段规则不是联系方式，不给
+ */
+export async function producerPatterns(
+  db: DbExecutor,
+): Promise<{ readonly kind: 'address' | 'domain'; readonly pattern: string }[]> {
+  const rows = await db
+    .select({ kind: senderRule.kind, pattern: senderRule.pattern })
+    .from(senderRule)
+    .where(and(eq(senderRule.source, 'producer'), inArray(senderRule.kind, ['address', 'domain'])));
+  return rows.flatMap((row) =>
+    row.kind === 'header' ? [] : [{ kind: row.kind, pattern: row.pattern }],
+  );
 }

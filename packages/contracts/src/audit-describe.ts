@@ -53,6 +53,7 @@ import { adapterModeLabels } from './integration';
 import { modelThinkingLabels } from './models';
 import { formatMoney } from './money';
 import { apiGroupOfPath, PORTAL_GROUPS } from './portal';
+import { replyCheckItemLabels } from './reply';
 import { roleLabels, roles } from './roles';
 import { storeScopeWords } from './team';
 import { ticketChannelLabels, ticketStatusLabels } from './ticket';
@@ -250,6 +251,14 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
     field('sender', '发件地址'),
     field('subject', '主题'),
     field('excerpt', '原文片段'),
+  ],
+  // 编辑锁的强制接手（待办 10）：持锁人
+  ticketEditLock: [field('holder', '编辑锁持有人')],
+  // 手写回复检查的「已核对」（待办 10）：勾选的项、可疑句、模型是否可用
+  replyAcknowledgement: [
+    field('items', '已核对', 'list', replyCheckItemLabels),
+    field('excerpts', '可疑句', 'list'),
+    field('modelAvailable', '模型项检查可用', 'boolean'),
   ],
   accessDenied: [
     field('reason', '原因', 'text', {
