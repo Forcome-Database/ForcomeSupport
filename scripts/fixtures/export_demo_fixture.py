@@ -18,6 +18,9 @@
   状态保留 Admin API 的枚举写法（PAID、FULFILLED 等）；客户邮箱写了 email 的照写，没写的为 null（由回放按客户名推出，同 Fake 来信）。
 - 亚马逊订单取 AMAZON_ORDERS_P1（待办 12，Fake SP-API 回放）：时间按北京时间，金额两位小数的原币与币种，状态保留 SP-API 的枚举写法
   （SHIPPED 等），履约方写 MFN / AFN；收件地址只有非受限角色能读到的城市、州、邮编（美国站为 null）、国家；买家姓名不进夹具。
+- 模型取 MODEL_USES、MODEL_BREAKER_DEMO、MODEL_DRIFT_DEMO、MODEL_BACKUP_CHECK、AI_BACKLOG_DEMO（P25、P26 模型熔断卡，合并期待办 07）：
+  思考写枚举（模型默认 default、关 off）、时限写秒数、失败率写 0–1 的小数、成本写两位小数的美元；备用「未配置」与嵌入、重排的「—」都为 null，
+  提示词「—」为 null；熔断、实际型号与排队的时:分落在演示当天，硬规则层只有日期。
 未归属店铺来信等其余数据，由需要它们的待办在这里补充转换规则。
 
 用法（仓库根目录）：pnpm fixtures:generate；pnpm fixtures:verify 检查产物与 data.py 一致。
@@ -403,6 +406,40 @@ def notifications():
     return out
 
 
+MODEL_THINKING = {'模型默认': 'default', '关': 'off', '开': 'on', '—': None}
+
+
+def models():
+    """P25 模型与 P26 模型熔断卡的示例（合并期待办 07）：11 个用途的配置与近 24 小时数字、摘要的主模型熔断、备用的实际型号、
+    triage、draft、check 备用的硬规则层、排队等 AI 的来信。"""
+    today = d.NOW[5:10]
+    uses = []
+    for code, _name, main, backup, think, tmo, pv, _state, calls, fail, cost in d.MODEL_USES:
+        uses.append({
+            'use': code,
+            'primaryModel': main,
+            'fallbackModel': None if backup in ('未配置', '—') else backup,
+            'thinking': MODEL_THINKING[think],
+            'timeoutSeconds': int(tmo.rstrip('s')),
+            'promptVersion': None if pv == '—' else pv,
+            'calls24h': int(calls),
+            'failureRate': round(float(fail.rstrip('%')) / 100, 6),
+            'costUsd': money(float(cost.lstrip('$'))),
+        })
+    b = d.MODEL_BREAKER_DEMO
+    return {
+        'uses': uses,
+        'breaker': {'use': b['use'], 'openedAt': at('%s %s' % (today, b['at'])), 'reason': b['why'],
+                    'probeAt': at('%s %s' % (today, b['probe']))},
+        'drift': [{'use': code, 'which': 'primary' if which == 'main' else 'fallback', 'actualModel': actual,
+                   'firstSeenAt': at('%s %s' % (today, seen))}
+                  for (code, which), (actual, seen) in d.MODEL_DRIFT_DEMO.items()],
+        'fallbackHardRule': [{'use': code, 'result': 'passed' if k[0] == '已过' else 'failed', 'at': date(k[1])}
+                             for code, k in d.MODEL_BACKUP_CHECK.items()],
+        'aiBacklog': {'count': d.AI_BACKLOG_DEMO['n'], 'earliest': at('%s %s' % (today, d.AI_BACKLOG_DEMO['earliest']))},
+    }
+
+
 def report_acceptance():
     """AC-P1-14 的验收日（待办 24）：P17「每日工单量」下钻示例那天（P1_DRILL，09-10）两组渠道的单数（亚马逊 52、Shopify 与邮件 21）。
     示例工单里那天只有几张，验收时另按这两个数构造客户来信（apps/server 的 reportAcceptanceMails），每封新建一张工单。"""
@@ -441,6 +478,7 @@ def build():
         'unassignedMail': unassigned_mail(),
         'notifications': notifications(),
         'reportAcceptance': report_acceptance(),
+        'models': models(),
     }
 
 
