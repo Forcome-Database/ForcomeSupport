@@ -4,7 +4,7 @@ import { toMilliseconds, type Clock } from '../core';
 import type { CallPriority } from './call-priority';
 import { defineClient, type FakeClient } from './definition';
 import { FakeQuota } from './fake-quota';
-import { FaultInjector, HistoryLimitedError } from './faults';
+import { ExternalCallFailedError, FaultInjector, HistoryLimitedError } from './faults';
 import { fixtureCustomerAddress } from './fixture-customers';
 import { sameShopifyOrder } from './shopify-order-name';
 import { createRealShopify } from './shopify-real';
@@ -16,7 +16,12 @@ import { createRealShopify } from './shopify-real';
  * 真实现（shopify-real.ts）用 Shopify 自建应用的客户端凭据按店铺换访问令牌（24 小时过期、每 20 小时提前换新，密文存库），
  * 经出站 HTTP 客户端工厂调 Admin GraphQL；Fake 按店铺存订单，测试用 put 放入、faults（全部店铺）或 faultsOf(店铺)（只这个店铺）
  * 注入故障（操作名 orders / order_by_name / shop），
- * 开发测试环境从示例数据夹具回放第一阶段的 Shopify 订单。写动作（退款、改地址、取消）随第二期。
+ * 开发测试环境从示例数据夹具回放第一阶段的 Shopify 订单。
+ * 写动作（待办 23，规格 6.2「Shopify Admin」）：退款 refundCreate（带 @idempotent，同一个键对方只执行一次）、订单备注与改地址
+ * orderUpdate、取消 orderCancel（异步 job），都要 write_orders；先读后写与对账用 orderForWrite（备注、地址、取消时刻、履约状态、
+ * 退款与说明、可退的付款交易）。accessScopes 给 P18「写权限 write_orders」行与 actionCapability（进程内缓存 10 分钟，shopify-scopes.ts）。
+ * Fake 照文档仿真：没授权 write_orders 的店铺（denyWrite）写动作以 ACCESS_DENIED 失败、accessScopes 不含它；同一个幂等键的退款只执行
+ * 一次、第二次返回第一次的结果；取消的 job 可设为第一次查还没完成（cancelJobPending）。
  */
 
 /** 订单上的一个商品行 */
@@ -69,6 +74,41 @@ export interface ShopifyOrder {
   readonly tracking: readonly ShopifyTracking[];
 }
 
+/** 订单上的一笔退款（refunds；note 里有我们的 FS-ref） */
+export interface ShopifyRefund {
+  readonly id: string;
+  readonly note: string | null;
+  readonly createdAt: Date;
+  readonly amount: string;
+  readonly currency: string;
+}
+
+/** 写动作先读后写与对账要的订单现状 */
+export interface ShopifyWriteOrder {
+  readonly id: string;
+  readonly name: string;
+  readonly note: string | null;
+  readonly shippingAddress: ShopifyAddress | null;
+  readonly cancelledAt: Date | null;
+  /** displayFulfillmentStatus：UNFULFILLED 才能取消（协调者过审第 2 条）、改地址 */
+  readonly fulfillmentStatus: string;
+  readonly refunds: readonly ShopifyRefund[];
+  /** 可退的付款交易（refundCreate 的 parentId 与 gateway）：成功的 SALE、CAPTURE */
+  readonly transactions: readonly { readonly id: string; readonly gateway: string }[];
+}
+
+/** 改地址的目标（MailingAddressInput 的子集） */
+export interface ShopifyAddressInput {
+  readonly name: string | null;
+  readonly address1: string;
+  readonly address2: string | null;
+  readonly city: string;
+  readonly province: string | null;
+  readonly zip: string;
+  readonly country: string;
+  readonly phone: string | null;
+}
+
 /** 一页订单：按平台更新时间先后；还有下一页时给出游标 */
 export interface ShopifyOrderPage {
   readonly orders: readonly ShopifyOrder[];
@@ -103,7 +143,36 @@ export interface ShopifyClient {
   findOrderByName(name: string): Promise<ShopifyOrder | null>;
   /** 店铺能不能访问（shop 查询）：「测试连接」用，返回店铺名 */
   shop(): Promise<{ readonly name: string }>;
+  /** 应用被授予的权限（currentAppInstallation.accessScopes 的 handle） */
+  accessScopes(): Promise<readonly string[]>;
+  /** 写动作要的订单现状（按平台订单号，全局 ID）；没有为 null */
+  orderForWrite(orderId: string): Promise<ShopifyWriteOrder | null>;
+  /** orderUpdate：改备注或收货地址 */
+  updateOrder(
+    orderId: string,
+    patch: { readonly note?: string; readonly shippingAddress?: ShopifyAddressInput },
+  ): Promise<void>;
+  /** refundCreate（@idempotent(key)）：原路退款；同一个键对方只执行一次 */
+  createRefund(input: {
+    readonly orderId: string;
+    readonly idempotencyKey: string;
+    readonly note: string;
+    readonly amount: string;
+    readonly currency: string;
+    readonly transaction: { readonly id: string; readonly gateway: string };
+  }): Promise<{ readonly refundId: string }>;
+  /**
+   * orderCancel（原路全额退款、restock、不通知客户；协调者 2026-12-05 答 Q4）：返回 job；done 为 false 时用 jobDone 查
+   */
+  cancelOrder(input: {
+    readonly orderId: string;
+    readonly staffNote: string;
+  }): Promise<{ readonly jobId: string | null; readonly done: boolean }>;
+  jobDone(jobId: string): Promise<boolean>;
 }
+
+/** 写动作要的权限 */
+export const WRITE_ORDERS = 'write_orders';
 
 // ---------------------------------------------------------------- Fake
 
@@ -157,6 +226,18 @@ export class FakeShopify implements FakeClient<ShopifyClient> {
   readonly #clock: Clock;
   /** 没开通 read_all_orders 时只让读近几天；null 为开通了 */
   #historyDays: number | null = null;
+  /** 没授权 write_orders 的店铺 */
+  readonly #writeDenied = new Set<string>();
+  /** 订单的备注与退款（按平台订单号） */
+  readonly #notes = new Map<string, string | null>();
+  readonly #refunds = new Map<string, ShopifyRefund[]>();
+  /** 退款的幂等键 → 退款 id（同一个键只执行一次） */
+  readonly #refundKeys = new Map<string, string>();
+  /** 取消的 job：第一次查还没完成 */
+  cancelJobPending = false;
+  readonly #jobs = new Map<string, number>();
+  /** 真的执行了的写动作次数（测试断言「只执行一次」） */
+  effects = 0;
 
   constructor(clock: Clock) {
     this.#clock = clock;
@@ -170,6 +251,36 @@ export class FakeShopify implements FakeClient<ShopifyClient> {
   /** 模拟开通了 read_all_orders（默认） */
   allowAllOrders(): void {
     this.#historyDays = null;
+  }
+
+  /** 模拟某店铺没授权 write_orders */
+  denyWrite(storeId: string): void {
+    this.#writeDenied.add(storeId);
+  }
+
+  /** 某订单的退款（测试断言） */
+  refundsOf(orderId: string): readonly ShopifyRefund[] {
+    return this.#refunds.get(orderId) ?? [];
+  }
+
+  #writeOrder(storeId: string, orderId: string): ShopifyOrder {
+    if (this.#writeDenied.has(storeId)) {
+      throw new ExternalCallFailedError('shopify', 'write', {
+        status: 403,
+        code: 'ACCESS_DENIED',
+        message: '应用没有 write_orders 权限（ACCESS_DENIED）',
+        retryable: false,
+      });
+    }
+    const order = this.#orders(storeId).get(orderId);
+    if (!order) {
+      throw new ExternalCallFailedError('shopify', 'write', {
+        status: 200,
+        message: `订单不存在：${orderId}`,
+        retryable: false,
+      });
+    }
+    return order;
   }
 
   /** 只对这个店铺生效的故障（一个店铺连接异常、另一个照常） */
@@ -250,6 +361,110 @@ export class FakeShopify implements FakeClient<ShopifyClient> {
         await this.#check(storeId, 'shop');
         return { name: storeId };
       },
+      accessScopes: async () => {
+        await this.#check(storeId, 'access_scopes');
+        return this.#writeDenied.has(storeId)
+          ? ['read_orders', 'read_all_orders']
+          : ['read_orders', 'read_all_orders', WRITE_ORDERS];
+      },
+      orderForWrite: async (orderId) => {
+        await this.#check(storeId, 'order_for_write');
+        const order = this.#orders(storeId).get(orderId);
+        if (!order) return null;
+        return {
+          id: order.id,
+          name: order.name,
+          note: this.#notes.get(orderId) ?? null,
+          shippingAddress: order.shippingAddress,
+          cancelledAt: order.cancelledAt,
+          fulfillmentStatus: order.fulfillmentStatus,
+          refunds: this.#refunds.get(orderId) ?? [],
+          transactions: [
+            {
+              id: `gid://shopify/OrderTransaction/${order.id.split('/').pop() ?? '1'}`,
+              gateway: 'shopify_payments',
+            },
+          ],
+        };
+      },
+      updateOrder: async (orderId, patch) => {
+        await this.#check(storeId, 'order_update');
+        const order = this.#writeOrder(storeId, orderId);
+        if (patch.note !== undefined) this.#notes.set(orderId, patch.note);
+        if (patch.shippingAddress) {
+          const a = patch.shippingAddress;
+          this.put(storeId, {
+            ...order,
+            updatedAt: this.#clock.now(),
+            shippingAddress: {
+              name: a.name,
+              address1: a.address1,
+              address2: a.address2,
+              city: a.city,
+              province: a.province,
+              zip: a.zip,
+              country: a.country,
+              phone: a.phone,
+            },
+          });
+        }
+        this.effects += 1;
+        await this.faults.afterEffect('order_update');
+      },
+      createRefund: async (input) => {
+        await this.#check(storeId, 'refund_create');
+        this.#writeOrder(storeId, input.orderId);
+        const existing = this.#refundKeys.get(input.idempotencyKey);
+        if (existing) return { refundId: existing };
+        const refundId = `gid://shopify/Refund/${this.#refundKeys.size + 1001}`;
+        this.#refundKeys.set(input.idempotencyKey, refundId);
+        this.#refunds.set(input.orderId, [
+          ...(this.#refunds.get(input.orderId) ?? []),
+          {
+            id: refundId,
+            note: input.note,
+            createdAt: this.#clock.now(),
+            amount: input.amount,
+            currency: input.currency,
+          },
+        ]);
+        this.effects += 1;
+        await this.faults.afterEffect('refund_create');
+        return { refundId };
+      },
+      cancelOrder: async (input) => {
+        await this.#check(storeId, 'order_cancel');
+        const order = this.#writeOrder(storeId, input.orderId);
+        if (order.cancelledAt) {
+          throw new ExternalCallFailedError('shopify', 'order_cancel', {
+            status: 200,
+            code: 'INVALID',
+            message: '订单已经取消',
+            retryable: false,
+          });
+        }
+        this.put(storeId, {
+          ...order,
+          cancelledAt: this.#clock.now(),
+          updatedAt: this.#clock.now(),
+          financialStatus: 'REFUNDED',
+        });
+        this.#notes.set(
+          input.orderId,
+          [this.#notes.get(input.orderId), input.staffNote].filter(Boolean).join('\n'),
+        );
+        this.effects += 1;
+        await this.faults.afterEffect('order_cancel');
+        const jobId = `gid://shopify/Job/${this.#jobs.size + 1}`;
+        this.#jobs.set(jobId, this.cancelJobPending ? 1 : 0);
+        return { jobId, done: !this.cancelJobPending };
+      },
+      jobDone: async (jobId) => {
+        await this.#check(storeId, 'job');
+        const left = this.#jobs.get(jobId) ?? 0;
+        this.#jobs.set(jobId, Math.max(0, left - 1));
+        return left === 0;
+      },
     };
   }
 
@@ -280,6 +495,13 @@ export class FakeShopify implements FakeClient<ShopifyClient> {
   reset(): void {
     this.#stores.clear();
     this.#historyDays = null;
+    this.#writeDenied.clear();
+    this.#notes.clear();
+    this.#refunds.clear();
+    this.#refundKeys.clear();
+    this.#jobs.clear();
+    this.cancelJobPending = false;
+    this.effects = 0;
     this.quota.reset();
     this.faults.reset();
     this.#storeFaults.clear();

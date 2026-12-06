@@ -1105,6 +1105,8 @@ PRD 里有两类「5 秒撤销」：
 
 - 163 企业邮箱 SMTP：发出的信是否自动存进「已发送」、能否按 Message-ID 头搜索、单邮箱每日发信上限；Gmail API 是否保留自定义 Message-ID、发信配额；Gmail 与 163 发往亚马逊中转地址能否被接收（SPF / DKIM）。
 - SP-API Feeds 退款与取消的处理报告延迟、是否接受客户端幂等键、`getFeeds` 按我方标识对账；Shopify 写动作（开发店铺）、`accessScopes` 与 `refundCreate` 在选定 API 版本上的幂等行为；积加补单 V2、配货单、限流与 IP 白名单；17TRACK 额度。
+- 上线前复核 Feed 弃用状态：`POST_PAYMENT_ADJUSTMENT_DATA`、`POST_ORDER_ACKNOWLEDGEMENT_DATA` 两个 XML 订单 feed 2026-12-05 核对时没有弃用（链接与日期见 `docs/统一动作映射.md`、ADR 0009 第 17 片修订），上线前再看一次 SP-API 弃用时间表；Finances `listFinancialEventsByOrderId`（亚马逊退款查不到时的线索）要 Finance and Accounting 角色，v0 计划 2027-08-27 下线，下线前改用新版（第 17 片，待办 23）。
+- 积加按假设实现的（第 17 片，待办 23）：重复建单的错误码（Fake 按 50000）、配货单行的 `sourceOrderNo` 即建单时的 `sourceCode`、网关基地址、补单其余字段的运行配置（`JIJIA_SOURCE_CHANNEL`、`JIJIA_WAREHOUSE_ID`、`JIJIA_MARKET_ID`、`JIJIA_SHOP_IDS`，《积加技术问题清单》1–3 条）。
 - 生产镜像的 pgvector 与「带向量列与附件卷的整库备份与恢复」（S-19）。
 - 积压下的流水线吞吐：补跑进行中投一封实时来信，测草稿就绪时长（M-07，上线演练）。
 - 钉钉内免登在手机钉钉与电脑钉钉里打开工作通知链接；内网域名与公网子域名在钉钉安全设置里能否并存。

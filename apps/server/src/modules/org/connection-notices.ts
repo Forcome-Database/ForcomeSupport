@@ -7,8 +7,8 @@ import { notifyByRule } from './notifications';
  * E-01；合并期第 7 片）：按角色发给全部在职的管理员与客服主管，不按店铺范围过滤；异常另发钉钉工作通知（notifyByRule 按 11.4 自动）。
  * 文案逐字照原型 StatesAdmin K7「积加、17TRACK 连接异常与恢复的站内通知」（connection-notices.test.ts 读原型核对）。
  * 亚马逊、Shopify 不走这里：沿用第一期订单同步在同一事务里直接发（order/sync-health.ts）。
- * 本张还没有生产者：积加的 integration.jijia_poll 随第 23 张、17TRACK 的 integration.tracking_poll 随第 17 张接上，
- * 恢复时由它们给出补做了多少（排队后执行的动作数、补查的单号数）
+ * 生产者：积加的 integration.jijia_poll（第 23 张）、17TRACK 的 integration.tracking_poll（随第 17 张接上）。补做了多少：17TRACK
+ * 由 tracking_poll 给出补查的单号数；积加恢复时排队的动作由审批按连接状态继续执行（第 26 张），jijia_poll 不带数，通知写「已重新连接」
  */
 
 /** 订阅 integration「连接异常 / 恢复」（队列 org.on_connection_changed） */

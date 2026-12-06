@@ -4,9 +4,10 @@ import { pages } from './pages';
 import { firstSettingsPage, lockedOwnerNames, settingsMenu } from './settings-menu';
 
 describe('设置菜单（原型 SETTINGS_MENU，PRD 4.1）', () => {
-  it('按原型的顺序只列已做出来的页面：渠道与店铺 · 处理规则 · 团队与权限 · 模型 · 系统状态', () => {
+  it('按原型的顺序只列已做出来的页面：渠道与店铺 · 动作映射 · 处理规则 · 团队与权限 · 模型 · 系统状态', () => {
     expect(settingsMenu.map((item) => item.page.label)).toEqual([
       '渠道与店铺',
+      '动作映射',
       '处理规则',
       '团队与权限',
       '模型',

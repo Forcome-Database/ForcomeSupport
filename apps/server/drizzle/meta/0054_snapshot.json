@@ -1,5 +1,5 @@
 {
-  "id": "a711f09e-dbf0-4631-9f20-b45cd2a8fc67",
+  "id": "d6d5eaf0-eaf8-481a-a03d-d692c1fe9744",
   "prevId": "b1a2375e-6110-4353-ab73-00d9ab80d453",
   "version": "7",
   "dialect": "postgresql",
@@ -740,9 +740,9 @@
       },
       "isRLSEnabled": false
     },
-    "ai.pipeline_run": {
-      "name": "pipeline_run",
-      "schema": "ai",
+    "approval.manual_task": {
+      "name": "manual_task",
+      "schema": "approval",
       "columns": {
         "id": {
           "name": "id",
@@ -751,29 +751,11 @@
           "notNull": true,
           "default": "uuidv7()"
         },
-        "message_id": {
-          "name": "message_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ticket_id": {
-          "name": "ticket_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "trigger": {
-          "name": "trigger",
+        "kind": {
+          "name": "kind",
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "trigger_ref": {
-          "name": "trigger_ref",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         },
         "status": {
           "name": "status",
@@ -781,27 +763,75 @@
           "primaryKey": false,
           "notNull": true
         },
-        "discarded_premise": {
-          "name": "discarded_premise",
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "approval_id": {
+          "name": "approval_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approval_item_id": {
+          "name": "approval_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outbound_id": {
+          "name": "outbound_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ticket_id": {
+          "name": "ticket_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_no": {
+          "name": "source_no",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "compute_started_at": {
-          "name": "compute_started_at",
-          "type": "timestamp with time zone",
+        "customer": {
+          "name": "customer",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "seen_inbound": {
-          "name": "seen_inbound",
-          "type": "integer",
+        "store_id": {
+          "name": "store_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "site": {
+          "name": "site",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "seen_replies": {
-          "name": "seen_replies",
-          "type": "integer",
+        "order_id": {
+          "name": "order_id",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -809,46 +839,92 @@
           "name": "steps",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
+          "notNull": true
         },
-        "degradation": {
-          "name": "degradation",
-          "type": "jsonb",
+        "assignee_id": {
+          "name": "assignee_id",
+          "type": "uuid",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
+          "notNull": true
         },
-        "result": {
-          "name": "result",
+        "original_approver_id": {
+          "name": "original_approver_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reconcile": {
+          "name": "reconcile",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
-        "model_attempt": {
-          "name": "model_attempt",
+        "external_ref": {
+          "name": "external_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "filled_amount": {
+          "name": "filled_amount",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "filled_currency": {
+          "name": "filled_currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "screenshots": {
+          "name": "screenshots",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discrepancy_note": {
+          "name": "discrepancy_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "not_needed_reason": {
+          "name": "not_needed_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "filled_by": {
+          "name": "filled_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "filled_at": {
+          "name": "filled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "due_at": {
+          "name": "due_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "overdue_notified_at": {
+          "name": "overdue_notified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "default": 1
-        },
-        "first_failure_at": {
-          "name": "first_failure_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_activity_at": {
-          "name": "last_activity_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
         },
         "created_at": {
           "name": "created_at",
@@ -856,53 +932,63 @@
           "primaryKey": false,
           "notNull": true
         },
-        "finished_at": {
-          "name": "finished_at",
+        "updated_at": {
+          "name": "updated_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {
-        "pipeline_run_ticket_idx": {
-          "name": "pipeline_run_ticket_idx",
+        "manual_task_assignee_idx": {
+          "name": "manual_task_assignee_idx",
           "columns": [
             {
-              "expression": "ticket_id",
+              "expression": "assignee_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "created_at",
+              "expression": "due_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
+          "where": "\"approval\".\"manual_task\".\"status\" IN ('open', 'discrepancy')",
           "concurrently": false,
           "method": "btree",
           "with": {}
         },
-        "pipeline_run_live_idx": {
-          "name": "pipeline_run_live_idx",
+        "manual_task_due_idx": {
+          "name": "manual_task_due_idx",
           "columns": [
             {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ticket_id",
+              "expression": "due_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "where": "\"ai\".\"pipeline_run\".\"status\" IN ('running', 'waiting_model')",
+          "where": "\"approval\".\"manual_task\".\"status\" IN ('open', 'discrepancy') AND \"approval\".\"manual_task\".\"overdue_notified_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "manual_task_approval_item_idx": {
+          "name": "manual_task_approval_item_idx",
+          "columns": [
+            {
+              "expression": "approval_item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -910,34 +996,20 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "pipeline_run_trigger_key": {
-          "name": "pipeline_run_trigger_key",
-          "nullsNotDistinct": true,
-          "columns": [
-            "message_id",
-            "trigger",
-            "trigger_ref"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "pipeline_run_trigger_check": {
-          "name": "pipeline_run_trigger_check",
-          "value": "\"ai\".\"pipeline_run\".\"trigger\" IN ('inbound', 'merged_inbound', 'stuck_retrigger', 'recovery_rerun', 'launch_rerun')"
+        "manual_task_kind_check": {
+          "name": "manual_task_kind_check",
+          "value": "\"approval\".\"manual_task\".\"kind\" IN ('fallback', 'unmapped', 'tracking', 'reconcile')"
         },
-        "pipeline_run_status_check": {
-          "name": "pipeline_run_status_check",
-          "value": "\"ai\".\"pipeline_run\".\"status\" IN ('running', 'waiting_model', 'done', 'degraded', 'discarded')"
+        "manual_task_status_check": {
+          "name": "manual_task_status_check",
+          "value": "\"approval\".\"manual_task\".\"status\" IN ('open', 'filled', 'not_needed', 'discrepancy')"
         },
-        "pipeline_run_premise_check": {
-          "name": "pipeline_run_premise_check",
-          "value": "(\"ai\".\"pipeline_run\".\"status\" = 'discarded') = (\"ai\".\"pipeline_run\".\"discarded_premise\" IS NOT NULL) AND (\"ai\".\"pipeline_run\".\"discarded_premise\" IS NULL OR \"ai\".\"pipeline_run\".\"discarded_premise\" IN ('not_in_triage', 'new_inbound', 'reply_sent'))"
-        },
-        "pipeline_run_waiting_check": {
-          "name": "pipeline_run_waiting_check",
-          "value": "\"ai\".\"pipeline_run\".\"status\" <> 'waiting_model' OR \"ai\".\"pipeline_run\".\"next_attempt_at\" IS NOT NULL"
+        "manual_task_platform_check": {
+          "name": "manual_task_platform_check",
+          "value": "\"approval\".\"manual_task\".\"platform\" IN ('amazon', 'shopify')"
         }
       },
       "isRLSEnabled": false
@@ -3576,6 +3648,90 @@
         "action_attempt_tries_check": {
           "name": "action_attempt_tries_check",
           "value": "\"integration\".\"action_attempt\".\"tries\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "integration.action_mapping": {
+      "name": "action_mapping",
+      "schema": "integration",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "executor": {
+          "name": "executor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "risk_level": {
+          "name": "risk_level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "action_mapping_action_platform_key": {
+          "name": "action_mapping_action_platform_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "action",
+            "platform"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "action_mapping_platform_check": {
+          "name": "action_mapping_platform_check",
+          "value": "\"integration\".\"action_mapping\".\"platform\" IN ('amazon', 'shopify')"
+        },
+        "action_mapping_executor_check": {
+          "name": "action_mapping_executor_check",
+          "value": "\"integration\".\"action_mapping\".\"executor\" IN ('sp_api', 'shopify_admin', 'jijia', 'track17', 'mailbox', 'system', 'manual_task', 'unsupported')"
+        },
+        "action_mapping_version_check": {
+          "name": "action_mapping_version_check",
+          "value": "\"integration\".\"action_mapping\".\"version\" >= 1"
         }
       },
       "isRLSEnabled": false

@@ -383,8 +383,22 @@
     {
       "idx": 54,
       "version": "7",
-      "when": 1796532408230,
-      "tag": "0054_pipeline_run",
+      "when": 1796531289942,
+      "tag": "0054_action_mapping_manual_task",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796531308397,
+      "tag": "0055_action_mapping_version_default",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796538491556,
+      "tag": "0056_pipeline_run",
       "breakpoints": true
     }
   ]

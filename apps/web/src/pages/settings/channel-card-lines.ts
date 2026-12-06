@@ -7,9 +7,11 @@ import {
   CHANNEL_CARDS,
   DINGTALK_ISSUE_LINES,
   GMAIL_ISSUE_LINES,
+  JIJIA_ISSUE_LINES,
   ORDER_BACKFILL_LINE,
   QIYE_ISSUE_LINES,
   SHOPIFY_ISSUE_LINES,
+  WRITE_SCOPE_LINE,
 } from './p18-copy';
 
 /*
@@ -22,7 +24,9 @@ import {
  * - Gmail 与 163 企业邮箱（D-28，待办 36；K7 完整版，合并期待办 09）：都正常时写该服务商的邮箱数与怎么收发；有连接异常的邮箱时，
  *   每个异常的邮箱一行原因与恢复指引（次数为实际的连续失败次数；恢复指引按服务商，只有发信异常的 sendOnly 写「发信失败」、用发信那一侧的指引），再写一次
  *   来信暂存（异常的邮箱都只是发信坏了时不写）与回复进待发队列，同步延迟的邮箱排在后面；只有同步延迟时，每个延迟的邮箱一行，其余说明行照常；
- * - 钉钉：同步延迟与连接异常时第一行换成未同步成功的说明（从没同步成功过写「尚未同步成功」），其后两行固定。
+ * - 钉钉：同步延迟与连接异常时第一行换成未同步成功的说明（从没同步成功过写「尚未同步成功」），其后两行固定；
+ * - 积加 ERP（待办 23，不分店铺）：连接异常时一行原因与恢复指引、一行去向（原型 jijia_card(err=True)）；同步延迟时一行未同步成功的
+ *   说明，其余说明行照常；Shopify 卡另有「写权限 write_orders」行（writeScopeLine，画在订单回补行之前）。
  */
 
 const EMPTY = '—';
@@ -111,6 +115,20 @@ function dingtalkLines(card: ChannelCard): string[] {
   return [...CARD_LINES.dingtalk];
 }
 
+function jijiaLines(card: ChannelCard): string[] {
+  const issue = card.issues[0];
+  if (card.status === 'error' && issue) {
+    return [
+      JIJIA_ISSUE_LINES.failed(clockOf(issue.failingSince), issue.failures),
+      JIJIA_ISSUE_LINES.held,
+    ];
+  }
+  if (card.status === 'delayed') {
+    return [JIJIA_ISSUE_LINES.delayed(clockOf(card.lastSyncAt)), ...CHANNEL_CARDS.jijia.lines];
+  }
+  return [...CHANNEL_CARDS.jijia.lines];
+}
+
 /** 一张渠道卡的说明行（按数据与连接状态写） */
 export function channelCardLines(card: ChannelCard, stores: readonly Store[]): string[] {
   switch (card.kind) {
@@ -120,13 +138,15 @@ export function channelCardLines(card: ChannelCard, stores: readonly Store[]): s
     case 'gmail':
     case 'qiye163':
       return mailLines(card.kind, card, stores);
+    case 'jijia':
+      return jijiaLines(card);
     case 'dingtalk':
       return dingtalkLines(card);
   }
 }
 
-/** 订单回补行：左边「订单回补 N 天」，右边的标签（文字、色调、要不要勾） */
-export interface OrderBackfillLine {
+/** 带标签的一行（订单回补、写权限）：左边的名字，右边的标签（文字、色调、要不要勾） */
+export interface BadgeLine {
   readonly label: string;
   readonly badge: { readonly text: string; readonly tone: BadgeTone; readonly check: boolean };
 }
@@ -137,7 +157,7 @@ export interface OrderBackfillLine {
  * 未连接时也照写（上线前逐个店铺录凭据、边录边回补，正是要看进度的时候）。Shopify 只回补了 60 天（没开通 read_all_orders）
  * 的，回补完成后写「未开通 read_all_orders」
  */
-export function orderBackfillLine(card: ChannelCard): OrderBackfillLine | null {
+export function orderBackfillLine(card: ChannelCard): BadgeLine | null {
   const backfill = card.backfill;
   if (!backfill || card.status === 'error') return null;
   const label = ORDER_BACKFILL_LINE.label(backfill.days);
@@ -163,7 +183,35 @@ export function orderBackfillLine(card: ChannelCard): OrderBackfillLine | null {
 }
 
 /**
- * Gmail、163 企业邮箱卡有连接异常的邮箱、Shopify 与亚马逊卡有连接异常的店铺时，卡底给「重新检测」（K7、K20 补充小样；立即重测并补拉）。
+ * Shopify 卡的「写权限 write_orders」行（待办 23，原型 write_scope_line()）：全部授权写「N 个店铺已授权」（绿勾），有没授权的写
+ * 「forcome.mx 未授权」（黄）。后端没查成（没有 Shopify 店铺或都连不上）时为 null，不显示；卡片连接异常时也不显示（同订单回补行：
+ * 连不上的店铺查不了，只数查成的会让数字看着像少授权了）
+ */
+export function writeScopeLine(card: ChannelCard): BadgeLine | null {
+  const access = card.writeAccess;
+  if (card.kind !== 'shopify' || !access || card.status === 'error') return null;
+  return access.unauthorized.length === 0
+    ? {
+        label: WRITE_SCOPE_LINE.label,
+        badge: {
+          text: WRITE_SCOPE_LINE.authorized(access.authorized),
+          tone: 'success',
+          check: true,
+        },
+      }
+    : {
+        label: WRITE_SCOPE_LINE.label,
+        badge: {
+          text: WRITE_SCOPE_LINE.unauthorized(access.unauthorized),
+          tone: 'warning',
+          check: false,
+        },
+      };
+}
+
+/**
+ * Gmail、163 企业邮箱卡有连接异常的邮箱、Shopify 与亚马逊卡有连接异常的店铺、积加连接异常时，卡底给「重新检测」（K7、K20 补充小样；
+ * 立即重测并补拉）。
  * 只是订单通知队列拉取失败不算（Q7：只影响 SQS 那一行）
  */
 export function needsRecheck(card: ChannelCard): boolean {

@@ -40,7 +40,7 @@ const PAGE_SIZE = 100;
 /** 访问令牌到期前多久换新 */
 const ACCESS_TOKEN_MARGIN_MS = 60_000;
 /** 卖家 ID（P18 的平台标识）：大写字母与数字 */
-const SELLER_ID = /^[A-Z0-9]{8,20}$/;
+export const SELLER_ID = /^[A-Z0-9]{8,20}$/;
 
 const tokenSchema = z.object({
   access_token: z.string().min(1),

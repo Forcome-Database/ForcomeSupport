@@ -48,6 +48,7 @@ import { AuditPage } from '@/pages/audit/audit-page';
 import { auditSearchSchema } from '@/pages/audit/audit-search';
 import { approvalsSearchSchema } from '@/pages/approvals/approvals-search';
 import { DevLoginPage } from '@/pages/dev-login';
+import { ApprovalsPage } from '@/pages/approvals/approvals-page';
 import { DevPlaceholderPage } from '@/pages/dev-placeholder';
 import { InboxPage } from '@/pages/inbox/inbox-page';
 import { knowledgeSearchSchema } from '@/pages/knowledge/knowledge-search';
@@ -58,6 +59,7 @@ import { LoginPage, loginSearchSchema } from '@/pages/login/login-page';
 import { ReportsPage } from '@/pages/reports/reports-page';
 import { reportsSearchSchema } from '@/pages/reports/reports-search';
 import { firstSettingsPage } from '@/lib/settings-menu';
+import { ActionsPage } from '@/pages/settings/actions-page';
 import { ChannelsPage, channelsSearchSchema } from '@/pages/settings/channels-page';
 import { HealthPage, healthSearchOf } from '@/pages/settings/health-page';
 import { ModelsPage } from '@/pages/settings/models-page';
@@ -286,8 +288,8 @@ const inboxRoute = createRoute({
 });
 
 /**
- * 审批、知识库的开发占位页（待办 01）：照样按能力把关，没有时显示 G2。地址栏条件先按通知落点要用的定好（第 59 张），
- * 页面做出来时照它读
+ * P15 审批（待办 23 换掉开发占位页：页头、页签条与「人工操作清单」页签）。地址栏条件照第 59 张定的 approvals-search.ts 读
+ * （页签、通知落点的审批单与清单、「已处理」的一步确认）
  */
 const approvalsRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -295,10 +297,14 @@ const approvalsRoute = createRoute({
   validateSearch: approvalsSearchSchema,
   component: () => (
     <PageGate page={pages.approvals}>
-      <DevPlaceholderPage page="approvals" />
+      <ApprovalsPage />
     </PageGate>
   ),
 });
+/**
+ * 知识库的开发占位页（待办 01）：照样按能力把关，没有时显示 G2。地址栏条件先按通知落点要用的定好（第 59 张），
+ * 页面做出来时照它读
+ */
 const knowledgeRoute = createRoute({
   getParentRoute: () => appRoute,
   path: pages.knowledge.path,
@@ -330,6 +336,17 @@ const channelsRoute = createRoute({
   component: () => (
     <PageGate page={pages.settingsChannels}>
       <ChannelsPage />
+    </PageGate>
+  ),
+});
+
+/** P22 动作映射（待办 23）：管理员 */
+const actionsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: pages.settingsActions.path,
+  component: () => (
+    <PageGate page={pages.settingsActions}>
+      <ActionsPage />
     </PageGate>
   ),
 });
@@ -442,6 +459,7 @@ const routeTree = rootRoute.addChildren([
     reportsRoute,
     settingsRoute,
     channelsRoute,
+    actionsRoute,
     rulesRoute,
     teamRoute,
     modelsRoute,

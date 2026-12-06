@@ -17,6 +17,8 @@ import { expect, test, type Page } from '@playwright/test';
  *   订单回补行（待办 13 Q2）：示例环境灌完数据即开始回补（同部署子命令 order-backfill），真实接口上亚马逊「90 天 · 已完成」、
  *   Shopify「60 天 · 未开通 read_all_orders」；未开始、进行中用接口桩；同步延迟照写、连接异常与未连接不显示；
  *   横幅对所有角色显示、「查看渠道状态」只对管理员，恢复后自动消失；几个渠道同时异常时各一条，从上到下 Gmail、亚马逊、Shopify。
+ * - 积加 ERP 卡与易仓海外仓虚线卡（待办 23）：真实接口上的「测试连接」（易仓卡测的也是积加）；连接异常（接口桩）的说明行、「重新检测」、
+ *   G4 横幅；Shopify「写权限 write_orders」行有店铺没授权时的写法与测试连接的浮层。
  * 时刻按北京时间写（playwright.config 的 timezoneId）。
  */
 
@@ -32,7 +34,9 @@ async function loginAs(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('banner').getByText(name, { exact: true })).toBeVisible();
 }
 
-const card = (page: Page, kind: ChannelCard['kind']) => page.getByTestId(`channel-card-${kind}`);
+/** 渠道卡；易仓海外仓是积加卡后面的虚线卡（不是 ChannelCard 的一种） */
+const card = (page: Page, kind: ChannelCard['kind'] | 'yicang') =>
+  page.getByTestId(`channel-card-${kind}`);
 
 const issue = (overrides: Partial<ChannelIssue>): ChannelIssue => ({
   target: 'support@forcome.mx',
@@ -274,9 +278,11 @@ test('订单回补行（真实接口）：示例环境上线前已回补——�
   await expect(amazonLines.last()).toHaveText('订单回补 90 天已完成');
   await expect(amazonLines.nth(-2)).toHaveText(/^订单通知队列（SQS）/);
   const shopifyLines = card(page, 'shopify').getByTestId('channel-card-lines').locator('> div');
+  // 写权限行（待办 23）在店铺行之后、回补行之前；开发测试环境的 Fake 店铺都授权了 write_orders
   await expect(shopifyLines).toHaveText([
     /^\d+ 个店铺 · 退款、改地址、取消、订单备注$/,
     '订单经 Admin API 准实时同步',
+    /^写权限 write_orders\d+ 个店铺已授权$/,
     SHOPIFY_BACKFILLED,
   ]);
 });
@@ -354,8 +360,9 @@ test('Shopify 卡同步延迟：每个延迟的店铺一行，其余说明行照
   await expect(lines.first()).toHaveText('forcome.mx 10:05 后未同步成功，超过 10 分钟');
   await expect(lines.nth(1)).toHaveText(/^\d+ 个店铺 · 退款、改地址、取消、订单备注$/);
   await expect(lines.nth(2)).toHaveText('订单经 Admin API 准实时同步');
-  await expect(lines.nth(3)).toHaveText('订单回补 60 天未开通 read_all_orders');
-  await expect(lines).toHaveCount(4);
+  await expect(lines.nth(3)).toHaveText(/^写权限 write_orders\d+ 个店铺已授权$/);
+  await expect(lines.nth(4)).toHaveText('订单回补 60 天未开通 read_all_orders');
+  await expect(lines).toHaveCount(5);
   await expect(shopify.getByRole('button', { name: '重新检测' })).toHaveCount(0);
   await expect(page.getByRole('row').filter({ hasText: 'forcome-mx.myshopify.com' })).toContainText(
     'Admin API 同步延迟',
@@ -648,7 +655,16 @@ test('Shopify 卡未连接（生产环境还没配置 Shopify 凭据，或从没
 }) => {
   await stubCards(
     page,
-    { shopify: { status: 'not_connected', lastSyncAt: null, issues: [], backfill: null } },
+    {
+      shopify: {
+        status: 'not_connected',
+        lastSyncAt: null,
+        issues: [],
+        backfill: null,
+        // 连不上的店铺查不了 write_orders：后端给 null，没有写权限行（待办 23）
+        writeAccess: null,
+      },
+    },
     {
       'forcome.mx': 'not_connected',
       'forcome.com': 'not_connected',
@@ -724,4 +740,99 @@ test('部分店铺未连接（例如还没录入卖家授权）：卡片最差�
   await expect(page.getByRole('row').filter({ hasText: 'A3KA8V1T6RW2NB' })).toContainText(
     'SP-API 未连接',
   );
+});
+
+test('积加 ERP 卡与易仓海外仓虚线卡（待办 23）：积加卡两行说明，测试连接成功浮层「积加 ERP：接口可访问」；易仓卡「经积加对接」，测试连接测积加', async ({
+  page,
+}) => {
+  await loginAs(page, '刘洋');
+  await page.goto('/settings/channels');
+  const jijia = card(page, 'jijia');
+  await expect(jijia).toContainText('积加 ERP');
+  await expect(jijia.getByTestId('channel-card-lines').locator('> div')).toHaveText([
+    '亚马逊订单收件人',
+    '库存、售后出库单、单号与运费（积加对接易仓）',
+  ]);
+  await jijia.getByRole('button', { name: '测试连接' }).click();
+  await expect(page.getByText('积加 ERP：接口可访问')).toBeVisible();
+
+  const yicang = card(page, 'yicang');
+  await expect(yicang).toContainText('易仓海外仓');
+  await expect(yicang).toContainText('经积加对接');
+  await expect(yicang).toContainText(
+    '库存、售后出库单、单号与实际运费都经积加读写，本系统不直连易仓接口；测试连接走积加。',
+  );
+  await expect(yicang).toContainText('· 经积加');
+  const tested = page.waitForRequest('**/api/channel/connection-tests/jijia');
+  await yicang.getByRole('button', { name: '测试连接' }).click();
+  await tested;
+  await expect(page.getByText('第二阶段接入')).toHaveCount(0);
+});
+
+test('积加 ERP 连接异常（接口桩）：原因与恢复指引、去向、「重新检测」；G4 横幅「积加 ERP 连接中断，已批准的动作排队」；测试连接失败浮层（待办 23）', async ({
+  page,
+}) => {
+  await stubCards(page, {
+    jijia: {
+      status: 'error',
+      lastSyncAt: '2026-09-11T02:04:00.000Z',
+      issues: [issue({ target: '积加 ERP' })],
+    },
+  });
+  await stubAlerts(page, () => [
+    { kind: 'jijia', targets: ['积加 ERP'], since: '2026-09-11T02:05:00.000Z' },
+  ]);
+  await page.route('**/api/channel/connection-tests/jijia', (route) =>
+    route.fulfill({
+      status: 502,
+      json: { error: 'connection_test_failed', message: '积加 ERP 无法访问' },
+    }),
+  );
+  await loginAs(page, '刘洋');
+  await page.goto('/settings/channels');
+  const jijia = card(page, 'jijia');
+  await expect(jijia).toContainText('连接异常');
+  await expect(jijia).toContainText('最近同步 10:04');
+  await expect(jijia.getByTestId('channel-card-lines').locator('> div')).toHaveText([
+    '10:05 起连续 3 次调用失败：请检查 appId、appKey 与出口 IP 白名单',
+    '库存、出库单与运费暂停更新；已批准的动作排队，恢复后按顺序执行',
+  ]);
+  const banner = page.getByRole('alert').filter({ hasText: '积加 ERP 连接中断，已批准的动作排队' });
+  await expect(
+    banner.getByText(
+      '09-11 10:05 起调用失败。库存、出库单与运费暂停更新；已批准的补发、换货出库排队，恢复后按顺序执行。管理员、客服主管已收到通知。',
+    ),
+  ).toBeVisible();
+  await expect(banner.getByRole('link', { name: '查看渠道状态' })).toBeVisible();
+  await jijia.getByRole('button', { name: '重新检测' }).click();
+  await expect(page.getByText('测试连接失败：积加 ERP 无法访问')).toBeVisible();
+  await expect(page.getByText('请检查 appId、appKey 与出口 IP 白名单').last()).toBeVisible();
+});
+
+test('Shopify 有店铺没授权 write_orders（接口桩）：写权限行「forcome.mx 未授权」；测试连接成功浮层「连接正常 · forcome.mx 未授权 write_orders」（待办 23）', async ({
+  page,
+}) => {
+  await stubCards(page, {
+    shopify: { writeAccess: { authorized: 1, unauthorized: ['forcome.mx'] } },
+  });
+  await page.route('**/api/channel/connection-tests/shopify', (route) =>
+    route.fulfill({
+      json: {
+        kind: 'shopify',
+        targets: ['forcome.com', 'forcome.mx'],
+        writeUnauthorized: ['forcome.mx'],
+      },
+    }),
+  );
+  await loginAs(page, '刘洋');
+  await page.goto('/settings/channels');
+  const shopify = card(page, 'shopify');
+  await expect(shopify.getByTestId('write-scope-line')).toHaveText(
+    '写权限 write_ordersforcome.mx 未授权',
+  );
+  await shopify.getByRole('button', { name: '测试连接' }).click();
+  await expect(page.getByText('连接正常 · forcome.mx 未授权 write_orders')).toBeVisible();
+  await expect(
+    page.getByText('该店铺的退款、改地址、取消不能执行，请在 Shopify 应用里补授权'),
+  ).toBeVisible();
 });

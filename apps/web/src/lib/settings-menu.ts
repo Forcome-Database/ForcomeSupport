@@ -4,19 +4,21 @@ import { canOpenPage, pages, type PageDefinition } from './pages';
 /*
  * 设置左侧菜单（原型 as_common.SETTINGS_MENU 与 settings_menu()，PRD 4.1）：每项一个独立页面，按原型的顺序；当前角色无权的项
  * 带锁标（点了显示 G2），底部注「带锁的项由〈维护的角色〉维护」。原型 11 项，这里只列已经做出来的页面（协调者 2026-12-05：
- * 渠道与店铺 P18、处理规则 P19、团队与权限 P20；合并期待办 07 加模型 P25、系统状态 P26），其余随各自的待办加进来（待办 61 核对 11 项与原型一致）。
+ * 渠道与店铺 P18、处理规则 P19、团队与权限 P20；动作映射 P22 由待办 23 加上，合并期待办 07 加模型 P25、系统状态 P26），其余随各自的待办
+ * 加进来（待办 61 核对 11 项与原型一致）。
  */
 
 export interface SettingsMenuItem {
   readonly page: PageDefinition;
   /** 原型的图标名（store、shield、users …），设置菜单按它取图标 */
-  readonly icon: 'store' | 'shield' | 'users' | 'spark' | 'refresh';
+  readonly icon: 'store' | 'link' | 'shield' | 'users' | 'spark' | 'refresh';
   /** 维护这一项的角色（原型 SETTINGS_MENU 的第三列） */
   readonly owner: Role;
 }
 
 export const settingsMenu: readonly SettingsMenuItem[] = [
   { page: pages.settingsChannels, icon: 'store', owner: 'admin' },
+  { page: pages.settingsActions, icon: 'link', owner: 'admin' },
   { page: pages.settingsRules, icon: 'shield', owner: 'supervisor' },
   { page: pages.settingsTeam, icon: 'users', owner: 'admin' },
   { page: pages.settingsModels, icon: 'spark', owner: 'admin' },
