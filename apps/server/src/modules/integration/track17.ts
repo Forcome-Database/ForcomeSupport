@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DemoFixture } from '@forcome/fixtures';
 import type { Clock } from '../core';
 import { defineClient, type FakeClient, type RealClientContext } from './definition';
 import { ClientNotConfiguredError, ExternalCallFailedError, FaultInjector } from './faults';
@@ -22,19 +23,24 @@ export const TRACK17_RATE_PLAN = { rate: 3, burst: 3 } as const;
 /** 已注册过的单号（v2.4 错误码表） */
 export const TRACK17_ALREADY_REGISTERED = -18019901;
 
-/** 一条轨迹事件 */
+/** 一条轨迹事件；stage 为 17TRACK 的事件阶段（InfoReceived、PickedUp、Departure、Arrival、OutForDelivery、Delivered…），没有为 null */
 export interface TrackEvent {
   readonly at: string;
   readonly description: string;
   readonly location: string | null;
+  readonly stage: string | null;
 }
 
-/** 一个单号的轨迹：主状态（NotFound、InfoReceived、InTransit、Expired、AvailableForPickup、OutForDelivery、DeliveryFailure、Delivered、Exception） */
+/**
+ * 一个单号的轨迹：主状态（NotFound、InfoReceived、InTransit、Expired、AvailableForPickup、OutForDelivery、DeliveryFailure、Delivered、Exception）；
+ * 事件从新到旧。estimatedDelivery 为承运商预计送达（time_metrics.estimated_delivery_date 的起止，第 17 张），没有为 null
+ */
 export interface TrackInfo {
   readonly number: string;
   readonly carrier: number | null;
   readonly status: string;
   readonly events: readonly TrackEvent[];
+  readonly estimatedDelivery: { readonly from: string | null; readonly to: string | null } | null;
 }
 
 export interface Track17Quota {
@@ -70,6 +76,13 @@ const trackSchema = z.object({
         track_info: z
           .object({
             latest_status: z.object({ status: z.string() }).nullish(),
+            time_metrics: z
+              .object({
+                estimated_delivery_date: z
+                  .object({ from: z.string().nullish(), to: z.string().nullish() })
+                  .nullish(),
+              })
+              .nullish(),
             tracking: z
               .object({
                 providers: z
@@ -81,6 +94,7 @@ const trackSchema = z.object({
                             time_iso: z.string().nullish(),
                             description: z.string().nullish(),
                             location: z.string().nullish(),
+                            stage: z.string().nullish(),
                           }),
                         )
                         .nullish(),
@@ -156,18 +170,26 @@ export function createRealTrack17(
           numbers.map((number) => ({ number })),
         ),
       );
-      return (data.accepted ?? []).map((item) => ({
-        number: item.number,
-        carrier: item.carrier ?? null,
-        status: item.track_info?.latest_status?.status ?? 'NotFound',
-        events: (item.track_info?.tracking?.providers ?? []).flatMap((provider) =>
-          (provider.events ?? []).map((event) => ({
-            at: event.time_iso ?? '',
-            description: event.description ?? '',
-            location: event.location ?? null,
-          })),
-        ),
-      }));
+      return (data.accepted ?? []).map((item) => {
+        const estimate = item.track_info?.time_metrics?.estimated_delivery_date;
+        return {
+          number: item.number,
+          carrier: item.carrier ?? null,
+          status: item.track_info?.latest_status?.status ?? 'NotFound',
+          events: (item.track_info?.tracking?.providers ?? []).flatMap((provider) =>
+            (provider.events ?? []).map((event) => ({
+              at: event.time_iso ?? '',
+              description: event.description ?? '',
+              location: event.location ?? null,
+              stage: event.stage ?? null,
+            })),
+          ),
+          estimatedDelivery:
+            estimate && (estimate.from || estimate.to)
+              ? { from: estimate.from ?? null, to: estimate.to ?? null }
+              : null,
+        };
+      });
     },
     async quota() {
       const data = quotaSchema.parse(await call('/getquota', 'getquota', {}));
@@ -176,19 +198,35 @@ export function createRealTrack17(
   };
 }
 
-interface FakeTrack {
-  readonly carrier: number | null;
-  readonly events: {
-    readonly at: Date;
-    readonly description: string;
-    readonly location: string | null;
-    readonly status: string;
-  }[];
+interface FakeEvent {
+  readonly at: Date;
+  readonly description: string;
+  readonly location: string | null;
+  /** 事件阶段（里程碑，InfoReceived、PickedUp、Departure…）；主状态由最后一条事件的阶段推出（STAGE_MAIN_STATUS） */
+  readonly status: string;
 }
 
+/**
+ * 事件阶段对应的主状态（17TRACK v2.4 `latest_status.status`：NotFound、InfoReceived、InTransit、AvailableForPickup、
+ * OutForDelivery、DeliveryFailure、Delivered、Exception、Expired）：Fake 按最后一条事件推出；表里没有的照写阶段
+ */
+const STAGE_MAIN_STATUS: Readonly<Record<string, string>> = {
+  PickedUp: 'InTransit',
+  Departure: 'InTransit',
+  Arrival: 'InTransit',
+  Returning: 'Exception',
+  Returned: 'Exception',
+};
+
+/**
+ * Fake 17TRACK：单号的轨迹（putEvents）与注册分开存——注册了的才取得到轨迹（同真实：没注册的单号 gettrackinfo 不返回），
+ * 注册一个占一次额度、重复注册不占。承运商预计送达用 setEstimate 放入
+ */
 export class FakeTrack17 implements FakeClient<Track17Client> {
   readonly faults = new FaultInjector('track17');
-  readonly #registered = new Map<string, FakeTrack>();
+  readonly #registered = new Map<string, { readonly carrier: number | null }>();
+  readonly #events = new Map<string, FakeEvent[]>();
+  readonly #estimates = new Map<string, { from: string | null; to: string | null }>();
   readonly #clock: Clock;
   quotaTotal = 10_000;
   quotaUsed = 0;
@@ -223,7 +261,7 @@ export class FakeTrack17 implements FakeClient<Track17Client> {
             rejected.push({ number: n.number, reason: '额度不足' });
             continue;
           }
-          this.#registered.set(n.number, { carrier: n.carrier ?? null, events: [] });
+          this.#registered.set(n.number, { carrier: n.carrier ?? null });
           this.quotaUsed += 1;
         }
         return { rejected };
@@ -236,20 +274,22 @@ export class FakeTrack17 implements FakeClient<Track17Client> {
           const track = this.#registered.get(number);
           if (!track) return [];
           // 轨迹按时间推进：只给出已经发生的事件
-          const happened = track.events.filter((e) => e.at.getTime() <= now);
+          const happened = (this.#events.get(number) ?? []).filter((e) => e.at.getTime() <= now);
           const latest = happened.at(-1);
           return [
             {
               number,
               carrier: track.carrier,
-              status: latest?.status ?? 'NotFound',
+              status: latest ? (STAGE_MAIN_STATUS[latest.status] ?? latest.status) : 'NotFound',
               events: happened
                 .map((e) => ({
                   at: e.at.toISOString(),
                   description: e.description,
                   location: e.location,
+                  stage: e.status,
                 }))
                 .reverse(),
+              estimatedDelivery: this.#estimates.get(number) ?? null,
             },
           ];
         });
@@ -266,20 +306,49 @@ export class FakeTrack17 implements FakeClient<Track17Client> {
     };
   }
 
-  /** 测试与开发：给单号放入轨迹事件（at 在未来的到时才出现） */
+  /** 测试与开发：给单号放入轨迹事件（at 在未来的到时才出现；要注册了才取得到） */
   putEvents(
     number: string,
     events: readonly { at: Date; description: string; location?: string | null; status: string }[],
   ): void {
-    const track = this.#registered.get(number) ?? { carrier: null, events: [] };
-    track.events.push(...events.map((e) => ({ ...e, location: e.location ?? null })));
-    track.events.sort((a, b) => a.at.getTime() - b.at.getTime());
-    this.#registered.set(number, track);
+    const list = this.#events.get(number) ?? [];
+    list.push(...events.map((e) => ({ ...e, location: e.location ?? null })));
+    list.sort((a, b) => a.at.getTime() - b.at.getTime());
+    this.#events.set(number, list);
+  }
+
+  /** 测试与开发：承运商预计送达（ISO 时刻） */
+  setEstimate(number: string, estimate: { from: string | null; to: string | null } | null): void {
+    if (estimate) this.#estimates.set(number, estimate);
+    else this.#estimates.delete(number);
+  }
+
+  /** 这个单号注册过没有（测试断言「只注册一次」） */
+  isRegistered(number: string): boolean {
+    return this.#registered.has(number);
+  }
+
+  /** 示例数据夹具里的轨迹（data.py 的 TRACKING_P2，第 17 张）：放入事件与承运商预计送达，注册仍由系统按需发起 */
+  replay(fixture: DemoFixture): void {
+    for (const track of fixture.trackings) {
+      this.putEvents(
+        track.number,
+        track.events.map((e) => ({
+          at: new Date(e.at),
+          description: e.description,
+          location: e.location,
+          status: e.stage,
+        })),
+      );
+      if (track.estimate) this.setEstimate(track.number, track.estimate);
+    }
   }
 
   reset(): void {
     this.faults.reset();
     this.#registered.clear();
+    this.#events.clear();
+    this.#estimates.clear();
     this.quotaTotal = 10_000;
     this.quotaUsed = 0;
     this.simulateRateLimit = false;

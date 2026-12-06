@@ -71,8 +71,24 @@ export const CONTEXT = {
   order: '订单',
   /** 订单卡标题右侧的外链：亚马逊「卖家后台」、Shopify「Shopify 后台」 */
   adminLink: { amazon: '卖家后台', shopify: 'Shopify 后台' },
-  /** 订单卡折叠时标题行的摘要（P03「MX$889.00 · 08-27 签收」；签收日期随待办 17，先写平台状态） */
+  /** 订单卡折叠时标题行的摘要：没签收写「金额 · 平台状态」；签收了写「MX$889.00 · 08-27 签收」（P03，待办 17） */
   orderSummary: (amount: string, state: string) => `${amount} · ${state}`,
+  delivered: (day: string) => `${day} 签收`,
+  /**
+   * 订单卡的物流（待办 17；原型 Main 的订单卡与 PRD P01「已发货 · 超预计送达；…；最后扫描 09-05 Louisville, KY；预计送达 09-09（已超 2 天）」，
+   * 签收了的状态写「已签收」（原型 TicketEmail 的订单卡 state('已签收')）。「轨迹查询中」「轨迹暂不可用」原型没画，本张按 K7 的写法定，
+   * 登记在 docs/agents/prototype.md「原型没画的写法」）
+   */
+  logistics: {
+    deliveredState: '已签收',
+    overdue: '超预计送达',
+    lastScan: '最后扫描',
+    expected: '预计送达',
+    scan: (day: string, location: string | null) => (location ? `${day} ${location}` : day),
+    expectedOverdue: (day: string, days: number) => `${day}（已超 ${days} 天）`,
+    querying: '轨迹查询中',
+    unavailable: '轨迹暂不可用',
+  },
   info: '工单信息',
   /** 工单信息卡折叠时标题行的摘要「亚马逊 24h SLA · 李婷」（SLA 口径 · 负责人，协调者 2026-12-05 定三页统一） */
   infoSummary: (target: string, owner: string) => `${target} · ${owner}`,

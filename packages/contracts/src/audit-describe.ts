@@ -324,12 +324,14 @@ interface FormatContext {
 
 /** 来信的补拉（Gmail 与 163 企业邮箱）：N 封来信，到达时间的起止 */
 const MAIL_BACKFILL = {
+  verb: '补拉',
   count: (n: number) => `${n} 封来信`,
   range: (from: string, to: string) => `${from}–${to} 到达，SLA 按原到达时间`,
 };
 
 /** 订单的补拉：N 笔订单，平台更新时间的起止 */
 const ORDER_BACKFILL = {
+  verb: '补拉',
   count: (n: number) => `${n} 笔订单`,
   range: (from: string, to: string) => `${from}–${to} 更新`,
 };
@@ -339,7 +341,12 @@ const ORDER_BACKFILL = {
  */
 const BACKFILL_WORDS: Record<
   AuditChannel,
-  { count: (n: number) => string; range: (from: string, to: string) => string }
+  {
+    /** 恢复时做了什么（摘要「补拉 3 封来信」与展开里这一行的名字；17TRACK 为「补查」） */
+    verb: string;
+    count: (n: number) => string;
+    range: (from: string, to: string) => string;
+  }
 > = {
   gmail: MAIL_BACKFILL,
   qiye163: MAIL_BACKFILL,
@@ -347,8 +354,15 @@ const BACKFILL_WORDS: Record<
   amazon: ORDER_BACKFILL,
   // 积加（待办 23）：恢复时没有补拉，排队动作的执行归审批（第 26 张），记录只写状态的变化
   jijia: {
+    verb: '补拉',
     count: (n: number) => `排队的 ${n} 个动作`,
     range: (from: string, to: string) => `${from}–${to}`,
+  },
+  // 17TRACK（待办 17，原型 TRACK_AUDIT「状态：连接异常 → 已连接（补查 12 个单号）」）：恢复那一轮查了轨迹的单号数，时间为中断起止
+  track17: {
+    verb: '补查',
+    count: (n: number) => `${n} 个单号`,
+    range: (from: string, to: string) => `${from}–${to} 中断期间`,
   },
 };
 
@@ -587,7 +601,7 @@ function channelSummary(before: unknown, after: unknown, ctx: FormatContext): st
   const { trigger, backfilled } = parsed.data;
   if (trigger?.kind === 'failures') return `${head}（${triggerWords(trigger)}）`;
   if (trigger?.kind === 'retry_succeeded')
-    return `${head}（补拉 ${BACKFILL_WORDS[ctx.channel].count(backfilled?.count ?? 0)}）`;
+    return `${head}（${BACKFILL_WORDS[ctx.channel].verb} ${BACKFILL_WORDS[ctx.channel].count(backfilled?.count ?? 0)}）`;
   return head;
 }
 
@@ -716,7 +730,8 @@ export function describeAuditRecord(
     const hidden = shownB === HIDDEN || shownA === HIDDEN;
     const changed = !sameValue(rawB, rawA);
     const item: AuditLogField = {
-      label: definition.label,
+      // 渠道连接的「补拉」按渠道写（17TRACK 为「补查」）
+      label: definition.kind === 'backfill' ? BACKFILL_WORDS[ctx.channel].verb : definition.label,
       before: hidden ? null : valueWords(definition, shownB, ctx),
       after: hidden ? null : valueWords(definition, shownA, ctx),
       finance: financePathsOf(kind).has(definition.path),

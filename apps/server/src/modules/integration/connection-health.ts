@@ -160,7 +160,26 @@ export async function recordConnectionPoll(
   return 'recovered';
 }
 
-/** 一个连接的同步记录（P18 卡片「10:05 起连续 3 次」用 failingSince）；还没记过为 null */
+/**
+ * 记下这一轮顺带读到的额度（只有 17TRACK，第 17 张：tracking_poll 每轮查一次；在 recordConnectionPoll 之后、同一事务里调，行已存在）
+ */
+export async function recordConnectionQuota(
+  tx: Tx,
+  key: ConnectionKey,
+  quota: { readonly total: number; readonly used: number },
+): Promise<void> {
+  await tx.db
+    .update(connectionHealth)
+    .set({
+      quota: { total: quota.total, used: quota.used, checkedAt: tx.now.toISOString() },
+      updatedAt: tx.now,
+    })
+    .where(whereKey(key));
+}
+
+/**
+ * 一个连接的同步记录（P18 卡片「10:05 起连续 3 次」用 failingSince；17TRACK 卡「本月额度 3,100 / 10,000」用 quota）；还没记过为 null
+ */
 export async function connectionHealthOf(db: DbExecutor, key: ConnectionKey) {
   const [row] = await db
     .select({
@@ -168,6 +187,7 @@ export async function connectionHealthOf(db: DbExecutor, key: ConnectionKey) {
       consecutiveFailures: connectionHealth.consecutiveFailures,
       failingSince: connectionHealth.failingSince,
       lastError: connectionHealth.lastError,
+      quota: connectionHealth.quota,
     })
     .from(connectionHealth)
     .where(whereKey(key));

@@ -13,8 +13,15 @@ import {
 } from '@forcome/contracts';
 import { asc, eq } from 'drizzle-orm';
 import { findOrderStore, listMessageSummaries, storeNamesById } from '../channel';
-import { exchangeRateOn, type DbExecutor, type StoreScope } from '../core';
-import { findMirroredOrder, type MirroredOrder } from '../order';
+import {
+  exchangeRateOn,
+  type DbExecutor,
+  type Logger,
+  type Runtime,
+  type StoreScope,
+} from '../core';
+import type { IntegrationClients } from '../integration';
+import { findMirroredOrder, orderLogistics, refreshTracking, type MirroredOrder } from '../order';
 import { summaryOf, translationsOf } from './ai-records';
 import { transition } from './lifecycle';
 import { pendingSla, toListItem, type TicketRow } from './queries';
@@ -53,11 +60,32 @@ function businessTimeOf(
   return change.dueAt ?? change.occurredAt;
 }
 
+/**
+ * 工单打开订单卡时即时查一次轨迹（规格 3.4 refreshTracking，协调者 Q1 ②，第 17 张）：工单关联了订单才查，没注册过的单号注册上、
+ * 15 分钟内没查过的查一次；17TRACK 不可用时只记日志。返回查到了没有（界面据此重新取工单）
+ */
+export async function refreshTicketTracking(
+  runtime: Runtime,
+  clients: IntegrationClients,
+  scope: StoreScope,
+  row: TicketRow,
+  logger: Logger,
+): Promise<boolean> {
+  if (!row.orderNumber) return false;
+  const store = await findOrderStore(runtime.db, scope, row.storeId);
+  const order = store
+    ? await findMirroredOrder(runtime.db, scope, store, { name: row.orderNumber })
+    : null;
+  if (!order) return false;
+  return refreshTracking(runtime, clients, order, logger);
+}
+
 /** 订单卡：工单关联订单的镜像；非美元金额按下单日的汇率折算（当天没有取此前最近一天，E-20） */
 async function orderCardOf(
   db: DbExecutor,
   scope: StoreScope,
   row: TicketRow,
+  now: Date,
 ): Promise<OrderCard | null> {
   if (!row.orderNumber) return null;
   const store = await findOrderStore(db, scope, row.storeId);
@@ -91,6 +119,8 @@ async function orderCardOf(
         }
       : null,
     tracking: order.tracking.map((t) => ({ company: t.company, number: t.number })),
+    // 物流：17TRACK 的轨迹与预计送达（第 17 张）
+    logistics: await orderLogistics(db, order, now),
   };
 }
 
@@ -132,7 +162,7 @@ export async function ticketDetail(
     .from(noReplyEvent)
     .where(eq(noReplyEvent.ticketId, row.id))
     .orderBy(asc(noReplyEvent.occurredAt), asc(noReplyEvent.id));
-  const order = await orderCardOf(db, scope, row);
+  const order = await orderCardOf(db, scope, row, now);
   const names = await storeNamesById(db, [row.storeId]);
   const byId = new Map(summaries.map((s) => [s.id, s]));
 

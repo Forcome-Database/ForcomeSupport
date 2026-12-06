@@ -189,7 +189,7 @@ export function createApp(deps: AppDeps) {
     }),
   );
   app.route('/', createChannelRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
-  app.route('/', createTicketRoutes({ runtime, appEnv: config.appEnv }));
+  app.route('/', createTicketRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
   // 造数用的新建登记与开发登录同一个开关（台账上没有新建登记的入口，ADR 0010 修订：第 1 片落地）
   app.route(
     '/',

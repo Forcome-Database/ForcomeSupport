@@ -50,7 +50,8 @@ const ORDER_FIELDS = `
   totalPriceSet { shopMoney { amount currencyCode } }
   lineItems(first: 50) { nodes { title sku quantity } }
   shippingAddress { name address1 address2 city provinceCode zip countryCodeV2 phone }
-  fulfillments(first: 10) { trackingInfo(first: 10) { company number } }
+  fulfillments(first: 10) { id createdAt trackingInfo(first: 10) { company number } }
+  refunds(first: 50) { id createdAt totalRefundedSet { shopMoney { amount currencyCode } } }
 `;
 const ordersQuery = (sortKey: 'UPDATED_AT' | 'CREATED_AT') =>
   `query Orders($first: Int!, $after: String, $query: String!) {
@@ -98,11 +99,25 @@ const orderSchema = z.object({
       phone: nullableString,
     })
     .nullable(),
+  /** 履约与退款带平台时间戳（第 17 张，订单事实按来信时刻截断）；老的响应样本没有 id、createdAt 的不进履约记录 */
   fulfillments: z.array(
     z.object({
+      id: z.string().optional(),
+      createdAt: z.iso.datetime({ offset: true }).optional(),
       trackingInfo: z.array(z.object({ company: nullableString, number: nullableString })),
     }),
   ),
+  refunds: z
+    .array(
+      z.object({
+        id: z.string(),
+        createdAt: z.iso.datetime({ offset: true }),
+        totalRefundedSet: z.object({
+          shopMoney: z.object({ amount: z.string(), currencyCode: z.string() }),
+        }),
+      }),
+    )
+    .optional(),
 });
 const graphqlSchema = z.object({
   data: z.unknown().optional(),
@@ -257,6 +272,17 @@ function toOrder(node: z.infer<typeof orderSchema>): ShopifyOrder {
         }
       : null,
     tracking: node.fulfillments.flatMap((f) => f.trackingInfo),
+    fulfillments: node.fulfillments.flatMap((f) =>
+      f.id && f.createdAt
+        ? [{ id: f.id, createdAt: new Date(f.createdAt), tracking: f.trackingInfo }]
+        : [],
+    ),
+    refunds: (node.refunds ?? []).map((r) => ({
+      id: r.id,
+      createdAt: new Date(r.createdAt),
+      amount: r.totalRefundedSet.shopMoney.amount,
+      currency: r.totalRefundedSet.shopMoney.currencyCode,
+    })),
   };
 }
 

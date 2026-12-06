@@ -3,6 +3,7 @@ import { and, desc, eq, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { storeScopeCondition, type DbExecutor, type StoreScope, type Tx } from '../core';
 import { shopifyOrderNumber, type AmazonOrder, type ShopifyOrder } from '../integration';
+import { lockedOrderState, recordOrderHistory } from './history';
 import {
   platformOrder,
   type MirroredAddress,
@@ -46,6 +47,8 @@ export interface MirroredOrder {
   readonly placedAt: Date;
   readonly platformUpdatedAt: Date;
   readonly syncedAt: Date;
+  /** 订单历史从哪一刻起完整（第一次写进镜像那一版的平台更新时间；getOrderFacts 截到它之前返回 unrecoverable） */
+  readonly historySince: Date;
 }
 
 type Row = typeof platformOrder.$inferSelect;
@@ -75,6 +78,7 @@ function toMirrored(row: Row): MirroredOrder {
     placedAt: row.placedAt,
     platformUpdatedAt: row.platformUpdatedAt,
     syncedAt: row.syncedAt,
+    historySince: row.historySince,
   };
 }
 
@@ -153,6 +157,9 @@ export async function upsertShopifyOrder(
   order: ShopifyOrder,
 ): Promise<boolean> {
   const address = order.shippingAddress;
+  const before = await lockedOrderState(tx, storeId, order.id);
+  const shipAddress = address ? { ...address } : null;
+  const tracking = order.tracking.map((t) => ({ ...t }));
   const rows = await tx.db
     .insert(platformOrder)
     .values({
@@ -168,16 +175,37 @@ export async function upsertShopifyOrder(
       totalCurrency: order.total.currency,
       customerEmail: order.email?.trim().toLowerCase() || null,
       shipCountry: address?.country ?? null,
-      shipAddress: address ? { ...address } : null,
-      tracking: order.tracking.map((t) => ({ ...t })),
+      shipAddress,
+      tracking,
       placedAt: order.createdAt,
       platformUpdatedAt: order.updatedAt,
       syncedAt: tx.now,
+      historySince: order.updatedAt,
       createdAt: tx.now,
     })
     .onConflictDoUpdate(SHOPIFY_UPSERT)
     .returning({ id: platformOrder.id });
-  return rows.length > 0;
+  if (rows.length === 0) return false;
+  await recordOrderHistory(
+    tx,
+    {
+      storeId,
+      platformOrderId: order.id,
+      platformUpdatedAt: order.updatedAt,
+      state: {
+        status: order.fulfillmentStatus,
+        financialStatus: order.financialStatus,
+        cancelledAt: order.cancelledAt,
+        shipAddress,
+        shipCountry: address?.country ?? null,
+        tracking,
+      },
+      fulfillments: order.fulfillments,
+      refunds: order.refunds,
+    },
+    before,
+  );
+  return true;
 }
 
 /** 累计这一轮写入的一笔（平台更新时间的起止） */
@@ -212,6 +240,20 @@ export async function upsertAmazonOrder(
   order: AmazonOrder,
 ): Promise<boolean> {
   const shipTo = order.shipTo;
+  const before = await lockedOrderState(tx, storeId, order.orderId);
+  const shipAddress: MirroredAddress | null = shipTo
+    ? {
+        name: null,
+        address1: null,
+        address2: null,
+        city: shipTo.city,
+        province: shipTo.stateOrRegion,
+        zip: shipTo.postalCode,
+        country: shipTo.countryCode,
+        phone: null,
+      }
+    : null;
+  const tracking = order.packages.map((p) => ({ company: p.carrier, number: p.trackingNumber }));
   const rows = await tx.db
     .insert(platformOrder)
     .values({
@@ -231,30 +273,41 @@ export async function upsertAmazonOrder(
       totalCurrency: order.total?.currency ?? null,
       customerEmail: null,
       shipCountry: shipTo?.countryCode ?? null,
-      shipAddress: shipTo
-        ? {
-            name: null,
-            address1: null,
-            address2: null,
-            city: shipTo.city,
-            province: shipTo.stateOrRegion,
-            zip: shipTo.postalCode,
-            country: shipTo.countryCode,
-            phone: null,
-          }
-        : null,
-      tracking: order.packages.map((p) => ({ company: p.carrier, number: p.trackingNumber })),
+      shipAddress,
+      tracking,
       fulfillmentChannel: order.fulfilledBy ? FULFILLMENT_CHANNELS[order.fulfilledBy] : null,
       promisedShipBy: order.shipBy,
       promisedDeliveryBy: order.deliverBy,
       placedAt: order.createdAt,
       platformUpdatedAt: order.updatedAt,
       syncedAt: tx.now,
+      historySince: order.updatedAt,
       createdAt: tx.now,
     })
     .onConflictDoUpdate(AMAZON_UPSERT)
     .returning({ id: platformOrder.id });
-  return rows.length > 0;
+  if (rows.length === 0) return false;
+  // 亚马逊的订单没有履约与退款的时间：状态、单号、收件地址的变化都按这一版的平台更新时间记
+  await recordOrderHistory(
+    tx,
+    {
+      storeId,
+      platformOrderId: order.orderId,
+      platformUpdatedAt: order.updatedAt,
+      state: {
+        status: order.status,
+        financialStatus: null,
+        cancelledAt: null,
+        shipAddress,
+        shipCountry: shipTo?.countryCode ?? null,
+        tracking,
+      },
+      fulfillments: [],
+      refunds: [],
+    },
+    before,
+  );
+  return true;
 }
 
 /** 亚马逊订单写进镜像并累计这一轮的结果 */

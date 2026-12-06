@@ -80,6 +80,17 @@ describe('P01–P03 右栏 · 工单上下文', () => {
     expectText(EMAIL, CONTEXT.adminLink.shopify);
     expectText(MAIN, CONTEXT.infoSummary(HEAD.slaTarget.platform, '李婷'));
   });
+
+  it('订单卡的物流（待办 17）：P01 的「超预计送达」「最后扫描」「预计送达」、P02 的「已签收」、P03 折叠摘要「MX$889.00 · 08-27 签收」', () => {
+    const words = CONTEXT.logistics;
+    expectText(MAIN, words.overdue);
+    expectText(MAIN, words.lastScan);
+    expectText(MAIN, words.scan('09-05', 'Louisville, KY'));
+    expectText(MAIN, words.expected);
+    expectText(MAIN, words.expectedOverdue('09-09', 2));
+    expectText(EMAIL, words.deliveredState);
+    expectText(ESCALATED, CONTEXT.orderSummary('MX$889.00', CONTEXT.delivered('08-27')));
+  });
 });
 
 describe('I2 队列为空（StatesInbox）', () => {

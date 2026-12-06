@@ -266,7 +266,7 @@ export const accessDeniedAuditSnapshotSchema = z.object({
  * channel 写是哪个渠道（决定「补拉」的单位）；待办 09 写下的记录没有它，是 Gmail
  */
 /** 渠道连接记录的渠道（快照的 channel） */
-export const auditChannels = ['gmail', 'qiye163', 'shopify', 'amazon', 'jijia'] as const;
+export const auditChannels = ['gmail', 'qiye163', 'shopify', 'amazon', 'jijia', 'track17'] as const;
 export type AuditChannel = (typeof auditChannels)[number];
 
 export const channelAuditSnapshotSchema = z.object({
