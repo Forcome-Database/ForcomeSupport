@@ -47,11 +47,68 @@ export const mailProviderLabels: Record<MailProvider, string> = {
   qiye163: '163 企业邮箱',
 };
 
+/**
+ * 发信记录的状态（规格 3.5 `channel.outbound`，待办 09）：排队（含等重试、等邮箱同步；下次尝试时刻为空的是 E-02 待发队列）、
+ * 发送中、已发送、失败（E-04 重试用尽）、结果不明（M-05，不自动重发）、未发出 · 客户又来信、未发出 · 邮箱未同步（后两个随第 11 张）
+ */
+export const outboundStatuses = [
+  'queued',
+  'sending',
+  'sent',
+  'failed',
+  'unknown',
+  'held_new_inbound',
+  'held_unsynced',
+] as const;
+export const outboundStatusSchema = z.enum(outboundStatuses);
+export type OutboundStatus = z.infer<typeof outboundStatusSchema>;
+
+/**
+ * 回复类型（PRD R-TK-03）：排查步骤、索要信息、进展回复、结论性回复。发信记录上记下（重复联系的计数随第 9 片）；
+ * 没有回复类型的回复（回放时识别到的、系统外发出的）不计为结论性回复
+ */
+export const replyTypes = ['troubleshooting', 'request_info', 'progress', 'conclusive'] as const;
+export const replyTypeSchema = z.enum(replyTypes);
+export type ReplyType = z.infer<typeof replyTypeSchema>;
+export const replyTypeLabels: Record<ReplyType, string> = {
+  troubleshooting: '排查步骤',
+  request_info: '索要信息',
+  progress: '进展回复',
+  conclusive: '结论性回复',
+};
+
 /** 163 企业邮箱 IMAP 服务器的默认值（原型 data.QIYE_DEFAULTS）：企业所在机房不同地址不同，按邮箱可改 */
 export const QIYE_IMAP_DEFAULTS = { host: 'imap.qiye.163.com', port: 993 } as const;
 
-/** 163 企业邮箱连接异常的恢复指引（原型 data.QIYE_GUIDE）：渠道卡异常行、测试连接失败与按行测试「登录失败」共用 */
+/**
+ * 163 企业邮箱 SMTP 服务器的默认值（K8 完整版，规格 3.5，待办 09）：按 IMAP 服务器推出（deriveSmtpHost），端口 465（SSL）
+ */
+export const QIYE_SMTP_DEFAULTS = { host: 'smtp.qiye.163.com', port: 465 } as const;
+
+/**
+ * 按 IMAP 服务器推出 SMTP 服务器（规格 3.5、原型 K8「SMTP 按 IMAP 服务器推出」）：imap.qiye.163.com → smtp.qiye.163.com、
+ * imaphz.qiye.163.com → smtphz.qiye.163.com，即开头的 imap 换成 smtp；推不出的（不以 imap 开头、空）取默认 smtp.qiye.163.com。
+ * 抽屉里手动改过 SMTP 的不再跟着变（前端记），迁移给已登记的 163 行补 SMTP 也用这一条（0050）
+ */
+export function deriveSmtpHost(imapHost: string | null | undefined): string {
+  const host = imapHost?.trim().toLowerCase() ?? '';
+  return host.startsWith('imap') && host.length > 4
+    ? `smtp${host.slice(4)}`
+    : QIYE_SMTP_DEFAULTS.host;
+}
+
+/**
+ * 163 企业邮箱 IMAP 一侧的恢复指引（原型 data.QIYE_GUIDE）：测试连接失败浮层（G5）与按行测试 IMAP「登录失败」共用。
+ * 渠道卡连接异常行是完整版的 QIYE_CARD_GUIDE（带 SMTP，协调者 2026-12-05）
+ */
 export const QIYE_GUIDE = '请检查客户端授权码，以及网易企业邮箱是否开启 IMAP 与客户端登录';
+
+/**
+ * 163 企业邮箱渠道卡「连接异常」行的恢复指引（原型 K7 完整版、PRD E-02 v2.42、AC-TK-26 v2.61）：发信上线后 SMTP 登录失败也计入连接异常，
+ * 所以带上 SMTP（协调者 2026-12-05 定）
+ */
+export const QIYE_CARD_GUIDE =
+  '请检查客户端授权码，以及网易企业邮箱是否开启 IMAP、SMTP 与客户端登录';
 
 /** 各平台的平台标识（亚马逊卖家 ID、Shopify 店铺域名）与进线邮箱的叫法：店铺表、抽屉与报错共用 */
 export const platformTerms: Record<
@@ -88,15 +145,18 @@ export const platformTerms: Record<
 };
 
 /**
- * 提交的一个进线邮箱（K8 逐行登记，D-28）：地址与服务商；163 企业邮箱另有 IMAP 服务器与端口、客户端授权码。
- * 形状宽松（端口可以是没填对的文字），由 storeInputErrors 逐项判断。客户端授权码只写不读：不带就沿用该地址已保存的，
- * 163 企业邮箱新加或从 Gmail 改来时必须带（要查库，由 channel 保存时判断）；Gmail 的行忽略服务器、端口与授权码
+ * 提交的一个进线邮箱（K8 逐行登记，D-28）：地址与服务商；163 企业邮箱另有 IMAP 服务器与端口、SMTP 服务器与端口（K8 完整版，待办 09）、
+ * 客户端授权码。形状宽松（端口可以是没填对的文字），由 storeInputErrors 逐项判断。客户端授权码只写不读：不带就沿用该地址已保存的，
+ * 163 企业邮箱新加或从 Gmail 改来时必须带（要查库，由 channel 保存时判断）；Gmail 的行忽略服务器、端口与授权码。
+ * SMTP 两项不传（第一期的客户端）时按 IMAP 服务器推出（deriveSmtpHost、465）
  */
 export const storeMailboxInputSchema = z.object({
   address: z.string(),
   provider: mailProviderSchema,
   imapHost: z.string().nullable().optional(),
   imapPort: z.union([z.int(), z.string()]).nullable().optional(),
+  smtpHost: z.string().nullable().optional(),
+  smtpPort: z.union([z.int(), z.string()]).nullable().optional(),
   authCode: z.string().optional(),
 });
 export type StoreMailboxInput = z.infer<typeof storeMailboxInputSchema>;
@@ -156,14 +216,31 @@ export function normalizeImapPort(
 export function normalizeStoreMailbox(mailbox: StoreMailboxInput): StoreMailboxInput {
   const address = normalizeMailbox(mailbox.address);
   if (mailbox.provider === 'gmail') {
-    return { address, provider: 'gmail', imapHost: null, imapPort: null };
+    return {
+      address,
+      provider: 'gmail',
+      imapHost: null,
+      imapPort: null,
+      smtpHost: null,
+      smtpPort: null,
+    };
   }
   const authCode = mailbox.authCode?.trim();
+  const imapHost = mailbox.imapHost?.trim().toLowerCase() ?? '';
   return {
     address,
     provider: mailbox.provider,
-    imapHost: mailbox.imapHost?.trim().toLowerCase() ?? '',
+    imapHost,
     imapPort: normalizeImapPort(mailbox.imapPort),
+    // 没传 SMTP（第一期的客户端、只改 IMAP 的脚本）按 IMAP 推出；传了空串的照空串留给校验报「请填写 SMTP 服务器」
+    smtpHost:
+      mailbox.smtpHost === undefined || mailbox.smtpHost === null
+        ? deriveSmtpHost(imapHost)
+        : mailbox.smtpHost.trim().toLowerCase(),
+    smtpPort:
+      mailbox.smtpPort === undefined || mailbox.smtpPort === null
+        ? QIYE_SMTP_DEFAULTS.port
+        : normalizeImapPort(mailbox.smtpPort),
     ...(authCode ? { authCode } : {}),
   };
 }
@@ -184,6 +261,8 @@ export const qiyeMailboxMessages = {
   authCodeMissing: '请填写客户端授权码',
   imapHostMissing: '请填写 IMAP 服务器',
   imapPortInvalid: '端口为 1–65535 的整数',
+  /** K8 完整版（待办 09）：SMTP 服务器为空；端口与 IMAP 同一句 */
+  smtpHostMissing: '请填写 SMTP 服务器',
 } as const;
 
 /** 端口是否为 1–65535 的整数 */
@@ -191,23 +270,35 @@ export function validImapPort(port: unknown): port is number {
   return typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535;
 }
 
-/** 163 企业邮箱的 IMAP 服务器与端口能在表单里判断的错误，键为字段（imapHost、imapPort） */
+/**
+ * 163 企业邮箱的 IMAP、SMTP 服务器与端口能在表单里判断的错误，键为字段（imapHost、imapPort、smtpHost、smtpPort）。
+ * SMTP 两项没传（undefined，第一期的客户端）时不查，由规范化按 IMAP 推出
+ */
 export function imapServerErrors(server: {
   readonly imapHost?: string | null;
   readonly imapPort?: number | string | null;
+  readonly smtpHost?: string | null;
+  readonly smtpPort?: number | string | null;
 }): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!server.imapHost?.trim()) errors.imapHost = qiyeMailboxMessages.imapHostMissing;
   if (!validImapPort(normalizeImapPort(server.imapPort))) {
     errors.imapPort = qiyeMailboxMessages.imapPortInvalid;
   }
+  if (server.smtpHost !== undefined && !server.smtpHost?.trim()) {
+    errors.smtpHost = qiyeMailboxMessages.smtpHostMissing;
+  }
+  if (server.smtpPort !== undefined && !validImapPort(normalizeImapPort(server.smtpPort))) {
+    errors.smtpPort = qiyeMailboxMessages.imapPortInvalid;
+  }
   return errors;
 }
 
 /**
  * 没带授权码的 163 企业邮箱行能不能沿用已保存的（PRD P18「校验」，协调者 2026-10-15 决定）：这个店铺里该地址原来就是 163 企业邮箱、
- * 保存过授权码，且 IMAP 服务器与端口都没改（地址、服务器、端口任何一项变了都要重填——否则改成别的主机就能让系统把已保存的授权码发过去，
- * 违背「只写不读」）。before 为店铺里同一地址原来的进线邮箱（按地址找，所以地址改了就找不到）。
+ * 保存过授权码，且 IMAP 与 SMTP 的服务器与端口都没改（地址、服务器、端口任何一项变了都要重填——否则改成别的主机就能让系统把已保存的
+ * 授权码发过去，违背「只写不读」；SMTP 两项随 K8 完整版扩进来，规格 3.5，待办 09）。before 为店铺里同一地址原来的进线邮箱
+ * （按地址找，所以地址改了就找不到）。row 没传 SMTP（第一期的客户端）时按 IMAP 推出的默认值比。
  * 保存店铺与按行测试连接（后端），以及抽屉里这一行写「已保存」还是要填授权码（前端，待办 36）都用这一条规则
  */
 export function reusesSavedAuthCode(
@@ -216,16 +307,34 @@ export function reusesSavedAuthCode(
         readonly provider: MailProvider;
         readonly imapHost: string | null;
         readonly imapPort: number | null;
+        readonly smtpHost: string | null;
+        readonly smtpPort: number | null;
       }
     | undefined,
-  row: { readonly imapHost?: string | null; readonly imapPort?: number | string | null },
+  row: {
+    readonly imapHost?: string | null;
+    readonly imapPort?: number | string | null;
+    readonly smtpHost?: string | null;
+    readonly smtpPort?: number | string | null;
+  },
   saved: boolean,
 ): boolean {
+  const imapHost = row.imapHost?.trim().toLowerCase() ?? null;
+  const smtpHost =
+    row.smtpHost === undefined || row.smtpHost === null
+      ? deriveSmtpHost(imapHost)
+      : row.smtpHost.trim().toLowerCase();
+  const smtpPort =
+    row.smtpPort === undefined || row.smtpPort === null
+      ? QIYE_SMTP_DEFAULTS.port
+      : normalizeImapPort(row.smtpPort);
   return (
     saved &&
     before?.provider === 'qiye163' &&
-    before.imapHost === (row.imapHost?.trim().toLowerCase() ?? null) &&
-    before.imapPort === normalizeImapPort(row.imapPort ?? null)
+    before.imapHost === imapHost &&
+    before.imapPort === normalizeImapPort(row.imapPort ?? null) &&
+    before.smtpHost === smtpHost &&
+    before.smtpPort === smtpPort
   );
 }
 
@@ -355,7 +464,7 @@ export const storeConnectionSchema = z.object({
 export type StoreConnection = z.infer<typeof storeConnectionSchema>;
 
 /**
- * 店铺的一个进线邮箱（P18 店铺表与抽屉，D-28）：地址、服务商；163 企业邮箱另有 IMAP 服务器与端口，
+ * 店铺的一个进线邮箱（P18 店铺表与抽屉，D-28）：地址、服务商；163 企业邮箱另有 IMAP 与 SMTP 的服务器与端口（SMTP 随 K8 完整版，待办 09），
  * 客户端授权码只写不读——只返回是否已保存（抽屉写「已保存」+「重新填写」）。Gmail 的服务器与端口为 null、授权码为未保存
  */
 export const storeMailboxSchema = z.object({
@@ -363,6 +472,8 @@ export const storeMailboxSchema = z.object({
   provider: mailProviderSchema,
   imapHost: z.string().nullable(),
   imapPort: z.int().nullable(),
+  smtpHost: z.string().nullable(),
+  smtpPort: z.int().nullable(),
   authCodeSaved: z.boolean(),
 });
 export type StoreMailbox = z.infer<typeof storeMailboxSchema>;
@@ -576,22 +687,28 @@ export const connectionTestMessages = {
 } as const;
 
 /**
- * 店铺抽屉里按行「测试连接」（K8，PRD P18，D-28；POST /api/channel/mailbox-tests）：用这一行当前填的地址、IMAP 服务器与端口、
- * 授权码测一次登录与收件箱、「已发送」能否访问，不保存、不记同步记录、不改连接状态，只给管理员。没带授权码时用该地址已保存的
- * （要给出它所在的店铺 storeId，新店铺的行必须带）；数据来源按抽屉当前的选择（不给时按店铺，新店铺在非生产环境为模拟数据）。
- * 填错时 400，fields 的键为 address、imapHost、imapPort、authCode
+ * 店铺抽屉里按行「测试连接」（K8，PRD P18，D-28；POST /api/channel/mailbox-tests）：用这一行当前填的地址、IMAP 与 SMTP 的服务器与端口、
+ * 授权码，测一次 IMAP 登录与收件箱、「已发送」能否访问，再测一次 SMTP 登录（不发信，K8 完整版，待办 09），不保存、不记同步记录、
+ * 不改连接状态，只给管理员。没带授权码时用该地址已保存的（要给出它所在的店铺 storeId，新店铺的行必须带）；数据来源按抽屉当前的选择
+ * （不给时按店铺，新店铺在非生产环境为模拟数据）。SMTP 两项不传时按 IMAP 推出（deriveSmtpHost、465）。
+ * 填错时 400，fields 的键为 address、imapHost、imapPort、smtpHost、smtpPort、authCode
  */
 export const mailboxTestInputSchema = z.object({
   address: z.string(),
   imapHost: z.string(),
   imapPort: z.union([z.int(), z.string()]),
+  smtpHost: z.string().optional(),
+  smtpPort: z.union([z.int(), z.string()]).optional(),
   authCode: z.string().optional(),
   storeId: z.uuid().optional(),
   adapterMode: adapterModeSchema.optional(),
 });
 export type MailboxTestInput = z.infer<typeof mailboxTestInputSchema>;
 
-/** 按行测试连接失败的原因（ADR 0015）：授权码错或客户端登录没开、登录 IP 被限制、连不上服务器与端口、超时、找不到「已发送」 */
+/**
+ * 按行测试连接失败的原因（ADR 0015）：授权码错或客户端登录没开、登录 IP 被限制、连不上服务器与端口、超时、找不到「已发送」
+ * （最后一种只有 IMAP）
+ */
 export const mailboxTestFailureReasons = [
   'auth_failed',
   'login_denied_ip',
@@ -601,48 +718,81 @@ export const mailboxTestFailureReasons = [
 ] as const;
 export type MailboxTestFailureReason = (typeof mailboxTestFailureReasons)[number];
 
-/** 按行测试连接的行内结果（原型 data.QIYE_ROW_TESTS，PRD P18）：连不上与超时同一种写法 */
+/** 测哪一种协议：收信 IMAP、发信 SMTP */
+export const mailboxTestProtocols = ['imap', 'smtp'] as const;
+export type MailboxTestProtocol = (typeof mailboxTestProtocols)[number];
+
+/**
+ * 按行测试连接的行内结果（原型 K8 完整版「测试连接」的两行结果，PRD P18 v2.42）：IMAP 一行、SMTP 一行。有原型小样的逐字照原型
+ * （IMAP 正常、SMTP 正常、SMTP 登录失败、连不上 SMTP 服务器）；没有小样的照有小样的那句只换协议名（协调者 2026-12-05：
+ * IMAP 登录失败、登录被拒在两行里带上协议名，IMAP 的恢复指引仍是「IMAP 与客户端登录」；SMTP 登录被拒照 IMAP 那句换成 SMTP）。
+ * 连不上与超时同一种写法
+ */
 export const mailboxTestMessages = {
-  ok: '连接正常：收件箱与「已发送」均可访问',
-  authFailed: `登录失败：${QIYE_GUIDE}`,
-  loginDeniedIp: '登录被拒：网易企业邮箱限制了登录 IP，请管理员在网易后台放行本系统服务器的出口 IP',
-  unreachable: (host: string, port: number | string) =>
-    `连不上 ${host}:${port}：请检查 IMAP 服务器与端口`,
-  noSentFolder: '找不到「已发送」文件夹：请在网易企业邮箱里确认有「已发送」',
+  imap: {
+    ok: 'IMAP：收件箱与「已发送」均可访问',
+    authFailed: `IMAP 登录失败：${QIYE_GUIDE}`,
+    loginDeniedIp:
+      'IMAP 登录被拒：网易企业邮箱限制了登录 IP，请管理员在网易后台放行本系统服务器的出口 IP',
+    unreachable: (host: string, port: number | string) =>
+      `连不上 ${host}:${port}：请检查 IMAP 服务器与端口`,
+    noSentFolder: '找不到「已发送」文件夹：请在网易企业邮箱里确认有「已发送」',
+  },
+  smtp: {
+    ok: 'SMTP：登录正常（未发信）',
+    authFailed: 'SMTP 登录失败：请检查客户端授权码，以及网易企业邮箱是否开启 SMTP',
+    loginDeniedIp:
+      'SMTP 登录被拒：网易企业邮箱限制了登录 IP，请管理员在网易后台放行本系统服务器的出口 IP',
+    unreachable: (host: string, port: number | string) =>
+      `连不上 ${host}:${port}：请检查 SMTP 服务器与端口`,
+    noSentFolder: '找不到「已发送」文件夹：请在网易企业邮箱里确认有「已发送」',
+  },
 } as const;
 
-/** 按行测试没通过时的行内结果（失败原因 → 写法） */
+/** 按行测试一种协议没通过时的行内结果（失败原因 → 写法） */
 export function mailboxTestFailureMessage(
+  protocol: MailboxTestProtocol,
   reason: MailboxTestFailureReason,
   host: string,
   port: number | string,
 ): string {
+  const copy = mailboxTestMessages[protocol];
   switch (reason) {
     case 'auth_failed':
-      return mailboxTestMessages.authFailed;
+      return copy.authFailed;
     case 'login_denied_ip':
-      return mailboxTestMessages.loginDeniedIp;
+      return copy.loginDeniedIp;
     case 'no_sent_folder':
-      return mailboxTestMessages.noSentFolder;
+      return copy.noSentFolder;
     case 'unreachable':
     case 'timeout':
-      return mailboxTestMessages.unreachable(host, port);
+      return copy.unreachable(host, port);
   }
 }
 
-/** 测试通过（200）：「已发送」文件夹的名字与行内结果 */
+/** 一种协议的测试结果：通过为 reason 空；message 是行内那一行 */
+export const mailboxTestLineSchema = z.object({
+  ok: z.boolean(),
+  reason: z.enum(mailboxTestFailureReasons).nullable(),
+  message: z.string(),
+});
+export type MailboxTestLine = z.infer<typeof mailboxTestLineSchema>;
+
+/**
+ * 按行测试的结果：两种协议各一行（IMAP 在上）。都通过为 200，任何一种没通过为 502（错误码 connection_test_failed，同样带两行）。
+ * sentFolder：IMAP 找到的「已发送」文件夹名，IMAP 没通过为 null
+ */
 export const mailboxTestResultSchema = z.object({
   address: z.string(),
-  sentFolder: z.string(),
-  message: z.string(),
+  sentFolder: z.string().nullable(),
+  imap: mailboxTestLineSchema,
+  smtp: mailboxTestLineSchema,
 });
 export type MailboxTestResult = z.infer<typeof mailboxTestResultSchema>;
 
-/** 测试没通过（502）：原因与行内结果（message） */
-export const mailboxTestFailureSchema = z.object({
+/** 测试没通过（502）：两行结果同 200 */
+export const mailboxTestFailureSchema = mailboxTestResultSchema.extend({
   error: z.literal('connection_test_failed'),
-  reason: z.enum(mailboxTestFailureReasons),
-  message: z.string(),
 });
 export type MailboxTestFailure = z.infer<typeof mailboxTestFailureSchema>;
 

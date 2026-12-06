@@ -44,6 +44,8 @@ const TABLES_WITHOUT_UUID_ID = new Set([
   'core.periodic_run',
   // 客户端提交类请求的幂等记录按（操作，request_id）唯一（合并期待办 04，规格 1.2、1.3），是幂等的登记，不是业务实体
   'core.client_request',
+  // 来信与附件的对应按（来信，在信里的顺序）唯一（合并期待办 09，规格 3.5 channel.attachment），是关联行，不是业务实体
+  'channel.message_attachment',
 ]);
 const NUMERIC_COLUMNS_NOT_MONEY = new Set<string>([
   // 汇率 numeric(12,6)：1 USD = 汇率 原币（R-FL-06），不是金额

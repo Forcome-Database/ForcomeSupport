@@ -680,6 +680,25 @@ describe('店铺的 163 企业邮箱（D-28，待办 35，PRD P27、AC-P1-23）'
     });
     expect(field(gmail, '进线邮箱服务商')?.after).toBe('amz-auto@forcome.com：Gmail');
   });
+
+  it('记了 SMTP 服务器与端口的（待办 09 起）：括号里接着写 SMTP；之前的记录照旧只写 IMAP', () => {
+    const entry = describeStore({
+      ...before,
+      mailboxServers: [
+        {
+          ...before.mailboxServers![0]!,
+          smtpHost: 'smtphz.qiye.163.com',
+          smtpPort: 465,
+        },
+      ],
+    });
+    expect(field(entry, '进线邮箱服务商')).toMatchObject({
+      before: 'amz-auto@forcome.com：163 企业邮箱（imap.qiye.163.com:993）',
+      after:
+        'amz-auto@forcome.com：163 企业邮箱（imap.qiye.163.com:993，SMTP smtphz.qiye.163.com:465）',
+      changed: true,
+    });
+  });
 });
 
 describe('渠道连接的记录（待办 09，原型 AUDIT_LOG 与 AUDIT_P27_EXPAND）', () => {

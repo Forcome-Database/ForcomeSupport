@@ -3,12 +3,15 @@ import {
   mailProviders,
   messageDirections,
   messageSources,
+  outboundStatuses,
   platforms,
+  replyTypes,
   sites,
   ticketChannels,
 } from '@forcome/contracts';
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   index,
   integer,
@@ -57,8 +60,8 @@ export const store = channelSchema.table(
 /**
  * 店铺的进线邮箱（可多个，含别名，D-26）：寄到这些地址的来信归到该店铺。地址存小写，全表唯一——
  * 一个地址只能属于一个店铺（P18「校验」）。编辑店铺时按新的列表整体替换。
- * 服务商（D-28，待办 35）：Gmail 或 163 企业邮箱；163 企业邮箱另有 IMAP 服务器与端口（Gmail 为空，第二期再加 SMTP 的），
- * 客户端授权码按地址加密存在 integration.mailbox_credential（只写不读，ADR 0015）。
+ * 服务商（D-28，待办 35）：Gmail 或 163 企业邮箱；163 企业邮箱另有 IMAP 与 SMTP 的服务器与端口（Gmail 为空；SMTP 两列随
+ * 发信加，规格 3.5、K8 完整版，待办 09），客户端授权码按地址加密存在 integration.mailbox_credential（只写不读，ADR 0015）。
  */
 export const storeMailbox = channelSchema.table(
   'store_mailbox',
@@ -75,16 +78,24 @@ export const storeMailbox = channelSchema.table(
     /** 163 企业邮箱的 IMAP 服务器（小写）与端口；Gmail 为空 */
     imapHost: text('imap_host'),
     imapPort: integer('imap_port'),
+    /**
+     * 163 企业邮箱的 SMTP 服务器（小写）与端口（发信，规格 3.5）；Gmail 为空。迁移 0049 加列、0050 按 IMAP 服务器推出回填
+     * （imap… → smtp…，端口 465）、0051 并进表约束
+     */
+    smtpHost: text('smtp_host'),
+    smtpPort: integer('smtp_port'),
     createdAt: timestamptz('created_at').notNull(),
   },
   (t) => [
     unique('store_mailbox_address_key').on(t.address),
     index('store_mailbox_store_idx').on(t.storeId),
-    // 163 企业邮箱要有服务器与 1–65535 的端口，Gmail 没有
+    // 163 企业邮箱要有 IMAP 与 SMTP 的服务器与 1–65535 的端口，Gmail 都没有（SMTP 两项随待办 09 扩进来，迁移 0051）
     check(
       'store_mailbox_imap_server_check',
-      sql`(${t.provider} = 'gmail' AND ${t.imapHost} IS NULL AND ${t.imapPort} IS NULL)
-        OR (${t.provider} = 'qiye163' AND ${t.imapHost} IS NOT NULL AND ${t.imapPort} BETWEEN 1 AND 65535)`,
+      sql`(${t.provider} = 'gmail' AND ${t.imapHost} IS NULL AND ${t.imapPort} IS NULL
+          AND ${t.smtpHost} IS NULL AND ${t.smtpPort} IS NULL)
+        OR (${t.provider} = 'qiye163' AND ${t.imapHost} IS NOT NULL AND ${t.imapPort} BETWEEN 1 AND 65535
+          AND ${t.smtpHost} IS NOT NULL AND ${t.smtpPort} BETWEEN 1 AND 65535)`,
     ),
   ],
 );
@@ -309,5 +320,142 @@ export const mailReplayItem = channelSchema.table(
     index('mail_replay_item_pending_idx')
       .on(t.internalDate, t.mailbox, t.providerMessageId)
       .where(sql`${t.replayedAt} IS NULL`),
+  ],
+);
+
+/**
+ * 发信记录（规格 3.5 `channel.outbound`，待办 09）：一封要发给客户的回复一行，channel.sendReply 建、channel.send_outbound 发。
+ * - 发件人是回复的那封来信所在的店铺进线邮箱（R-ST-03：同一店铺身份发出，禁止跨店铺），收件人是来信的客户渠道身份；
+ *   Message-ID 我们生成（域名取进线邮箱的域名），In-Reply-To 为那封来信的 Message-ID，References 为整条链；
+ * - 状态见 contracts 的 outboundStatuses：排队里「下次尝试时刻」为空的是 E-02 待发队列（邮箱恢复后按建立先后发）；
+ *   E-04 的 1、5、15 分钟重试按 attempts 与 next_attempt_at；
+ * - 外部调用的幂等与「SMTP 已接受」在意图记录（integration.action_attempt，幂等键 = idempotency_key）；
+ * - 「已发送」同步回来的那封按 message_id 关联（sent_message_id），不当系统外回复；退信关联回来（bounced_at、bounce_reason）。
+ * 工单、草稿、审批单、自动发送记录只记 id、不设外键（channel 不依赖 ticket、ai、approval，ADR 0005）。
+ */
+export const outbound = channelSchema.table(
+  'outbound',
+  {
+    id: primaryId(),
+    ticketId: uuid('ticket_id').notNull(),
+    /** 回复的是哪封来信 */
+    inboundMessageId: uuid('inbound_message_id')
+      .notNull()
+      .references(() => message.id),
+    /** 发送人（成员 id）；系统替人发的（自动发送）为空 */
+    senderId: uuid('sender_id'),
+    /** 回复类型（R-TK-03）；没有为空 */
+    replyType: text('reply_type', { enum: replyTypes }),
+    storeId: uuid('store_id')
+      .notNull()
+      .references(() => store.id),
+    /** 发件的进线邮箱（小写） */
+    mailbox: text('mailbox').notNull(),
+    /**
+     * 发件显示名（建记录时的店铺名）与 Gmail 线程（回复的来信所在的线程；163 企业邮箱为空）：建记录时定下，E-04 重试与待发队列
+     * 期间店铺改名不影响同一封（意图记录按输入摘要认同一次请求）
+     */
+    fromName: text('from_name'),
+    threadId: text('thread_id'),
+    toAddresses: text('to_addresses').array().notNull(),
+    subject: text('subject').notNull(),
+    textBody: text('text_body').notNull(),
+    htmlBody: text('html_body'),
+    /** 我们生成的 Message-ID（带尖括号） */
+    messageId: text('message_id').notNull(),
+    inReplyTo: text('in_reply_to'),
+    references: text('references')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** 幂等键：同一次发送（客户端 request_id、排队记录或审批单 id + 发送序号）只建一条 */
+    idempotencyKey: text('idempotency_key').notNull(),
+    status: text('status', { enum: outboundStatuses }).notNull(),
+    /** 已尝试几次（E-04：第 4 次仍失败为 failed）；进待发队列时清零 */
+    attempts: integer('attempts').notNull().default(0),
+    /** 下次尝试时刻；待发队列为空 */
+    nextAttemptAt: timestamptz('next_attempt_at'),
+    /** 首次因邮箱未同步顺延的时刻（系统替人发的，第 11 张） */
+    firstDeferredAt: timestamptz('first_deferred_at'),
+    /** 邮箱同步的参照时刻（系统替人发的才有，第 11 张） */
+    syncRefAt: timestamptz('sync_ref_at'),
+    approvalId: uuid('approval_id'),
+    draftId: uuid('draft_id'),
+    autoSendId: uuid('auto_send_id'),
+    /** 「发出后 · 不需审批」组（6.2）：随这封回复保存，发出后执行 */
+    postSendActions: jsonb('post_send_actions').$type<unknown[]>(),
+    /** 最近一次失败的原因（E-04、E-31 的说明） */
+    lastError: text('last_error'),
+    sentAt: timestamptz('sent_at'),
+    /** 「已发送」同步回来的那封（channel.message）；还没同步为空 */
+    sentMessageId: uuid('sent_message_id').references((): AnyPgColumn => message.id),
+    /** 退信（AC-TK-30、E-31）：收到退信的时刻、拒收原因与退信那封 */
+    bouncedAt: timestamptz('bounced_at'),
+    bounceReason: text('bounce_reason'),
+    bounceMessageId: uuid('bounce_message_id').references((): AnyPgColumn => message.id),
+    createdAt: timestamptz('created_at').notNull(),
+    updatedAt: timestamptz('updated_at').notNull(),
+  },
+  (t) => [
+    unique('outbound_idempotency_key').on(t.idempotencyKey),
+    unique('outbound_message_id_key').on(t.messageId),
+    index('outbound_ticket_idx').on(t.ticketId),
+    // 待发队列：按邮箱、建立先后
+    index('outbound_held_idx')
+      .on(t.mailbox, t.createdAt)
+      .where(sql`${t.status} = 'queued' AND ${t.nextAttemptAt} IS NULL`),
+    index('outbound_status_next_idx').on(t.status, t.nextAttemptAt),
+  ],
+);
+
+/**
+ * 来信附件（规格 3.5 `channel.attachment`，待办 09）：按内容哈希（SHA-256）去重，一份内容只存一个文件。
+ * 文件在附件目录（ATTACHMENT_DIR，部署时是附件卷，随备份）下「哈希前两位/哈希」；这里记类型（MIME）、大小与相对路径，
+ * 来信与附件的对应（文件名、在信里的顺序）在 message_attachment。界面显示与下载随第 14 张。
+ */
+export const attachment = channelSchema.table(
+  'attachment',
+  {
+    id: primaryId(),
+    /** 内容的 SHA-256（小写十六进制） */
+    contentHash: text('content_hash').notNull(),
+    /** MIME 类型（小写；邮件里没写为 application/octet-stream） */
+    contentType: text('content_type').notNull(),
+    /** 字节数 */
+    size: integer('size').notNull(),
+    /** 相对附件目录的路径 */
+    storagePath: text('storage_path').notNull(),
+    createdAt: timestamptz('created_at').notNull(),
+  },
+  (t) => [
+    unique('attachment_content_hash_key').on(t.contentHash),
+    check('attachment_size_check', sql`${t.size} >= 0`),
+  ],
+);
+
+/** 一封信的附件（按在信里的顺序）：文件名与 MIME 类型取信里写的；同一内容在几封信里各一行 */
+export const messageAttachment = channelSchema.table(
+  'message_attachment',
+  {
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => message.id),
+    /** 在信里的顺序，从 0 开始 */
+    position: integer('position').notNull(),
+    attachmentId: uuid('attachment_id')
+      .notNull()
+      .references(() => attachment.id),
+    /** 信里写的文件名；没写为空串 */
+    filename: text('filename').notNull(),
+    /** 信里写的 MIME 类型（小写） */
+    contentType: text('content_type').notNull(),
+    /** 内联（Content-Disposition: inline，正文里引用的图片）还是附件 */
+    inline: boolean('inline').notNull().default(false),
+    /** 正文里引用它的 Content-ID（不带尖括号）；没有为空 */
+    contentId: text('content_id'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.messageId, t.position] }),
+    index('message_attachment_attachment_idx').on(t.attachmentId),
   ],
 );

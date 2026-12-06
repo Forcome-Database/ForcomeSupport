@@ -18,6 +18,8 @@ import {
   pollImapMailboxes,
   syncImapMailbox,
 } from './imap-sync';
+import { attemptSend, flushOutbox } from './outbound';
+import { flushOutboxJob, sendOutboundJob } from './outbound-jobs';
 import { placeMatchingMail } from './unassigned';
 
 /**
@@ -71,6 +73,13 @@ export function createChannelJobHandlers(deps: {
       syncImapMailbox(deps.clients, deps.config.appEnv, payload, context),
     ),
     handleJob(imapPollJob, (_payload, { runtime, logger }) => pollImapMailboxes(runtime, logger)),
+    // 发信（待办 09）：单封发信（E-04 的重试与 163 补写「已发送」也走它），邮箱恢复后冲刷待发队列（E-02）
+    handleJob(sendOutboundJob, async (payload, { runtime, logger }) => {
+      await attemptSend({ runtime, clients: deps.clients, logger }, payload.outboundId);
+    }),
+    handleJob(flushOutboxJob, async (payload, { runtime, logger }) => {
+      await flushOutbox({ runtime, clients: deps.clients, logger }, payload.mailbox);
+    }),
     // AC-P1-14 的验收夹具（只在非生产环境由开发接口排入，待办 24）
     handleJob(reportAcceptanceJob, (_payload, context) =>
       deliverReportAcceptance(deps.clients, context),

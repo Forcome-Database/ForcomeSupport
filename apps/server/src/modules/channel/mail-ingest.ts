@@ -10,6 +10,8 @@ import { and, eq, isNull, not, sql } from 'drizzle-orm';
 import type { Address, Email } from 'postal-mime';
 import { advisoryLock, transaction, type DbExecutor, type Logger, type Runtime } from '../core';
 import { ClientNotConfiguredError, ExternalServiceError } from '../integration';
+import { storeMessageAttachments } from './attachments';
+import { bounceReportOf, linkBounce } from './bounces';
 import { inboundReceivedEvent, outboundSyncedEvent } from './events';
 import { listening, recordMailboxFailure, type SyncedMail } from './mailbox-health';
 import {
@@ -20,13 +22,14 @@ import {
   type MailAddress,
   type SenderRule,
 } from './recognition';
-import { mailboxSync, message, store, storeMailbox } from './schema';
+import { mailboxSync, message, outbound, store, storeMailbox } from './schema';
 import { customerOf, mailboxStores, notifyUnassignedMail, type PlacementStore } from './unassigned';
 
 /*
  * 收信的公共部分（规格 channel「去重」「店铺与站点识别」，ADR 0015）：服务商只到「取信」为止——Gmail（gmail-sync.ts）与
  * 163 企业邮箱 IMAP（imap-sync.ts）取到的每封信的原文（RFC 822）都在这里解析后的同一段路径入库：去重 → 店铺与来源识别 →
- * 「来信已接收」/「我方发信已同步」事件（或未归属店铺队列、归档）。之后的归并、回复识别、SLA、时限扫描与报表不知道信来自哪个服务商。
+ * 「来信已接收」/「我方发信已同步」事件（或未归属店铺队列、归档）；来信的附件存进附件目录与 channel.attachment（attachments.ts），
+ * 我方发信的退信关联回发信记录（bounces.ts），「已发送」同步回来的我方发信按 Message-ID 关联回发信记录（待办 09）。之后的归并、回复识别、SLA、时限扫描与报表不知道信来自哪个服务商。
  * 同步失败记进同步记录（mailbox-health.ts）的口径两边相同。
  */
 
@@ -184,7 +187,10 @@ export async function isStored(
  *   第一个登记过的进线邮箱，一个收件地址都没有的信按落到的邮箱），
  *   识别渠道、站点、来源与客户渠道身份（recognition.ts）；来源是平台通知或营销的只入库归档（PRD 1.4），
  *   其余识别出店铺的在同一事务里发出「来信已接收」，识别不出的进未归属店铺队列并通知客服主管（E-13，unassigned.ts）；
- * - 我方发出（「已发送」）：店铺就是发件邮箱的店铺，不识别来源；在同一事务里发出「我方发信已同步」（ticket 识别回复，16）。
+ * - 我方发出（「已发送」）：店铺就是发件邮箱的店铺，不识别来源；在同一事务里发出「我方发信已同步」（ticket 识别回复，16）；
+ *   是系统发出的（Message-ID 对上发信记录，规格 3.5「同步回来按 message_id 关联回发信记录」）记下这封的 id；
+ * - 退信（bounces.ts）对上我方的发信记录：发信记录转失败、标退信，这封不建客户工单（AC-TK-30）；
+ * - 其余来信（不含归档的平台通知与营销）把附件存进 channel.attachment（按内容哈希去重，记 MIME 类型与大小）。
  */
 export async function ingestMessage(
   runtime: Runtime,
@@ -287,8 +293,23 @@ export async function ingestMessage(
       return 'copy';
     }
     if (direction === 'outbound') {
+      if (rfcMessageId) {
+        await tx.db
+          .update(outbound)
+          .set({ sentMessageId: row.id, updatedAt: tx.now })
+          .where(and(eq(outbound.messageId, rfcMessageId), isNull(outbound.sentMessageId)));
+      }
       await tx.publish(outboundSyncedEvent, { messageId: row.id });
       logger.info({ mailbox: target.address, messageId: row.id }, '「已发送」的我方回信已入库');
+      return 'created';
+    }
+    const bounce = bounceReportOf(parsed, headers, from.address, messageIds);
+    const bounced = bounce ? await linkBounce(tx, bounce, row.id) : null;
+    if (bounced) {
+      logger.info(
+        { mailbox: target.address, messageId: row.id, outboundId: bounced },
+        '我方回复被退信，已关联回发信记录，不建客户工单（AC-TK-30）',
+      );
       return 'created';
     }
     if (recognized && isArchivedSource(recognized.source)) {
@@ -298,6 +319,7 @@ export async function ingestMessage(
       );
       return 'created';
     }
+    await storeMessageAttachments(tx, runtime.attachmentDir, row.id, parsed.attachments);
     if (recognized && !recognizedStore) {
       await notifyUnassignedMail(tx, {
         id: row.id,

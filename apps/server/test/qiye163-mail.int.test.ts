@@ -25,8 +25,10 @@ import {
   databaseCredentialVault,
   FIXTURE_MAILBOX_AUTH_CODE,
   imapClient,
+  smtpClient,
   type FakeImap,
   type FakeMailInput,
+  type FakeSmtp,
 } from '../src/modules/integration';
 import type { ApiClient } from './api-client';
 import { startTestHarness, TEST_CREDENTIAL_MASTER_KEY, type TestHarness } from './harness';
@@ -173,11 +175,14 @@ const QIYE_ROW: StoreMailboxInput = {
   provider: 'qiye163',
   imapHost: 'imap.qiye.163.com',
   imapPort: 993,
+  smtpHost: 'smtp.qiye.163.com',
+  smtpPort: 465,
 };
 
 describe('163 企业邮箱收信（Fake IMAP）', () => {
   let t: TestHarness;
   let imap: FakeImap;
+  let smtp: FakeSmtp;
   let admin: ApiClient;
   let supervisor: ApiClient;
   let agent: ApiClient;
@@ -202,6 +207,7 @@ describe('163 企业邮箱收信（Fake IMAP）', () => {
     t = await startTestHarness();
     await t.loadFixtures();
     imap = t.clients.fake(imapClient);
+    smtp = t.clients.fake(smtpClient);
     admin = await t.loginAs('管理员');
     supervisor = await t.loginAs('客服主管');
     agent = await t.loginAs('坐席');
@@ -518,7 +524,14 @@ describe('163 企业邮箱收信（Fake IMAP）', () => {
       expect(audit.after).toMatchObject({
         mailboxes: [ADDRESS],
         mailboxServers: [
-          { address: ADDRESS, provider: 'qiye163', imapHost: 'imap.qiye.163.com', imapPort: 993 },
+          {
+            address: ADDRESS,
+            provider: 'qiye163',
+            imapHost: 'imap.qiye.163.com',
+            imapPort: 993,
+            smtpHost: 'smtp.qiye.163.com',
+            smtpPort: 465,
+          },
         ],
         authCodeRenewed: [ADDRESS],
       });
@@ -641,19 +654,24 @@ describe('163 企业邮箱收信（Fake IMAP）', () => {
       }
     });
 
-    it('按行测试连接：成功写「连接正常」；认证失败、IP 限制、连不上、超时、找不到「已发送」各给可读的原因（原型 QIYE_ROW_TESTS），不改连接状态', async () => {
+    it('按行测试连接：IMAP、SMTP 各报一行（K8 完整版）；登录失败、IP 限制、连不上、超时、找不到「已发送」各给点名协议的原因，不改连接状态', async () => {
       const row = {
         address: ADDRESS,
         imapHost: 'imap.qiye.163.com',
         imapPort: 993,
+        smtpHost: 'smtp.qiye.163.com',
+        smtpPort: 465,
         storeId: AUTO.id,
       };
+      const IMAP_OK = { ok: true, reason: null, message: 'IMAP：收件箱与「已发送」均可访问' };
+      const SMTP_OK = { ok: true, reason: null, message: 'SMTP：登录正常（未发信）' };
       const ok = await admin.post('/api/channel/mailbox-tests', row);
       expect(ok.status).toBe(200);
       expect(mailboxTestResultSchema.parse(await ok.json())).toEqual({
         address: ADDRESS,
         sentFolder: '已发送',
-        message: '连接正常：收件箱与「已发送」均可访问',
+        imap: IMAP_OK,
+        smtp: SMTP_OK,
       });
       const failure = async (body: object = row) => {
         const res = await admin.post('/api/channel/mailbox-tests', body);
@@ -664,52 +682,97 @@ describe('163 企业邮箱收信（Fake IMAP）', () => {
       imap.rejectLogin(ADDRESS, 'auth_failed');
       expect(await failure()).toEqual({
         error: 'connection_test_failed',
-        reason: 'auth_failed',
-        message: '登录失败：请检查客户端授权码，以及网易企业邮箱是否开启 IMAP 与客户端登录',
+        address: ADDRESS,
+        sentFolder: null,
+        imap: {
+          ok: false,
+          reason: 'auth_failed',
+          message: 'IMAP 登录失败：请检查客户端授权码，以及网易企业邮箱是否开启 IMAP 与客户端登录',
+        },
+        smtp: SMTP_OK,
       });
       imap.rejectLogin(ADDRESS, 'login_denied_ip');
-      expect((await failure()).message).toBe(
-        '登录被拒：网易企业邮箱限制了登录 IP，请管理员在网易后台放行本系统服务器的出口 IP',
+      expect((await failure()).imap.message).toBe(
+        'IMAP 登录被拒：网易企业邮箱限制了登录 IP，请管理员在网易后台放行本系统服务器的出口 IP',
       );
       imap.rejectLogin(ADDRESS, 'unreachable');
       expect(
-        await failure({ ...row, imapHost: 'imaphz.qiye.163.com', authCode: 'typed' }),
-      ).toMatchObject({
+        (await failure({ ...row, imapHost: 'imaphz.qiye.163.com', authCode: 'typed' })).imap,
+      ).toEqual({
+        ok: false,
         reason: 'unreachable',
         message: '连不上 imaphz.qiye.163.com:993：请检查 IMAP 服务器与端口',
       });
       imap.acceptLogin(ADDRESS);
       imap.faults.failNext({ kind: 'timeout' }, { operation: 'connect' });
-      expect(await failure()).toMatchObject({
+      expect((await failure()).imap).toMatchObject({
         reason: 'timeout',
         message: '连不上 imap.qiye.163.com:993：请检查 IMAP 服务器与端口',
       });
       imap.removeSentFolder(ADDRESS);
-      expect(await failure()).toMatchObject({
+      expect((await failure()).imap).toMatchObject({
         reason: 'no_sent_folder',
         message: '找不到「已发送」文件夹：请在网易企业邮箱里确认有「已发送」',
       });
       imap.restoreSentFolder(ADDRESS);
+      // SMTP 一行：IMAP 照常通过，SMTP 登录失败、被拒、连不上各自写 SMTP 的那句
+      smtp.rejectLogin(ADDRESS, 'auth_failed');
+      expect(await failure()).toEqual({
+        error: 'connection_test_failed',
+        address: ADDRESS,
+        sentFolder: '已发送',
+        imap: IMAP_OK,
+        smtp: {
+          ok: false,
+          reason: 'auth_failed',
+          message: 'SMTP 登录失败：请检查客户端授权码，以及网易企业邮箱是否开启 SMTP',
+        },
+      });
+      smtp.rejectLogin(ADDRESS, 'login_denied_ip');
+      expect((await failure()).smtp.message).toBe(
+        'SMTP 登录被拒：网易企业邮箱限制了登录 IP，请管理员在网易后台放行本系统服务器的出口 IP',
+      );
+      smtp.acceptLogin(ADDRESS);
+      expect(
+        (await failure({ ...row, smtpHost: 'smtphz.example.invalid', authCode: 'typed' })).smtp,
+      ).toEqual({
+        ok: false,
+        reason: 'unreachable',
+        message: '连不上 smtphz.example.invalid:465：请检查 SMTP 服务器与端口',
+      });
+      // 连接阶段断线：信还没开始发，就是连不上
+      smtp.faults.disconnect();
+      expect((await failure()).smtp.reason).toBe('unreachable');
+      smtp.faults.reconnect();
+      smtp.faults.failNext({ kind: 'timeout' }, { operation: 'smtp.verify' });
+      expect((await failure()).smtp).toMatchObject({
+        reason: 'timeout',
+        message: '连不上 smtp.qiye.163.com:465：请检查 SMTP 服务器与端口',
+      });
       // 测试不记同步记录、不改连接状态
       expect((await syncRow(t))?.consecutive_failures).toBe(failuresBefore);
     });
 
-    it('按行测试连接的校验：新店铺的行没有已保存的授权码要带上；地址、服务器、端口填错照 P18 的校验报在字段上', async () => {
+    it('按行测试连接的校验：新店铺的行没有已保存的授权码要带上；地址、服务器、端口填错照 P18 的校验报在字段上；SMTP 没传按 IMAP 推出', async () => {
       const res = await admin.post('/api/channel/mailbox-tests', {
         address: 'new-shop@forcome',
         imapHost: '',
         imapPort: 'x',
+        smtpHost: ' ',
+        smtpPort: '0',
       });
       expect(res.status).toBe(400);
       expect(apiErrorSchema.parse(await res.json()).fields).toEqual({
         address: '邮箱格式不正确，例如 info@forcome.mx',
         imapHost: '请填写 IMAP 服务器',
         imapPort: '端口为 1–65535 的整数',
+        smtpHost: '请填写 SMTP 服务器',
+        smtpPort: '端口为 1–65535 的整数',
         authCode: '请填写客户端授权码',
       });
       const typed = await admin.post('/api/channel/mailbox-tests', {
         address: 'new-shop@forcome.com',
-        imapHost: 'imap.qiye.163.com',
+        imapHost: 'imaphz.qiye.163.com',
         imapPort: '993',
         authCode: 'typed',
       });
@@ -723,13 +786,26 @@ describe('163 企业邮箱收信（Fake IMAP）', () => {
           ...body,
         });
         expect(res.status).toBe(502);
-        return mailboxTestFailureSchema.parse(await res.json()).reason;
+        const result = mailboxTestFailureSchema.parse(await res.json());
+        return [result.imap.reason, result.smtp.reason];
       };
-      expect(await viaInput({ authCode: 'fake-auth-failed' })).toBe('auth_failed');
-      expect(await viaInput({ authCode: 'fake-ip-denied' })).toBe('login_denied_ip');
-      expect(await viaInput({ authCode: 'typed', imapHost: 'imap.example.invalid' })).toBe(
+      expect(await viaInput({ authCode: 'fake-auth-failed' })).toEqual([
+        'auth_failed',
+        'auth_failed',
+      ]);
+      expect(await viaInput({ authCode: 'fake-ip-denied' })).toEqual([
+        'login_denied_ip',
+        'login_denied_ip',
+      ]);
+      // 没传 SMTP 按 IMAP 推出：imap.example.invalid → smtp.example.invalid，两种协议都连不上
+      expect(await viaInput({ authCode: 'typed', imapHost: 'imap.example.invalid' })).toEqual([
         'unreachable',
-      );
+        'unreachable',
+      ]);
+      expect(await viaInput({ authCode: 'typed', smtpHost: 'smtp.example.invalid' })).toEqual([
+        null,
+        'unreachable',
+      ]);
     });
 
     it('渠道卡「测试连接」：测全部 163 企业邮箱，访问不了时 502 写哪个邮箱（测试连接失败浮层），不改连接状态', async () => {

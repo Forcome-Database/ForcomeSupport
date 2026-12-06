@@ -6,7 +6,7 @@ import {
   type MailProvider,
   type SyncHealth,
 } from '@forcome/contracts';
-import { and, eq, isNotNull, or, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import {
   recordAudit,
   systemActor,
@@ -19,7 +19,8 @@ import {
 import { notifyByRule } from '../org';
 import { mailboxAuditObject, mailboxConnectionNotices } from './mailbox-copy';
 import { liveMailOpen } from './mail-cutover';
-import { mailboxSync, storeMailbox } from './schema';
+import { flushOutboxJob } from './outbound-jobs';
+import { mailboxSync, outbound, storeMailbox } from './schema';
 
 /*
  * 邮箱的同步记录与连接状态（PRD 6.9、E-02、11.4，待办 09；163 企业邮箱同一口径，待办 35、D-28，通知与审计的名称按服务商）：
@@ -29,7 +30,9 @@ import { mailboxSync, storeMailbox } from './schema';
  *   （连接异常另排钉钉工作通知，org 的 notifyByRule 按 11.4 自动），记审计「连接异常」，全站横幅随之出现（alerts）；
  * - 成功：一次同步把游标之后的消息全部入库（游标过期时是区间补拉全部完成）才算，清零失败次数、记下时间，另记这次取清单的时刻
  *   （synced_through：那之前到达的信都已入库，按时关闭据此判断邮箱同步到了哪里，待办 33）；
- *   之前是连接异常的，发「Gmail 已恢复」（163 企业邮箱为「163 企业邮箱已恢复」，写补拉了几封来信）并记审计「恢复连接」，横幅随之消失。
+ *   之前是连接异常的，发「Gmail 已恢复」（163 企业邮箱为「163 企业邮箱已恢复」，写补拉了几封来信）并记审计「恢复连接」，横幅随之消失；
+ *   这个邮箱的待发队列里有信的（E-02，发信记录 channel.outbound），同一事务排一次冲刷 channel.flush_outbox：恢复后第一轮收信
+ *   同步完成之后才按提交顺序发出（发信遇到登录失败也计入这里的连续失败，见 outbound.ts）。
  * 我们自己的错误（数据库、解析）不算连接失败：游标不前进，超过 10 分钟就显示同步延迟。
  */
 
@@ -231,6 +234,18 @@ export async function recordMailboxSuccess(
       updatedAt: tx.now,
     })
     .where(eq(mailboxSync.address, address));
+  const [held] = await tx.db
+    .select({ id: outbound.id })
+    .from(outbound)
+    .where(
+      and(
+        eq(outbound.mailbox, address),
+        eq(outbound.status, 'queued'),
+        isNull(outbound.nextAttemptAt),
+      ),
+    )
+    .limit(1);
+  if (held) await tx.enqueue(flushOutboxJob, { mailbox: address });
   if (!before || before.failures < CONNECTION_FAILURE_LIMIT) return;
 
   const notices = mailboxConnectionNotices(provider);

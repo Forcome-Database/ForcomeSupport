@@ -35,3 +35,6 @@ deploy/.state/
 # Google 服务账号密钥（deploy/keys 只留空目录，待办 09）
 deploy/keys/*
 !deploy/keys/.gitkeep
+
+# 本机与 e2e 的来信附件（ATTACHMENT_DIR 不设时为当前目录下的 data/attachments，待办 09）
+data/attachments/

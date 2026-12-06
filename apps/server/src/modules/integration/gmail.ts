@@ -4,6 +4,7 @@ import { defineClient, type FakeClient } from './definition';
 import { ExternalCallFailedError, FaultInjector } from './faults';
 import { fixtureMailsFor, replayShiftMs, shiftedMail, type ReplayMail } from './fixture-mails';
 import { buildFakeMail, type FakeMailInput } from './gmail-mime';
+import { buildBounceMail, rawHeader } from './mail-compose';
 import { createRealGmail, createRealGmailPush } from './gmail-real';
 
 /*
@@ -57,6 +58,25 @@ export interface GmailClient {
   getMessageInfo(mailbox: string, messageId: string): Promise<GmailMessageInfo>;
   /** 一封邮件的原文（users.messages.get，format=raw）；邮件已不存在（404）抛带状态码 404 的 ExternalCallFailedError */
   getMessage(mailbox: string, messageId: string): Promise<GmailRawMessage>;
+  /**
+   * 发出一封邮件（users.messages.send，权限 gmail.send；规格 3.5，待办 09）：raw 是完整的 RFC 822 原文（我们生成的 Message-ID 与
+   * 两个回复头都在里面，mail-compose.ts），threadId 给了就放进那个 Gmail 线程。真实现发出前对全部收件人过发信白名单
+   * （mailRecipientGuard，规格 1.7）。返回 Gmail 消息 ID 与线程 ID
+   */
+  send(mailbox: string, message: GmailOutgoing): Promise<{ id: string; threadId: string }>;
+  /**
+   * 「已发送」里按 RFC Message-ID 找我方发出的信（messages.list q=in:sent rfc822msgid:）：结果不明时对账用（规格 3.5 M-05，第 11 张）；
+   * 找不到为 null
+   */
+  findSent(mailbox: string, rfcMessageId: string): Promise<string | null>;
+}
+
+/** 要发出的一封（Gmail） */
+export interface GmailOutgoing {
+  readonly raw: Uint8Array;
+  /** 全部收件人（过发信白名单用；与原文里的 To 一致） */
+  readonly recipients: readonly string[];
+  readonly threadId?: string | null;
 }
 
 /** Pub/Sub 推来的一条通知：某邮箱有变化（Gmail 推送的 emailAddress 与 historyId） */
@@ -156,6 +176,15 @@ export class FakeGmail implements FakeClient<GmailClient> {
   readonly #clock: Clock;
   readonly #mailboxes = new Map<string, FakeMailbox>();
   #nextId = 1;
+  /**
+   * 发信时改写我们的 Message-ID（规格 6.1 Fake 表「自定义 Message-ID 是否保留可配置」，先决条件 4c）：默认保留；
+   * 设为 true 时「已发送」里那封的 Message-ID 换成 Gmail 自己的
+   */
+  rewriteMessageIds = false;
+  /** 注入退信：发往这些地址的信照常进「已发送」，随后发件邮箱的收件箱收到一封退信报告（AC-TK-30） */
+  readonly #bouncing = new Map<string, string>();
+  /** 发出去的信（按先后）：邮箱、Gmail 消息 ID、原文，测试断言 MIME 用 */
+  readonly sentMessages: { mailbox: string; id: string; raw: Uint8Array }[] = [];
 
   constructor(push: () => FakeGmailPush, clock: Clock) {
     this.#push = push;
@@ -239,6 +268,30 @@ export class FakeGmail implements FakeClient<GmailClient> {
     return id;
   }
 
+  /** 之后发往这个地址的信被退回（reason 写进退信的 Diagnostic-Code）；stopBouncing 恢复 */
+  bounce(
+    address: string,
+    reason = '550 5.1.1 The email account that you tried to reach does not exist',
+  ): void {
+    this.#bouncing.set(address.toLowerCase(), reason);
+  }
+
+  stopBouncing(address: string): void {
+    this.#bouncing.delete(address.toLowerCase());
+  }
+
+  /** 一封原文直接落进某邮箱的收件箱（带附件的来信、退信报告等 FakeMailInput 拼不出的），返回 Gmail 消息 ID */
+  deliverRaw(
+    address: string,
+    raw: Uint8Array,
+    at: Date,
+    labelIds: readonly string[] = ['INBOX', 'UNREAD'],
+  ): string {
+    const id = this.#newId();
+    this.#append(address, { id, threadId: id, labelIds, internalDate: at, raw });
+    return id;
+  }
+
   /** 同一封信在该邮箱的 history 里再出现一次（Gmail 与 Pub/Sub 都可能重复投递，E-15） */
   redeliver(address: string, messageId: string): void {
     const found = this.#mailbox(address).messages.find((m) => m.id === messageId);
@@ -305,6 +358,51 @@ export class FakeGmail implements FakeClient<GmailClient> {
           internalDate: found.internalDate,
         };
       },
+      send: async (mailbox, message) => {
+        await this.faults.check('users.messages.send');
+        const at = this.#clock.now();
+        const id = this.#newId();
+        const raw = this.rewriteMessageIds
+          ? rewriteMessageId(message.raw, `<fake-gmail-${id}@mail.gmail.com>`)
+          : message.raw;
+        this.#append(mailbox, {
+          id,
+          threadId: message.threadId ?? id,
+          labelIds: ['SENT'],
+          internalDate: at,
+          raw,
+        });
+        this.sentMessages.push({ mailbox: mailbox.toLowerCase(), id, raw });
+        for (const recipient of message.recipients) {
+          const reason = this.#bouncing.get(recipient.toLowerCase());
+          if (!reason) continue;
+          this.deliverRaw(
+            mailbox,
+            buildBounceMail({
+              mailbox,
+              from: 'mailer-daemon@googlemail.com',
+              original: {
+                messageId: messageIdOf(message.raw),
+                to: recipient,
+                subject: subjectOf(message.raw),
+              },
+              reason,
+              at: new Date(at.getTime() + 1000),
+            }),
+            new Date(at.getTime() + 1000),
+          );
+        }
+        // 「调用已生效但响应前断开」：信已发出，调用方拿不到响应（结果不明，第 11 张）
+        await this.faults.afterEffect('users.messages.send');
+        return { id, threadId: message.threadId ?? id };
+      },
+      findSent: async (mailbox, rfcMessageId) => {
+        await this.faults.check('users.messages.list');
+        const found = this.#mailbox(mailbox).messages.find(
+          (m) => m.labelIds.includes('SENT') && messageIdOf(m.raw) === rfcMessageId,
+        );
+        return found?.id ?? null;
+      },
       getMessage: async (mailbox, messageId) => {
         await this.faults.check('users.messages.get');
         const found = this.#mailbox(mailbox).messages.find((m) => m.id === messageId);
@@ -325,6 +423,9 @@ export class FakeGmail implements FakeClient<GmailClient> {
   reset(): void {
     this.#mailboxes.clear();
     this.#nextId = 1;
+    this.rewriteMessageIds = false;
+    this.#bouncing.clear();
+    this.sentMessages.length = 0;
     this.faults.reset();
   }
 
@@ -352,6 +453,17 @@ export class FakeGmail implements FakeClient<GmailClient> {
       else box.pending.push(entry);
     }
   }
+}
+
+const messageIdOf = (raw: Uint8Array) => rawHeader(raw, 'Message-ID');
+const subjectOf = (raw: Uint8Array) => rawHeader(raw, 'Subject');
+
+/** 把原文头部的 Message-ID 换掉（Fake Gmail 模拟「不保留自定义 Message-ID」） */
+function rewriteMessageId(raw: Uint8Array, messageId: string): Uint8Array {
+  const text = Buffer.from(raw).toString('utf8');
+  return new Uint8Array(
+    Buffer.from(text.replace(/^Message-ID:.*$/im, `Message-ID: ${messageId}`), 'utf8'),
+  );
 }
 
 /** Gmail 推送（全局，按 CLIENT_MODE_GMAIL_PUSH 选择） */

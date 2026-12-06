@@ -9,6 +9,7 @@ import {
 } from './faults';
 import { fixtureMailsFor, replayShiftMs, shiftedMail, type ReplayMail } from './fixture-mails';
 import { buildFakeMail, type FakeMailInput } from './gmail-mime';
+import { rawHeader } from './mail-compose';
 import { createRealImap } from './imap-real';
 
 export { findSentFolder } from './imap-real';
@@ -95,6 +96,16 @@ export interface ImapIdle {
 export interface ImapClient {
   /** 登录并找出「已发送」 */
   connect(account: ImapAccount): Promise<ImapSession>;
+  /**
+   * 把我方用 SMTP 发出的信补写进「已发送」（规格 3.5、ADR 0015「只读原则的唯一例外」，待办 09）：另开可写连接，APPEND 带 \Seen、
+   * INTERNALDATE = 发送时刻，写完即关。找不到「已发送」时抛错
+   */
+  appendSent(account: ImapAccount, raw: Uint8Array, internalDate: Date): Promise<void>;
+  /**
+   * 「已发送」里按 RFC Message-ID 找我方发出的信（SEARCH HEADER Message-ID）：SMTP 250 后先查再补写，避免网易已自动存过又补一封；
+   * 结果不明时对账也用它（第 11 张）。找到返回 UID，没有为 null
+   */
+  findSent(account: ImapAccount, rfcMessageId: string): Promise<number | null>;
   /** 开一条常驻连接在收件箱上 IDLE，收件箱有新信（EXISTS）时调 onNewMail；登录失败照 connect 抛错 */
   idle(account: ImapAccount, onNewMail: () => void): Promise<ImapIdle>;
 }
@@ -304,6 +315,16 @@ export class FakeImap implements FakeClient<ImapClient> {
     return this.#mailbox(address).listening;
   }
 
+  /** 一封原文直接落进某邮箱的某个文件夹（带附件的来信、退信报告、SMTP 自动存的「已发送」），返回 UID */
+  deliverRaw(address: string, raw: Uint8Array, at: Date, role: ImapFolderRole = 'inbox'): number {
+    return this.#append(address, role, { internalDate: at, raw });
+  }
+
+  /** 这个邮箱某个文件夹里的信（按 UID 升序），测试断言补写的「已发送」用 */
+  folderMessages(address: string, role: ImapFolderRole): readonly ImapRawMessage[] {
+    return this.#mailbox(address)[role].messages;
+  }
+
   async #login(account: ImapAccount, operation: string): Promise<FakeMailbox> {
     await this.faults.check(operation);
     const box = this.#mailbox(account.address);
@@ -389,6 +410,20 @@ export class FakeImap implements FakeClient<ImapClient> {
           },
         };
         return session;
+      },
+      appendSent: async (account, raw, internalDate) => {
+        const box = await this.#login(account, 'append');
+        await this.faults.check('append');
+        this.#folder(box, 'sent', 'append');
+        this.#append(account.address, 'sent', { internalDate, raw });
+      },
+      findSent: async (account, rfcMessageId) => {
+        const box = await this.#login(account, 'search_sent');
+        if (box.sentName === null) return null;
+        const found = box.sent.messages.find(
+          (m) => rawHeader(m.raw, 'Message-ID') === rfcMessageId,
+        );
+        return found?.uid ?? null;
       },
       idle: async (account, onNewMail) => {
         const box = await this.#login(account, 'idle');

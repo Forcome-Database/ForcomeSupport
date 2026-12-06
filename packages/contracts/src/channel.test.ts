@@ -144,6 +144,9 @@ describe('163 企业邮箱的行（D-28，PRD P18「校验」）', () => {
       provider: 'qiye163',
       imapHost: 'imaphz.qiye.163.com',
       imapPort: 993,
+      // SMTP 没传（第一期的客户端）按 IMAP 服务器推出，端口 465（K8 完整版，待办 09）
+      smtpHost: 'smtphz.qiye.163.com',
+      smtpPort: 465,
       authCode: 'abc123',
     });
     expect(gmailRow).toEqual({
@@ -151,21 +154,32 @@ describe('163 企业邮箱的行（D-28，PRD P18「校验」）', () => {
       provider: 'gmail',
       imapHost: null,
       imapPort: null,
+      smtpHost: null,
+      smtpPort: null,
     });
     expect(
       normalizeStoreInput({ ...valid, mailboxes: [qiye({ authCode: '  ' })] }).mailboxes[0],
     ).not.toHaveProperty('authCode');
   });
 
-  it('按行测试连接的行内结果照原型 QIYE_ROW_TESTS（连不上与超时同一种写法）', () => {
-    expect(mailboxTestFailureMessage('auth_failed', 'imap.qiye.163.com', 993)).toBe(
-      '登录失败：请检查客户端授权码，以及网易企业邮箱是否开启 IMAP 与客户端登录',
+  it('按行测试连接的行内结果照原型 QIYE_ROW_TESTS_FULL：分 IMAP、SMTP 两行，失败写明是哪种协议（连不上与超时同一种写法）', () => {
+    expect(mailboxTestFailureMessage('imap', 'auth_failed', 'imap.qiye.163.com', 993)).toBe(
+      'IMAP 登录失败：请检查客户端授权码，以及网易企业邮箱是否开启 IMAP 与客户端登录',
     );
-    expect(mailboxTestFailureMessage('timeout', 'imap.qiye.163.com', 993)).toBe(
+    expect(mailboxTestFailureMessage('imap', 'timeout', 'imap.qiye.163.com', 993)).toBe(
       '连不上 imap.qiye.163.com:993：请检查 IMAP 服务器与端口',
     );
-    expect(mailboxTestFailureMessage('no_sent_folder', 'h', 1)).toBe(
+    expect(mailboxTestFailureMessage('imap', 'no_sent_folder', 'h', 1)).toBe(
       '找不到「已发送」文件夹：请在网易企业邮箱里确认有「已发送」',
+    );
+    expect(mailboxTestFailureMessage('smtp', 'auth_failed', 'smtp.qiye.163.com', 465)).toBe(
+      'SMTP 登录失败：请检查客户端授权码，以及网易企业邮箱是否开启 SMTP',
+    );
+    expect(mailboxTestFailureMessage('smtp', 'unreachable', 'smtp.qiye.163.com', 465)).toBe(
+      '连不上 smtp.qiye.163.com:465：请检查 SMTP 服务器与端口',
+    );
+    expect(mailboxTestFailureMessage('smtp', 'login_denied_ip', 'smtp.qiye.163.com', 465)).toBe(
+      'SMTP 登录被拒：网易企业邮箱限制了登录 IP，请管理员在网易后台放行本系统服务器的出口 IP',
     );
   });
 });
@@ -197,8 +211,22 @@ describe('店铺输入的规范化', () => {
       sites: ['US', 'MX'],
       defaultSite: 'US',
       mailboxes: [
-        { address: 'support@forcome.ca', provider: 'gmail', imapHost: null, imapPort: null },
-        { address: 'ventas@forcome.ca', provider: 'gmail', imapHost: null, imapPort: null },
+        {
+          address: 'support@forcome.ca',
+          provider: 'gmail',
+          imapHost: null,
+          imapPort: null,
+          smtpHost: null,
+          smtpPort: null,
+        },
+        {
+          address: 'ventas@forcome.ca',
+          provider: 'gmail',
+          imapHost: null,
+          imapPort: null,
+          smtpHost: null,
+          smtpPort: null,
+        },
       ],
       platformId: 'forcome-ca.myshopify.com',
     });

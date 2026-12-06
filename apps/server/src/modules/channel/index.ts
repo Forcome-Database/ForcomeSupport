@@ -2,7 +2,14 @@
 // 其他模块只能经本文件调用本模块，不能引用内部文件或读写本模块的表。
 export { createDevAcceptanceRoutes, reportAcceptanceJob } from './dev-acceptance';
 export { channelSenderRulesFixtureStep, channelStoresFixtureStep } from './fixtures';
-export { inboundReceivedEvent, outboundSyncedEvent } from './events';
+export {
+  inboundReceivedEvent,
+  outboundFailedEvent,
+  outboundSentEvent,
+  outboundSyncedEvent,
+  outboundUnknownEvent,
+  type OutboundFailureCause,
+} from './events';
 export { gmailPollJob, gmailRenewWatchJob, gmailSyncJob } from './gmail-sync';
 export { imapPollJob, imapSyncJob } from './imap-sync';
 export {
@@ -24,6 +31,16 @@ export {
   type ReceivedMail,
   type ReplyTarget,
 } from './messages';
+export {
+  CrossStoreReplyError,
+  ReplyTargetError,
+  SEND_RETRY_DELAYS,
+  sendReply,
+  type SendReplyInput,
+  type SentReply,
+} from './outbound';
+export { flushOutboxJob, sendOutboundJob } from './outbound-jobs';
+export { listMessageAttachments, type MessageAttachmentInfo } from './attachments';
 export { type MailAddress, type Recognition, type SenderRule } from './recognition';
 export { mailboxHealths, mailSyncedThrough, type MailboxHealth } from './mailbox-health';
 export { channelSelfCheckProbe } from './self-check';
