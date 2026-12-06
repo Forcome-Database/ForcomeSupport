@@ -10,6 +10,7 @@ import { sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import type { ServerDeps } from './deps';
 import { aftersalesHandover, createAftersalesRoutes, searchAftersales } from './modules/aftersales';
+import { promptCatalog } from './modules/ai';
 import { createApprovalRoutes, manualTaskBadge } from './modules/approval';
 import {
   createChannelRoutes,
@@ -27,7 +28,12 @@ import {
   type Logger,
   type Runtime,
 } from './modules/core';
-import { createActionMappingRoutes, createSystemRoutes } from './modules/integration';
+import {
+  createActionMappingRoutes,
+  createModelBreakerRoutes,
+  createModelSettingsRoutes,
+  createSystemRoutes,
+} from './modules/integration';
 import {
   createAuditLogRoutes,
   createDevDingtalkRoutes,
@@ -221,13 +227,18 @@ export function createApp(deps: AppDeps) {
   );
   // P26 系统状态里外部调用记录的数据（K26，合并期第 7 片）在 integration；会话与「系统状态」权限（只有管理员）在这里加上
   // （integration 不依赖 org）
+  // P25 设置 · 模型与 P26 的模型熔断卡（第 6 片）同样在 integration、同一项权限；提示词与模式的版本由 ai 经端口给
   const system = new OpenAPIHono<{ Variables: AccessVariables }>();
-  system.use(
-    '/api/system/*',
-    requireSession(runtime, config.appEnv),
-    requireCapability('settings.admin_system'),
-  );
+  for (const path of ['/api/system/*', '/api/settings/models', '/api/settings/models/*']) {
+    system.use(
+      path,
+      requireSession(runtime, config.appEnv),
+      requireCapability('settings.admin_system'),
+    );
+  }
   system.route('/', createSystemRoutes({ runtime }));
+  system.route('/', createModelBreakerRoutes({ runtime }));
+  system.route('/', createModelSettingsRoutes({ runtime, catalog: promptCatalog }));
   app.route('/', system);
   // P22 动作映射（待办 23）在 integration；会话与「动作映射」权限（settings.admin_system，只有管理员）在这里加上
   const actionMapping = new OpenAPIHono<{ Variables: AccessVariables }>();

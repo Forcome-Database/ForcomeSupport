@@ -11,6 +11,7 @@ export {
   type FixtureFee,
   type FixtureLedgerRow,
   type FixtureMember,
+  type FixtureModels,
   type FixtureNotification,
   type FixtureShopifyOrder,
   type FixtureAmazonOrder,

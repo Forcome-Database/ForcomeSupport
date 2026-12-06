@@ -12,7 +12,15 @@ import {
   createAftersalesJobHandlers,
   onMemberDisabled,
 } from './modules/aftersales';
-import { createPipelineStubHandlers, onInboundReady } from './modules/ai';
+import {
+  createModelJobHandlers,
+  createPipelineStubHandlers,
+  onInboundReady,
+  onModelAvailabilityChanged,
+  onModelDriftDetected,
+  summarizeTicketJob,
+  translateMessageJob,
+} from './modules/ai';
 import { approvalTimeLimitsJob, createApprovalJobHandlers } from './modules/approval';
 import {
   channelSelfCheckProbe,
@@ -24,9 +32,11 @@ import {
   imapPollJob,
   imapSyncJob,
   findActionStore,
+  flushOutboxJob,
   listOrderStores,
   placeUnassignedJob,
   reportAcceptanceJob,
+  sendOutboundJob,
   storeChangedJob,
   storeNamesById,
 } from './modules/channel';
@@ -51,6 +61,7 @@ import {
   fixtureNoReplyMarks,
   integrationSelfCheckProbe,
   jijiaPollJob,
+  modelAvailabilityWatchJob,
   purgeCallRecordsJob,
 } from './modules/integration';
 import {
@@ -80,6 +91,8 @@ import {
   attributeReplyJob,
   createTicketJobHandlers,
   onInboundReceived,
+  onOutboundFailed,
+  onOutboundSent,
   onOutboundSynced,
   ticketTimeLimitsJob,
 } from './modules/ticket';
@@ -92,12 +105,18 @@ export const eventRegistry = createEventRegistry([
   // channel「来信已接收」→ 归并成工单；「我方发信已同步」→ 回复识别
   onInboundReceived,
   onOutboundSynced,
+  // channel「回复已发出」→ 结束 SLA、按「回复已发出」迁移；「回复发送失败」→ 通知发送人（合并期待办 09；ai、approval 的订阅随后续待办）
+  onOutboundSent,
+  onOutboundFailed,
   // org「成员已停用」→ 售后单进入改派队列（待办 23）
   onMemberDisabled,
   // ticket「来信已归并到工单」→ 流水线（待办 02 是流水线桩；第 13 张换成真正的流水线）
   onInboundReady,
   // integration「积加、17TRACK 连接异常 / 恢复」→ org 按 11.4 选人通知（合并期第 7 片；approval 的订阅随第 26 张）
   onConnectionChanged,
+  // integration「实际型号变了」「AI 起草主备都不可用满 10 分钟 / 恢复」→ ai 通知（第 6 片；暂停与重跑随第 45、48 张，恢复补跑随第 18 张）
+  onModelDriftDetected,
+  onModelAvailabilityChanged,
 ]);
 
 export const jobDefinitions: readonly AnyJobDefinition[] = [
@@ -115,6 +134,8 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   gmailRenewWatchJob,
   imapSyncJob,
   imapPollJob,
+  sendOutboundJob,
+  flushOutboxJob,
   attributeReplyJob,
   ticketTimeLimitsJob,
   aftersalesTimeLimitsJob,
@@ -130,6 +151,9 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   purgeCallRecordsJob,
   jijiaPollJob,
   feedsPollJob,
+  modelAvailabilityWatchJob,
+  translateMessageJob,
+  summarizeTicketJob,
 ];
 
 export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
@@ -173,6 +197,8 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
     ...createPipelineStubHandlers({
       afterTriage: (messageId, context) => applyFixtureMark(fixtureMarks, messageId, context),
     }),
+    // 来信的译文与摘要、模型的通知（第 6 片）：模型经 NewAPI 网关这个全局外部客户端调用
+    ...createModelJobHandlers({ clients: deps.clients }),
   ];
 }
 

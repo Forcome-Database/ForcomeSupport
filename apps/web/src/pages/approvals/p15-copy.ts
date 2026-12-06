@@ -30,11 +30,13 @@ export function tabLabel(tab: ApprovalTab): string {
 export const ORDER_HINT = '按截止时间排序 · 批准后自动展开下一张';
 
 /**
- * 还没接上的页签里只写一行（同开发占位页的写法，原型没有这个画面）：「待我审批」「我发起的」由待办 24 接上，
- * 「已处理」由待办 53 接上（一步确认与事后抽检）
+ * 还没接上的页签里只写一行（同开发占位页的写法，原型没有这个画面）：「待我审批」「我发起的」由待办 24 接上；「已处理」里主管审批档
+ * 处理过的单的列表也归 24，A12 的一步确认筛选与事后抽检归 53（协调者 2026-12-05 定）
  */
 export function tabNotYet(tab: Exclude<ApprovalTab, 'manual_tasks'>): string {
-  return tab === 'processed' ? '本页签由待办 53 实现' : '本页签由待办 24 实现';
+  return tab === 'processed'
+    ? '本页签由待办 24 实现（一步确认与抽检由第 53 张）'
+    : '本页签由待办 24 实现';
 }
 
 /** 人工操作清单卡（原型 StatesApproval A6 manual_head() 与补充小样 a6_reconcile()） */

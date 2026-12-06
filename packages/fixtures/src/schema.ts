@@ -269,6 +269,42 @@ export const fixtureNotificationSchema = z.object({
 });
 
 /**
+ * P25 模型与 P26 模型熔断卡的示例（合并期待办 07）：11 个用途的配置与近 24 小时数字（用途、思考保留 contracts 的枚举写法），
+ * 摘要的主模型熔断、备用的实际型号、triage、draft、check 备用的硬规则层、排队等 AI 的来信
+ */
+const fixtureModelsSchema = z.object({
+  uses: z.array(
+    z.object({
+      use: z.string(),
+      primaryModel: z.string(),
+      /** 备用「未配置」与嵌入、重排的「—」都为 null */
+      fallbackModel: z.string().nullable(),
+      /** 模型默认 default、关 off、开 on；嵌入、重排为 null */
+      thinking: z.enum(['default', 'off', 'on']).nullable(),
+      timeoutSeconds: z.int().positive(),
+      promptVersion: z.string().nullable(),
+      calls24h: z.int().nonnegative(),
+      /** 0–1 */
+      failureRate: z.number().min(0).max(1),
+      costUsd: amount,
+    }),
+  ),
+  breaker: z.object({ use: z.string(), openedAt: instant, reason: z.string(), probeAt: instant }),
+  drift: z.array(
+    z.object({
+      use: z.string(),
+      which: z.enum(['primary', 'fallback']),
+      actualModel: z.string(),
+      firstSeenAt: instant,
+    }),
+  ),
+  fallbackHardRule: z.array(
+    z.object({ use: z.string(), result: z.enum(['passed', 'failed']), at: day }),
+  ),
+  aiBacklog: z.object({ count: z.int().positive(), earliest: instant }),
+});
+
+/**
  * G10 一个小样的示例面板（第 59 张）：① 周敏的完整面板与补充小样 ⑧⑨⑪–⑭，只给截图核对用（e2e 按它桩出面板接口，不灌进库）
  */
 export const fixtureNotificationSampleSchema = z.object({
@@ -335,6 +371,7 @@ export const demoFixtureSchema = z.object({
     amazon: z.int().positive(),
     shopifyEmail: z.int().positive(),
   }),
+  models: fixtureModelsSchema,
 });
 
 export type DemoFixture = z.infer<typeof demoFixtureSchema>;
@@ -347,3 +384,4 @@ export type FixtureNotification = z.infer<typeof fixtureNotificationSchema>;
 export type FixtureShopifyOrder = z.infer<typeof fixtureShopifyOrderSchema>;
 export type FixtureAmazonOrder = z.infer<typeof fixtureAmazonOrderSchema>;
 export type FixtureUnassignedMail = z.infer<typeof fixtureUnassignedMailSchema>;
+export type FixtureModels = z.infer<typeof fixtureModelsSchema>;

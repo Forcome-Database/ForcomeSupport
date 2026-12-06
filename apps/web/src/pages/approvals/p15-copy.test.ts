@@ -45,7 +45,7 @@ describe('P15 页头与页签条（原型 Actions）', () => {
     expect([tabNotYet(undefined), tabNotYet('submitted'), tabNotYet('processed')]).toEqual([
       '本页签由待办 24 实现',
       '本页签由待办 24 实现',
-      '本页签由待办 53 实现',
+      '本页签由待办 24 实现（一步确认与抽检由第 53 张）',
     ]);
   });
 });

@@ -50,6 +50,7 @@ import { connectionStatusLabels, mailProviderLabels, platformLabels } from './ch
 import { formatRate, formatRateDate } from './exchange-rate';
 import { FINANCE_HIDDEN, maskFinanceFields } from './finance';
 import { adapterModeLabels } from './integration';
+import { modelThinkingLabels } from './models';
 import { formatMoney } from './money';
 import { apiGroupOfPath, PORTAL_GROUPS } from './portal';
 import { roleLabels, roles } from './roles';
@@ -234,6 +235,16 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
   ],
   // P22 动作映射（待办 23）：改动的格
   actionMapping: [field('cells', '接口映射', 'mappingCells')],
+  // 模型配置（待办 07）：按 K28 抽屉自上而下
+  modelUse: [
+    field('primaryModel', '主模型'),
+    field('fallbackModel', '备用模型'),
+    field('thinking', '思考（后台）', 'text', modelThinkingLabels),
+    field('maxOutputTokens', '输出上限'),
+    field('timeoutSeconds', '时限（秒）'),
+    field('promptVersion', '提示词版本'),
+    field('schemaVersion', '模式版本'),
+  ],
   // 来信疑似提示注入（S-12，第 16 张写入）：发件地址、主题、命中的原文片段
   messageInjection: [
     field('sender', '发件地址'),
@@ -528,16 +539,20 @@ export function authCodeRenewedWords(address: string): string {
   return `进线邮箱 ${address}：客户端授权码已重新填写`;
 }
 
-/** 进线邮箱的服务商：「amz-auto@forcome.com：163 企业邮箱（imap.qiye.163.com:993）」，Gmail 只写服务商 */
+/**
+ * 进线邮箱的服务商：「amz-auto@forcome.com：163 企业邮箱（imap.qiye.163.com:993）」，Gmail 只写服务商；记了 SMTP 的（待办 09 起）
+ * 括号里接着写「，SMTP smtp.qiye.163.com:465」（原型没有带 SMTP 的小样，照 IMAP 的写法扩）
+ */
 function mailboxServerWords(value: unknown): string {
   const parsed = storeAuditSnapshotSchema.shape.mailboxServers.safeParse(value);
   if (!parsed.success || !parsed.data) return EMPTY;
   return parsed.data
     .map((mailbox) => {
       const provider = mailProviderLabels[mailbox.provider];
+      const smtp = mailbox.smtpHost ? `，SMTP ${mailbox.smtpHost}:${mailbox.smtpPort ?? ''}` : '';
       const server =
         mailbox.provider === 'qiye163' && mailbox.imapHost
-          ? `（${mailbox.imapHost}:${mailbox.imapPort ?? ''}）`
+          ? `（${mailbox.imapHost}:${mailbox.imapPort ?? ''}${smtp}）`
           : '';
       return `${mailbox.address}：${provider}${server}`;
     })

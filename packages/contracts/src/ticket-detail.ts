@@ -68,6 +68,26 @@ export const ticketStatusStepSchema = z.object({
 });
 export type TicketStatusStep = z.infer<typeof ticketStatusStepSchema>;
 
+/**
+ * 一封来信的中文译文（R-LG-01，合并期第 6 片，待办 07）：译文、依据的原文语言（ISO 639-1，模型判的）与生成时刻。主备都不可用、重试用尽时
+ * text 为空、at 为放弃的时刻（I4「暂无译文」）。中文来信不翻译，不出现在这里
+ */
+export const messageTranslationSchema = z.object({
+  messageId: z.uuid(),
+  text: z.string().nullable(),
+  sourceLanguage: z.string().nullable(),
+  at: instant,
+});
+export type MessageTranslation = z.infer<typeof messageTranslationSchema>;
+
+/** 对话摘要（summarize，合并期第 6 片）：摘要、生成时刻与依据到哪一封来信 */
+export const ticketSummarySchema = z.object({
+  text: z.string(),
+  at: instant,
+  messageId: z.uuid().nullable(),
+});
+export type TicketSummary = z.infer<typeof ticketSummarySchema>;
+
 /** GET /api/tickets/{number}：P05 工单详情 */
 export const ticketDetailSchema = z.object({
   ticket: ticketListItemSchema,
@@ -85,6 +105,10 @@ export const ticketDetailSchema = z.object({
   statusFlow: z.array(ticketStatusStepSchema),
   /** 订单卡；没有关联订单为空（「未关联订单」） */
   order: orderCardSchema.nullable(),
+  /** 来信的中文译文（合并期第 6 片）：有译文或放弃了的来信各一条 */
+  translations: z.array(messageTranslationSchema),
+  /** 对话摘要（合并期第 6 片）；还没生成为空 */
+  summary: ticketSummarySchema.nullable(),
 });
 export type TicketDetail = z.infer<typeof ticketDetailSchema>;
 

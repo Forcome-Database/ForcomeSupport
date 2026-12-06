@@ -6,6 +6,7 @@ import type {
   DingtalkRobotConfig,
   GoogleCredentials,
   JijiaConfig,
+  NewApiCredentials,
   ShopifyCredentials,
   SpApiCredentials,
   Track17Config,
@@ -56,6 +57,8 @@ export interface RealClientContext {
   readonly jijia: JijiaConfig | null;
   /** 17TRACK（待办 23）；没配置为 null，真实现调用时以「未配置」失败 */
   readonly track17: Track17Config | null;
+  /** 模型网关 NewAPI 的地址与令牌（待办 07）；没配置为 null，真实现调用时以「未配置」失败（请求错误，不计熔断） */
+  readonly newApi?: NewApiCredentials | null;
 }
 
 /** Fake 的最小约定：给出（某店铺视角的）客户端，能重置到初始状态 */

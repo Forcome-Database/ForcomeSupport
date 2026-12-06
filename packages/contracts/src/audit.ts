@@ -16,6 +16,7 @@ import { memberStatusSchema, sessionOriginSchema, storeScopeSchema } from './aut
 import { connectionStatusSchema, mailProviderSchema, platformSchema, siteSchema } from './channel';
 import { financeField } from './finance';
 import { adapterModeSchema } from './integration';
+import { modelThinkingSchema } from './models';
 import { reportPeriodSchema } from './report';
 import { roleSchema } from './roles';
 import { ticketChannelSchema, ticketStatusSchema } from './ticket';
@@ -83,7 +84,7 @@ export const SYSTEM_ACTOR_NAME = '系统';
 
 /**
  * 店铺（P18 抽屉的全部字段，K8）。进线邮箱的地址仍在 mailboxes；服务商、163 企业邮箱的 IMAP 服务器与端口在 mailboxServers
- * （D-28，待办 35 起才有）。客户端授权码不记内容：这次保存重新填写了授权码的进线邮箱只把地址记在后值的 authCodeRenewed，
+ * （D-28，待办 35 起才有；SMTP 服务器与端口待办 09 起才有）。客户端授权码不记内容：这次保存重新填写了授权码的进线邮箱只把地址记在后值的 authCodeRenewed，
  * P27 写「进线邮箱 <地址>：客户端授权码已重新填写」（PRD P27、AC-P1-23）
  */
 export const storeAuditSnapshotSchema = z.object({
@@ -99,6 +100,9 @@ export const storeAuditSnapshotSchema = z.object({
         provider: mailProviderSchema,
         imapHost: z.string().nullable(),
         imapPort: z.int().nullable(),
+        /** SMTP 服务器与端口（K8 完整版，待办 09 起才有；之前的记录没有） */
+        smtpHost: z.string().nullable().optional(),
+        smtpPort: z.int().nullable().optional(),
       }),
     )
     .optional(),
@@ -227,6 +231,20 @@ export const memberAuditSnapshotSchema = z.object({
 });
 
 /**
+ * 模型配置（P25「模型」的保存栏，合并期第 6 片，ADR 0012 修订 2026-12-04）：一个用途一条，前后值为 K28 抽屉里可改的字段——
+ * 主模型、备用模型（留空为 null）、思考开关、输出上限、时限（秒）、提示词版本、模式版本；embed、rerank 没有的字段为 null
+ */
+export const modelUseAuditSnapshotSchema = z.object({
+  primaryModel: z.string(),
+  fallbackModel: z.string().nullable(),
+  thinking: modelThinkingSchema.nullable(),
+  maxOutputTokens: z.number().int().nullable(),
+  timeoutSeconds: z.number().int(),
+  promptVersion: z.string().nullable(),
+  schemaVersion: z.string().nullable(),
+});
+
+/**
  * 越权访问的原因：数据不在店铺范围内（R-ST-06）；会话来源与接口不符（公网白名单：工厂工作台与手机审批的会话只能调各自的前缀，
  * 内网会话调这两组前缀也算，合并期规格 3.3，待办 36）
  */
@@ -325,6 +343,7 @@ export const auditSnapshotSchemas = {
   reportExport: reportExportAuditSnapshotSchema,
   login: loginAuditSnapshotSchema,
   member: memberAuditSnapshotSchema,
+  modelUse: modelUseAuditSnapshotSchema,
   accessDenied: accessDeniedAuditSnapshotSchema,
   channel: channelAuditSnapshotSchema,
   messageStore: messageStoreAuditSnapshotSchema,
@@ -433,6 +452,8 @@ export const auditActions = {
     objectType: 'ticket',
     snapshot: 'ticketNoReply',
   },
+  // P25 模型（合并期第 6 片，待办 07）：保存栏一次保存几个用途，每个用途一条，对象为「设置」，对象名「模型 · 草稿 draft」
+  'setting.update_model': { label: '修改模型配置', objectType: 'setting', snapshot: 'modelUse' },
   'ticket.undo_no_reply': {
     label: '撤销标记无需回复',
     objectType: 'ticket',

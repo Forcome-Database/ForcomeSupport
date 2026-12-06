@@ -4,13 +4,14 @@ import {
   connectionStatusLabels,
   imapServerErrors,
   mailboxError,
-  mailboxTestFailureMessage,
-  mailboxTestFailureReasons,
   mailboxTestMessages,
   mailProviderLabels,
   qiyeMailboxMessages,
+  QIYE_CARD_GUIDE,
   QIYE_GUIDE,
   QIYE_IMAP_DEFAULTS,
+  QIYE_SMTP_DEFAULTS,
+  QIYE_SMTP_GUIDE,
   platformLabels,
   platformTerms,
   storeInputErrors,
@@ -67,6 +68,8 @@ const STATES_ADMIN = read('design/StatesAdmin.dc.html');
 const GLOBAL_STATES = read('design/GlobalStates.dc.html');
 const SETTINGS = read('design/Settings.dc.html');
 const SETTINGS_RULES = read('design/SettingsRules.dc.html');
+/** 生成 StatesAdmin 的脚本：没有画成小样的分支（K8 完整版的「测试中」）从这里核对 */
+const BUILD_STATES_ADMIN = read('design/spec/pages/build_states_admin.py');
 /** PRD 正文（原型没画的写法以它为准：Shopify 卡与横幅完整版的去向句） */
 const PRD = read('design/spec/prd_c.md');
 
@@ -122,7 +125,9 @@ describe('P18 第一期参照页', () => {
     }
     expectText(P18, CHANNEL_CARDS.gmail.mailboxes(1, 2));
     expectText(P18, CHANNEL_CARDS.qiye163.mailboxes(1, 0));
-    expectText(P18, CARD_LINES.mailSent);
+    // Gmail 与 163 企业邮箱卡怎么收发：发信上线后的完整版（原型 Settings，合并期待办 09）
+    expectText(SETTINGS, CARD_LINES.gmailSync);
+    expectText(SETTINGS, CARD_LINES.qiyeSync);
     expectIn(P18, LAST_SYNC('10:12'));
     expectIn(P18, LAST_SYNC('10:17'));
     expectIn(P18, connectionStatusLabels.connected);
@@ -248,7 +253,7 @@ describe('K8 新增店铺抽屉与补充小样', () => {
 });
 
 describe('K8 补充小样：进线邮箱逐行登记与 163 企业邮箱的行（D-28，待办 34）', () => {
-  it('每行地址 + 服务商，末尾「添加进线邮箱」；163 企业邮箱的行：授权码、提示、已保存与重新填写、IMAP 服务器与端口的默认值', () => {
+  it('每行地址 + 服务商，末尾「添加进线邮箱」；163 企业邮箱的行（K8 完整版，合并期待办 09）：授权码、提示、已保存与重新填写、IMAP 与 SMTP 服务器与端口的默认值、SMTP 怎么推出', () => {
     expectText(STATES_ADMIN, MAILBOX_ROWS.providers.gmail);
     expectText(STATES_ADMIN, MAILBOX_ROWS.providers.qiye163);
     expectIn(STATES_ADMIN, `>${MAILBOX_ROWS.add}<`);
@@ -261,14 +266,20 @@ describe('K8 补充小样：进线邮箱逐行登记与 163 企业邮箱的行�
       MAILBOX_ROWS.imapHost,
       QIYE_IMAP_DEFAULTS.host,
       String(QIYE_IMAP_DEFAULTS.port),
-      MAILBOX_ROWS.testingNote,
+      QIYE_SMTP_DEFAULTS.host,
+      String(QIYE_SMTP_DEFAULTS.port),
+      MAILBOX_ROWS.smtpDerived,
       MAILBOX_ROWS.testIdle,
     ]) {
       expectIn(STATES_ADMIN, `>${text}<`);
     }
     expectIn(STATES_ADMIN, `>${MAILBOX_ROWS.imapPort}<span`);
+    expectIn(STATES_ADMIN, `>${MAILBOX_ROWS.smtpHost}<span`);
+    expectIn(STATES_ADMIN, `>${MAILBOX_ROWS.smtpPort}<span`);
     expectIn(STATES_ADMIN, `</svg>${MAILBOX_ROWS.testing}<`);
     expectIn(STATES_ADMIN, `>${MAILBOX_ROWS.test}<`);
+    // 完整版「测试中」的写法原型没有画出来的小样，取生成它的脚本（mb_row 的 smtp 分支）
+    expectIn(BUILD_STATES_ADMIN, `'${MAILBOX_ROWS.testingNote}' if qiye.get('smtp')`);
   });
 
   it('授权码必填的报错照原型；服务器为空与端口不对原型没画，按 PRD P18「校验」写', () => {
@@ -279,11 +290,21 @@ describe('K8 补充小样：进线邮箱逐行登记与 163 企业邮箱的行�
     });
   });
 
-  it('按行测试连接的五种行内结果逐字一致（连不上与超时同一种写法）', () => {
-    expectText(STATES_ADMIN, mailboxTestMessages.ok);
-    for (const reason of mailboxTestFailureReasons) {
-      expectText(STATES_ADMIN, mailboxTestFailureMessage(reason, 'imap.qiye.163.com', 993));
-    }
+  it('按行测试连接的两行结果（K8 完整版，合并期待办 09）：有小样的逐字照原型，没有小样的照第一期 IMAP 那句、带上协议名（协调者 2026-12-05）', () => {
+    const { imap, smtp } = mailboxTestMessages;
+    // 原型 QIYE_ROW_TESTS_FULL 画出来的四句
+    expectText(STATES_ADMIN, imap.ok);
+    expectText(STATES_ADMIN, smtp.ok);
+    expectText(STATES_ADMIN, smtp.authFailed);
+    expectText(STATES_ADMIN, smtp.unreachable(QIYE_SMTP_DEFAULTS.host, QIYE_SMTP_DEFAULTS.port));
+    // IMAP 一侧照第一期的 QIYE_ROW_TESTS：登录失败、登录被拒前面加协议名，连不上与找不到「已发送」原样（本来就写明 IMAP 或只有 IMAP 有）
+    expectText(STATES_ADMIN, imap.authFailed.replace(/^IMAP /, ''));
+    expect(imap.authFailed).toBe(`IMAP 登录失败：${QIYE_GUIDE}`);
+    expectText(STATES_ADMIN, imap.loginDeniedIp.replace(/^IMAP /, ''));
+    expectText(STATES_ADMIN, imap.unreachable(QIYE_IMAP_DEFAULTS.host, QIYE_IMAP_DEFAULTS.port));
+    expectText(STATES_ADMIN, imap.noSentFolder);
+    // SMTP 登录被拒没有小样：照 IMAP 那句只换协议名
+    expect(smtp.loginDeniedIp).toBe(imap.loginDeniedIp.replace(/^IMAP /, 'SMTP '));
   });
 });
 
@@ -307,6 +328,8 @@ describe('K20 补充小样：卡片的异常写法与「测试连接」（待办
     expectText(STATES_ADMIN, GMAIL_ISSUE_LINES.delayed('support@forcome.mx', '10:05'));
     expectText(STATES_ADMIN, GMAIL_ISSUE_LINES.failed('support@forcome.mx', '10:05', 3));
     expectText(STATES_ADMIN, GMAIL_ISSUE_LINES.held);
+    // K7 完整版：回复的去向（合并期待办 09）
+    expectText(STATES_ADMIN, GMAIL_ISSUE_LINES.sendQueue);
     expectText(STATES_ADMIN, GMAIL_ISSUE_LINES.recheck);
     // 几个邮箱同时异常、另有一个延迟（E2、E3 协调者决定）：次数为实际的连续失败次数
     expectText(STATES_ADMIN, GMAIL_ISSUE_LINES.failed('amz-direct@forcome.com', '10:12', 3));
@@ -335,12 +358,24 @@ describe('K20 补充小样：卡片的异常写法与「测试连接」（待办
 });
 
 describe('K20 补充小样：163 企业邮箱卡（D-28，待办 34，写法同 Gmail 卡、恢复指引按服务商）', () => {
-  it('同步延迟与连接异常：每个邮箱一行、来信暂存、「重新检测」', () => {
+  it('同步延迟与连接异常：每个邮箱一行、来信暂存与回复去向、「重新检测」；异常行的恢复指引为 K7 完整版（带 SMTP）', () => {
     expectText(STATES_ADMIN, QIYE_ISSUE_LINES.delayed('amz-auto@forcome.com', '10:05'));
     expectText(STATES_ADMIN, QIYE_ISSUE_LINES.failed('amz-auto@forcome.com', '10:05', 3));
+    expect(QIYE_ISSUE_LINES.failed('amz-auto@forcome.com', '10:05', 3)).toContain(QIYE_CARD_GUIDE);
     expectText(STATES_ADMIN, QIYE_ISSUE_LINES.held);
+    expectText(STATES_ADMIN, QIYE_ISSUE_LINES.sendQueue);
     expectText(STATES_ADMIN, CHANNEL_CARDS.qiye163.mailboxes(1, 0));
-    expectText(STATES_ADMIN, CARD_LINES.mailSent);
+  });
+
+  it('只有发信异常（K7 补充小样，协调者 2026-12-05）：异常行写「发信失败」接 K8 按行测试 SMTP 一行的指引，再写回复进待发队列', () => {
+    const line = QIYE_ISSUE_LINES.sendFailed('amz-auto@forcome.com', '10:05', 3);
+    expectText(STATES_ADMIN, line);
+    expect(line).toBe(`amz-auto@forcome.com 发信失败（10:05 起连续 3 次）：${QIYE_SMTP_GUIDE}`);
+    expectText(STATES_ADMIN, QIYE_ISSUE_LINES.sendQueue);
+  });
+
+  it('Gmail 只有发信异常：同一写法，指引用 Gmail 现有的那句（原型只画了 163，照 PRD P18 渠道卡细则）', () => {
+    expectIn(PRD, `Gmail「${GMAIL_ISSUE_LINES.sendFailed('support@forcome.mx', '10:05', 3)}」`);
   });
 
   it('「测试连接」的结果浮层', () => {

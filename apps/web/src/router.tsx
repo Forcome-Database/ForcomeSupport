@@ -61,6 +61,8 @@ import { reportsSearchSchema } from '@/pages/reports/reports-search';
 import { firstSettingsPage } from '@/lib/settings-menu';
 import { ActionsPage } from '@/pages/settings/actions-page';
 import { ChannelsPage, channelsSearchSchema } from '@/pages/settings/channels-page';
+import { HealthPage, healthSearchOf } from '@/pages/settings/health-page';
+import { ModelsPage } from '@/pages/settings/models-page';
 import { RulesPage } from '@/pages/settings/rules-page';
 import { rulesSearchSchema } from '@/pages/settings/rules-search';
 import { TeamPage, teamSearchSchema } from '@/pages/settings/team-page';
@@ -373,6 +375,29 @@ const teamRoute = createRoute({
   ),
 });
 
+/** P25 模型（合并期待办 07）：管理员 */
+const modelsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: pages.settingsModels.path,
+  component: () => (
+    <PageGate page={pages.settingsModels}>
+      <ModelsPage />
+    </PageGate>
+  ),
+});
+
+/** P26 系统状态（合并期待办 07 搭骨架，第 60 张补齐）：地址栏可带打开 K26 外部调用记录抽屉的参数 */
+const healthRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: pages.settingsHealth.path,
+  validateSearch: healthSearchOf,
+  component: () => (
+    <PageGate page={pages.settingsHealth}>
+      <HealthPage />
+    </PageGate>
+  ),
+});
+
 /** P17 报表（工单部分与售后成本卡，第一期的待办 24、25）：筛选条件在地址栏 */
 const reportsRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -437,6 +462,8 @@ const routeTree = rootRoute.addChildren([
     actionsRoute,
     rulesRoute,
     teamRoute,
+    modelsRoute,
+    healthRoute,
     auditRoute,
   ]),
 ]);

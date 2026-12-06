@@ -19,6 +19,7 @@ import {
   type ShopifyCredentials,
   type AmazonSqsConfig,
   type SpApiCredentials,
+  type NewApiCredentials,
 } from '../core';
 import { noCallRecords, type CallRecorder } from './call-records';
 import type { CredentialVault } from './credential-vault';
@@ -29,6 +30,12 @@ import type {
   RealClientContext,
 } from './definition';
 import { MailRecipientGuard } from './mail-recipient-guard';
+import {
+  createModelRateLimiter,
+  unlimitedModelRate,
+  type ModelRateLimiter,
+  type ModelRateProcess,
+} from './model-rate-limit';
 import { clientDefinitions } from './registry';
 import { WriteGuard } from './write-guard';
 
@@ -90,6 +97,10 @@ export interface IntegrationClientsOptions {
   readonly jijia?: JijiaConfig | null;
   /** 17TRACK（AppConfig.track17），交给 17TRACK 的真实现；不传为 null */
   readonly track17?: Track17Config | null;
+  /** 模型网关 NewAPI（AppConfig.newApi），交给模型客户端的真实现；不传为 null */
+  readonly newApi?: NewApiCredentials | null;
+  /** 本进程的模型渠道限速（按进程份额，model-rate-limit.ts）；不传不限（测试） */
+  readonly modelRateLimiter?: ModelRateLimiter;
 }
 
 export class IntegrationClients {
@@ -111,6 +122,9 @@ export class IntegrationClients {
   readonly #dingtalkRobot: DingtalkRobotConfig | null;
   readonly #jijia: JijiaConfig | null;
   readonly #track17: Track17Config | null;
+  readonly #newApi: NewApiCredentials | null;
+  /** 本进程的模型渠道限速（网关每次调用前取额度）；没配置为不限 */
+  readonly modelRateLimiter: ModelRateLimiter;
   /** 发信白名单守卫，经 RealClientContext 交给真实现 */
   readonly mailRecipientGuard: MailRecipientGuard;
   /** 写操作守卫，经 RealClientContext 交给真实现（出站 HTTP 工厂执行） */
@@ -143,6 +157,8 @@ export class IntegrationClients {
     this.#dingtalkRobot = options.dingtalkRobot ?? null;
     this.#jijia = options.jijia ?? null;
     this.#track17 = options.track17 ?? null;
+    this.#newApi = options.newApi ?? null;
+    this.modelRateLimiter = options.modelRateLimiter ?? unlimitedModelRate;
     for (const [system, mode] of Object.entries(this.#modes)) {
       const definition = [...this.#definitions].find((d) => d.system === system);
       const variable = clientModeVariable(system);
@@ -193,6 +209,7 @@ export class IntegrationClients {
       dingtalkRobot: this.#dingtalkRobot,
       jijia: this.#jijia,
       track17: this.#track17,
+      newApi: this.#newApi,
     };
   }
 
@@ -292,13 +309,16 @@ export function createIntegrationClients(
     | 'dingtalkRobot'
     | 'jijia'
     | 'track17'
-  >,
+  > &
+    Partial<Pick<AppConfig, 'newApi' | 'modelRate'>>,
   options: {
     definitions?: readonly AnyClientDefinition[];
     fixture?: () => DemoFixture;
     callRecorder?: CallRecorder;
     credentialVault?: CredentialVault | null;
     clock?: Clock;
+    /** 本进程是 api 还是 worker：模型渠道限速按进程份额（不传不限，脚本与测试） */
+    process?: ModelRateProcess;
   } = {},
 ): IntegrationClients {
   const clients = new IntegrationClients({
@@ -314,6 +334,10 @@ export function createIntegrationClients(
     dingtalkRobot: config.dingtalkRobot,
     jijia: config.jijia,
     track17: config.track17,
+    newApi: config.newApi ?? null,
+    ...(options.process && config.modelRate
+      ? { modelRateLimiter: createModelRateLimiter(config.modelRate, options.process) }
+      : {}),
     definitions: options.definitions,
     callRecorder: options.callRecorder,
     credentialVault: options.credentialVault,

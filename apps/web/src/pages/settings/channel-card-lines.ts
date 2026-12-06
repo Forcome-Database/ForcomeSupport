@@ -21,9 +21,9 @@ import {
  *   （「N 个店铺 · 能执行的写动作」与订单怎么同步两行）；
  *   订单回补行（待办 13）带状态标签，文字与标签由本文件的 orderBackfillLine 给出，画在 channel-cards.tsx 的 OrderBackfillRow；
  *   亚马逊卡的「订单通知队列（SQS）」一行带状态标签，不在这里（channel-cards.tsx 的 OrderQueueLine），各状态下都照写；
- * - Gmail 与 163 企业邮箱（D-28，待办 36）：都正常时写该服务商的邮箱数与「已发送」；有连接异常的邮箱时，每个异常的邮箱一行原因与
- *   恢复指引（次数为实际的连续失败次数；恢复指引按服务商），再写一次来信暂存，同步延迟的邮箱排在后面；只有同步延迟时，每个延迟的邮箱
- *   一行，其余说明行照常；
+ * - Gmail 与 163 企业邮箱（D-28，待办 36；K7 完整版，合并期待办 09）：都正常时写该服务商的邮箱数与怎么收发；有连接异常的邮箱时，
+ *   每个异常的邮箱一行原因与恢复指引（次数为实际的连续失败次数；恢复指引按服务商，只有发信异常的 sendOnly 写「发信失败」、用发信那一侧的指引），再写一次
+ *   来信暂存（异常的邮箱都只是发信坏了时不写）与回复进待发队列，同步延迟的邮箱排在后面；只有同步延迟时，每个延迟的邮箱一行，其余说明行照常；
  * - 钉钉：同步延迟与连接异常时第一行换成未同步成功的说明（从没同步成功过写「尚未同步成功」），其后两行固定；
  * - 积加 ERP（待办 23，不分店铺）：连接异常时一行原因与恢复指引、一行去向（原型 jijia_card(err=True)）；同步延迟时一行未同步成功的
  *   说明，其余说明行照常；Shopify 卡另有「写权限 write_orders」行（writeScopeLine，画在订单回补行之前）。
@@ -78,16 +78,22 @@ function mailLines(provider: MailProvider, card: ChannelCard, stores: readonly S
   if (failed.length > 0) {
     return [
       ...failed.map((issue) =>
-        words.failed(issue.target, clockOf(issue.failingSince), issue.failures),
+        (issue.sendOnly ? words.sendFailed : words.failed)(
+          issue.target,
+          clockOf(issue.failingSince),
+          issue.failures,
+        ),
       ),
-      words.held,
+      // 只有发信坏了的邮箱来信照常收取：都是这样时不写来信暂存（待办 09 验收返工）
+      ...(failed.some((issue) => !issue.sendOnly) ? [words.held] : []),
+      words.sendQueue,
       ...delayed,
     ];
   }
   return [
     ...delayed,
     CHANNEL_CARDS[provider].mailboxes(mailboxCount('amazon'), mailboxCount('shopify')),
-    CARD_LINES.mailSent,
+    provider === 'gmail' ? CARD_LINES.gmailSync : CARD_LINES.qiyeSync,
   ];
 }
 

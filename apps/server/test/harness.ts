@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   devDingtalkScanResponseSchema,
   devMembersResponseSchema,
@@ -289,14 +292,18 @@ export async function startTestHarness(
   const setupEnv: AppEnv = appEnv === 'production' ? 'test' : appEnv;
   const database = await createTestDatabase();
   const clock = new ManualClock(options.now ?? DEMO_NOW);
+  // 来信附件（待办 09）：每个测试库一个临时目录，关闭时删掉
+  const attachmentDir = await mkdtemp(join(tmpdir(), 'forcome-attachments-'));
   const started = await startRuntime(database.url, {
     role: 'api',
     logger: silentLogger,
     events: options.events ?? eventRegistry,
     clock,
     poolMax: 5,
+    attachmentDir,
   }).catch(async (error: unknown) => {
     await database.drop();
+    await rm(attachmentDir, { recursive: true, force: true });
     throw error;
   });
   const { runtime } = started;
@@ -308,6 +315,7 @@ export async function startTestHarness(
       await started.stop({ graceful: false });
     } finally {
       await database.drop();
+      await rm(attachmentDir, { recursive: true, force: true });
     }
   }
 
@@ -471,7 +479,8 @@ export async function startTestHarness(
 
     async useGmailForFixtureMailboxes() {
       await runtime.db.execute(sql`
-        UPDATE channel.store_mailbox SET provider = 'gmail', imap_host = NULL, imap_port = NULL
+        UPDATE channel.store_mailbox SET provider = 'gmail', imap_host = NULL, imap_port = NULL,
+               smtp_host = NULL, smtp_port = NULL
          WHERE provider <> 'gmail'`);
     },
 

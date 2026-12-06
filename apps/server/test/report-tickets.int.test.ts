@@ -286,6 +286,8 @@ describe('P17 与 P04 一致、店铺范围与权限（AC-P1-14 验收夹具，�
   let gmail: FakeGmail;
   let supervisor: ApiClient;
 
+  // 投 73 封验收来信并跑完任务：合并期待办 07 起每封来信另排译文与摘要（各调一次 Fake 模型），单独跑约 60 秒，超过默认的
+  // hookTimeout（60 秒），放宽到 120 秒；断言不变
   beforeAll(async () => {
     t = await startTestHarness({ now: '2026-09-11T10:20:00+08:00' });
     await t.loadFixtures();
@@ -307,7 +309,7 @@ describe('P17 与 P04 一致、店铺范围与权限（AC-P1-14 验收夹具，�
     await t.runJobs();
     await t.scanTimeLimits();
     supervisor = await t.loginAs('客服主管');
-  });
+  }, 120_000);
 
   afterAll(async () => {
     await t.close();
@@ -503,8 +505,9 @@ describe('AC-P1-14 的验收夹具经开发任务投递（开发测试环境长�
     await t.close();
   });
 
-  // 60 秒是全量集成测试并发时的时限，不是性能要求：投两遍 73 封、各跑完一轮任务，单独跑约 18–19 秒，全量并发时在本机超过默认的 30 秒
-  // （主线 claude02 上同样，合并期待办 05 查明）
+  // 120 秒是全量集成测试并发时的时限，不是性能要求：投两遍 73 封、各跑完一轮任务，单独跑约 18–19 秒，全量并发时在本机超过默认的 30 秒
+  // （主线 claude02 上同样，合并期待办 05 查明）。合并期待办 07 起每封来信另排译文与摘要两个任务（各调一次 Fake 模型），单独跑约 45 秒，
+  // 全量并发时超过 60 秒，放宽到 120 秒；断言不变
   it('worker 重启过（Fake 的历史号从头数、库里记着更大的游标）：任务照样把 73 封投进来、同步并归并，验收日的柱为 73', async () => {
     // 先让四个邮箱的游标往前走，再把 Fake 重置成刚启动的样子（历史号从头数、没有 watch）
     const gmail = t.clients.fake(gmailClient);
@@ -536,5 +539,5 @@ describe('AC-P1-14 的验收夹具经开发任务投递（开发测试环境长�
       to: '2026-09-10',
     });
     expect(again.daily.at(-1)).toEqual({ date: '2026-09-10', amazon: 52, shopify_email: 21 });
-  }, 60_000);
+  }, 120_000);
 });

@@ -134,6 +134,13 @@ export const ticket = ticketSchema.table(
     statusChangeDueAt: timestamptz('status_change_due_at'),
     /** 合并到（M-08）：已合并的工单记合并目标；来信命中已合并的工单时沿它找到第一张没合并的 */
     mergedIntoId: uuid('merged_into_id'),
+    /**
+     * 对话摘要（规格 3.6、4.6，PRD 11.3 summarize；合并期第 6 片由 ai.summarize 经 ticket.recordSummary 写入）：中文摘要、生成时刻与
+     * 依据到哪一封来信（之后又来信就该重新生成）。写摘要不改工单版本（与坐席的改动无关）
+     */
+    summary: text('summary'),
+    summaryAt: timestamptz('summary_at'),
+    summaryMessageId: uuid('summary_message_id'),
     createdAt: timestamptz('created_at').notNull(),
     updatedAt: timestamptz('updated_at').notNull(),
     version: version(),
@@ -234,6 +241,15 @@ export const ticketMessage = ticketSchema.table(
     riskSignals: jsonb('risk_signals').$type<readonly { code: string; excerpt: string }[]>(),
     analysisCertain: boolean('analysis_certain'),
     analysisRunId: uuid('analysis_run_id'),
+    /*
+     * 来信的中文译文（R-LG-01，规格 3.6、4.6；合并期第 6 片由 ai.translate 经 ticket.recordTranslation 写入）：译文、依据的原文语言
+     * （模型判的，ISO 639-1，如 es）与生成时刻；中文来信不翻译、这几列为空。主备都不可用、重试用尽时记放弃的时刻（I4「暂无译文」），
+     * 之后再生成成功时清掉
+     */
+    translation: text('translation'),
+    translationSourceLanguage: text('translation_source_language'),
+    translatedAt: timestamptz('translated_at'),
+    translationFailedAt: timestamptz('translation_failed_at'),
     /** 被规则直接归档的来信（I33）：归档原因与保留至（30 天内可恢复成工单）；没归档为空 */
     archivedReason: text('archived_reason'),
     archivedUntil: timestamptz('archived_until'),

@@ -131,7 +131,9 @@ test('客服主管：页头、四个页签（待我审批默认）与右侧处�
   await expect(main.getByTestId('approvals-tab-not-yet')).toHaveText('本页签由待办 24 实现');
   await tabList(page).getByRole('tab', { name: '已处理' }).click();
   await expect(page).toHaveURL(/tab=processed/);
-  await expect(main.getByTestId('approvals-tab-not-yet')).toHaveText('本页签由待办 53 实现');
+  await expect(main.getByTestId('approvals-tab-not-yet')).toHaveText(
+    '本页签由待办 24 实现（一步确认与抽检由第 53 张）',
+  );
   // 默认的「待我审批」不写进地址栏（第 59 张的 approvals-search.ts）
   await tabList(page)
     .getByRole('tab', { name: /待我审批/ })

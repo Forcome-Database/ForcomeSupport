@@ -439,7 +439,7 @@ describe('创建售后出库单（积加补单 V2：异步回执，重做有损�
       createOutbound.reconcile(
         {
           client: clients.global(jijiaClient),
-          store: { id: AMAZON, platformId: SELLER },
+          store: { id: AMAZON, platformId: SELLER, mailboxes: [] },
           idempotencyKey: key,
           actorId: null,
           markAccepted: () => Promise.resolve(),

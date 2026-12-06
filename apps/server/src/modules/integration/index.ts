@@ -2,6 +2,7 @@
 // 其他模块只能经本文件调用本模块，不能引用内部文件或读写本模块的表。
 export {
   actionSettledEvent,
+  ACCEPTED_RESUME_AFTER,
   approvalItemKey,
   ATTEMPT_STALE_GRACE,
   createActionRunner,
@@ -19,6 +20,8 @@ export {
   type ActionRiskLevel,
   type ActionRunner,
   type ActionRunResult,
+  type ActionStore,
+  type ActionStoreMailbox,
   type ActionStoreSource,
   type ActionSubject,
   type AnyActionDefinition,
@@ -96,6 +99,55 @@ export {
   type CallRecorder,
 } from './call-records';
 export { createIntegrationJobHandlers, purgeCallRecordsJob } from './jobs';
+export {
+  AI_DRAFTING_USES,
+  modelAvailabilityChangedEvent,
+  modelAvailabilityWatchJob,
+  MODEL_UNAVAILABLE_NOTICE_MS,
+  unavailableModelUses,
+  type ModelAvailabilityChanged,
+} from './model-availability';
+export {
+  MODEL_BREAKER_FAILURE_RATE,
+  MODEL_BREAKER_MIN_FAILURES,
+  MODEL_BREAKER_OPEN_MS,
+  MODEL_BREAKER_WINDOW_MS,
+} from './model-breaker';
+export { FakeModels, modelClient, type FakeModelStep } from './model-client';
+export {
+  loadModelUse,
+  markModelCalls,
+  MODEL_CALL_BODY_RETENTION_DAYS,
+  MODEL_MAX_ATTEMPTS,
+  MODEL_RETRY_DELAYS_MS,
+  modelCost,
+  modelDriftDetectedEvent,
+  ModelGateway,
+  nextModelAttemptAt,
+  type CallModelOptions,
+  type ModelCallContext,
+  type ModelDeps,
+  type ModelDriftDetected,
+  type ModelFailureReason,
+  type ModelOutcome,
+  type ModelPrompt,
+  type VectorCallOptions,
+  type VectorOutcome,
+} from './model-gateway';
+export { modelRateBudget, type ModelRateLimiter, type ModelRateProcess } from './model-rate-limit';
+export {
+  createModelBreakerRoutes,
+  createModelSettingsRoutes,
+  type AiBacklog,
+  type ModelPausePreview,
+  type ModelPromptCatalog,
+} from './model-settings';
+export {
+  ModelCallError,
+  type ChatMessage,
+  type ModelClient,
+  type ModelErrorKind,
+} from './model-types';
 export { createSystemRoutes, listCallRecords } from './system-routes';
 export {
   connectionChangedEvent,
@@ -166,6 +218,32 @@ export {
   type GmailRawMessage,
 } from './gmail';
 export { type FakeMailInput } from './gmail-mime';
+export {
+  buildBounceMail,
+  composeMail,
+  newMessageId,
+  rawHeader,
+  replySubject,
+  type BounceMailInput,
+  type OutgoingMail,
+} from './mail-compose';
+export {
+  mailboxAccessFailureOf,
+  mailTransportClient,
+  replyCustomerAction,
+  replyCustomerInputSchema,
+  ReplyMailboxMissingError,
+  type MailTransport,
+  type ReplyCustomerInput,
+} from './reply-action';
+export {
+  FakeSmtp,
+  SmtpRejectedError,
+  smtpClient,
+  type SmtpAccount,
+  type SmtpClient,
+  type SmtpOutgoing,
+} from './smtp';
 export {
   fixtureMailboxProvider,
   fixtureNoReplyMarks,

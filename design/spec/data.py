@@ -922,15 +922,24 @@ AMAZON_AUDIT = {'object': '亚马逊 SP-API · %s' % AMAZON_ISSUE['store'], 'sum
 QIYE_GUIDE_FULL = '请检查客户端授权码，以及网易企业邮箱是否开启 IMAP、SMTP 与客户端登录'
 QIYE_SMTP_DERIVE = [('imap.qiye.163.com', 'smtp.qiye.163.com'), ('imaphz.qiye.163.com', 'smtphz.qiye.163.com')]
 # 完整版逐行「测试连接」同时测 IMAP 与 SMTP 登录（不发信），结果分两行写；每组为一次测试的两行 (色调, 写法)
+QIYE_SMTP_GUIDE = '请检查客户端授权码，以及网易企业邮箱是否开启 SMTP'
 QIYE_ROW_TESTS_FULL = [
     [('success', 'IMAP：收件箱与「已发送」均可访问'), ('success', 'SMTP：登录正常（未发信）')],
-    [('success', 'IMAP：收件箱与「已发送」均可访问'), ('danger', 'SMTP 登录失败：请检查客户端授权码，以及网易企业邮箱是否开启 SMTP')],
+    [('success', 'IMAP：收件箱与「已发送」均可访问'), ('danger', 'SMTP 登录失败：%s' % QIYE_SMTP_GUIDE)],
     [('success', 'IMAP：收件箱与「已发送」均可访问'), ('danger', '连不上 %s:%s：请检查 SMTP 服务器与端口' % (QIYE_DEFAULTS['smtp_host'], QIYE_DEFAULTS['smtp_port']))],
 ]
 # 店铺邮箱（Gmail、163 企业邮箱）中断时，完整版另写回复的去向（与 I5 ② 同一写法）
 MAIL_SEND_QUEUE = '回复进入待发队列，恢复后按提交顺序自动发出'
 G4_BANNER_FULL = (G4_BANNER[0], G4_BANNER[1].replace('SLA 从原到达时间计算。', 'SLA 从原到达时间计算；%s。' % MAIL_SEND_QUEUE))
 G4_BANNER_QIYE_FULL = (G4_BANNER_QIYE[0], G4_BANNER_QIYE[1].replace('SLA 从原到达时间计算。', 'SLA 从原到达时间计算；%s。' % MAIL_SEND_QUEUE))
+# 店铺邮箱只有发信异常（v2.61，协调者 2026-12-05，合并期待办 09 验收返工）：连续失败收、发各记，只有发信那一边满 3 次时来信照常收取，
+# 横幅、卡片与通知按发信写，不写来信暂存；同一服务商有邮箱收信坏了时仍出「连接中断，来信暂存队列」那条（它的说明已写回复进待发队列）。
+# 卡片异常行接 K8 按行测试 SMTP 一行的指引；Gmail 同一写法，名称换成 Gmail、指引用 GMAIL_GUIDE
+G4_BANNER_QIYE_SEND = ('163 企业邮箱发信中断，回复暂存待发队列',
+                       '09-11 %s 起发信失败；来信照常收取。%s。管理员、客服主管已收到通知。' % (QIYE_ISSUE['since'], MAIL_SEND_QUEUE))
+QIYE_SEND_LINE = '%s 发信失败（%s 起连续 %d 次）：%s' % (QIYE_ISSUE['mailbox'], QIYE_ISSUE['since'], QIYE_ISSUE['failures'], QIYE_SMTP_GUIDE)
+# 站内与钉钉通知（11.4）：标题同连接异常，说明以邮箱开头、写横幅说明的前两句（协调者 2026-12-05 选 B）
+QIYE_SEND_NOTICE = ('163 企业邮箱连接异常', '%s %s 起发信失败；来信照常收取。%s。' % (QIYE_ISSUE['mailbox'], QIYE_ISSUE['since'], MAIL_SEND_QUEUE))
 # 亚马逊 SP-API 完整版：退款、取消要经它执行，中断时已批准的动作排队
 AMAZON_QUEUE = '已批准的退款、取消排队，恢复后按顺序执行'
 G4_BANNER_AMAZON_FULL = (G4_BANNER_AMAZON[0], G4_BANNER_AMAZON[1].replace('恢复后自动补拉订单。', '恢复后自动补拉订单；%s。' % AMAZON_QUEUE))  # 完整版（E-01）

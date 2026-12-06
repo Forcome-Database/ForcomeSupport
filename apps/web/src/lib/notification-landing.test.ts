@@ -264,6 +264,19 @@ describe('查看者能不能点进去（G10、PRD 11.4 v2.58）', () => {
     expect(memberLanding(outage, member('supervisor'), NOW)).toBeNull();
   });
 
+  it('模型实际型号变了（v2.60，待办 07）：对象「P25 · 模型」进 P25，只对管理员可点', () => {
+    const drift: LandingInput = {
+      type: 'model_drift',
+      object: { type: 'setting', id: 'models' },
+      createdAt: '2026-09-11T02:05:00Z',
+    };
+    expect(memberLanding(drift, member('admin'), NOW)).toMatchObject({
+      page: pages.settingsModels,
+      to: '/settings/models',
+    });
+    expect(memberLanding(drift, member('supervisor'), NOW)).toBeNull();
+  });
+
   it('疑似提示注入发给管理员：管理员能看 P27 全部记录（10.2）', () => {
     expect(memberLanding(input('sender', 'a@b.com'), member('admin'), NOW)?.page).toBe(pages.audit);
   });

@@ -66,6 +66,7 @@ export const notificationTypes = [
   'targeted_sampling_alert',
   'ai_unavailable',
   'ai_recovered',
+  'model_drift',
   // 知识库
   'knowledge_review_digest',
   'knowledge_gap_weekly',
@@ -170,7 +171,7 @@ const EVENT = {
 export const notificationTypeDefinitions: Record<NotificationType, NotificationTypeDefinition> = {
   // E-01、E-02：Gmail、163 企业邮箱、SP-API、Shopify、积加、17TRACK 连续 3 次失败（6.9）；钉钉同步异常另是 dingtalk_sync_failed（E-32）
   channel_disconnected: {
-    event: '渠道连接异常（钉钉除外）',
+    event: '渠道连接异常（钉钉除外；店铺邮箱分收信异常与只有发信异常两种说明，见下方写法）',
     recipients: [admin, supervisor],
     objects: ['channel'],
     ...both,
@@ -504,6 +505,15 @@ export const notificationTypeDefinitions: Record<NotificationType, NotificationT
   ai_recovered: {
     event: EVENT.aiAvailability,
     recipients: [admin, supervisor],
+    objects: ['setting'],
+    ...inAppOnly,
+    storeScoped: false,
+  },
+  model_drift: {
+    event:
+      '模型实际型号变了（响应返回的实际型号与 P25 的配置名不一致，同一用途的同一模型每变一次发一次，规-10；triage、draft、check 的变化按改模型暂停并跑回归、备用重跑硬规则层，由那两类通知告知，不发这一条；v2.60）',
+    recipients: [admin],
+    // 对象 { type: 'setting', id: 'models' }：进 P25
     objects: ['setting'],
     ...inAppOnly,
     storeScoped: false,

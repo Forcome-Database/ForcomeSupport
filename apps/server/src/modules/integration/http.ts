@@ -71,6 +71,8 @@ export interface HttpRequestOptions {
    * 不带时取客户端的 writeGuard.storePlatformId
    */
   readonly storePlatformId?: string | null;
+  /** 店铺邮箱的调用（Gmail）：写进调用记录的邮箱一列（K26 按邮箱筛，第 09 张） */
+  readonly mailbox?: string;
 }
 
 export interface HttpClient {
@@ -216,6 +218,7 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
       status: null,
       request: requestSummary(method, url),
       response: summarize(error.message),
+      mailbox: request.mailbox ?? null,
       ...related(),
     });
     throw error;
@@ -307,6 +310,7 @@ export function createHttpClient(system: string, options: HttpClientOptions = {}
         status,
         request: requestSummary(method, url),
         response: summarize(response),
+        mailbox: request.mailbox ?? null,
         ...related(),
       });
     }

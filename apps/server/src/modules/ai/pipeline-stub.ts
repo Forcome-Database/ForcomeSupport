@@ -7,6 +7,7 @@ import {
   type JobContext,
 } from '../core';
 import { applyTransition, ticketInboundReadyEvent, triageTrigger } from '../ticket';
+import { enqueueTranslateAndSummarize } from './model-jobs';
 
 /*
  * 流水线桩（合并期规格 2.5，待办 02）：AI 流水线接上之前，进分诊中的工单直接转人工，原因 pipeline_stub（界面写「流水线未接入」，
@@ -32,6 +33,8 @@ export function createPipelineStubHandlers(deps: {
   return [
     handleJob(onInboundReady, async ({ ticketId, messageId }, { runtime, logger }) => {
       const handled = await transaction(runtime, async (tx) => {
+        // 译文与摘要（第 6 片，待办 07）：每封归并进来的来信都排，与分诊无关；换成真正的流水线时照样在这个订阅里排
+        await enqueueTranslateAndSummarize(tx, { ticketId, messageId });
         if ((await triageTrigger(tx.db, ticketId)) !== messageId) return false;
         await applyTransition(tx, ticketId, 'triage_handoff', {
           actor: systemActor,

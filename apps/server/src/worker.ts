@@ -24,6 +24,7 @@ const { runtime, stop } = await startRuntime(config.databaseUrl, {
   logger,
   events: eventRegistry,
   lockOrderViolation: lockOrderViolationFor(config.appEnv),
+  attachmentDir: config.attachmentDir,
   // 非生产环境可设起始时刻（CLOCK_START），截图与演示对上原型的演示时刻
   clock: config.clockStart ? startingAt(config.clockStart) : undefined,
 });
@@ -33,6 +34,8 @@ const clients = createIntegrationClients(config, {
   callRecorder: databaseCallRecorder(runtime, logger),
   credentialVault: databaseCredentialVault(runtime, config.credentialMasterKey),
   clock: runtime.clock,
+  // 模型渠道限速按进程分份额（第 6 片，ADR 0012 修订）：后台与批量在 worker
+  process: 'worker',
 });
 const deps: ServerDeps = { runtime, logger, config, clients };
 const handlers = createJobHandlers(deps);

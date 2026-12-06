@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { MailProvider } from '@forcome/contracts';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -38,7 +39,9 @@ import {
  *    - submitting：最近一次活动没超过「调用超时 + 宽限」的是在路上，返回 in_progress，不调用、不对账；超过了才算死
  *      （调用前或回写前崩溃），条件更新抢占后先对账；
  *    - unknown：条件更新抢占（置回 submitting，别的运行者看到的就是在路上）后先对账；
- *    - accepted（只有 163 SMTP，第 09 张）：返回 in_progress，由发信的兜底补写 APPEND。
+ *    - accepted（只有 163 SMTP，第 09 张）：最近一次活动不满 ACCEPTED_RESUME_AFTER 的返回 in_progress（补写可能正在进行）；
+ *      满了的条件更新抢占后调 action.completeAccepted 补写（APPEND），成功置 succeeded，失败留在 accepted 等下一次运行或发信的兜底。
+ *    调用中先 markAccepted、之后补写没成功（抛错或返回失败）的，不回写失败（否则下次会把已被接受的信再发一遍），留在 accepted。
  * 3. 对账（action.reconcile）：查到按查到的写、返回，不再调用。查不到时：提交后不满 reconcileAfter 的不下结论（in_progress）；
  *    满了的，重做无害（redo = safe：改地址、取消、订单备注）同一个键再调一次，重做有损失（redo = lossy：退款、建售后出库单）
  *    记 unknown、needsReview 返回，不自动重提，由调用方（审批执行，第 26 张）转「核对后确认」；人工「确认未生效，重试」时换新键。
@@ -92,11 +95,30 @@ export type ReconcileFinding =
       readonly clues?: readonly string[];
     };
 
+/**
+ * 店铺的一个进线邮箱的服务器配置（发信用，第 09 张）：Gmail 只有地址；163 企业邮箱另有 IMAP 与 SMTP 的服务器与端口。
+ * 放在店铺上下文里、不放进动作输入：E-04 重试与待发队列可能拖几小时，期间管理员修好了服务器（E-02 的恢复办法），
+ * 同一个幂等键的输入不能变（输入摘要），所以每次调用按当时的店铺配置取
+ */
+export interface ActionStoreMailbox {
+  readonly address: string;
+  readonly provider: MailProvider;
+  readonly imapHost: string | null;
+  readonly imapPort: number | null;
+  readonly smtpHost: string | null;
+  readonly smtpPort: number | null;
+}
+
 /** 适配器执行与对账时拿到的上下文 */
 export interface ActionContext<C> {
   /** 按店铺配置选好的真实现或 Fake */
   readonly client: C;
-  readonly store: { readonly id: string; readonly platformId: string | null };
+  readonly store: {
+    readonly id: string;
+    readonly platformId: string | null;
+    /** 店铺的进线邮箱（发信用）；店铺来源没给的为空 */
+    readonly mailboxes: readonly ActionStoreMailbox[];
+  };
   /**
    * 我们的幂等键。约定（协调者过审第 3 条，ADR 0009 修订第 7 片）：对方接口支持幂等键或外部参考号的，适配器把它写进去——
    * 积加补单的外部单号、Feeds 的 MessageId、Shopify 的 idempotency 参数或退款备注——对账才能按我们的键精确查，
@@ -156,6 +178,16 @@ export interface ActionDefinition<I, C> {
   execute(ctx: ActionContext<C>, input: I): Promise<ActionCallResult>;
   /** 对账：按我们的幂等键（或注释里写明的字段）查对方有没有执行过 */
   reconcile(ctx: ActionContext<C>, input: I, attempt: AttemptSnapshot): Promise<ReconcileFinding>;
+  /**
+   * 已接受（accepted）之后的补写（只有发信：163 SMTP 250 之后 APPEND 进「已发送」，规格 3.5 N-S11，第 09 张）：意图记录停在 accepted 时
+   * 再运行（发信任务重排、发信看门狗）由框架调它；成功后置 succeeded（回执并上它返回的），抛错留在 accepted。要做成重复调用无害
+   * （先查「已发送」有没有再补写）
+   */
+  completeAccepted?(
+    ctx: ActionContext<C>,
+    input: I,
+    receipt: ActionReceipt | null,
+  ): Promise<ActionReceipt | void>;
 }
 
 export type AnyActionDefinition = ActionDefinition<unknown, unknown>;
@@ -177,6 +209,8 @@ export interface ActionRunResult {
   readonly needsReview: boolean;
   /** 这次运行有没有调用适配器的 execute（重放存下的结果、对账查到、在路上的都没有；写操作守卫拦下的调用了、但没有发出请求） */
   readonly called: boolean;
+  /** 意图记录停在 accepted（163 SMTP 已接受、还没补写 APPEND，outcome 为 in_progress；第 09 张） */
+  readonly accepted: boolean;
 }
 
 /** 意图记录的对象 */
@@ -238,14 +272,23 @@ export class ActionNotRegisteredError extends Error {
   override name = 'ActionNotRegisteredError';
 }
 
-/** 动作执行要的店铺（channel 的店铺配置，由组装根注入：integration 不依赖 channel） */
-export type ActionStoreSource = (
-  db: DbExecutor,
-  storeId: string,
-) => Promise<(StoreClientSelection & { readonly id: string }) | null>;
+/** 动作执行要的店铺：选客户端的配置，发信另要进线邮箱的服务器配置 */
+export type ActionStore = StoreClientSelection & {
+  readonly id: string;
+  readonly mailboxes?: readonly ActionStoreMailbox[];
+};
+
+/** 动作执行要的店铺（channel 的店铺配置，由组装根或 channel 注入：integration 不依赖 channel） */
+export type ActionStoreSource = (db: DbExecutor, storeId: string) => Promise<ActionStore | null>;
 
 /** submitting 判死的宽限：调用超时之外再等这么久（与 1.8 审批项等重试的宽限一致） */
 export const ATTEMPT_STALE_GRACE: Duration = { minutes: 2 };
+
+/**
+ * accepted 的意图记录最近一次活动满这么久，再运行时才抢来补写（第 09 张）：markAccepted 之后同一次调用紧接着补写，一般几秒就完；
+ * 发信任务在补写失败后 1 分钟重排，正好赶上
+ */
+export const ACCEPTED_RESUME_AFTER: Duration = { minutes: 1 };
 
 /**
  * 领域事件「异步动作有了终态」（规格 3.2）：等回执（pending）的动作由 Feeds、积加的轮询（第 23 张）补写终态，
@@ -327,6 +370,7 @@ function stored(row: AttemptRow, needsReview = false): ActionRunResult {
     error: row.lastError,
     needsReview,
     called: false,
+    accepted: row.status === 'accepted',
   };
 }
 
@@ -446,15 +490,20 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
 
   function contextFor<C>(
     action: ActionDefinition<unknown, C>,
-    store: StoreClientSelection & { readonly id: string },
+    store: ActionStore,
     row: AttemptRow,
+    onAccepted?: () => void,
   ): ActionContext<C> {
     return {
       client:
         action.client.scope === 'global'
           ? clients.global(action.client)
           : clients.forStore(action.client, store),
-      store: { id: store.id, platformId: store.platformId ?? null },
+      store: {
+        id: store.id,
+        platformId: store.platformId ?? null,
+        mailboxes: store.mailboxes ?? [],
+      },
       idempotencyKey: row.idempotencyKey,
       actorId: row.actorId,
       markAccepted: async (receipt) => {
@@ -470,6 +519,7 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
               ),
             );
         });
+        onAccepted?.();
       },
       now: () => runtime.clock.now(),
     };
@@ -492,16 +542,26 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
   async function call(
     action: AnyActionDefinition,
     input: unknown,
-    store: StoreClientSelection & { readonly id: string },
+    store: ActionStore,
     row: AttemptRow,
   ): Promise<ActionRunResult> {
     let result: ActionCallResult | { status: 'unknown'; error: string };
+    let accepted = false;
+    const ctx = contextFor(action, store, row, () => {
+      accepted = true;
+    });
     try {
-      result = await inContext(row, () => action.execute(contextFor(action, store, row), input));
+      result = await inContext(row, () => action.execute(ctx, input));
     } catch (error) {
       const mapped = outcomeOfError(error, action);
-      if (!mapped) throw error;
-      result = mapped;
+      if (!mapped && !accepted) throw error;
+      result = mapped ?? { status: 'unknown', error: String(error) };
+    }
+    if (accepted && result.status !== 'succeeded') {
+      // 对方已接受、补写没成功：不回写失败，留在 accepted（再运行时 completeAccepted 补写）
+      const current = await readById(row.id);
+      if (!current) throw new Error(`意图记录不见了：${row.id}`);
+      return { ...stored(current), called: true };
     }
     const written = await transaction(runtime, async (tx) => {
       const [updated] = await tx.db
@@ -535,7 +595,7 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
   async function reconcileClaimed(
     action: AnyActionDefinition,
     input: unknown,
-    store: StoreClientSelection & { readonly id: string },
+    store: ActionStore,
     row: AttemptRow,
     retry: boolean,
   ): Promise<ActionRunResult> {
@@ -609,6 +669,31 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
     return stored(current, written !== null && action.redo === 'lossy');
   }
 
+  /** 已抢到的 accepted 记录：补写，成功置 succeeded；外部错误留在 accepted（updated_at 已是抢到的时刻） */
+  async function completeClaimed(
+    action: AnyActionDefinition,
+    input: unknown,
+    store: ActionStore,
+    row: AttemptRow,
+  ): Promise<ActionRunResult> {
+    let extra: ActionReceipt | void;
+    try {
+      extra = await inContext(row, () =>
+        action.completeAccepted!(contextFor(action, store, row), input, row.receipt ?? null),
+      );
+    } catch (error) {
+      if (!(error instanceof ExternalServiceError)) throw error;
+      const back = await claim(row, () => ({ lastError: `补写失败：${error.message}` }));
+      return stored(back ?? (await readById(row.id)) ?? row);
+    }
+    const written = await claim(row, (now) => ({
+      status: 'succeeded',
+      receipt: { ...row.receipt, ...extra },
+      completedAt: now,
+    }));
+    return written ? stored(written) : stored((await readById(row.id)) ?? row);
+  }
+
   async function storeOf(storeId: string) {
     const store = await options.stores(runtime.db, storeId);
     if (!store) throw new Error(`店铺不存在：${storeId}`);
@@ -619,7 +704,7 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
   async function resume(
     action: AnyActionDefinition,
     input: unknown,
-    store: StoreClientSelection & { readonly id: string },
+    store: ActionStore,
     row: AttemptRow,
     retry: boolean,
   ): Promise<ActionRunResult | 'lost'> {
@@ -627,8 +712,18 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
       case 'succeeded':
       case 'pending':
       case 'failed_permanent':
-      case 'accepted':
         return stored(row);
+      case 'accepted': {
+        if (!action.completeAccepted) return stored(row);
+        const due = isStale(
+          { lastActivityAt: row.updatedAt },
+          { pastNextAttempt: ACCEPTED_RESUME_AFTER, sinceLastActivity: ACCEPTED_RESUME_AFTER },
+          runtime.clock.now(),
+        );
+        if (!due) return stored(row);
+        const claimed = await claim(row, () => ({}));
+        return claimed ? completeClaimed(action, input, store, claimed) : 'lost';
+      }
       case 'failed_retryable': {
         if (!retry) return stored(row);
         const claimed = await claim(row, (now) => ({
@@ -673,7 +768,11 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
           : clients.forStore(action.client, store);
       const context: ActionContext<unknown> = {
         client,
-        store: { id: store.id, platformId: store.platformId ?? null },
+        store: {
+          id: store.id,
+          platformId: store.platformId ?? null,
+          mailboxes: store.mailboxes ?? [],
+        },
         idempotencyKey: `query:${action.name}`,
         actorId: null,
         markAccepted: () => Promise.reject(new Error('只读动作没有「已接受」')),

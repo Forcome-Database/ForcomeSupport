@@ -6,6 +6,8 @@ import { defineConfig, devices } from '@playwright/test';
  * - e2e api 4518：每次启动重建 e2e 专用库 forcome_e2e、迁移、灌示例数据（apps/server/scripts/e2e-api.ts）；
  * - 前端预览 4519：构建后的静态文件，/api 转给 4518。
  * 需要先 pnpm db:up。部署到开发测试环境后的冒烟由 03 号待办改为对该环境运行（设 E2E_BASE_URL 跳过本机服务）。
+ * 本机 e2e 一次只跑一个：pnpm test:e2e 先在开发库服务器上排队拿 e2e 锁再起本配置（apps/server/scripts/e2e-run.ts）；
+ * 直接运行 playwright test 时，e2e api 删库前自己拿锁，拿不到就退出、不删库（apps/server/scripts/e2e-lock.ts）。
  */
 const API_PORT = 4518;
 const WEB_PORT = 4519;

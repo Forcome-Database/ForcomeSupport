@@ -145,22 +145,26 @@ const mailboxTestRoute = createRoute({
   method: 'post',
   path: '/api/channel/mailbox-tests',
   summary:
-    '店铺抽屉里按行测试 163 企业邮箱的连接（K8，D-28）：用这一行当前填的地址、IMAP 服务器与端口、授权码登录，看收件箱与「已发送」能否访问；' +
-    '没带授权码时用该店铺里这个地址已保存的。不保存、不记同步记录、不改连接状态；同一个地址同时只跑一个',
+    '店铺抽屉里按行测试 163 企业邮箱的连接（K8，D-28）：用这一行当前填的地址、IMAP 与 SMTP 的服务器与端口、授权码，先登录 IMAP 看收件箱与' +
+    '「已发送」能否访问，再登录 SMTP（不发信），两种协议各报一行；没带授权码时用该店铺里这个地址已保存的。不保存、不记同步记录、' +
+    '不改连接状态；同一个地址同时只跑一个',
   request: {
     body: { content: { 'application/json': { schema: mailboxTestInputSchema } }, required: true },
   },
   responses: {
-    200: json(mailboxTestResultSchema, '连接正常：收件箱与「已发送」均可访问'),
+    200: json(
+      mailboxTestResultSchema,
+      '两种协议都通过：IMAP 收件箱与「已发送」均可访问，SMTP 登录正常',
+    ),
     400: json(
       apiErrorSchema,
-      '填错：fields 的键为 address、imapHost、imapPort、authCode（没带授权码、也没有可沿用的已保存授权码）',
+      '填错：fields 的键为 address、imapHost、imapPort、smtpHost、smtpPort、authCode（没带授权码、也没有可沿用的已保存授权码）',
     ),
     401: unauthenticated,
     403: forbidden,
     502: json(
       mailboxTestFailureSchema,
-      '没通过：reason 为原因（auth_failed / login_denied_ip / unreachable / timeout / no_sent_folder），message 为行内结果（原型 QIYE_ROW_TESTS）',
+      '有一种协议没通过：imap、smtp 两行各带 ok、reason（auth_failed / login_denied_ip / unreachable / timeout / no_sent_folder）与行内结果 message（原型 K8）',
     ),
   },
 });
@@ -310,20 +314,16 @@ export function createChannelRoutes(deps: {
   });
 
   routes.openapi(mailboxTestRoute, async (c) => {
-    const outcome = await testMailboxRow(runtime, clients, appEnv, c.req.valid('json'), logger);
-    return outcome.ok
-      ? c.json(
-          { address: outcome.address, sentFolder: outcome.sentFolder, message: outcome.message },
-          200,
-        )
-      : c.json(
-          {
-            error: 'connection_test_failed' as const,
-            reason: outcome.reason,
-            message: outcome.message,
-          },
-          502,
-        );
+    const { ok, ...result } = await testMailboxRow(
+      runtime,
+      clients,
+      appEnv,
+      c.req.valid('json'),
+      logger,
+    );
+    return ok
+      ? c.json(result, 200)
+      : c.json({ error: 'connection_test_failed' as const, ...result }, 502);
   });
 
   routes.openapi(storeOptionsRoute, async (c) =>

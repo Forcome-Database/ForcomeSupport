@@ -190,6 +190,7 @@ export function createRealImap(context: RealClientContext): ImapClient {
         status: null,
         request,
         response: null,
+        mailbox: account.address,
       });
       return result;
     } catch (error) {
@@ -204,6 +205,7 @@ export function createRealImap(context: RealClientContext): ImapClient {
         status: null,
         request,
         response: summarize(translated.message),
+        mailbox: account.address,
       });
       throw translated;
     }
@@ -334,6 +336,50 @@ export function createRealImap(context: RealClientContext): ImapClient {
         },
       };
       return session;
+    },
+
+    /**
+     * 补写「已发送」（规格 3.5、ADR 0015「只读原则的唯一例外」，待办 09）：另开一条可写连接，找出「已发送」，APPEND 带 \Seen 与
+     * 发送时刻作 INTERNALDATE，写完即 LOGOUT
+     */
+    async appendSent(account, raw, internalDate) {
+      const client = newImapFlow(account, await passwordOf(account), false);
+      await recorded(account, 'append', async () => {
+        try {
+          await client.connect();
+          const folders = await client.list();
+          const sent = findSentFolder(
+            folders.map((folder) => ({ path: folder.path, specialUse: folder.specialUse ?? null })),
+          );
+          if (!sent) throw new Error('qiye163 append：没有「已发送」文件夹');
+          await client.append(sent, Buffer.from(raw), ['\\Seen'], internalDate);
+        } finally {
+          await client.logout().catch(() => client.close());
+        }
+      });
+    },
+
+    /** 「已发送」里按 Message-ID 找（SEARCH HEADER Message-ID，只读）：找到返回 UID，没有为 null */
+    async findSent(account, rfcMessageId) {
+      const client = newImapFlow(account, await passwordOf(account), false);
+      return recorded(account, 'search_sent', async () => {
+        try {
+          await client.connect();
+          const folders = await client.list();
+          const sent = findSentFolder(
+            folders.map((folder) => ({ path: folder.path, specialUse: folder.specialUse ?? null })),
+          );
+          if (!sent) return null;
+          await client.mailboxOpen(sent, { readOnly: true });
+          const uids = await client.search(
+            { header: { 'message-id': rfcMessageId } },
+            { uid: true },
+          );
+          return Array.isArray(uids) && uids.length > 0 ? uids[0]! : null;
+        } finally {
+          await client.logout().catch(() => client.close());
+        }
+      });
     },
 
     async idle(account, onNewMail) {

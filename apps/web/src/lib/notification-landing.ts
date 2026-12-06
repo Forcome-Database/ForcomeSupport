@@ -47,8 +47,11 @@ const INJECTION_ACTION = 'message.injection_suspected' satisfies AuditActionFilt
 /** 疑似提示注入的计数窗口：同一发件人 24 小时内命中 ≥ 3 次（PRD 11.4） */
 const INJECTION_WINDOW_MS = 24 * 60 * 60_000;
 
-/** 设置页对象的 id → 页面（同待办 07 的写法：health 为 P26；07 合入时加 models 为 P25） */
-const settingPages: Readonly<Record<string, PageDefinition>> = { health: pages.settingsHealth };
+/** 设置页对象的 id → 页面（待办 07 的写法：health 为 P26，models 为 P25） */
+const settingPages: Readonly<Record<string, PageDefinition>> = {
+  health: pages.settingsHealth,
+  models: pages.settingsModels,
+};
 
 /** P13「负责人：待分配」 */
 const pendingOwner = { owner: PENDING_OWNER } satisfies LedgerSearch;
