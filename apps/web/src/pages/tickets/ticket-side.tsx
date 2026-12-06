@@ -46,7 +46,7 @@ function SideCard({
 }
 
 /** 键值一行（原型 kv()）：12 号，标签次要色、值加粗靠右 */
-function KeyValue({ label, value }: { label: string; value: ReactNode }) {
+export function KeyValue({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-3 text-12 leading-normal">
       <span className="whitespace-nowrap text-muted-foreground">{label}</span>

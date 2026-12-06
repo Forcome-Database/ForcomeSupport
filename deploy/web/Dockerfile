@@ -35,4 +35,6 @@ ENTRYPOINT ["sh", "/usr/local/bin/run-smoke.sh"]
 # 换成 DNS-01 证书时，这里改为用 caddy:<版本>-builder 经 xcaddy 编进 DNS 服务商插件（docs/部署说明.md）
 FROM caddy:2.11 AS web
 COPY deploy/web/Caddyfile /etc/caddy/Caddyfile
+# 公网站点（Compose 的 portal 服务，待办 36）：同一个镜像，换这份配置运行
+COPY deploy/web/Caddyfile.portal /etc/caddy/Caddyfile.portal
 COPY --from=build /repo/apps/web/dist /srv

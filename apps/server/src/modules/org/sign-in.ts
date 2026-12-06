@@ -1,9 +1,11 @@
 import {
   loginDenialMessage,
+  loginFailureMessages,
   loginMethodLabels,
   type CurrentMember,
   type LoginDenialReason,
   type LoginDenied,
+  type LoginFailureReason,
 } from '@forcome/contracts';
 import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
@@ -33,6 +35,15 @@ export async function loginDeniedBody(
       admins.map((a) => a.name),
     ),
     ...(who ? { member: { name: who.name, dept: who.dept, roles: [...who.roles] } } : {}),
+  };
+}
+
+/** 登录失败的响应体（400 授权码失效、state 对不上，502 连不上钉钉）：原因与说明 */
+export function loginFailedBody(reason: LoginFailureReason) {
+  return {
+    error: 'login_failed' as const,
+    reason,
+    message: loginFailureMessages[reason],
   };
 }
 

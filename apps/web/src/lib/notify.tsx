@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { failureReason } from './api';
+import { failureReason } from './http';
 
 /*
  * 浮层提示（全局状态 G5，原型 toast()）的统一入口；页面不直接调 sonner（lint 限定，ADR 0007 修订）。
@@ -135,7 +135,8 @@ function ToastCard({
   return (
     <div
       className={cn(
-        'relative flex w-90 gap-2.5 overflow-hidden rounded-lg border bg-card px-3.5 py-3 shadow-md',
+        // 宽 360；手机上（公网入口，375 宽）左右各留 16，收窄到 343（原型 AM4 的浮层）
+        'relative flex w-90 max-w-[calc(100vw-2rem)] gap-2.5 overflow-hidden rounded-lg border bg-card px-3.5 py-3 shadow-md',
         centered ? 'items-center' : 'items-start',
       )}
     >

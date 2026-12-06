@@ -129,9 +129,9 @@ function text(value: unknown): string | undefined {
  * 或路由解析过的对象（数字、布尔）；写错的参数丢掉，不影响其余的
  */
 export function callRecordFiltersOf(
-  search: URLSearchParams | Readonly<Record<string, unknown>>,
+  search: URLSearchParams | Readonly<Partial<Record<keyof CallRecordsSearch, unknown>>>,
 ): CallRecordFilters | null {
-  const get = (key: string): unknown =>
+  const get = (key: keyof CallRecordsSearch): unknown =>
     search instanceof URLSearchParams ? (search.get(key) ?? undefined) : search[key];
   const calls = get('calls');
   if (calls !== 1 && calls !== '1') return null;

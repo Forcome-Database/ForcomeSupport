@@ -3,7 +3,7 @@ import { can, type Capability, type CurrentMember, type NavSection } from '@forc
 /*
  * 已有的页面（PRD 4.1、4.2）：路径、无权限页面 G2 里写的页面名、进入页面需要的能力（PRD 10.1）。
  * 没有能力时页面显示 G2，写明哪个角色能看；入口（顶栏导航）由后端按同一份能力矩阵算好（/api/me 的 nav）。
- * 收件箱、审批、知识库三个入口在页面做出来之前落到开发占位页（待办 01；分别由待办 06、23、20 换成 P01、P15、P16）。
+ * 审批、知识库两个入口在页面做出来之前落到开发占位页（待办 01；分别由待办 23、20 换成 P15、P16；收件箱已由待办 06 换成 P01）。
  */
 export interface PageDefinition {
   readonly path: string;
@@ -13,7 +13,7 @@ export interface PageDefinition {
 }
 
 export const pages = {
-  /** 收件箱（开发占位页，待办 06 换成 P01）：有「处理工单」的才进得来（坐席、客服主管、售后负责人） */
+  /** 收件箱 P01–P03（待办 06）：有「处理工单」的才进得来（坐席、客服主管、售后负责人） */
   inbox: { path: '/inbox', label: '收件箱', capability: 'ticket.handle' },
   /** P04 工单列表；P05 工单详情挂在它下面（ticketDetailPath，同一项能力与 G2 页面名） */
   tickets: { path: '/tickets', label: '工单', capability: 'ticket.view' },

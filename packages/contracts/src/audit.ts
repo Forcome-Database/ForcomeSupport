@@ -11,7 +11,7 @@ import {
   responsibilitySchema,
   shipperSchema,
 } from './aftersales';
-import { memberStatusSchema, storeScopeSchema } from './auth';
+import { memberStatusSchema, sessionOriginSchema, storeScopeSchema } from './auth';
 import { connectionStatusSchema, mailProviderSchema, platformSchema, siteSchema } from './channel';
 import { financeField } from './finance';
 import { adapterModeSchema } from './integration';
@@ -205,7 +205,14 @@ export const loginMethodLabels: Record<(typeof loginMethods)[number], string> = 
   dingtalk_inapp: '钉钉内免登',
   dev: '开发登录',
 };
-export const loginAuditSnapshotSchema = z.object({ method: z.enum(loginMethods) });
+/**
+ * 登录：登录方式；公网入口的登录（待办 36）另记会话的来源（工厂工作台、手机审批会话 24 小时无操作过期，摘要按它写）。
+ * 内网登录不记来源（之前的记录也没有），按内网算
+ */
+export const loginAuditSnapshotSchema = z.object({
+  method: z.enum(loginMethods),
+  origin: sessionOriginSchema.optional(),
+});
 
 /**
  * 成员（钉钉同步改变的在职状态，待办 05；P20 的角色与店铺范围，待办 06）：姓名、钉钉部门、状态、角色、店铺范围。
@@ -233,10 +240,17 @@ export const modelUseAuditSnapshotSchema = z.object({
   schemaVersion: z.string().nullable(),
 });
 
-/** 越权访问（E-24）：原因、越权的店铺、请求 */
+/**
+ * 越权访问的原因：数据不在店铺范围内（R-ST-06）；会话来源与接口不符（公网白名单：工厂工作台与手机审批的会话只能调各自的前缀，
+ * 内网会话调这两组前缀也算，合并期规格 3.3，待办 36）
+ */
+export const accessDeniedReasons = ['store_scope', 'session_origin'] as const;
+
+/** 越权访问（E-24）：原因、越权的店铺（店铺范围外时）、会话的来源（来源不符时）、请求 */
 export const accessDeniedAuditSnapshotSchema = z.object({
-  reason: z.literal('store_scope'),
-  storeIds: z.array(z.string()),
+  reason: z.enum(accessDeniedReasons),
+  storeIds: z.array(z.string()).optional(),
+  origin: sessionOriginSchema.optional(),
   method: z.string(),
   path: z.string(),
 });
