@@ -70,9 +70,12 @@ test('改一格：下拉只列该格的接口与人工操作清单；保存栏�
   await menu.getByRole('menuitemradio', { name: '人工操作清单' }).click();
   await expect(saveBar(page)).toContainText('有 1 项未保存修改');
   await expect(saveBar(page)).toContainText('退款 · 亚马逊店铺：SP-API → 人工操作清单');
+  // 改过的格旁标「已修改」（同 P20，K6 ③）
+  await expect(row(page, '退款')).toContainText('已修改');
   await saveBar(page).getByRole('button', { name: '保存' }).click();
   await expect(page.getByText('设置已保存')).toBeVisible();
   await expect(saveBar(page)).toContainText('没有未保存的修改');
+  await expect(row(page, '退款')).not.toContainText('已修改');
   await expect(row(page, '退款')).toContainText('人工操作清单');
 
   await row(page, '退款')

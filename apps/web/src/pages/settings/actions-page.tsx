@@ -60,7 +60,7 @@ import { pages } from '@/lib/pages';
 import { endSessionIfUnauthenticated } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { VIEW_AUDIT_LOG } from './p18-copy';
-import { SAVE_RESULT } from './p20-copy';
+import { EDITED, SAVE_RESULT } from './p20-copy';
 import {
   A11Y,
   CELL_MENU,
@@ -376,7 +376,16 @@ function MappingTable({
       <TableBody>
         {mapping.rows.map((row) => (
           <TableRow key={row.action} data-testid="action-mapping-row">
-            <TableCell className="text-13 font-semibold whitespace-nowrap">{row.label}</TableCell>
+            <TableCell
+              className={cn(
+                'text-13 font-semibold whitespace-nowrap',
+                // 改过的行：行首警示色条（同 P20，K6 ③）
+                actionPlatforms.some((platform) => edits.has(cellKey(row.action, platform))) &&
+                  'shadow-[inset_3px_0_0_var(--warning)]',
+              )}
+            >
+              {row.label}
+            </TableCell>
             <TableCell>
               <RiskTag level={row.riskLevel} />
             </TableCell>
@@ -453,7 +462,11 @@ function MappingCell({
       ) : (
         <Badge tone={tone}>{label}</Badge>
       )}
-      {dirty && <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full bg-warning')} />}
+      {dirty && (
+        <Badge tone="warning" dot>
+          {EDITED}
+        </Badge>
+      )}
       {cell.connection === 'abnormal' && (
         <Badge tone="danger" dot>
           {TABLE.abnormal}
