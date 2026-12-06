@@ -63,6 +63,7 @@ import {
   jijiaPollJob,
   modelAvailabilityWatchJob,
   purgeCallRecordsJob,
+  trackingPollJob,
 } from './modules/integration';
 import {
   createConnectionNoticeHandlers,
@@ -83,6 +84,9 @@ import {
   orderReconcileJob,
   orderSweepPageJob,
   orderSweepResumeJob,
+  orderTrackingStore,
+  refreshTrackingJob,
+  registerTrackingJob,
   shopifyPollJob,
   shopifySyncJob,
 } from './modules/order';
@@ -148,9 +152,12 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   orderSweepPageJob,
   orderSweepResumeJob,
   orderReconcileJob,
+  registerTrackingJob,
+  refreshTrackingJob,
   purgeCallRecordsJob,
   jijiaPollJob,
   feedsPollJob,
+  trackingPollJob,
   modelAvailabilityWatchJob,
   translateMessageJob,
   summarizeTicketJob,
@@ -183,7 +190,12 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
     // 积加、17TRACK 连接异常与恢复 → 通知管理员与客服主管（第 7 片）
     ...createConnectionNoticeHandlers(),
     // 每天 03:30 清理 90 天前的调用记录（第 7 片）；积加与 Feeds 的回执轮询（待办 23），店铺来自 channel 的店铺配置
-    ...createIntegrationJobHandlers({ clients: deps.clients, stores: findActionStore }),
+    // 17TRACK 轮询把轨迹写进 order 的运单表（integration 不依赖 order，第 17 张）
+    ...createIntegrationJobHandlers({
+      clients: deps.clients,
+      stores: findActionStore,
+      tracking: orderTrackingStore,
+    }),
     ...createChannelJobHandlers(deps),
     // 「成员已停用」→ 售后单进入改派队列（待办 23）
     ...createAftersalesJobHandlers(),

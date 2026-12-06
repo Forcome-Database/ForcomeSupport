@@ -129,14 +129,77 @@ export function clearedExits(
 }
 
 /**
- * 订单卡折叠时标题行的摘要（P03「订单卡默认折叠，标题行显示『MX$889.00 · 08-27 签收』」）：金额 · 平台状态。
- * 镜像还没有物流轨迹与签收，签收日期随待办 17 换上；没有金额（亚马逊待付款）只写状态
+ * 订单卡折叠时标题行的摘要（P03「订单卡默认折叠，标题行显示『MX$889.00 · 08-27 签收』」）：17TRACK 轨迹已签收的写「金额 · 月-日 签收」
+ * （业务时区的日期，待办 17），没签收的写「金额 · 平台状态」；没有金额（亚马逊待付款）只写后半
  */
 export function orderSummary(order: OrderCard): string {
-  const status = orderStatusLabel(order);
+  // 已取消的照写平台状态（同 orderLogisticsWords 的状态徽标）
+  const deliveredAt = order.cancelled ? null : order.logistics.deliveredAt;
+  const state = deliveredAt ? CONTEXT.delivered(dayOf(deliveredAt)) : orderStatusLabel(order);
   return order.total
-    ? CONTEXT.orderSummary(formatMoney(order.total.amount, order.total.currency), status)
-    : status;
+    ? CONTEXT.orderSummary(formatMoney(order.total.amount, order.total.currency), state)
+    : state;
+}
+
+/** 订单卡物流行的一格：文字与要不要标黄 */
+export interface OrderLogisticsValue {
+  readonly text: string;
+  readonly warning: boolean;
+}
+
+/** 订单卡上与物流有关的写法（待办 17） */
+export interface OrderLogisticsWords {
+  /** 状态徽标：17TRACK 已签收写「已签收」（成功色），否则平台状态 */
+  readonly state: { readonly text: string; readonly delivered: boolean };
+  /** 「超预计送达」标签（黄） */
+  readonly overdue: boolean;
+  /** 「最后扫描」一行：没有单号或没注册（不跟踪）时不显示 */
+  readonly lastScan: OrderLogisticsValue | null;
+  /** 「预计送达」一行：没有预计送达或已签收时不显示 */
+  readonly expected: OrderLogisticsValue | null;
+}
+
+/**
+ * 订单卡的物流（原型 Main 的订单卡，PRD P01；待办 17）：
+ * - 最后扫描：轨迹可用写「09-05 Louisville, KY」（最后一条事件，业务时区的日期）；17TRACK 还没取回写「轨迹查询中」；17TRACK 连接异常写
+ *   「轨迹暂不可用」（标黄，E-33）；没有单号或没注册不显示这一行；
+ * - 预计送达：平台承诺优先、没有再取承运商预计送达（协调者 Q2，服务端已选好），写「09-09」，超了的写「09-09（已超 2 天）」标黄并在状态旁
+ *   加「超预计送达」；已签收不显示这一行
+ */
+export function orderLogisticsWords(order: OrderCard): OrderLogisticsWords {
+  const { logistics } = order;
+  const words = CONTEXT.logistics;
+  const delivered = !order.cancelled && logistics.deliveredAt !== null;
+  const lastScan: OrderLogisticsValue | null = (() => {
+    switch (logistics.tracking) {
+      case null:
+        return null;
+      case 'querying':
+        return { text: words.querying, warning: false };
+      case 'unavailable':
+        return { text: words.unavailable, warning: true };
+      case 'available':
+        return logistics.lastScan
+          ? {
+              text: words.scan(dayOf(logistics.lastScan.at), logistics.lastScan.location),
+              warning: false,
+            }
+          : null;
+    }
+  })();
+  const expected = logistics.expectedDelivery;
+  const overdueDays = logistics.overdueDays;
+  return {
+    state: { text: delivered ? words.deliveredState : orderStatusLabel(order), delivered },
+    overdue: overdueDays !== null,
+    lastScan,
+    expected:
+      expected && !delivered
+        ? overdueDays !== null
+          ? { text: words.expectedOverdue(dayOf(expected.at), overdueDays), warning: true }
+          : { text: dayOf(expected.at), warning: false }
+        : null,
+  };
 }
 
 /** 工单信息卡折叠时标题行的摘要「亚马逊 24h SLA · 李婷」：SLA 口径（按工单渠道）· 负责人（空时「未分配」） */

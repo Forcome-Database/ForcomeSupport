@@ -377,6 +377,14 @@ describe('订单卡（Q1、Q2）', () => {
     promisedDeliveryBy: iso('2026-08-27T23:59:00+08:00'),
     shipTo: { city: 'Toronto', province: 'ON', country: 'CA' },
     tracking: [{ company: 'Canada Post', number: '7316204855219087' }],
+    // 物流轨迹（待办 17）只在收件箱 P01、P03 的订单卡上显示，P05 不变
+    logistics: {
+      tracking: null,
+      lastScan: null,
+      deliveredAt: null,
+      expectedDelivery: null,
+      overdueDays: null,
+    },
   };
 
   it('亚马逊订单照原型（状态写平台履约状态，日期写「更新于」）', () => {

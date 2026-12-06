@@ -4,6 +4,7 @@ import {
   type ChannelCard,
   type ConnectionStatus,
   type ConnectionTestKind,
+  type ConnectionTestResult,
   type OrderQueue,
   type Store,
 } from '@forcome/contracts';
@@ -16,6 +17,7 @@ import {
   MessageSquare,
   RefreshCw,
   Store as StoreIcon,
+  Truck,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -92,11 +94,13 @@ const CARD_ICONS: Record<ChannelCard['kind'], LucideIcon> = {
   gmail: MessageSquare,
   qiye163: Inbox,
   jijia: Link2,
+  track17: Truck,
   dingtalk: Users,
 };
 
-/** 测试成功浮层的说明（测过几个邮箱或店铺） */
-function connectionOkWords(kind: ConnectionTestKind, targets: number): string {
+/** 测试成功浮层的说明（测过几个邮箱或店铺；17TRACK 带本月额度） */
+function connectionOkWords(kind: ConnectionTestKind, result: ConnectionTestResult): string {
+  const targets = result.targets.length;
   switch (kind) {
     case 'gmail':
       return CONNECTION_TEST.ok.gmail(targets);
@@ -108,6 +112,10 @@ function connectionOkWords(kind: ConnectionTestKind, targets: number): string {
       return CONNECTION_TEST.ok.amazon(targets);
     case 'jijia':
       return CONNECTION_TEST.ok.jijia;
+    case 'track17':
+      return result.quota
+        ? CONNECTION_TEST.ok.track17(result.quota)
+        : CONNECTION_TEST.ok.track17Reachable;
     case 'dingtalk':
       return CONNECTION_TEST.ok.dingtalk;
   }
@@ -144,7 +152,7 @@ function useConnectionTest(kind: ConnectionTestKind) {
             }
           : {
               title: CONNECTION_TEST.okTitle,
-              description: connectionOkWords(kind, result.targets.length),
+              description: connectionOkWords(kind, result),
             },
       );
     },

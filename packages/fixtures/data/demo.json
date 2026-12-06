@@ -2087,6 +2087,73 @@
       }
     }
   ],
+  "trackings": [
+    {
+      "number": "1Z4R28830358229017",
+      "carrier": "UPS",
+      "events": [
+        {
+          "at": "2026-09-04T18:20:00+08:00",
+          "description": "Shipper created a label, UPS has not received the package yet",
+          "location": "Ontario, CA",
+          "stage": "InfoReceived"
+        },
+        {
+          "at": "2026-09-04T21:45:00+08:00",
+          "description": "Pickup Scan",
+          "location": "Ontario, CA",
+          "stage": "PickedUp"
+        },
+        {
+          "at": "2026-09-05T14:10:00+08:00",
+          "description": "Arrived at Facility",
+          "location": "Louisville, KY",
+          "stage": "Arrival"
+        },
+        {
+          "at": "2026-09-05T19:35:00+08:00",
+          "description": "Departed from Facility",
+          "location": "Louisville, KY",
+          "stage": "Departure"
+        }
+      ],
+      "estimate": null
+    },
+    {
+      "number": "8055123450001",
+      "carrier": "Estafeta",
+      "events": [
+        {
+          "at": "2026-08-22T10:05:00+08:00",
+          "description": "Envío recolectado",
+          "location": "Ciudad de México, CDMX",
+          "stage": "PickedUp"
+        },
+        {
+          "at": "2026-08-24T07:40:00+08:00",
+          "description": "En tránsito",
+          "location": "Querétaro, QRO",
+          "stage": "Departure"
+        },
+        {
+          "at": "2026-08-26T09:15:00+08:00",
+          "description": "En ruta de entrega",
+          "location": "Monterrey, NL",
+          "stage": "OutForDelivery"
+        },
+        {
+          "at": "2026-08-27T13:05:00+08:00",
+          "description": "Entregado",
+          "location": "Monterrey, NL",
+          "stage": "Delivered"
+        }
+      ],
+      "estimate": {
+        "from": "2026-08-27T00:00:00+08:00",
+        "to": "2026-08-28T23:59:00+08:00"
+      }
+    }
+  ],
   "unassignedMail": [
     {
       "customer": "Tom Harris",
