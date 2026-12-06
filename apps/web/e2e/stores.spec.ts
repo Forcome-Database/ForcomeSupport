@@ -36,10 +36,10 @@ test('管理员打开 P18：渠道卡与示例数据的 4 个店铺', async ({ p
   await expect(page.getByRole('heading', { name: '渠道与店铺' })).toBeVisible();
   await expect(
     page.getByText(
-      '订单由平台直读；客户来信经店铺进线邮箱（Gmail 或 163 企业邮箱）收取。店铺决定订单匹配与数据权限。',
+      '订单由平台直读；库存、易仓出库单与运费经积加；物流轨迹经 17TRACK；退款、改地址、取消走平台官方接口；客户来信经店铺进线邮箱（Gmail 或 163 企业邮箱）收发。店铺决定订单匹配、回复身份、签名与数据权限。',
     ),
   ).toBeVisible();
-  for (const card of ['amazon', 'shopify', 'gmail', 'qiye163', 'jijia', 'dingtalk']) {
+  for (const card of ['amazon', 'shopify', 'gmail', 'qiye163', 'jijia', 'track17', 'dingtalk']) {
     // 开发测试环境接的是模拟数据，卡头另标「模拟数据」（K20）
     await expect(page.getByTestId(`channel-card-${card}`).getByText('模拟数据')).toBeVisible();
   }

@@ -19,6 +19,8 @@ import { expect, test, type Page } from '@playwright/test';
  *   横幅对所有角色显示、「查看渠道状态」只对管理员，恢复后自动消失；几个渠道同时异常时各一条，从上到下 Gmail、亚马逊、Shopify。
  * - 积加 ERP 卡与易仓海外仓虚线卡（待办 23）：真实接口上的「测试连接」（易仓卡测的也是积加）；连接异常（接口桩）的说明行、「重新检测」、
  *   G4 横幅；Shopify「写权限 write_orders」行有店铺没授权时的写法与测试连接的浮层。
+ * - 17TRACK 物流轨迹卡（待办 17）：已连接、同步延迟、连接异常（接口桩，e2e 库里 tracking_poll 启动时不跑、还没有连接状态与额度）的说明行，
+ *   连接异常的「重新检测」与 G4 横幅（排在积加之后）；测试连接走真实接口（Fake），成功浮层写本月额度。
  * 时刻按北京时间写（playwright.config 的 timezoneId）。
  */
 
@@ -835,4 +837,130 @@ test('Shopify 有店铺没授权 write_orders（接口桩）：写权限行「fo
   await expect(
     page.getByText('该店铺的退款、改地址、取消不能执行，请在 Shopify 应用里补授权'),
   ).toBeVisible();
+});
+
+test('17TRACK 物流轨迹卡（待办 17）：已连接一行「每 4 小时一轮 · 工单打开时即时查询 · 本月额度 3,100 / 10,000」；测试连接成功浮层写本月额度', async ({
+  page,
+}) => {
+  // e2e 库里 tracking_poll 每 4 小时一轮、启动时不跑（周期任务），还没查到过额度：卡的状态与额度用接口桩，测试连接走真实接口（Fake）
+  await stubCards(page, {
+    track17: {
+      status: 'connected',
+      lastSyncAt: '2026-09-11T02:10:00.000Z',
+      issues: [],
+      quota: { used: 3100, total: 10_000 },
+    },
+  });
+  await loginAs(page, '刘洋');
+  await page.goto('/settings/channels');
+  const track17 = card(page, 'track17');
+  await expect(track17).toContainText('17TRACK 物流轨迹');
+  await expect(track17).toContainText('最近同步 10:10');
+  await expect(track17).toContainText('已连接');
+  await expect(track17.getByTestId('channel-card-lines').locator('> div')).toHaveText([
+    '每 4 小时一轮 · 工单打开时即时查询 · 本月额度 3,100 / 10,000',
+  ]);
+  // 卡的顺序：积加 ERP 之后（易仓虚线卡跟在积加后面）、钉钉之前
+  const order = await page
+    .locator('[data-testid^="channel-card-"]')
+    .evaluateAll((cards) =>
+      cards
+        .map((c) => c.getAttribute('data-testid'))
+        .filter((id) => id && !id.startsWith('channel-card-lines')),
+    );
+  expect(order.indexOf('channel-card-track17')).toBeGreaterThan(
+    order.indexOf('channel-card-jijia'),
+  );
+  expect(order.indexOf('channel-card-track17')).toBeLessThan(
+    order.indexOf('channel-card-dingtalk'),
+  );
+
+  await track17.getByRole('button', { name: '测试连接' }).click();
+  await expect(page.getByText(/^17TRACK：接口可访问 · 本月额度 [\d,]+ \/ 10,000$/)).toBeVisible();
+});
+
+test('17TRACK 同步延迟（接口桩）：「04:10 后未同步成功，超过 5 小时」「物流轨迹暂停更新，恢复后自动补查」与已连接那一行；没有横幅（待办 17）', async ({
+  page,
+}) => {
+  await stubCards(page, {
+    track17: {
+      status: 'delayed',
+      lastSyncAt: '2026-09-10T20:10:00.000Z',
+      issues: [
+        issue({
+          target: '17TRACK',
+          status: 'delayed',
+          lastSuccessAt: '2026-09-10T20:10:00.000Z',
+          failingSince: null,
+          failures: 0,
+        }),
+      ],
+      quota: { used: 3100, total: 10_000 },
+    },
+  });
+  await stubAlerts(page, () => []);
+  await loginAs(page, '刘洋');
+  await page.goto('/settings/channels');
+  const track17 = card(page, 'track17');
+  await expect(track17).toContainText('同步延迟');
+  await expect(track17).toContainText('最近同步 04:10');
+  await expect(track17.getByTestId('channel-card-lines').locator('> div')).toHaveText([
+    '04:10 后未同步成功，超过 5 小时',
+    '物流轨迹暂停更新，恢复后自动补查',
+    '每 4 小时一轮 · 工单打开时即时查询 · 本月额度 3,100 / 10,000',
+  ]);
+  await expect(page.getByRole('alert').filter({ hasText: '17TRACK' })).toHaveCount(0);
+});
+
+test('17TRACK 连接异常（接口桩）：原因与恢复指引、「重新检测」；G4 横幅「17TRACK 连接中断，物流轨迹暂停更新」排在积加之后；测试连接失败浮层（待办 17）', async ({
+  page,
+}) => {
+  await stubCards(page, {
+    jijia: {
+      status: 'error',
+      lastSyncAt: '2026-09-11T02:04:00.000Z',
+      issues: [issue({ target: '积加 ERP' })],
+    },
+    track17: {
+      status: 'error',
+      lastSyncAt: '2026-09-11T02:04:00.000Z',
+      issues: [issue({ target: '17TRACK' })],
+      quota: { used: 3100, total: 10_000 },
+    },
+  });
+  await stubAlerts(page, () => [
+    { kind: 'jijia', targets: ['积加 ERP'], since: '2026-09-11T02:05:00.000Z' },
+    { kind: 'track17', targets: ['17TRACK'], since: '2026-09-11T02:05:00.000Z' },
+  ]);
+  await page.route('**/api/channel/connection-tests/track17', (route) =>
+    route.fulfill({
+      status: 502,
+      json: { error: 'connection_test_failed', message: '17TRACK 无法访问' },
+    }),
+  );
+  await loginAs(page, '刘洋');
+  await page.goto('/settings/channels');
+  const track17 = card(page, 'track17');
+  await expect(track17).toContainText('连接异常');
+  await expect(track17).toContainText('最近同步 10:04');
+  await expect(track17.getByTestId('channel-card-lines').locator('> div')).toHaveText([
+    '10:05 起连续 3 次查询失败：请检查 API 密钥与本月额度',
+    '物流轨迹暂停更新，恢复后自动补查',
+  ]);
+  const banners = page.getByRole('alert');
+  await expect(banners.filter({ hasText: '连接中断' })).toHaveCount(2);
+  await expect(banners.filter({ hasText: '连接中断' }).nth(0)).toContainText(
+    '积加 ERP 连接中断，已批准的动作排队',
+  );
+  const banner = banners.filter({ hasText: '连接中断' }).nth(1);
+  await expect(banner).toContainText('17TRACK 连接中断，物流轨迹暂停更新');
+  await expect(
+    banner.getByText(
+      '09-11 10:05 起查询失败。恢复后自动补查；草稿依据里的物流轨迹标「暂不可用」。管理员、客服主管已收到通知。',
+    ),
+  ).toBeVisible();
+  await expect(banner.getByRole('link', { name: '查看渠道状态' })).toBeVisible();
+  await track17.getByRole('button', { name: '重新检测' }).click();
+  await expect(page.getByText('测试连接失败：17TRACK 无法访问')).toBeVisible();
+  await expect(page.getByText('请检查 API 密钥与本月额度').last()).toBeVisible();
 });

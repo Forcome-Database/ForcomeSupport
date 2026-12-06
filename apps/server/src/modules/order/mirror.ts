@@ -1,8 +1,9 @@
 import type { Currency, FulfillmentChannel, Platform } from '@forcome/contracts';
-import { and, desc, eq, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { storeScopeCondition, type DbExecutor, type StoreScope, type Tx } from '../core';
 import { shopifyOrderNumber, type AmazonOrder, type ShopifyOrder } from '../integration';
+import { lockedOrderState, recordOrderHistory } from './history';
 import {
   platformOrder,
   type MirroredAddress,
@@ -46,6 +47,8 @@ export interface MirroredOrder {
   readonly placedAt: Date;
   readonly platformUpdatedAt: Date;
   readonly syncedAt: Date;
+  /** 订单历史从哪一刻起完整（第一次写进镜像那一版的平台更新时间；getOrderFacts 截到它之前返回 unrecoverable） */
+  readonly historySince: Date;
 }
 
 type Row = typeof platformOrder.$inferSelect;
@@ -75,6 +78,7 @@ function toMirrored(row: Row): MirroredOrder {
     placedAt: row.placedAt,
     platformUpdatedAt: row.platformUpdatedAt,
     syncedAt: row.syncedAt,
+    historySince: row.historySince,
   };
 }
 
@@ -153,6 +157,9 @@ export async function upsertShopifyOrder(
   order: ShopifyOrder,
 ): Promise<boolean> {
   const address = order.shippingAddress;
+  const before = await lockedOrderState(tx, storeId, order.id);
+  const shipAddress = address ? { ...address } : null;
+  const tracking = order.tracking.map((t) => ({ ...t }));
   const rows = await tx.db
     .insert(platformOrder)
     .values({
@@ -168,16 +175,37 @@ export async function upsertShopifyOrder(
       totalCurrency: order.total.currency,
       customerEmail: order.email?.trim().toLowerCase() || null,
       shipCountry: address?.country ?? null,
-      shipAddress: address ? { ...address } : null,
-      tracking: order.tracking.map((t) => ({ ...t })),
+      shipAddress,
+      tracking,
       placedAt: order.createdAt,
       platformUpdatedAt: order.updatedAt,
       syncedAt: tx.now,
+      historySince: order.updatedAt,
       createdAt: tx.now,
     })
     .onConflictDoUpdate(SHOPIFY_UPSERT)
     .returning({ id: platformOrder.id });
-  return rows.length > 0;
+  if (rows.length === 0) return false;
+  await recordOrderHistory(
+    tx,
+    {
+      storeId,
+      platformOrderId: order.id,
+      platformUpdatedAt: order.updatedAt,
+      state: {
+        status: order.fulfillmentStatus,
+        financialStatus: order.financialStatus,
+        cancelledAt: order.cancelledAt,
+        shipAddress,
+        shipCountry: address?.country ?? null,
+        tracking,
+      },
+      fulfillments: order.fulfillments,
+      refunds: order.refunds,
+    },
+    before,
+  );
+  return true;
 }
 
 /** 累计这一轮写入的一笔（平台更新时间的起止） */
@@ -212,6 +240,20 @@ export async function upsertAmazonOrder(
   order: AmazonOrder,
 ): Promise<boolean> {
   const shipTo = order.shipTo;
+  const before = await lockedOrderState(tx, storeId, order.orderId);
+  const shipAddress: MirroredAddress | null = shipTo
+    ? {
+        name: null,
+        address1: null,
+        address2: null,
+        city: shipTo.city,
+        province: shipTo.stateOrRegion,
+        zip: shipTo.postalCode,
+        country: shipTo.countryCode,
+        phone: null,
+      }
+    : null;
+  const tracking = order.packages.map((p) => ({ company: p.carrier, number: p.trackingNumber }));
   const rows = await tx.db
     .insert(platformOrder)
     .values({
@@ -231,30 +273,41 @@ export async function upsertAmazonOrder(
       totalCurrency: order.total?.currency ?? null,
       customerEmail: null,
       shipCountry: shipTo?.countryCode ?? null,
-      shipAddress: shipTo
-        ? {
-            name: null,
-            address1: null,
-            address2: null,
-            city: shipTo.city,
-            province: shipTo.stateOrRegion,
-            zip: shipTo.postalCode,
-            country: shipTo.countryCode,
-            phone: null,
-          }
-        : null,
-      tracking: order.packages.map((p) => ({ company: p.carrier, number: p.trackingNumber })),
+      shipAddress,
+      tracking,
       fulfillmentChannel: order.fulfilledBy ? FULFILLMENT_CHANNELS[order.fulfilledBy] : null,
       promisedShipBy: order.shipBy,
       promisedDeliveryBy: order.deliverBy,
       placedAt: order.createdAt,
       platformUpdatedAt: order.updatedAt,
       syncedAt: tx.now,
+      historySince: order.updatedAt,
       createdAt: tx.now,
     })
     .onConflictDoUpdate(AMAZON_UPSERT)
     .returning({ id: platformOrder.id });
-  return rows.length > 0;
+  if (rows.length === 0) return false;
+  // 亚马逊的订单没有履约与退款的时间：状态、单号、收件地址的变化都按这一版的平台更新时间记
+  await recordOrderHistory(
+    tx,
+    {
+      storeId,
+      platformOrderId: order.orderId,
+      platformUpdatedAt: order.updatedAt,
+      state: {
+        status: order.status,
+        financialStatus: null,
+        cancelledAt: null,
+        shipAddress,
+        shipCountry: shipTo?.countryCode ?? null,
+        tracking,
+      },
+      fulfillments: [],
+      refunds: [],
+    },
+    before,
+  );
+  return true;
 }
 
 /** 亚马逊订单写进镜像并累计这一轮的结果 */
@@ -342,4 +395,36 @@ export async function findOrdersByEmail(
     )
     .orderBy(desc(platformOrder.placedAt), desc(platformOrder.id));
   return rows.map(toMirrored);
+}
+
+/**
+ * 这些订单号在镜像里属于哪些店铺：亚马逊订单号（3-7-7，即平台订单号）与 Shopify 订单名（#1063）都按原样精确比对。回复检查
+ * 「不泄露内部信息」的规则项（ai，合并期待办 10）用它判回复里写的订单号是不是别的店铺的；是系统判断、不按成员的店铺范围过滤
+ * （结果只用来标出句子，不把别的店铺的订单内容给出去）。返回 订单号 → 店铺 id 的集合，镜像里没有的不在结果里
+ */
+export async function storesOfOrderNumbers(
+  db: DbExecutor,
+  numbers: readonly string[],
+): Promise<Map<string, Set<string>>> {
+  const result = new Map<string, Set<string>>();
+  if (numbers.length === 0) return result;
+  const wanted = [...new Set(numbers)];
+  const rows = await db
+    .select({
+      storeId: platformOrder.storeId,
+      name: platformOrder.name,
+      platformOrderId: platformOrder.platformOrderId,
+    })
+    .from(platformOrder)
+    .where(or(inArray(platformOrder.name, wanted), inArray(platformOrder.platformOrderId, wanted)));
+  const add = (number: string, storeId: string) => {
+    const stores = result.get(number) ?? new Set<string>();
+    stores.add(storeId);
+    result.set(number, stores);
+  };
+  for (const row of rows) {
+    if (row.name && wanted.includes(row.name)) add(row.name, row.storeId);
+    if (wanted.includes(row.platformOrderId)) add(row.platformOrderId, row.storeId);
+  }
+  return result;
 }

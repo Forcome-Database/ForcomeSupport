@@ -167,6 +167,8 @@ const SPEC_QUEUES: Readonly<Record<string, SpecQueue>> = {
   // 3.2 的异步回执轮询（待办 23）：每 5 分钟的扫描
   'integration.feeds_poll': { kind: 'scan', cron: '*/5 * * * *' },
   'integration.jijia_poll': { kind: 'scan', cron: '*/5 * * * *' },
+  // 3.2 的 17TRACK 轮询（待办 17）：每 4 小时的周期任务（兼作 17TRACK 的连接状态）
+  'integration.tracking_poll': { kind: 'periodic', cron: '0 */4 * * *' },
   'integration.model_availability_watch': { kind: 'scan', cron: '* * * * *' },
   'approval.execute': { kind: 'object' },
   'channel.send_outbound': { kind: 'object' },

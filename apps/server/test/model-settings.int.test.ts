@@ -85,7 +85,8 @@ describe('GET /api/settings/models（P25）', () => {
       ['assess', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'default', 60, null],
       ['triage', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'default', 30, null],
       ['draft', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'off', 120, null],
-      ['check', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'default', 45, null],
+      // check@v1 随合并期待办 10（手写回复的模型项检查）登记
+      ['check', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'default', 45, 'v1'],
       ['knowledge', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'default', 60, null],
       ['judge', 'gemini-3.5-flash', null, 'default', 120, null],
       ['embed', 'text-embedding-3-small', null, null, 10, null],

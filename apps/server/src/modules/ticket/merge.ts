@@ -29,6 +29,7 @@ import {
   findOrder,
   findOrdersByEmail,
   orderNumberOf,
+  requestTrackingRegistration,
   type MirroredOrder,
   type OrderStore,
 } from '../order';
@@ -425,6 +426,8 @@ export async function mergeInbound(
     await retryWaitingReplies(tx, mail);
     // 来信已归并到工单（新建、重开或追加）：ai 订阅启动流水线；回放期间不发，已被回复的晚到来信不用处理
     if (!tx.replay && !firstReplyAt) {
+      // 关联到了订单：没注册过的单号按需注册 17TRACK（排在流水线之前；还没取回的轨迹事实写「轨迹查询中」，第 17 张，协调者 Q1）
+      if (order) await requestTrackingRegistration(tx, order);
       await tx.publish(ticketInboundReadyEvent, { ticketId: merged.id, messageId });
     }
     if (autoPlaced) {

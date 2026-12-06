@@ -4,6 +4,7 @@ import {
   clearedExits,
   infoSummary,
   letterMeta,
+  orderLogisticsWords,
   orderSummary,
   queueFooter,
   slaMeterWords,
@@ -142,11 +143,128 @@ describe('订单卡折叠时的摘要（P03）', () => {
     promisedDeliveryBy: null,
     shipTo: null,
     tracking: [],
+    logistics: {
+      tracking: null,
+      lastScan: null,
+      deliveredAt: null,
+      expectedDelivery: null,
+      overdueDays: null,
+    },
   };
 
-  it('金额 · 平台状态，金额不带折算（原型「MX$889.00 · 08-27 签收」，签收日期随待办 17）；没有金额只写状态', () => {
+  it('没签收：金额 · 平台状态，金额不带折算；没有金额只写状态', () => {
     expect(orderSummary(order)).toBe('MX$889.00 · 已发货');
     expect(orderSummary({ ...order, total: null, usd: null, status: 'PENDING' })).toBe('待付款');
+  });
+
+  it('17TRACK 已签收：金额 · 签收日期（原型 TicketEscalated「MX$889.00 · 08-27 签收」，业务时区的日期，待办 17）', () => {
+    const delivered = {
+      ...order,
+      logistics: {
+        ...order.logistics,
+        tracking: 'available' as const,
+        deliveredAt: '2026-08-27T05:05:00.000Z',
+      },
+    };
+    expect(orderSummary(delivered)).toBe('MX$889.00 · 08-27 签收');
+    expect(orderSummary({ ...delivered, total: null, usd: null })).toBe('08-27 签收');
+  });
+});
+
+describe('订单卡的物流（原型 Main、PRD P01，待办 17）', () => {
+  const base: OrderCard = {
+    number: '113-4567890-1234567',
+    platform: 'amazon',
+    status: 'SHIPPED',
+    cancelled: false,
+    updatedAt: '2026-09-05T19:40:00+08:00',
+    syncedAt: '2026-09-10T09:02:00+08:00',
+    items: [{ title: 'V2 车载吸尘器 黑色', quantity: 1 }],
+    total: { amount: '49.99', currency: 'USD' },
+    usd: null,
+    fulfillmentChannel: 'MFN',
+    promisedDeliveryBy: '2026-09-09T15:59:00.000Z',
+    shipTo: null,
+    tracking: [{ company: 'UPS', number: '1Z4R28830358229017' }],
+    logistics: {
+      tracking: 'available',
+      lastScan: { at: '2026-09-05T11:35:00.000Z', location: 'Louisville, KY' },
+      deliveredAt: null,
+      expectedDelivery: { at: '2026-09-09T15:59:00.000Z', source: 'platform' },
+      overdueDays: 2,
+    },
+  };
+  const withLogistics = (logistics: Partial<OrderCard['logistics']>): OrderCard => ({
+    ...base,
+    logistics: { ...base.logistics, ...logistics },
+  });
+
+  it('超预计送达（P01）：状态旁「超预计送达」，最后扫描「09-05 Louisville, KY」，预计送达「09-09（已超 2 天）」标黄', () => {
+    expect(orderLogisticsWords(base)).toEqual({
+      state: { text: '已发货', delivered: false },
+      overdue: true,
+      lastScan: { text: '09-05 Louisville, KY', warning: false },
+      expected: { text: '09-09（已超 2 天）', warning: true },
+    });
+  });
+
+  it('没超：预计送达只写日期，不标黄、没有标签', () => {
+    expect(orderLogisticsWords(withLogistics({ overdueDays: null }))).toMatchObject({
+      overdue: false,
+      expected: { text: '09-09', warning: false },
+    });
+  });
+
+  it('已签收：状态写「已签收」，最后扫描是签收那条，不写预计送达', () => {
+    expect(
+      orderLogisticsWords(
+        withLogistics({
+          lastScan: { at: '2026-08-27T05:05:00.000Z', location: 'Monterrey, NL' },
+          deliveredAt: '2026-08-27T05:05:00.000Z',
+          overdueDays: null,
+        }),
+      ),
+    ).toEqual({
+      state: { text: '已签收', delivered: true },
+      overdue: false,
+      lastScan: { text: '08-27 Monterrey, NL', warning: false },
+      expected: null,
+    });
+  });
+
+  it('17TRACK 还没取回：最后扫描写「轨迹查询中」；连接异常写「轨迹暂不可用」标黄（E-33），不判超预计送达', () => {
+    expect(
+      orderLogisticsWords(
+        withLogistics({ tracking: 'querying', lastScan: null, overdueDays: null }),
+      ),
+    ).toMatchObject({ overdue: false, lastScan: { text: '轨迹查询中', warning: false } });
+    expect(
+      orderLogisticsWords(
+        withLogistics({ tracking: 'unavailable', lastScan: null, overdueDays: null }),
+      ),
+    ).toMatchObject({
+      overdue: false,
+      lastScan: { text: '轨迹暂不可用', warning: true },
+      expected: { text: '09-09', warning: false },
+    });
+  });
+
+  it('不跟踪（没有单号、没注册）：不显示最后扫描；没有预计送达不显示那一行', () => {
+    expect(
+      orderLogisticsWords(
+        withLogistics({
+          tracking: null,
+          lastScan: null,
+          expectedDelivery: null,
+          overdueDays: null,
+        }),
+      ),
+    ).toEqual({
+      state: { text: '已发货', delivered: false },
+      overdue: false,
+      lastScan: null,
+      expected: null,
+    });
   });
 });
 

@@ -505,9 +505,17 @@ export type Store = z.infer<typeof storeSchema>;
 
 /**
  * 渠道卡（K20、P18 正文，按原型 Settings 的顺序）：亚马逊 SP-API、Shopify Admin API、Gmail、163 企业邮箱（D-28）、积加 ERP（待办 23）、
- * 钉钉；17TRACK 随第 17 张排在积加之后、钉钉之前。易仓海外仓是前端的虚线卡（经积加对接，同步时间与测试连接取积加的）
+ * 17TRACK 物流轨迹（待办 17）、钉钉。易仓海外仓是前端的虚线卡（经积加对接，同步时间与测试连接取积加的）
  */
-export const channelKinds = ['amazon', 'shopify', 'gmail', 'qiye163', 'jijia', 'dingtalk'] as const;
+export const channelKinds = [
+  'amazon',
+  'shopify',
+  'gmail',
+  'qiye163',
+  'jijia',
+  'track17',
+  'dingtalk',
+] as const;
 export const channelKindSchema = z.enum(channelKinds);
 export type ChannelKind = z.infer<typeof channelKindSchema>;
 
@@ -648,6 +656,18 @@ export type ShopifyWriteAccess = z.infer<typeof shopifyWriteAccessSchema>;
 
 /** 积加 ERP 卡的恢复指引与去向（PRD P18、K7） */
 export const JIJIA_GUIDE = '请检查 appId、appKey 与出口 IP 白名单';
+/** 17TRACK 卡的恢复指引（PRD P18、K7；测试连接失败浮层同一句） */
+export const TRACK17_GUIDE = '请检查 API 密钥与本月额度';
+
+/**
+ * 17TRACK 的本月额度（PRD P18「本月额度 3,100 / 10,000」，待办 17）：tracking_poll 每轮顺带查一次额度记下（测试连接也会查，但不记）；
+ * 还没查到过为 null
+ */
+export const track17QuotaSchema = z.object({
+  used: z.int().nonnegative(),
+  total: z.int().nonnegative(),
+});
+export type Track17QuotaView = z.infer<typeof track17QuotaSchema>;
 /** Shopify 店铺没授权 write_orders 时（P18 浮层说明、执行前的提示） */
 export const SHOPIFY_WRITE_DENIED = '该店铺的退款、改地址、取消不能执行，请在 Shopify 应用里补授权';
 
@@ -670,6 +690,8 @@ export const channelCardSchema = z.object({
   backfill: orderBackfillSchema.nullable(),
   /** 写权限 write_orders：只有 Shopify 卡有，且只在检测到至少一个店铺时有（待办 23）；其余为 null */
   writeAccess: shopifyWriteAccessSchema.nullable(),
+  /** 本月额度：只有 17TRACK 卡有，且只在查到过时有（待办 17）；其余为 null */
+  quota: track17QuotaSchema.nullable(),
 });
 export type ChannelCard = z.infer<typeof channelCardSchema>;
 
@@ -677,11 +699,18 @@ export type ChannelCard = z.infer<typeof channelCardSchema>;
  * 全站横幅（G4，GET /api/channel/alerts）：连接异常的渠道（钉钉除外，6.9），所有登录成员都看得到，恢复后自动消失。
  * Gmail（09）、163 企业邮箱（35，D-28）、亚马逊订单（12）、Shopify 订单（11）与积加 ERP（23）；几个渠道同时异常时各一条、按这里的顺序
  * 上下叠放（Gmail 在上，协调者 2026-10-06 决定；163 企业邮箱紧随 Gmail，PRD G4 v2.37；亚马逊在 Shopify 前同渠道卡的顺序，待办 12 Q3；
- * 积加在 Shopify 之后、17TRACK 之前，K7）。
+ * 积加在 Shopify 之后、17TRACK 之前，K7；17TRACK 为待办 17）。
  * 邮箱这一条：该服务商的异常邮箱全都只是发信坏了（收、发各记连续失败，只有发信满 3 次）时带 sendOnly，横幅写「发信中断，回复暂存待发队列」；
  * 有一个收信坏了就不带，出原来那条「连接中断，来信暂存队列」（正文已写回复进待发队列，盖得住同时只是发信坏了的邮箱；PRD G4，协调者 2026-12-05）
  */
-export const channelAlertKinds = ['gmail', 'qiye163', 'amazon', 'shopify', 'jijia'] as const;
+export const channelAlertKinds = [
+  'gmail',
+  'qiye163',
+  'amazon',
+  'shopify',
+  'jijia',
+  'track17',
+] as const;
 export const channelAlertSchema = z.object({
   kind: z.enum(channelAlertKinds),
   /** 连接异常的邮箱（按地址排序，Gmail 与 163 企业邮箱各列各的）或店铺（按店铺名排序） */
@@ -707,6 +736,7 @@ export const connectionTestKinds = [
   'shopify',
   'amazon',
   'jijia',
+  'track17',
 ] as const;
 export const connectionTestKindSchema = z.enum(connectionTestKinds);
 export type ConnectionTestKind = z.infer<typeof connectionTestKindSchema>;
@@ -721,6 +751,8 @@ export const connectionTestResultSchema = z.object({
    * 其余渠道没有
    */
   writeUnauthorized: z.array(z.string()).optional(),
+  /** 17TRACK：测试连接时查到的本月额度（浮层「17TRACK：接口可访问 · 本月额度 3,100 / 10,000」，待办 17）。其余渠道没有 */
+  quota: track17QuotaSchema.optional(),
 });
 export type ConnectionTestResult = z.infer<typeof connectionTestResultSchema>;
 

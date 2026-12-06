@@ -94,6 +94,11 @@ export const platformOrder = orderSchema.table(
     platformUpdatedAt: timestamptz('platform_updated_at').notNull(),
     /** 最近一次写入镜像的时间 */
     syncedAt: timestamptz('synced_at').notNull(),
+    /**
+     * 订单历史从哪一刻起完整（第 17 张）：第一次写进镜像的那一版的平台更新时间。它之前的变化镜像没见过，getOrderFacts 截到它之前的时刻
+     * 返回 unrecoverable（迁移时已有的订单取当时的平台更新时间）
+     */
+    historySince: timestamptz('history_since').notNull(),
     createdAt: timestamptz('created_at').notNull(),
   },
   (t) => [
@@ -202,3 +207,134 @@ export const orderQueue = orderSchema.table('order_queue', {
   checkedAt: timestamptz('checked_at'),
   updatedAt: timestamptz('updated_at').notNull(),
 });
+
+/**
+ * 订单历史的种类（规格 3.4 platform_order_event，第 17 张）：履约（含履约状态的变化与单号）、退款（含付款状态变成已退款）、取消、改地址；
+ * payment 为付款状态的其他变化（待付款 → 已付款等），只为截断时撤回用，事实里不单列
+ */
+export const orderEventKinds = [
+  'fulfillment',
+  'refund',
+  'cancellation',
+  'address_change',
+  'payment',
+] as const;
+export type OrderEventKind = (typeof orderEventKinds)[number];
+
+/**
+ * 历史记录的时间从哪来：event 为平台给这条记录的时间（Shopify 履约与退款的 createdAt、cancelledAt）；version 为看到这个变化的那一版的
+ * 平台更新时间（变化发生在它之前，不晚于它；亚马逊与 Shopify 的改地址、状态变化只能这样记）
+ */
+export const orderEventTimeSources = ['event', 'version'] as const;
+export type OrderEventTimeSource = (typeof orderEventTimeSources)[number];
+
+/** 一个字段的前后值 */
+export interface FieldChange<T> {
+  readonly from: T;
+  readonly to: T;
+}
+
+/** 一条历史改了订单的哪些字段（截断时把 asOf 之后的从后往前撤回 from；时间写 ISO） */
+export interface OrderStateChanges {
+  readonly status?: FieldChange<string>;
+  readonly financialStatus?: FieldChange<string | null>;
+  readonly cancelledAt?: FieldChange<string | null>;
+  readonly shipAddress?: FieldChange<MirroredAddress | null>;
+  readonly shipCountry?: FieldChange<string | null>;
+  readonly tracking?: FieldChange<MirroredTracking[]>;
+}
+
+export interface OrderEventDetail {
+  /** 改了的字段（第一次写进镜像时记下的平台历史没有前值，为空） */
+  readonly changes: OrderStateChanges;
+  /** 履约：这一次发出的单号 */
+  readonly tracking?: readonly MirroredTracking[];
+  /** 退款：金额与币种代码（Shopify 的 Refund，币种照平台原值；按付款状态推出的没有金额，为 null） */
+  readonly amount?: { readonly amount: string; readonly currency: string } | null;
+}
+
+/**
+ * 订单的履约、退款、取消、改地址记录（规格 3.4 `order.platform_order_event`，第 17 张）：镜像之外逐条留历史，带平台时间戳，
+ * getOrderFacts 按它把订单截到来信时刻。写镜像时与镜像同一事务记：Shopify 的履约与退款按平台记录的 id 与 createdAt
+ * （key 为平台 id），取消按 cancelledAt；其余变化（状态、付款状态、收件地址、单号）按这一版的平台更新时间记（key 为种类 + 版本时间）。
+ * 同一条重复拉取不重复记（唯一键）。按「店铺 + 平台订单号」关联镜像
+ */
+export const platformOrderEvent = orderSchema.table(
+  'platform_order_event',
+  {
+    id: primaryId(),
+    storeId: uuid('store_id').notNull(),
+    platformOrderId: text('platform_order_id').notNull(),
+    kind: text('kind', { enum: orderEventKinds }).notNull(),
+    /** 去重键：平台记录的 id（Shopify 履约、退款），或「版本时间」 */
+    key: text('key').notNull(),
+    /** 发生的时刻（平台时间） */
+    occurredAt: timestamptz('occurred_at').notNull(),
+    timeSource: text('time_source', { enum: orderEventTimeSources }).notNull(),
+    detail: jsonb('detail').$type<OrderEventDetail>().notNull(),
+    /** 看到它的那一版的平台更新时间 */
+    platformUpdatedAt: timestamptz('platform_updated_at').notNull(),
+    recordedAt: timestamptz('recorded_at').notNull(),
+  },
+  (t) => [
+    unique('platform_order_event_key').on(t.storeId, t.platformOrderId, t.kind, t.key),
+    index('platform_order_event_order_idx').on(t.storeId, t.platformOrderId, t.occurredAt),
+  ],
+);
+
+/**
+ * 运单在 17TRACK 的注册状态（第 17 张，协调者 2026-12-06 定 Q1）：待注册（来信关联到订单或打开订单卡时记下，order.register_tracking
+ * 去注册）、已注册（占了额度，tracking_poll 每 4 小时取轨迹）、没受理（17TRACK 拒了，原因在 rejectedReason，不再重试）
+ */
+export const trackingRegistrations = ['pending', 'registered', 'rejected'] as const;
+export type TrackingRegistration = (typeof trackingRegistrations)[number];
+
+/**
+ * 运单（规格 3.4 `order.tracking`，第 17 张）：运单号、承运商、17TRACK 注册状态、预计送达。一个单号一行、只注册一次（唯一键；
+ * 同一单号出现在几笔订单上也只占一次额度）。按需注册（协调者 Q1）：来信归入工单并关联到订单、工单打开订单卡时注册，新发货不自动注册，
+ * 回补与夜间对账带进来的历史单号不注册。轨迹事件在 tracking_event；这里另存最后一条事件与签收时间（订单卡与在途判断用）
+ */
+export const tracking = orderSchema.table('tracking', {
+  id: primaryId(),
+  number: text('number').notNull().unique('tracking_number_key'),
+  /** 平台给的承运商名（UPS、Estafeta…） */
+  carrier: text('carrier'),
+  /** 17TRACK 的承运商代码（注册后由 17TRACK 识别） */
+  carrierCode: integer('carrier_code'),
+  registration: text('registration', { enum: trackingRegistrations }).notNull(),
+  registeredAt: timestamptz('registered_at'),
+  rejectedReason: text('rejected_reason'),
+  /** 17TRACK 的主状态（NotFound、InTransit、Delivered…）；还没取到为空 */
+  trackStatus: text('track_status'),
+  /** 签收时刻（签收事件的时间） */
+  deliveredAt: timestamptz('delivered_at'),
+  /** 承运商预计送达（17TRACK time_metrics.estimated_delivery_date 的起止；没有为空） */
+  estimatedDeliveryFrom: timestamptz('estimated_delivery_from'),
+  estimatedDeliveryTo: timestamptz('estimated_delivery_to'),
+  /** 最后一条轨迹事件（订单卡「最后扫描」） */
+  lastEventAt: timestamptz('last_event_at'),
+  lastEventLocation: text('last_event_location'),
+  lastEventDescription: text('last_event_description'),
+  /** 最近一次取轨迹成功的时刻（事实芯片「17TRACK · 09-10 15:58 查询」；按需查询的节流） */
+  lastQueriedAt: timestamptz('last_queried_at'),
+  createdAt: timestamptz('created_at').notNull(),
+  updatedAt: timestamptz('updated_at').notNull(),
+});
+
+/** 轨迹事件（规格 3.4 `order.tracking_event`）：事件时间、描述、地点、阶段；同一单号同一时刻同一描述只记一次 */
+export const trackingEvent = orderSchema.table(
+  'tracking_event',
+  {
+    id: primaryId(),
+    trackingId: uuid('tracking_id')
+      .notNull()
+      .references(() => tracking.id),
+    at: timestamptz('at').notNull(),
+    description: text('description').notNull(),
+    location: text('location'),
+    /** 17TRACK 的事件阶段（PickedUp、Delivered…）；没有为空 */
+    stage: text('stage'),
+    recordedAt: timestamptz('recorded_at').notNull(),
+  },
+  (t) => [unique('tracking_event_key').on(t.trackingId, t.at, t.description)],
+);

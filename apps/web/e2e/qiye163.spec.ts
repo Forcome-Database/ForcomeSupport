@@ -72,6 +72,8 @@ test('163 企业邮箱卡（真实接口）：排在 Gmail 之后，已连接、
     'channel-card-gmail',
     'channel-card-qiye163',
     'channel-card-jijia',
+    // 17TRACK 物流轨迹卡（待办 17）：原型 Settings 第二行最后一张，排在积加之后、钉钉之前
+    'channel-card-track17',
     'channel-card-dingtalk',
     'channel-card-yicang',
   ]);

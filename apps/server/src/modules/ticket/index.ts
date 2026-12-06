@@ -14,6 +14,12 @@ export {
   recordTranslationFailed,
   type AiMessage,
 } from './ai-records';
+export {
+  EditLockRefusedError,
+  hasActiveEditLock,
+  touchEditLock,
+  releaseEditLock,
+} from './edit-lock';
 export { applyFixtureMark } from './fixture-marks';
 export { createTicketJobHandlers, onInboundReceived, onOutboundSynced } from './jobs';
 export { IllegalTransitionError } from './lifecycle';
@@ -32,6 +38,7 @@ export {
   type TriageTicket,
 } from './pipeline-facts';
 export { findTicketReference, ticketNumbersOfMessages, type TicketReference } from './queries';
+export { findReplyTicket, type ReplyLetter, type ReplyTicket } from './reply-composer';
 export { attributeReplyJob } from './replies';
 export { clearTickets } from './reset';
 export { searchTickets, type TicketSearchGroups } from './search';

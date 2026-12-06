@@ -29,6 +29,7 @@ import {
   dingtalkClient,
   savedMailboxAuthCodes,
   testJijiaConnection,
+  testTrack17Connection,
   type IntegrationClients,
 } from '../integration';
 import { testAmazonConnection, testShopifyConnection } from '../order';
@@ -45,7 +46,9 @@ import {
   loadConnections,
   JIJIA_TARGET,
   loadJijiaConnection,
+  loadTrack17Connection,
   shopifyWriteSummary,
+  TRACK17_TARGET,
 } from './connections';
 import { testGmailConnection } from './gmail-sync';
 import { testImapConnection, testMailboxRow } from './imap-sync';
@@ -266,8 +269,9 @@ export function createChannelRoutes(deps: {
     // 钉钉卡按通讯录的同步记录（org，待办 05）
     const dingtalk = await dingtalkConnection(runtime.db, now);
     const saved = await savedMailboxAuthCodes(runtime.db);
-    // 积加卡按 jijia_poll 的连接记录；Shopify 卡的写权限行按各店铺的 write_orders（缓存 10 分钟）
+    // 积加卡按 jijia_poll、17TRACK 卡按 tracking_poll 的连接记录；Shopify 卡的写权限行按各店铺的 write_orders（缓存 10 分钟）
     const jijia = await loadJijiaConnection(runtime.db, clients, now);
+    const track17 = await loadTrack17Connection(runtime.db, clients, now);
     const shopifyWriteAccess = await shopifyWriteSummary(clients, stores, now);
     return c.json(
       {
@@ -275,7 +279,7 @@ export function createChannelRoutes(deps: {
           stores,
           connections,
           { mode: clients.globalMode('dingtalk'), ...dingtalk },
-          { jijia, shopifyWriteAccess },
+          { jijia, track17, shopifyWriteAccess },
         ),
         stores: stores.map((record) => toStore(record, connections, saved)),
         dataSourceEditable: appEnv !== 'production',
@@ -378,7 +382,8 @@ export function createChannelRoutes(deps: {
     const stores = await listOrderStores(runtime.db);
     const connections = await loadConnections(runtime.db, now);
     const jijia = await loadJijiaConnection(runtime.db, clients, now);
-    return c.json({ alerts: channelAlerts(stores, connections, jijia) }, 200);
+    const track17 = await loadTrack17Connection(runtime.db, clients, now);
+    return c.json({ alerts: channelAlerts(stores, connections, { jijia, track17 }) }, 200);
   });
 
   routes.openapi(connectionTestRoute, async (c) => {
@@ -403,6 +408,22 @@ export function createChannelRoutes(deps: {
             {
               error: 'connection_test_failed',
               message: connectionTestMessages.unreachable([JIJIA_TARGET]),
+            },
+            502,
+          );
+    }
+    // 17TRACK（待办 17）：查一次额度，成功浮层带本月额度
+    if (kind === 'track17') {
+      const quota = await testTrack17Connection(clients, logger);
+      return quota
+        ? c.json(
+            { kind, targets: [TRACK17_TARGET], quota: { used: quota.used, total: quota.total } },
+            200,
+          )
+        : c.json(
+            {
+              error: 'connection_test_failed',
+              message: connectionTestMessages.unreachable([TRACK17_TARGET]),
             },
             502,
           );

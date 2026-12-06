@@ -53,6 +53,7 @@ Blocked by: 32, 41, 50, 53, 55
 - [ ] `pnpm test:unit`、`pnpm test:integration`、`pnpm fixtures:verify`、`pnpm typecheck`、`pnpm lint` 通过；有迁移时 `pnpm db:verify` 通过
 - [ ] 没有改动本待办范围以外的行为：第一期已有的测试与守护测试照常通过（含「本期行为不变」的条目，见 delivery-plan）
 - [ ] 通知落点：AI 起草暂不可用与已恢复跳到 `/settings/health`（对象 setting · health）（第 59 张定的落点与地址参数，见 `apps/web/src/lib/notification-landing.ts` 与各页的 search schema，可加键不改已定的键；协调者 2026-12-05 加）
+- [ ] P26「外部调用」配额一列的 17TRACK 本月额度取 `integration.connection_health.quota`（`{ total, used, checkedAt }`，`tracking_poll` 每轮记，查不成保留上一次）（第 17 张交接，见其 Comments「交接」；协调者 2026-12-06 加）
 
 ## 需要外部条件的部分
 

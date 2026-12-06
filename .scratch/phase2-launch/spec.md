@@ -457,6 +457,10 @@ PRD 里有两类「5 秒撤销」：
   - `orderConnectionStatus(storeId)` → `ok` / `delayed` / `abnormal`：读第一期订单同步的健康（`order/sync-health.ts` 已按 6.9 算好：连续 3 次失败为异常、超过 10 分钟为延迟、同步成功清零），给 `approval` 判 E-01 与 P18 连接卡用；按需查询不计入（第五轮，S-4）。
 - **任务**：沿用第一期订单任务；轨迹轮询在 `integration.tracking_poll`，结果经 `order.recordTrackingEvents` 写入。
 - **事件**：`order.tracking_updated`（`ticket` 订阅：等外部「承运商」时更新显示）。
+- **第 11 片落地（待办 17，协调者 2026-12-06 定 Q1、Q2；技术细节见 ADR 0011、0009「修订（第 11 片落地）」）**：
+  - **按需注册（Q1）**：17TRACK 额度每月硬上限，单号按需注册，不随发货全量注册。① 来信归入工单、关联到订单时（`ticket` 的归并事务里，排在流水线之前）把订单上没注册过的单号记下并排 `order.register_tracking`（`requestTrackingRegistration`）；② 工单打开订单卡时 `refreshTracking` 把没注册过的注册上、注册过的即时查一次（15 分钟内查过的不再查）；③ 售后单号回传由后面的待办调 `registerTracking`；④ 回补与夜间对账带进来的单号不注册；⑤ 同一单号只注册一次（`order.tracking` 按单号唯一）。「还没签收或签收不满 30 天才注册」：注册前不知道签收时间，按下单不满 60 天算。注册后还没取回的，事实与订单卡写「轨迹查询中」；待注册超过 10 分钟的由 `integration.tracking_poll` 兜底补注册。`tracking_poll` 每轮顺带查一次本月额度记下（P18 卡「本月额度 3,100 / 10,000」）；11.4 没有额度 80% 的通知，额度只在 P18 与 P26 显示（P26 随第 60 张）。
+  - **预计送达（Q2）**：平台承诺优先（亚马逊 `deliverBy`），没有再取 17TRACK 的承运商预计送达（存在 `order.tracking`），都没有不显示这一行；超预计送达 = 还没签收，且业务日期（北京时间）已过显示的那一天。`getOrderFacts` 两个都返回、标明来源。
+  - **实际签名**：`getOrderFacts({ db, clients, now }, { store, ref, scope? }, { asOf })` → `{ status: 'ok', facts }` 或 `{ status: 'unrecoverable', reason: 'not_mirrored' | 'not_placed' | 'history_missing', detail }`；轨迹每个单号一条，状态 `not_tracked` / `querying` / `unavailable`（连接异常、没配置、17TRACK 拒了）/ `available`（事件截到 `asOf`）；形状见待办 17 Comments「交接」。`resolvePlatformOrderId(runtime, clients, store, orderName)`（镜像没有按订单名补拉，平台上也没有为 null）；`registerTracking(tx, [{ number, carrier }])`（在调用方事务里记下并排注册）；`refreshTracking(runtime, clients, order, logger)`（返回查到了没有；接口 `POST /api/inbox/tickets/{number}/tracking-refresh`）。
 
 #### 3.5 `channel`
 

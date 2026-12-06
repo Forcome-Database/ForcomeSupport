@@ -7,6 +7,8 @@ import {
   QIYE_GUIDE,
   QIYE_SMTP_GUIDE,
   SHOPIFY_WRITE_DENIED,
+  TRACK17_GUIDE,
+  type Track17QuotaView,
 } from '@forcome/contracts';
 
 /*
@@ -16,10 +18,10 @@ import {
  * 菜单项的页面名在 lib/pages.ts，同一个测试一并核对。界面上看得见的文字都在这里，组件里不写死。
  */
 
-/** 页头标题与说明（P18「第一阶段」） */
+/** 页头标题与说明（原型 Settings 的完整版：积加、17TRACK 两张卡接上后由待办 17 换上，第 23 张交接） */
 export const PAGE_TITLE = '渠道与店铺';
 export const PAGE_DESCRIPTION =
-  '订单由平台直读；客户来信经店铺进线邮箱（Gmail 或 163 企业邮箱）收取。店铺决定订单匹配与数据权限。';
+  '订单由平台直读；库存、易仓出库单与运费经积加；物流轨迹经 17TRACK；退款、改地址、取消走平台官方接口；客户来信经店铺进线邮箱（Gmail 或 163 企业邮箱）收发。店铺决定订单匹配、回复身份、签名与数据权限。';
 
 /** 设置菜单的标题与底注（第一阶段；菜单项的名字取 lib/pages.ts 的页面名） */
 export const MENU_TITLE = '设置';
@@ -74,8 +76,22 @@ export const CHANNEL_CARDS = {
     name: '积加 ERP',
     lines: ['亚马逊订单收件人', '库存、售后出库单、单号与运费（积加对接易仓）'],
   },
+  /**
+   * 17TRACK 物流轨迹（待办 17，原型 Settings track_card()）：已连接时一行「每 4 小时一轮 · 工单打开时即时查询 · 本月额度 3,100 / 10,000」；
+   * 额度是 tracking_poll 每轮顺带记下的，还没查到过时只写前两段
+   */
+  track17: {
+    name: '17TRACK 物流轨迹',
+    line: (quota: Track17QuotaView | null) =>
+      ['每 4 小时一轮', '工单打开时即时查询', ...(quota ? [track17Quota(quota)] : [])].join(' · '),
+  },
   dingtalk: { name: '钉钉' },
 } as const;
+
+/** 17TRACK 的本月额度（千分位，原型「本月额度 3,100 / 10,000」） */
+function track17Quota(quota: Track17QuotaView): string {
+  return `本月额度 ${quota.used.toLocaleString('en-US')} / ${quota.total.toLocaleString('en-US')}`;
+}
 
 /**
  * Shopify 卡的「写权限 write_orders」行（待办 23，原型 Settings write_scope_line()，PRD P18「全部店铺已授权写『N 个店铺已授权』（绿），
@@ -97,6 +113,18 @@ export const JIJIA_ISSUE_LINES = {
     `${since} 起连续 ${failures} 次调用失败：${JIJIA_GUIDE}`,
   held: '库存、出库单与运费暂停更新；已批准的动作排队，恢复后按顺序执行',
   delayed: (last: string) => `${last} 后未同步成功，超过 10 分钟`,
+} as const;
+
+/**
+ * 17TRACK 卡的异常说明行（待办 17，原型 Settings track_card('同步延迟' / '连接异常') 画在 K7，PRD P18「17TRACK 同步延迟写…连接异常写…
+ * 两种都写…」）：同步延迟一行未同步成功的说明（阈值 5 小时）、一行去向，已连接时那一行照写；连接异常一行原因与恢复指引（次数为实际的
+ * 连续失败次数）、一行去向，底部「重新检测」
+ */
+export const TRACK17_ISSUE_LINES = {
+  failed: (since: string, failures: number) =>
+    `${since} 起连续 ${failures} 次查询失败：${TRACK17_GUIDE}`,
+  held: '物流轨迹暂停更新，恢复后自动补查',
+  delayed: (last: string) => `${last} 后未同步成功，超过 5 小时`,
 } as const;
 
 /**
@@ -236,6 +264,10 @@ export const CONNECTION_TEST = {
     shopify: (stores: number) => `Shopify：${stores} 个店铺均可访问`,
     amazon: (stores: number) => `亚马逊 SP-API：${stores} 个店铺均可访问`,
     jijia: '积加 ERP：接口可访问',
+    /** 17TRACK（待办 17，PRD P18「操作」）：带本月额度 */
+    track17: (quota: Track17QuotaView) => `17TRACK：接口可访问 · ${track17Quota(quota)}`,
+    /** 接口没给额度时（不会发生：测试连接查的就是额度）只写可访问 */
+    track17Reachable: '17TRACK：接口可访问',
   },
   /** Shopify 有店铺没授权 write_orders（待办 23，PRD P18「操作」：「连接正常 · forcome.mx 未授权 write_orders」+ 原因） */
   writeUnauthorized: {
@@ -250,6 +282,7 @@ export const CONNECTION_TEST = {
     shopify: '请检查 Admin API 应用凭据与授权范围',
     amazon: '请检查 SP-API 应用凭据与卖家授权',
     jijia: JIJIA_GUIDE,
+    track17: TRACK17_GUIDE,
     /** 亚马逊的店铺都能访问、只有订单通知队列访问不了 */
     amazonQueue: '请检查 AWS 访问密钥与队列地址',
   },

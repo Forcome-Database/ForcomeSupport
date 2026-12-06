@@ -477,6 +477,8 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
         replyType: 'conclusive',
         senderId: liTing.id,
         idempotencyKey: 'req-eve-1',
+        // 测的是发信通道与流水线，不经编辑锁（坐席手动发送的锁核对见 reply-send.int.test.ts）
+        manual: false,
       }),
     );
     await t.runJobs({ only: exceptQueues(), allowFailures: true });
@@ -537,6 +539,8 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
         replyType: 'conclusive',
         senderId: liTing.id,
         idempotencyKey: 'req-ida-1',
+        // 测的是发信通道与流水线，不经编辑锁（坐席手动发送的锁核对见 reply-send.int.test.ts）
+        manual: false,
       }),
     );
     await t.runJobs({ only: exceptQueues(), allowFailures: true });
@@ -648,6 +652,8 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
         replyType: 'conclusive',
         senderId: liTing.id,
         idempotencyKey: 'req-hal-1',
+        // 测的是发信通道与流水线，不经编辑锁（坐席手动发送的锁核对见 reply-send.int.test.ts）
+        manual: false,
       }),
     );
     t.clock.set('2026-10-12T17:05:00+08:00');
@@ -894,6 +900,8 @@ describe('ai.triage_watchdog ①（4.0 兜底；1.8 前两行）', () => {
         senderId: null,
         idempotencyKey: 'auto-ned-1',
         autoSendId: randomUUID(),
+        // 测的是发信通道与流水线，不经编辑锁（坐席手动发送的锁核对见 reply-send.int.test.ts）
+        manual: false,
       }),
     );
     await t.runJobs({ only: [sendOutboundJob.name], allowFailures: true });
@@ -1144,6 +1152,8 @@ describe('5.3 两事务屏障（流水线提交段 vs 来信、vs 回复发出�
         replyType: 'conclusive',
         senderId: liTing.id,
         idempotencyKey: 'req-uma-1',
+        // 测的是发信通道与流水线，不经编辑锁（坐席手动发送的锁核对见 reply-send.int.test.ts）
+        manual: false,
       }),
     );
     await t.runJobs({ only: [sendOutboundJob.name] });
