@@ -21,6 +21,8 @@ export {
   type PipelineRunView,
 } from './pipeline';
 export { reassessSendMode, type SendMode, type SendModeInput } from './send-mode';
+export { withShortCircuit } from './short-circuit-step';
+export { detectLetterLanguage, SUPPORTED_LETTER_LANGUAGES, type LetterLanguage } from './language';
 export {
   aiSelfCheckProbe,
   createTriageWatchdogHandlers,

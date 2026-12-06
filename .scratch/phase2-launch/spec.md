@@ -470,6 +470,7 @@ PRD 里有两类「5 秒撤销」：
   - `channel.attachment`：来信附件，按内容 SHA-256 去重——一份内容一行（内容哈希唯一、类型、大小、存储路径），文件在附件目录（配置 `ATTACHMENT_DIR`，部署时是附件卷 `attachments`）下「哈希前两位/哈希」。信与附件的对应在 `channel.message_attachment`（来信 id + 在信里的顺序为主键，记文件名、信里写的类型、内联与 Content-ID；第 8 片落地：文件名随对应表、不在 `attachment`，同一内容在几封信里文件名可以不同）。只为 T0 时未关闭工单的来信与上线后的来信存附件（票 10；入库时还不知道工单关没关，回放的来信一律存）。附件卷纳入备份（只读挂进备份服务的 `/backup-src/attachments`；恢复演练与运维手册 4.1 核对库里每行附件都有内容哈希对得上的文件）。
   - `channel.store_mailbox` 加 `smtp_host`、`smtp_port`（K8；默认值按 IMAP 服务器推出，`imap.qiye.163.com` → `smtp.qiye.163.com`、`imaphz.qiye.163.com` → `smtphz.qiye.163.com`，端口 465）；「沿用已保存的授权码」与表约束 `store_mailbox_imap_server_check` 扩到同时比较 SMTP 服务器与端口。
   - `channel.store_mailbox` 另加 `sync_requested_at`（有人在等这个邮箱同步的最早时刻；`requestMailboxSync` 在为空时写，按需同步完成时清，第五轮，C-3）。
+  - `channel.message` 加 `archived_reason`（`platform_notification` 平台通知、`marketing` 营销与垃圾、`bounce` 对不上发信记录的退信、`auto_reply` 找不到原工单的客户自动回复）、`archived_until`（归档时刻 + 30 天，只决定 P04「已归档来信」列不列、能不能恢复，原文长期保留）、`restored_at`（恢复成工单的时刻）；归档原因与保留至成对出现（表约束）。平台通知、营销与退信在入库时归档，客户自动回复在归并时归档（I33、规-16、PRD 7.3 表下；第 15 张落地时从 `ticket.ticket_message` 移来，ADR 0014 第 10 片落地 ② 修订）。
   - `channel.store` 加签名、覆盖配置（R-ST-04）。
   - `channel.sender_rule` 的「生产厂」行改为读 `factory` 的来信邮箱（P24），不再手工维护。
 - **接口**：
@@ -497,7 +498,7 @@ PRD 里有两类「5 秒撤销」：
 - **职责**：工单、客户、来信与回复识别、SLA、编辑锁、负责人与改派、合并、标签、等外部（第一期大部分已有）；工单状态机的唯一写入口。
 - **数据**：
   - `ticket.ticket` 加列见 2.5；`ticket.status_change` 沿用（触发器 `ticket_status_matches_log` 保留）。
-  - `ticket.ticket_message` 加分析结果：`intent`、`secondary_intent`、`sentiment`、`language`、`urgency`、`due_date`、`risk_signals`（逐项带原文片段）、`analysis_certain`、`analysis_run_id`；工单上的意图是派生值，取最近一封客户来信的（票 18）。另加 `archived_reason`、`archived_until`（I33，规-16）。另加 `attached_at`（归入本工单的时刻：新建、追加、重开时为归并时刻，合并并入的为合并时刻；第一期已有的消息按 `created_at` 回填）——本规格说工单的「最后一封」「新来信」一律按它排，同一时刻归入的按到达时刻排（4.0，第五轮，M-2）。
+  - `ticket.ticket_message` 加分析结果：`intent`、`secondary_intent`、`sentiment`、`language`、`urgency`、`due_date`、`risk_signals`（逐项带原文片段）、`analysis_certain`、`analysis_run_id`；工单上的意图是派生值，取最近一封客户来信的（票 18）。已归档来信的归档原因与保留至不在这里，记在 `channel.message`（见 3.5；第 15 张落地时改，归档的来信没有工单）。另加 `no_reply_rule`（系统按规则标记无需回复时记是哪条规则：`thanks` 致谢与确认、`auto_reply` 客户的自动回复；表约束「标记人 id 为空 ⇔ 记了规则」，第 15 张）。另加 `attached_at`（归入本工单的时刻：新建、追加、重开时为归并时刻，合并并入的为合并时刻；第一期已有的消息按 `created_at` 回填）——本规格说工单的「最后一封」「新来信」一律按它排，同一时刻归入的按到达时刻排（4.0，第五轮，M-2）。
   - `ticket.edit_lock`：工单 id、持锁人、加锁时刻、最后一次用户操作时刻（R-TK-06）。
   - `ticket.tag`、`ticket.ticket_tag`（≤ 5，系统标签「安全事故」不占名额）；`ticket.sla_setting`、`ticket.template`（K22、K24）。
   - `ticket.internal_note`：工单内部备注（作者、正文、时刻；只给内部角色看，回复检查「不泄露内部信息」拿它比对，R-CK、AC-AI-43，S-07）。

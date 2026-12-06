@@ -39,3 +39,21 @@ export function autoReplyHeader(headers: readonly { key: string; value: string }
   const name = found.key.toLowerCase();
   return `${HEADER_NAMES[name] ?? found.key}: ${found.value.trim()}`;
 }
+
+/*
+ * 客户的自动回复（PRD 7.3 表下、AC-TK-29，合并期待办 15）：与上面我方自动回复同一套头字段规则（Auto-Submitted、X-Autoreply、
+ * Precedence: auto_reply 等），另加主题开头「Automatic reply」「Out of Office」「Respuesta automática」（不分大小写；只认开头，
+ * 主题中间提到的不算）。归并时据此追加到原工单、系统标记无需回复，不重开、不计 SLA 与重复联系（ticket 的 mergeInbound）。
+ * 经 Shopify 联系表单中转的来信不看：头字段与主题都是 Shopify 通知邮件自己的，不是客户写的（渠道为 shopify）。
+ * 亚马逊买家消息中转后保不保留客户自动回复的头字段与主题，要在真实环境核对（待办 29）。
+ */
+const AUTO_REPLY_SUBJECT = /^\s*(?:automatic reply|out of office|respuesta autom[aá]tica)\b/i;
+
+export function isCustomerAutoReply(input: {
+  readonly headers: readonly { key: string; value: string }[];
+  readonly subject: string;
+  readonly channel: 'amazon' | 'shopify' | 'email' | null;
+}): boolean {
+  if (input.channel === 'shopify') return false;
+  return isAutoReply(input.headers) || AUTO_REPLY_SUBJECT.test(input.subject);
+}

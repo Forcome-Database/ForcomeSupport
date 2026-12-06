@@ -25,6 +25,10 @@ export const noReplyActions = ['mark', 'undo'] as const;
 export const noReplyActionSchema = z.enum(noReplyActions);
 export type NoReplyAction = z.infer<typeof noReplyActionSchema>;
 
+/** 系统按规则标记无需回复的规则（合并期待办 15，PRD 7.3 表下）：致谢与确认、客户的自动回复 */
+export const noReplyRules = ['thanks', 'auto_reply'] as const;
+export type NoReplyRule = (typeof noReplyRules)[number];
+
 /**
  * 全程记录的一条事件行（按时刻与消息合并、按日期分组）：
  * - status：一次状态变更（6.1 的事件：新建、新来信、识别到我方回复、重开、按时关闭等）；

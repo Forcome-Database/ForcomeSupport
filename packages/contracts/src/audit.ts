@@ -12,6 +12,7 @@ import {
   shipperSchema,
 } from './aftersales';
 import { actionExecutorSchema, actionPlatformSchema, unifiedActionSchema } from './actions';
+import { archivedReasonSchema } from './archived-mail';
 import { memberStatusSchema, sessionOriginSchema, storeScopeSchema } from './auth';
 import { connectionStatusSchema, mailProviderSchema, platformSchema, siteSchema } from './channel';
 import { financeField } from './finance';
@@ -19,7 +20,7 @@ import { adapterModeSchema } from './integration';
 import { modelThinkingSchema } from './models';
 import { reportPeriodSchema } from './report';
 import { roleSchema } from './roles';
-import { ticketChannelSchema, ticketStatusSchema } from './ticket';
+import { messageSourceSchema, ticketChannelSchema, ticketStatusSchema } from './ticket';
 import { recipientHeaderSchema } from './unassigned-mail';
 
 /**
@@ -297,6 +298,18 @@ export const messageStoreAuditSnapshotSchema = z.object({
 });
 
 /**
+ * 恢复已归档来信（合并期待办 15，I33 ②）：坐席、客服主管在 P04「已归档来信」把被规则归档的来信恢复成工单时记，对象是来信。
+ * 前后值为发件人、主题、归档原因（前后相同）、来源（恢复后按客户来信处理）与是否在已归档来信里
+ */
+export const messageArchiveAuditSnapshotSchema = z.object({
+  sender: z.string(),
+  subject: z.string(),
+  reason: archivedReasonSchema,
+  source: messageSourceSchema,
+  archived: z.boolean(),
+});
+
+/**
  * 来信的「标记无需回复」（待办 17，协调者 2026-10-07 决定 Q4，同待办 15 来信对象的写法）：坐席、客服主管在 P05 标记与 5 秒内撤销时记，
  * 对象是工单。前后值为来信（客户与到达时刻，前后相同）、无需回复（操作人与时刻；没有标记为空）与工单状态
  */
@@ -362,6 +375,7 @@ export const auditSnapshotSchemas = {
   accessDenied: accessDeniedAuditSnapshotSchema,
   channel: channelAuditSnapshotSchema,
   messageStore: messageStoreAuditSnapshotSchema,
+  messageArchive: messageArchiveAuditSnapshotSchema,
   ticketNoReply: ticketNoReplyAuditSnapshotSchema,
   actionMapping: actionMappingAuditSnapshotSchema,
   messageInjection: messageInjectionAuditSnapshotSchema,
@@ -457,6 +471,12 @@ export const auditActions = {
   // 未归属店铺的来信（待办 15，协调者 2026-10-07 决定）：客服主管指定店铺；登记新店铺或进线邮箱后收件地址匹配的自动归位（操作人「系统」）
   'message.assign_store': { label: '指定店铺', objectType: 'message', snapshot: 'messageStore' },
   'message.auto_place': { label: '自动归位', objectType: 'message', snapshot: 'messageStore' },
+  // 已归档来信（合并期待办 15，I33 ②）：坐席、客服主管把被规则归档的来信恢复成工单（「归档规则误判已记入审计」）
+  'message.restore_archived': {
+    label: '恢复成工单',
+    objectType: 'message',
+    snapshot: 'messageArchive',
+  },
   // 疑似提示注入（S-12、AC-AI-37）：由第 16 张在识别命中时写入（操作人「系统」）；第 59 张先登记，管理员通知的落点按它筛
   'message.injection_suspected': {
     label: '疑似提示注入',

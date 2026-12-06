@@ -1,3 +1,5 @@
+import { archivedMailCopy } from '@forcome/contracts';
+
 /*
  * P04 工单列表的界面文案（逐字照原型；p04-copy.test.ts 直接读原型生成物核对）：第一期参照页
  * design/spec/phase1/P04_Tickets.dc.html、P04_Tickets_drill.dc.html，状态板 design/StatesInbox.dc.html 的 I10、I16。
@@ -161,4 +163,28 @@ export const UNASSIGNED = {
   failedAction: '指定店铺',
   stillQueued: '来信仍在未归属店铺队列里',
   taken: '这封来信已被指定或已自动归位',
+} as const;
+
+/**
+ * P04 快捷视图「已归档来信」（原型 StatesInboxAI I33 ②；合并期待办 15）：芯片、说明、表头、「恢复成工单」与撤销浮层逐字照原型，
+ * 在 contracts 的 archivedMailCopy（浮层标题不带工单号，协调者 2026-12-06 定）；归档原因的叫法在 archivedReasonLabels。
+ * 原型没画的：失败浮层照全局状态 G5「<动作>失败：原因」+ 说明（同「指定店铺」的写法），列表为空照 I17 ④ 的空状态。
+ */
+export const ARCHIVED = {
+  /** 筛选行最前的快捷视图芯片：「快捷视图：已归档来信 4」 */
+  chip: '快捷视图',
+  option: (count: number | null) =>
+    count === null ? archivedMailCopy.view : `${archivedMailCopy.view} ${count}`,
+  note: archivedMailCopy.note,
+  columns: archivedMailCopy.columns,
+  restore: archivedMailCopy.restore,
+  empty: archivedMailCopy.empty,
+  undoTitle: archivedMailCopy.restored.title,
+  undoDescription: archivedMailCopy.restored.body,
+  /** 窗口结束提交失败：标题「恢复成工单失败：原因」 */
+  failedAction: archivedMailCopy.restore,
+  stillArchived: '来信仍在「已归档来信」里',
+  /** 已不在列表里（别人已恢复、已归档超过 30 天，409）：标题的原因与说明，不带重试 */
+  gone: '这封来信已恢复，或已归档超过 30 天',
+  goneNext: '已从「已归档来信」移出',
 } as const;

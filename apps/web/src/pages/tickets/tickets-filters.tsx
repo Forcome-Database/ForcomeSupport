@@ -167,6 +167,7 @@ export function TicketFilterBar({
   stores,
   clearable,
   entry,
+  quickView,
   onChange,
   onClear,
 }: {
@@ -183,6 +184,8 @@ export function TicketFilterBar({
   clearable: boolean;
   /** 右侧客服主管的「未归属店铺 N」入口；其他成员没有 */
   entry: ReactNode;
+  /** 筛选行最前的快捷视图芯片（「已归档来信」，I33 ②，合并期待办 15；完整版的分段控件随第 56 张） */
+  quickView?: ReactNode;
   onChange: (next: TicketsSearch) => void;
   onClear: () => void;
 }) {
@@ -191,6 +194,7 @@ export function TicketFilterBar({
   return (
     <div className="flex min-h-7 items-center justify-between gap-3" data-testid="ticket-filters">
       <div className="flex flex-wrap items-center gap-1.5">
+        {quickView}
         {drill && (
           <RemovableChip
             testId="drill-chip"
