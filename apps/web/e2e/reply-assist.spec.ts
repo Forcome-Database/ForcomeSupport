@@ -1,0 +1,290 @@
+import {
+  inboxQueueSchema,
+  replyComposerSchema,
+  type InboxQueue,
+  type ReplyComposer,
+} from '@forcome/contracts';
+import { expect, test, type Page } from '@playwright/test';
+
+/*
+ * 回复辅助（合并期待办 12；PRD R-LG-03、R-ST-04、E-22、AC-AI-06、07、09；原型 P01–P03 的工具行、I13、K14、I32、K16、K24、P18）：
+ * - 亚马逊工单「插入图片」「插入链接」置灰，悬停写原因，工具行末尾「站内信不支持」（AC-AI-06）；
+ * - 邮件工单：插入非白名单链接报「链接不在白名单：bit.ly。…」、「插入」置灰；白名单内的插入成链接卡；K14 选素材库图片插成
+ *   图片卡；卡可移除（AC-AI-07、E-22）。不发出（不改示例工单的状态）；
+ * - 用中文写：停输后生成译文与回译（e2e 是 Fake 模型的默认应答「（模拟）」）；改了中文稿马上点「发送」先生成、展开回译、不发出，
+ *   再点一次才检查并发出译文（AC-AI-09，协调者 2026-12-06 定）；
+ * - K16：「添加域名」行内报错（只填域名、重复），加一个限定店铺的域名在底部保存，P18「覆盖项」的白名单计数随之加一；
+ * - K24：编辑模板保存时检查「by Friday」，渠道含亚马逊时「插入链接」置灰。
+ * 别的用例按状态断言的示例工单（RESERVED）不碰；真的发出一封的挑队列里最后一张亚马逊工单，留前面的给 reply.spec。
+ */
+
+const RESERVED = new Set([
+  'James Walker',
+  'Oliver Grant',
+  'Emily Chen',
+  'FQD 品质部',
+  'Mateo Rivas',
+  'Lucía Herrera',
+  'Tom Harris',
+]);
+
+async function loginAs(page: Page, name: string): Promise<void> {
+  await page.goto('/dev-login');
+  await page.getByRole('button', { name: new RegExp(name) }).click();
+  await expect(page.getByRole('banner').getByText(name, { exact: true })).toBeVisible();
+}
+
+async function queueOf(page: Page, query = ''): Promise<InboxQueue> {
+  const res = await page.request.get(`/api/inbox/queue${query}`);
+  expect(res.ok()).toBe(true);
+  return inboxQueueSchema.parse(await res.json());
+}
+
+async function composerOf(page: Page, number: string): Promise<ReplyComposer> {
+  const res = await page.request.get(`/api/inbox/tickets/${number}/reply`);
+  expect(res.ok()).toBe(true);
+  return replyComposerSchema.parse(await res.json());
+}
+
+/** 等示例来信回放完：收件箱「全部」隔 3 秒取两次一样 */
+async function waitForReplay(page: Page): Promise<void> {
+  let last = '';
+  await expect(async () => {
+    const all = await queueOf(page, '?segment=all');
+    const current = JSON.stringify(all.items.map((i) => [i.number, i.status, i.sla?.dueAt]));
+    const settled = current === last;
+    last = current;
+    expect(settled, '示例来信还在回放').toBe(true);
+  }).toPass({ intervals: [3_000], timeout: 90_000 });
+}
+
+/** 打开收件箱里的一张工单，返回它的回复框 */
+async function openComposer(page: Page, number: string) {
+  await page.goto(`/inbox?segment=all&ticket=${number}`);
+  const composer = page.getByTestId('inbox-middle').getByTestId('reply-composer');
+  await expect(composer).toBeVisible();
+  return composer;
+}
+
+test.describe('收件箱的回复框', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    testInfo.setTimeout(testInfo.timeout + 90_000);
+    await loginAs(page, '李婷');
+    await waitForReplay(page);
+  });
+
+  test('亚马逊工单：插入图片与链接置灰，悬停写原因，工具行写「站内信不支持」（AC-AI-06）', async ({
+    page,
+  }) => {
+    const target = (await queueOf(page, '?segment=all')).items.find(
+      (item) => item.channel === 'amazon' && !RESERVED.has(item.customer.name),
+    );
+    test.skip(!target, '没有亚马逊工单');
+    const composer = await openComposer(page, target!.number);
+    const toolbar = composer.getByTestId('reply-toolbar');
+    await expect(toolbar).toContainText('回复语言');
+    await expect(toolbar).toContainText('站内信不支持');
+    await expect(composer.getByTestId('reply-insert-image')).toBeDisabled();
+    await expect(composer.getByTestId('reply-insert-link')).toBeDisabled();
+    await composer.getByTestId('reply-insert-link').hover({ force: true });
+    await expect(page.getByRole('tooltip')).toHaveText('亚马逊站内信不支持图片和链接');
+  });
+
+  test('邮件工单：非白名单链接报错不能插入，白名单链接与素材库图片插成卡、可移除（AC-AI-07、E-22、K14、I13）', async ({
+    page,
+  }) => {
+    const all = await queueOf(page, '?segment=all');
+    const target = all.items.find(
+      (item) => item.channel !== 'amazon' && !RESERVED.has(item.customer.name),
+    );
+    test.skip(!target, '没有可用的邮件工单');
+    const before = await composerOf(page, target!.number);
+    test.skip(!before.open, '这张邮件工单已关闭');
+    const composer = await openComposer(page, target!.number);
+    await expect(composer.getByTestId('reply-toolbar')).not.toContainText('站内信不支持');
+
+    // I13：非白名单链接
+    await composer.getByTestId('reply-insert-link').click();
+    const popover = page.getByRole('dialog', { name: '插入链接' });
+    await expect(popover).toBeVisible();
+    await popover.getByLabel('网址').fill('https://bit.ly/v2-filter');
+    await expect(popover).toContainText('链接不在白名单：bit.ly。请从素材库选择或联系客服主管加白');
+    await expect(popover.getByRole('button', { name: '插入' })).toBeDisabled();
+    // 白名单内的链接（子路径、带显示文字）
+    await popover.getByLabel('网址').fill('https://forcome.com/support/v2-filter');
+    await popover.getByLabel('显示文字').fill('V2 filter care guide');
+    await popover.getByRole('button', { name: '插入' }).click();
+    const linkCard = composer.getByTestId('reply-link-card');
+    await expect(linkCard).toContainText('V2 filter care guide');
+    await expect(linkCard).toContainText('forcome.com/support/v2-filter');
+    await expect(linkCard).toContainText('白名单');
+
+    // K14：素材库图片（打开时预选推荐的第一张）
+    await composer.getByTestId('reply-insert-image').click();
+    const picker = page.getByTestId('asset-picker');
+    await expect(picker).toContainText('插入图片');
+    await expect(picker).toContainText('只能插入素材库图片；需要新图请联系知识库负责人上传。');
+    await expect(picker.getByTestId('asset-tile').first()).toBeVisible();
+    await picker.getByPlaceholder('搜索素材').fill('HEPA');
+    await picker.getByTestId('asset-tile').filter({ hasText: 'IMG-V2-014' }).click();
+    await expect(picker.getByTestId('asset-insert')).toHaveText('插入 IMG-V2-014');
+    await picker.getByTestId('asset-insert').click();
+    await expect(picker).toBeHidden();
+    const imageCard = composer.getByTestId('reply-image-card');
+    await expect(imageCard).toContainText('拆下并清洗 HEPA 滤芯');
+    await expect(imageCard).toContainText('IMG-V2-014 · 图文版');
+    await expect(imageCard).toContainText('素材库');
+    // 卡的图从素材库的读接口取
+    await expect
+      .poll(() => imageCard.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+
+    // 移除
+    await linkCard.getByRole('button', { name: /移除/ }).click();
+    await imageCard.getByRole('button', { name: /移除/ }).click();
+    await expect(composer.getByTestId('reply-inserts')).toHaveCount(0);
+  });
+
+  test('用中文写：停输后生成译文与回译；改了中文稿马上点「发送」先生成、展开回译、不发出，再点一次才发出译文（AC-AI-09）', async ({
+    page,
+  }) => {
+    const queue = await queueOf(page);
+    const candidates = queue.items.filter(
+      (item) => item.channel === 'amazon' && !RESERVED.has(item.customer.name),
+    );
+    // 留前面的给 reply.spec（它挑第一张后面还有下一张的）
+    const target = candidates.length > 1 ? candidates[candidates.length - 1] : undefined;
+    test.skip(!target, '需处理里的亚马逊工单不够');
+    const composer = await openComposer(page, target!.number);
+    const language = await composer.getByTestId('reply-language').textContent();
+    const languageName = language?.includes('Español') ? '西班牙语' : '英语';
+
+    await composer.getByTestId('reply-chinese-toggle').click();
+    await expect(composer.getByTestId('reply-toolbar')).toContainText(
+      `用中文写，自动译成${languageName}`,
+    );
+    const chinese = composer.getByTestId('reply-chinese-body');
+    const draft = '您好，补发的包裹已经寄出，我们会继续跟进物流。';
+    await chinese.fill(draft);
+    await expect(composer).toContainText(`${draft.length} / 1000`);
+    await expect(composer).toContainText(`${languageName}译文 · 将发送`);
+    // 停输约 1.5 秒后生成（Fake 模型的默认应答）
+    const translation = composer.getByTestId('reply-translation');
+    await expect(translation).toHaveText('（模拟）', { timeout: 15_000 });
+    await expect(composer.getByTestId('reply-translation-at')).toHaveText(
+      /^\d{2}:\d{2} 生成 · 依据中文稿$/,
+    );
+    await composer.getByTestId('reply-back-toggle').click();
+    await expect(composer.getByTestId('reply-back-translation')).toContainText('（模拟）');
+    await composer.getByTestId('reply-back-toggle').click();
+    await expect(composer.getByTestId('reply-back-translation')).toHaveCount(0);
+
+    // 改了中文稿马上点「发送」：译文过期，先生成并展开回译，不发出
+    await chinese.fill('您好，补发的包裹已经寄出，我们会继续跟进物流，有消息第一时间告诉您。');
+    await composer.getByTestId('reply-send').click();
+    await expect(composer.getByTestId('reply-back-translation')).toBeVisible();
+    await expect(composer.getByTestId('reply-translation-at')).toBeVisible({ timeout: 15_000 });
+    expect((await composerOf(page, target!.number)).lastOutbound).toBeNull();
+
+    // 再点一次：检查并发出译文
+    await composer.getByTestId('reply-send').click();
+    await expect(page.getByText('回复已提交', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect
+      .poll(async () => (await composerOf(page, target!.number)).lastOutbound !== null)
+      .toBe(true);
+  });
+});
+
+test.describe('设置', () => {
+  test('K16 渠道内容能力：添加域名行内报错，限定店铺的域名在底部保存，P18 覆盖项随之加一（R-CC、R-ST-04）', async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    await loginAs(page, '周敏');
+    await page.goto('/settings/rules?tab=channel_content');
+    await expect(page.getByRole('tab', { selected: true })).toHaveText('渠道内容能力');
+    const tab = page.getByTestId('channel-content');
+    await expect(tab).toContainText('按渠道限制草稿里能放的图片与链接');
+    await expect(tab).toContainText('插入按钮可用；非白名单链接报错');
+    await expect(tab).toContainText('按纯文字生成，插入按钮置灰并说明原因');
+    const domains = tab.getByTestId('whitelist-domain');
+    const savedCount = await domains.count();
+    expect(savedCount).toBeGreaterThan(0);
+    await expect(tab).toContainText(`${savedCount} 个域名 · 邮件草稿只能放这些域名的链接`);
+
+    await tab.getByTestId('whitelist-open-add').click();
+    const input = tab.getByTestId('whitelist-domain-input');
+    await input.fill('forcome.com/support');
+    await input.press('Enter');
+    await expect(tab).toContainText('请只填域名，例如 forcome.com');
+    await input.fill('ups.com');
+    await tab.getByTestId('whitelist-add').click();
+    await expect(tab).toContainText('ups.com 已在白名单里');
+
+    await input.fill('manuals.example.com');
+    await tab.getByTestId('whitelist-store').click();
+    await page.getByRole('option', { name: 'forcome.com' }).click();
+    await tab.getByTestId('whitelist-add').click();
+    const added = domains.filter({ hasText: 'manuals.example.com' });
+    await expect(added).toContainText('forcome.com');
+    await expect(added).toHaveAttribute('data-pending', 'true');
+    const bar = page.getByTestId('save-bar');
+    await expect(bar).toContainText('有 1 项未保存修改');
+    await expect(bar).toContainText('链接白名单 · 添加 manuals.example.com（forcome.com）');
+    await bar.getByRole('button', { name: '保存' }).click();
+    await expect(page.getByText('设置已保存', { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByTestId('whitelist-domain').filter({ hasText: 'manuals.example.com' }),
+    ).not.toHaveAttribute('data-pending');
+
+    // P18（管理员）：forcome.com 的「覆盖项」白名单计数含刚加的域名，点进 P19 渠道内容能力
+    const context = await browser.newContext({ baseURL });
+    const admin = await context.newPage();
+    await loginAs(admin, '刘洋');
+    await admin.goto('/settings/channels');
+    const row = admin
+      .getByTestId('store-row')
+      .filter({ has: admin.getByText('forcome.com', { exact: true }) });
+    await expect(row.getByTestId('store-overrides')).toContainText(/白名单 \d+/);
+    await context.close();
+
+    // 删掉刚加的域名，恢复示例数据
+    await page
+      .getByTestId('whitelist-domain')
+      .filter({ hasText: 'manuals.example.com' })
+      .getByRole('button', { name: '删除 manuals.example.com' })
+      .click();
+    await page.getByTestId('save-bar').getByRole('button', { name: '保存' }).click();
+    await expect(page.getByTestId('whitelist-domain')).toHaveCount(savedCount);
+  });
+
+  test('K24 模板：编辑抽屉保存时检查「by Friday」，渠道含亚马逊时插入链接置灰；有未保存的输入关闭先确认（R-SL-05、G8）', async ({
+    page,
+  }) => {
+    await loginAs(page, '周敏');
+    await page.goto('/settings/templates');
+    await expect(page.getByRole('heading', { name: '模板', exact: true })).toBeVisible();
+    const rows = page.getByTestId('template-row');
+    await expect(rows.first()).toBeVisible();
+    await expect(
+      page.getByText('签名在「渠道与店铺」的店铺抽屉里维护，不在这里。', { exact: false }),
+    ).toBeVisible();
+
+    await rows.filter({ hasText: '进展回复 · 英语' }).getByRole('button', { name: '编辑' }).click();
+    const drawer = page.getByTestId('template-drawer');
+    await expect(drawer).toContainText('编辑模板 · 进展回复 · 英语');
+    await expect(drawer).toContainText('渠道含亚马逊时按纯文字保存，插入链接置灰。');
+    await expect(drawer.getByRole('button', { name: '插入链接' })).toBeDisabled();
+    const body = drawer.getByLabel('正文');
+    await body.fill('Hi {客户名}, we are checking order {订单号} and will update you by Friday.');
+    await drawer.getByRole('button', { name: '保存' }).click();
+    await expect(drawer).toContainText('进展回复不得含具体时刻：「by Friday」');
+
+    // 有未保存的输入：关闭先确认，放弃
+    await drawer.getByRole('button', { name: '取消' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '放弃修改' }).click();
+    await expect(drawer).toHaveCount(0);
+  });
+});

@@ -172,3 +172,12 @@ status: accepted
 - **坐席手动发送要持锁**：`ticket.sendReply` 加 `manual`，手动发送在发送的同一事务里核对发送人持着没超时的编辑锁（`assertEditLockHolder`），系统发送（自动发送、随审批发出）不核对；发出后释放。恢复补跑与自动发送到点核对用 `hasActiveEditLock` 判「有没有人持编辑锁」。
 - **回复框的状态是只读接口**：`GET /api/inbox/tickets/{number}/reply`（是否未关闭、编辑锁、发信邮箱与渠道、最近一封我方回复的发信状态、编辑期间又来的客户来信）没有副作用，自动选中时取它也不加锁（ADR 0007 第 5 片修订）。
 - **`ai` 的接口放在 `/api/ai/tickets/{number}/…`**（`reply-check`、`replies`）：Hono 的子应用中间件作用于同前缀的所有路由，与 `ticket` 的 `/api/inbox/tickets/*` 共前缀会让两个模块的中间件互相套上；分开前缀后各模块只挂自己的中间件。发送接口先 `assertSameMember`（成员已更换 403）再查能力，`request_id` 经 `runClientRequest` 按「`ai.send_reply` + request_id」去重。
+
+## 修订（第 9 片落地，2026-12-06，合并期待办 12）
+
+依据：合并期规格 3.5 `channel`、3.6 `ticket`、3.7 `knowledge.asset`，协调者 2026-12-06 的决定（图片不存 bytea）。实现在迁移 0057（号在合并时定）。
+
+- **新表**：`knowledge.asset`（图片素材只记内容哈希、类型与大小，文件按哈希存在附件卷；检查约束：图片必有哈希、不带网址，链接素材必有网址、不带哈希；匹配词与适用意图用 `text[]`）、`knowledge.link_whitelist`（域名一律小写的检查约束）、`ticket.template`（乐观锁 `version`，冲突走 G7）。
+- **适用范围两列**：三张表都是 `platform`（null 为全部渠道）加 `store_ids uuid[]`（空数组为全部店铺），不用 jsonb、不另建关联表——一条配置的适用店铺随条目整体读写，取出后用 core 的 `scopeCovers` 判。
+- **加列**：`channel.outbound.content`（jsonb，回复内容：正文、插入的素材 id 与链接，按 contracts `replyContentSchema`；第 21、22 张接着用）、`channel.outbound.inline_images`（jsonb，发出时内联图片的哈希、类型与 cid，发信任务（含失败重试）照它从附件卷取图）、`channel.store.signature`（选填，留空不接签名）。
+- **素材图片的读接口** `GET /api/knowledge/assets/{id}/image` 要登录，按哈希从附件卷读文件，不经数据库传字节。

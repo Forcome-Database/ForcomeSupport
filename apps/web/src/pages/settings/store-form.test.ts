@@ -37,6 +37,8 @@ const store: Store = {
     },
   ],
   platformId: 'forcome-mx.myshopify.com',
+  signature: 'Forcome México',
+  overrides: [],
   adapterMode: 'fake',
   connections: [],
   version: 3,
@@ -184,8 +186,15 @@ describe('店铺抽屉的提交内容（K8）', () => {
         { address: ' info@forcome ', provider: 'gmail' },
       ],
       platformId: '',
+      signature: '',
       adapterMode: 'fake',
     });
+  });
+
+  it('签名（合并期待办 12）：编辑时带出已保存的，原样提交；没有签名的为空（由接口存成没有）', () => {
+    expect(storeFormOf(store).signature).toBe('Forcome México');
+    expect(storeInputOf(storeFormOf(store), true).signature).toBe('Forcome México');
+    expect(storeFormOf({ ...store, signature: null }).signature).toBe('');
   });
 
   it('163 企业邮箱的行带 IMAP 与 SMTP 的服务器与端口，新填了授权码才带（没填由接口沿用已保存的）；地址空着也提交、由接口报错', () => {

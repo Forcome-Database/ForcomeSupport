@@ -103,7 +103,10 @@ describe('prompt-hashes.json：已发布的提示词与输出模式只增不改'
     for (const [group, versions] of groups) {
       const use = group.split('.')[0];
       const main = new Set(PROMPTS.filter((p) => p.use === use && !p.task).map((p) => p.version));
-      expect({ group, versions: [...versions].sort() }).toEqual({ group, versions: [...main].sort() });
+      expect({ group, versions: [...versions].sort() }).toEqual({
+        group,
+        versions: [...main].sort(),
+      });
     }
     expect(PROMPTS.map((p) => p.key)).toEqual(
       expect.arrayContaining(['translate@v1', 'translate.reply@v1', 'translate.back@v1']),

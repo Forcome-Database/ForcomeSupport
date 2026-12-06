@@ -169,7 +169,9 @@ test('「设置」：客服主管落到处理规则（P19），没有 G2；管�
   await expect(page).toHaveURL((url) => url.pathname === '/settings/rules');
   await expect(page.getByText('没有访问权限')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '处理规则' })).toBeVisible();
-  await expect(page.getByTestId('rules-no-tabs')).toHaveText('本页的页签由后续待办接上');
+  // 五个页签出全、默认第一个（合并期待办 12）；没做的页签内写由哪张待办接上
+  await expect(page.getByRole('tab', { selected: true })).toHaveText('发送方式与阈值');
+  await expect(page.getByTestId('rules-tab-pending')).toHaveText('本页签由待办 47 实现');
   // 动作映射 P22（待办 23）、模型 P25 与系统状态 P26（合并期待办 07）由管理员维护：客服主管看到的是带锁的项（原型 SETTINGS_MENU 的顺序）
   await expect(menu(page).getByRole('link')).toHaveText([
     '渠道与店铺',
@@ -178,6 +180,7 @@ test('「设置」：客服主管落到处理规则（P19），没有 G2；管�
     '团队与权限',
     '模型',
     '系统状态',
+    '模板',
   ]);
   await expect(menu(page).locator('[data-locked]')).toHaveText([
     '渠道与店铺',
@@ -193,6 +196,6 @@ test('「设置」：客服主管落到处理规则（P19），没有 G2；管�
   await expect(page.getByRole('banner').getByText('刘洋', { exact: true })).toBeVisible();
   await page.getByRole('navigation', { name: '导航' }).getByRole('link', { name: '设置' }).click();
   await expect(page).toHaveURL((url) => url.pathname === '/settings/channels');
-  await expect(menu(page).locator('[data-locked]')).toHaveText(['处理规则']);
+  await expect(menu(page).locator('[data-locked]')).toHaveText(['处理规则', '模板']);
   await expect(menu(page).getByText('带锁的项由客服主管维护', { exact: true })).toBeVisible();
 });

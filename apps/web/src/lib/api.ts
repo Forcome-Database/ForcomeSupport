@@ -21,6 +21,12 @@ import {
   replyCheckResultSchema,
   replyComposerSchema,
   replySendResultSchema,
+  assetPickerSchema,
+  channelContentSettingsSchema,
+  replyLinkRulesSchema,
+  replyTranslationSchema,
+  templateListSchema,
+  templateSchema,
   EXPORT_ROWS_HEADER,
   ledgerItemSchema,
   ledgerOptionsSchema,
@@ -113,6 +119,15 @@ import {
   type ReplyComposer,
   type ReplySendRequest,
   type ReplySendResult,
+  type AssetPicker,
+  type ChannelContentSave,
+  type ChannelContentSettings,
+  type ReplyCheckRequest,
+  type ReplyTranslateRequest,
+  type ReplyTranslation,
+  type Template,
+  type TemplateInput,
+  type TemplateUpdate,
   type TicketListQuery,
   type ReportQuery,
   type TicketReport,
@@ -486,9 +501,13 @@ export const api = {
   /**
    * 检查手写回复（R-CK，I31 ③）：先加锁或续期（别人持着 409）；规则项与模型项的逐项结果与检查凭证。模型项最多等 15 秒，超时按模型不可用
    */
-  checkReply: (number: string, body: string, signal?: AbortSignal): Promise<ReplyCheckResult> =>
+  checkReply: (
+    number: string,
+    content: ReplyCheckRequest,
+    signal?: AbortSignal,
+  ): Promise<ReplyCheckResult> =>
     call(`/api/ai/tickets/${encodeURIComponent(number)}/reply-check`, replyCheckResultSchema, {
-      ...jsonBody('POST', { body }),
+      ...jsonBody('POST', content),
       signal,
     }),
 
@@ -500,6 +519,58 @@ export const api = {
       `/api/ai/tickets/${encodeURIComponent(number)}/replies`,
       replySendResultSchema,
       jsonBody('POST', input),
+    ),
+
+  /**
+   * 用中文写（R-LG-03、I32）：中文稿的回复语言译文与中文回译（各一次模型调用，各 30 秒）；先加锁或续期（别人持着 409），
+   * 没生成出来 503。signal 用于坐席又改了中文稿时中止
+   */
+  translateReply: (
+    number: string,
+    input: ReplyTranslateRequest,
+    signal?: AbortSignal,
+  ): Promise<ReplyTranslation> =>
+    call(
+      `/api/ai/tickets/${encodeURIComponent(number)}/reply-translation`,
+      replyTranslationSchema,
+      { ...jsonBody('POST', input), signal },
+    ),
+
+  /** K14「插入图片」：盖得住工单店铺的素材库图片，按本工单推荐的排前，带推荐依据 */
+  ticketAssets: (number: string): Promise<AssetPicker> =>
+    call(`/api/inbox/tickets/${encodeURIComponent(number)}/assets`, assetPickerSchema),
+
+  /** 插入链接（I13）：对工单店铺生效的白名单域名（亚马逊为空） */
+  linkDomains: async (number: string): Promise<string[]> =>
+    (
+      await call(
+        `/api/inbox/tickets/${encodeURIComponent(number)}/link-rules`,
+        replyLinkRulesSchema,
+      )
+    ).domains,
+
+  /** P19「渠道内容能力」页签（K16）：链接白名单 */
+  channelContent: (): Promise<ChannelContentSettings> =>
+    call('/api/settings/channel-content', channelContentSettingsSchema),
+
+  /** K16 底部统一保存：加了哪些域名、删了哪些；填错 400（fields 按 add.<序号>） */
+  saveChannelContent: (changes: ChannelContentSave): Promise<ChannelContentSettings> =>
+    call('/api/settings/channel-content', channelContentSettingsSchema, jsonBody('PUT', changes)),
+
+  /** K24 模板列表（按建立先后） */
+  templates: async (): Promise<Template[]> =>
+    (await call('/api/settings/templates', templateListSchema)).templates,
+
+  /** K24 新建模板：填错 400（fields 按 name、body） */
+  createTemplate: (input: TemplateInput): Promise<Template> =>
+    call('/api/settings/templates', templateSchema, jsonBody('POST', input)),
+
+  /** K24 编辑模板：带打开时的版本号，冲突 409（G7）；填错 400 */
+  updateTemplate: (id: string, input: TemplateUpdate): Promise<Template> =>
+    call(
+      `/api/settings/templates/${encodeURIComponent(id)}`,
+      templateSchema,
+      jsonBody('PUT', input),
     ),
 
   /** P05 工单详情（店铺范围外 403、没有 404） */

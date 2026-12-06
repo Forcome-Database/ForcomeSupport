@@ -268,8 +268,14 @@ export const STORE_SECTION = {
   label: '店铺',
   count: (count: number) => `${count} 个`,
   ruleLabel: '进线识别',
+  /** 第二个 ⓘ（R-ST-04，合并期待办 12） */
+  layersLabel: '配置取值层级',
   create: '新增店铺',
 } as const;
+
+/** 「配置取值层级」的悬停（原型 build_settings.p18_stores 的 tip，R-ST-04） */
+export const CONFIG_LAYERS =
+  '配置按「全局 → 平台 → 店铺」取值。签名是每个店铺自己的，在店铺抽屉里填；处理说明（政策口径）、模板适用店铺、素材与链接白名单、SLA 内部目标可按店铺覆盖，由客服主管在处理规则、模板、SLA 页维护，「覆盖项」列只读汇总、点击跳到对应页；意图、风险信号、动作分级只能全局配置。';
 
 /** 店铺表：表头、行尾「编辑」、站点悬停（默认站点）、状态列的连接名（订单连接取 contracts 的 platformTerms.ordersApi） */
 export const STORE_TABLE = {
@@ -278,8 +284,11 @@ export const STORE_TABLE = {
     sites: '站点（加粗为默认）',
     mailboxes: '进线邮箱',
     platformId: '平台标识',
+    overrides: '覆盖项（只读）',
     status: '状态',
   },
+  /** 覆盖项列没有覆盖时 */
+  noOverrides: '—',
   edit: '编辑',
   defaultSiteTitle: (site: string) => `默认站点 ${site}`,
   /** 进线邮箱下一行写用途与服务商（D-28，例「亚马逊买家消息 · 163 企业邮箱」）；用途取 contracts 的 platformTerms.mailbox */
@@ -306,8 +315,12 @@ export const DRAWER = {
     defaultSite: '默认站点',
     mailboxes: '进线邮箱（可填多个，含别名）',
     platformId: '平台标识',
+    signature: '签名',
     dataSource: '数据来源',
   },
+  /** 签名（K8 完整版，合并期待办 12）：选填，留空不接签名 */
+  signatureHint:
+    '回复末尾使用；只在这里维护。SLA、模板与处理说明的店铺覆盖由客服主管在对应设置页维护',
   defaultSiteHint: '无订单的来信按它归站点',
   mailboxHint: '每个地址都用来识别店铺；寄到这些地址的未归属来信保存后自动归位',
   dataSourceBadge: '仅开发测试环境',

@@ -25,6 +25,7 @@ import {
   CARD_LINES,
   CHANNEL_CARDS,
   CHANNEL_SECTION,
+  CONFIG_LAYERS,
   CONNECTION_TEST,
   DINGTALK_ISSUE_LINES,
   DRAWER,
@@ -110,6 +111,12 @@ describe('P18 第一期参照页', () => {
     expectIn(P18, STORE_SECTION.create);
   });
 
+  it('店铺表的「配置取值层级」ⓘ 与「覆盖项」（合并期待办 12，核对当期 Settings 画板）', () => {
+    expectText(SETTINGS, STORE_SECTION.layersLabel);
+    expectIn(SETTINGS, `title="${CONFIG_LAYERS}"`);
+    expectIn(SETTINGS, '>模板 1<');
+  });
+
   it('ⓘ 的全文：「卡片状态按店铺计算」（完整版，含积加、17TRACK 的阈值）与第一阶段的「进线识别」（10-05 确认，与 D-26 一致）', () => {
     expectIn(SETTINGS, `title="${RULE_CARD_STATE}"`);
     expectIn(STATES_ADMIN, `title="${RULE_CARD_STATE}"`);
@@ -150,7 +157,10 @@ describe('P18 第一期参照页', () => {
   });
 
   it('店铺表：表头、渠道标识、默认站点悬停、站点分隔、邮箱与平台标识的小字、状态列连接名、行尾「编辑」', () => {
-    for (const column of Object.values(STORE_TABLE.columns)) expectText(P18, column);
+    // 「覆盖项（只读）」列随合并期待办 12 加，核对当期 Settings 画板
+    const { overrides, ...phase1Columns } = STORE_TABLE.columns;
+    for (const column of Object.values(phase1Columns)) expectText(P18, column);
+    expectText(SETTINGS, overrides);
     for (const platform of ['amazon', 'shopify'] satisfies Platform[]) {
       expectText(P18, platformLabels[platform]);
       expectIn(P18, platformTerms[platform].platformId);
@@ -198,6 +208,7 @@ describe('K8 新增店铺抽屉与补充小样', () => {
       DRAWER.dataSourceOptions.real,
       DRAWER.dataSourceOptions.fake,
       DRAWER.dataSourceNote,
+      DRAWER.signatureHint,
       ...Object.values(DRAWER.labels),
     ]) {
       expectIn(STATES_ADMIN, text);
