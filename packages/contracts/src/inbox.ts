@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { inboxHandoffSchema } from './handoff-banner';
 import { mailProviderSchema, siteSchema } from './channel';
 import { slaTargetSchema } from './sla';
 import { ticketDetailSchema } from './ticket-detail';
@@ -162,6 +163,10 @@ export type InboxTicketHead = z.infer<typeof inboxTicketHeadSchema>;
  */
 export const inboxTicketSchema = ticketDetailSchema.extend({
   head: inboxTicketHeadSchema,
+  /**
+   * 转人工原因横幅（I29 ①，合并期待办 15）：工单在转人工时给出原因、引起转人工的来信的发件人与命中的风险信号；其余状态为空
+   */
+  handoff: inboxHandoffSchema.nullable(),
   orderAdminUrl: z.url().nullable(),
   mailboxProviders: z.record(z.string(), mailProviderSchema),
 });

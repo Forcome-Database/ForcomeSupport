@@ -344,7 +344,7 @@ status: accepted
 
 依据：合并期规格 1.3（留痕迹一类）、1.4 `ticket.time_limits`、1.5（工作日历）、1.8「工单 · 等外部」「留痕迹操作 · 已生效未 settle」、3.6 `ticket`；PRD R-SL-09、R-TK-03、AC-TK-33，I22–I24；协调者对待办 14 的六条答复。
 
-- **改派、转客服主管的撤销不走 settle**：负责人变更记在 `ticket.owner_change`（迁移 0059：种类 认领 · 改派 · 转客服主管 · 撤销，变更前后的负责人、操作人、`undoes_id`、`undone_at`、生效时刻）。改派没有对外的事件与通知，生效即最终结果，不留 `settled_at`、不进 `ticket.time_limits` 的 settle 步；撤销仍按 `withinUndoWindow`（10 秒内、只有操作的人），超时或之后负责人又变过一律 `UndoConflictError` 409。认领没有撤销。以后「只改归属、不对外发事件」的可撤销操作照这个写法：记变更行、条件更新置 `undone_at`，不另设 settle。
+- **改派、转客服主管的撤销不走 settle**：负责人变更记在 `ticket.owner_change`（迁移 0061：种类 认领 · 改派 · 转客服主管 · 撤销，变更前后的负责人、操作人、`undoes_id`、`undone_at`、生效时刻）。改派没有对外的事件与通知，生效即最终结果，不留 `settled_at`、不进 `ticket.time_limits` 的 settle 步；撤销仍按 `withinUndoWindow`（10 秒内、只有操作的人），超时或之后负责人又变过一律 `UndoConflictError` 409。认领没有撤销。以后「只改归属、不对外发事件」的可撤销操作照这个写法：记变更行、条件更新置 `undone_at`，不另设 settle。
 - **标记解决按留痕迹 settle**：迁移表的 `mark_resolved` / `undo_mark_resolved` 归入 `UNDOABLE_EVENTS`，由 `ticket.time_limits` 第 4 步 settle 后才发 `ticket.status_changed`；撤销按 C-1（工单之后又迁移过 409「工单已有新的变化」）。
 - **等外部的跟进提醒是 `ticket.time_limits` 第 6 步**（`waiting-reminders.ts`）：下一次提醒时刻落在工单上（`ticket.waiting_remind_at`，部分索引只覆盖等外部）。迁入等外部时留空，扫描按进入时刻与那一刻生效的工作日历补算（`addWorkingDays(进入时刻, 3)`，规格 1.5：算出的时刻落在对象上，改了工作时间不重算）；到点就站内提醒负责人（没有负责人提醒客服主管，`awaiting_external_due`），再往后推到扫描时刻之后——扫描停了很久再恢复时只补一次，不连发。一张工单一个事务、先锁再核状态与时刻；不改工单版本。这一步也是 1.8「工单 · 等外部」的兜底：没人推进时把工单交给人。
 - **发送后转「等外部」**：在等谁随发信记录存在 `ticket.outbound_follow_up`（发信记录 id 为主键），发出（`channel.outbound_sent`）时由 `ticket` 按它迁到等外部，没有这一行的照 6.1 转等客户或等内部。

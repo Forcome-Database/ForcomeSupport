@@ -867,7 +867,7 @@ describe('退信（AC-TK-30、E-31）', () => {
     smtp.stopBouncing(relayOf('Lia Moon'));
   });
 
-  it('对不上我方发信记录的退信（坐席在邮箱里直接回的）照旧当来信，由流水线的短路处理（第 10 片）', async () => {
+  it('对不上我方发信记录的退信（坐席在邮箱里直接回的）：不建客户工单，入库就按原因「退信」归档，可在「已归档来信」恢复（合并期待办 15）', async () => {
     const raw = Buffer.from(
       [
         `Message-ID: <stray-bounce@bounce.example>`,
@@ -886,9 +886,11 @@ describe('退信（AC-TK-30、E-31）', () => {
     gmail.deliverRaw(COM.mailbox, new Uint8Array(raw), t.clock.now());
     await t.runJobs();
     const { rows } = await t.runtime.db.execute(sql`
-      SELECT 1 FROM ticket.ticket_message tm JOIN channel.message m ON m.id = tm.channel_message_id
+      SELECT m.archived_reason,
+             (SELECT count(*)::int FROM ticket.ticket_message tm WHERE tm.channel_message_id = m.id) AS attached
+        FROM channel.message m
        WHERE m.rfc_message_id = '<stray-bounce@bounce.example>'`);
-    expect(rows).toHaveLength(1);
+    expect(rows).toEqual([{ archived_reason: 'bounce', attached: 0 }]);
   });
 });
 

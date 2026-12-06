@@ -10,7 +10,8 @@ import { ticketMessage } from './schema';
  *   排查步骤、索要信息、进展回复与没有回复类型的都不计（D-27）。我方的自动回复不算回复（R-SL-08），不看它。
  * - 逐封计（协调者定）：结论性回复之后客户连来两封、中间我方没回，算 2 次。记在来信上（ticket_message.repeat_contact），工单的次数是
  *   计了的封数，不另存计数器；之后我方再回复也不清零（只增不减）。
- * - 致谢与确认、客户的自动回复不计：流水线（第 15 张）在致谢短路、自动回复追加的同一事务里调 excludeFromRepeatContact 把这封撤出。
+ * - 致谢与确认、客户的自动回复不计：系统按规则标记无需回复（short-circuit.ts 的 markNoReplyByRule；致谢由流水线提交段、自动回复由归并调）
+ *   在同一事务里调 excludeFromRepeatContact 把这封撤出（第 15 张留的挂点，第 14 张合入时接上）。
  * - 次数达到 1 升一级、达到 2 转人工并升紧急由流水线的代码风险信号做（第 16 张），它取 getRepeatContactCount，读到的已含本封。
  */
 

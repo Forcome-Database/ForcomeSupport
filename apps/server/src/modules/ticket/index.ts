@@ -51,6 +51,7 @@ export {
 } from './owners';
 export { findTicketReference, ticketNumbersOfMessages, type TicketReference } from './queries';
 export { excludeFromRepeatContact, getRepeatContactCount } from './repeat-contact';
+export { hasOtherUnrepliedInbound, recordLetterSignals, resolveThanks } from './short-circuit';
 export { findReplyTicket, type ReplyLetter, type ReplyTicket } from './reply-composer';
 export { markResolved, MarkResolvedRefusedError, undoMarkResolved } from './resolve';
 export { attributeReplyJob } from './replies';

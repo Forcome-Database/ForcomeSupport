@@ -31,6 +31,7 @@ import {
   gmailClient,
   modelClient,
   type FakeGmail,
+  type FakeMailInput,
   type FakeModels,
 } from '../src/modules/integration';
 import { trackingUpdatedEvent } from '../src/modules/order';
@@ -59,6 +60,7 @@ import { startTestHarness, type TestHarness } from './harness';
 const fixture = getDemoFixture();
 const DIRECT = fixture.stores.find((s) => s.name === 'Forcome Direct')!;
 const AUTO = fixture.stores.find((s) => s.name === 'Forcome Auto')!;
+const COM = fixture.stores.find((s) => s.name === 'forcome.com')!;
 const member = (name: string) => fixture.members.find((m) => m.name === name)!;
 const LI_TING = member('李婷');
 const CHEN_CHEN = member('陈晨');
@@ -119,21 +121,36 @@ afterAll(async () => {
   await t.close();
 });
 
-/** 一位亚马逊买家给店铺写一封信（不同用例用不同的买家），跑完任务；返回工单号与来信的 channel.message id */
+/** 一位亚马逊买家给店铺写的一封信（不同用例用不同的买家）；rfc 是它的 Message-ID */
+function buyerMail(
+  customer: string,
+  store: { mailbox: string } = DIRECT,
+  extra: Partial<FakeMailInput> = {},
+): { rfc: string; mail: FakeMailInput } {
+  seq += 1;
+  const rfc = `<${slug(customer)}-${seq}@buyer.example>`;
+  return {
+    rfc,
+    mail: {
+      to: store.mailbox,
+      from: { name: customer, address: `${slug(customer)}@marketplace.amazon.com` },
+      subject: 'About my order',
+      text: `Hello (${seq})`,
+      at: t.clock.now(),
+      messageId: rfc,
+      ...extra,
+    },
+  };
+}
+
+/** 一位亚马逊买家给店铺写一封信，跑完任务；返回工单号与来信的 channel.message id */
 async function letter(
   customer: string,
   store: { mailbox: string } = DIRECT,
+  extra: Partial<FakeMailInput> = {},
 ): Promise<{ number: string; messageId: string }> {
-  seq += 1;
-  const rfc = `<${slug(customer)}-${seq}@buyer.example>`;
-  gmail.deliver({
-    to: store.mailbox,
-    from: { name: customer, address: `${slug(customer)}@marketplace.amazon.com` },
-    subject: 'About my order',
-    text: `Hello (${seq})`,
-    at: t.clock.now(),
-    messageId: rfc,
-  });
+  const { rfc, mail } = buyerMail(customer, store, extra);
+  gmail.deliver(mail);
   await t.runJobs();
   const { rows } = await t.runtime.db.execute<{ number: string; message_id: string }>(sql`
     SELECT k.number, m.id AS message_id
@@ -398,21 +415,169 @@ describe('回复类型与重复联系（R-TK-03、AC-TK-01、AC-TK-15）', { tim
     expect((await inboxTicket(first.number)).head.repeatContacts).toBe(0);
   });
 
-  it('致谢与确认、客户自动回复（第 15 张在同一事务里调 excludeFromRepeatContact）撤出计数', async () => {
+  it('excludeFromRepeatContact：把一封撤出计数；重复调用无害', async () => {
     tick();
-    const first = await letter('Cal Thanks');
+    const first = await letter('Cal Exclude');
     await reply(liting, LI_TING.id, first.number, { replyType: 'conclusive' });
     tick();
-    const thanks = await letter('Cal Thanks');
+    const again = await letter('Cal Exclude');
     const { id } = await ticketRow(first.number);
     expect(await transaction(t.runtime, (tx) => getRepeatContactCount(tx, id))).toBe(1);
-    await transaction(t.runtime, (tx) => excludeFromRepeatContact(tx, id, thanks.messageId));
+    await transaction(t.runtime, (tx) => excludeFromRepeatContact(tx, id, again.messageId));
     expect(await transaction(t.runtime, (tx) => getRepeatContactCount(tx, id))).toBe(0);
-    // 重复调用无害；不是这张工单的来信不动
-    await transaction(t.runtime, (tx) => excludeFromRepeatContact(tx, id, thanks.messageId));
+    await transaction(t.runtime, (tx) => excludeFromRepeatContact(tx, id, again.messageId));
     expect((await inboxTicket(first.number)).head.repeatContacts).toBe(0);
   });
 });
+
+/*
+ * 第 15 张的短路与归档接上之后（合并期待办 14 合入主线，协调者 2026-12-06）：系统按规则标记无需回复（致谢与确认、客户的自动回复）
+ * 在同一事务里撤出重复联系；入库就归档的来信（对不上发信记录的退信、找不到原工单的客户自动回复）不归到工单、不计；
+ * 从「已归档来信」恢复的走来信正常归并，按 R-TK-03 照常计
+ */
+describe(
+  '重复联系与第 15 张的短路、归档、恢复（R-TK-03、6.1、AC-TK-29、AC-TK-31、AC-TK-32）',
+  { timeout: 120_000 },
+  () => {
+    /** 一封来信在工单里的那一行：计没计重复联系、系统按什么规则标记了无需回复 */
+    async function inboundMark(messageId: string) {
+      const { rows } = await t.runtime.db.execute<{
+        repeat_contact: boolean;
+        no_reply_rule: string | null;
+      }>(sql`
+      SELECT repeat_contact, no_reply_rule FROM ticket.ticket_message WHERE channel_message_id = ${messageId}`);
+      return rows[0];
+    }
+
+    /** 收进来的一封信在 channel 的那一行：归档原因、归到了几张工单 */
+    async function received(rfc: string) {
+      const { rows } = await t.runtime.db.execute<{
+        id: string;
+        archived_reason: string | null;
+        attached: number;
+      }>(sql`
+      SELECT m.id, m.archived_reason,
+             (SELECT count(*)::int FROM ticket.ticket_message tm WHERE tm.channel_message_id = m.id) AS attached
+        FROM channel.message m
+       WHERE m.rfc_message_id = ${rfc} AND m.direction = 'inbound'`);
+      expect(rows, `没收到 ${rfc}`).toHaveLength(1);
+      return rows[0]!;
+    }
+
+    it('致谢与确认（AC-TK-31）：结论性回复之后客户回「Thanks, got it!」，流水线短路标记无需回复、转已解决，同一事务里撤出，次数仍为 0', async () => {
+      tick();
+      const first = await letter('Tia Thanks', DIRECT, {
+        text: 'My filter does not fit the vacuum, can you help?',
+      });
+      await reply(liting, LI_TING.id, first.number, { replyType: 'conclusive' });
+      tick(30);
+      const thanks = await letter('Tia Thanks', DIRECT, { text: 'Thanks, got it!' });
+      expect(thanks.number).toBe(first.number);
+      expect(await inboundMark(thanks.messageId)).toEqual({
+        repeat_contact: false,
+        no_reply_rule: 'thanks',
+      });
+      expect((await ticketRow(first.number)).status).toBe('resolved');
+      expect((await inboxTicket(first.number)).head.repeatContacts).toBe(0);
+    });
+
+    it('客户的自动回复（AC-TK-29）：结论性回复之后追加到原工单、系统标记无需回复，同一事务里撤出，次数仍为 0、状态不变', async () => {
+      tick();
+      const first = await letter('Ola Away', DIRECT, {
+        text: 'The suction is weak after two weeks.',
+      });
+      await reply(liting, LI_TING.id, first.number, { replyType: 'conclusive' });
+      const before = (await ticketRow(first.number)).status;
+      tick(5);
+      const auto = await letter('Ola Away', DIRECT, {
+        subject: 'Re: About my order',
+        text: 'I am out of the office this week.',
+        headers: { 'Auto-Submitted': 'auto-replied' },
+      });
+      expect(auto.number).toBe(first.number);
+      expect(await inboundMark(auto.messageId)).toEqual({
+        repeat_contact: false,
+        no_reply_rule: 'auto_reply',
+      });
+      expect((await ticketRow(first.number)).status).toBe(before);
+      expect((await inboxTicket(first.number)).head.repeatContacts).toBe(0);
+    });
+
+    it('被短路归档的来信不增加次数：对不上发信记录的退信、找不到原工单的客户自动回复都不归到工单', async () => {
+      tick();
+      const first = await letter('Pia Bounce');
+      await reply(liting, LI_TING.id, first.number, { replyType: 'conclusive' });
+      tick(5);
+      const bounceRfc = `<stray-bounce-14-${seq}@bounce.example>`;
+      const raw = [
+        `Message-ID: ${bounceRfc}`,
+        `Date: ${t.clock.now().toUTCString()}`,
+        'From: Mail Delivery Subsystem <mailer-daemon@googlemail.com>',
+        `To: ${DIRECT.mailbox}`,
+        'Subject: Delivery Status Notification (Failure)',
+        'In-Reply-To: <sent-outside-system-14@forcome.com>',
+        'MIME-Version: 1.0',
+        'Content-Type: text/plain; charset=utf-8',
+        '',
+        `Your message to ${slug('Pia Bounce')}@marketplace.amazon.com was not delivered.`,
+        '',
+      ].join('\r\n');
+      gmail.deliverRaw(DIRECT.mailbox, new Uint8Array(Buffer.from(raw)), t.clock.now());
+      await t.runJobs();
+      expect(await received(bounceRfc)).toMatchObject({ archived_reason: 'bounce', attached: 0 });
+
+      tick(5);
+      const orphan = buyerMail('Quinn Stranger', DIRECT, {
+        subject: 'Out of Office: About my order',
+        text: 'Thank you for your email. I will respond shortly.',
+      });
+      gmail.deliver(orphan.mail);
+      await t.runJobs();
+      expect(await received(orphan.rfc)).toMatchObject({
+        archived_reason: 'auto_reply',
+        attached: 0,
+      });
+
+      expect((await inboxTicket(first.number)).head.repeatContacts).toBe(0);
+      const { id } = await ticketRow(first.number);
+      expect(await transaction(t.runtime, (tx) => getRepeatContactCount(tx, id))).toBe(0);
+    });
+
+    it('从「已归档来信」恢复（AC-TK-32）：走来信正常归并，追加到原工单；我方上一封是结论性回复，按 R-TK-03 计一次', async () => {
+      tick();
+      // Shopify 店铺的客户（亚马逊买家消息经中转地址，营销规则不认）
+      const rae = { name: 'Rae Restore', address: 'rae.restore@example.net' };
+      const first = await letter(rae.name, COM, {
+        from: rae,
+        text: 'The replacement filter does not fit my vacuum.',
+      });
+      await reply(liting, LI_TING.id, first.number, { replyType: 'conclusive' });
+      tick(30);
+      // 带退订头，被营销规则误判归档
+      const misfiled = buyerMail(rae.name, COM, {
+        from: rae,
+        subject: 'Re: About my order',
+        text: 'The new filter still does not fit.',
+        headers: { 'List-Unsubscribe': '<mailto:unsubscribe@example.net>' },
+      });
+      gmail.deliver(misfiled.mail);
+      await t.runJobs();
+      const archived = await received(misfiled.rfc);
+      expect(archived).toMatchObject({ archived_reason: 'marketing', attached: 0 });
+      expect((await inboxTicket(first.number)).head.repeatContacts).toBe(0);
+
+      const res = await liting.post(`/api/inbox/archived/${archived.id}/restore`, {
+        requestId: randomUUID(),
+        memberId: LI_TING.id,
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      await t.runJobs();
+      expect((await received(misfiled.rfc)).attached).toBe(1);
+      expect(await inboundMark(archived.id)).toEqual({ repeat_contact: true, no_reply_rule: null });
+      expect((await inboxTicket(first.number)).head.repeatContacts).toBe(1);
+    });
+  },
+);
 
 // 每条都要回放来信、跑流水线与发信任务、拨手动时钟扫描几轮；全量并发跑、机器忙时会超过默认的 30 秒
 describe('发送后转「等外部」（I24 ②、6.1 补充说明 5）', { timeout: 120_000 }, () => {
