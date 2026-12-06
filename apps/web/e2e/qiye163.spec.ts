@@ -43,7 +43,7 @@ const QIYE_GUIDE = '请检查客户端授权码，以及网易企业邮箱是否
 /** 渠道卡连接异常行的恢复指引：发信上线后带 SMTP（K7 完整版）；测试连接失败浮层（G5）仍是 QIYE_GUIDE */
 const QIYE_CARD_GUIDE = '请检查客户端授权码，以及网易企业邮箱是否开启 IMAP、SMTP 与客户端登录';
 const SEND_QUEUE = '回复进入待发队列，恢复后按提交顺序自动发出';
-/** 只有发信坏了（sendOnly）时的恢复指引：原型 K8 按行测试 SMTP 一行的那句（收、发各记连续失败，待办 09 验收返工） */
+/** 只有发信异常（sendOnly）时的恢复指引：原型 K8 按行测试 SMTP 一行的那句（收、发各记连续失败，K7 补充小样） */
 const QIYE_SMTP_GUIDE = '请检查客户端授权码，以及网易企业邮箱是否开启 SMTP';
 /** 按行测试连接都通过时的两行 */
 const TEST_OK = ['IMAP：收件箱与「已发送」均可访问', 'SMTP：登录正常（未发信）'];
@@ -89,7 +89,7 @@ test('163 企业邮箱卡（真实接口）：排在 Gmail 之后，已连接、
   await expect(page.getByText(/^163 企业邮箱：\d+ 个邮箱均可访问$/)).toBeVisible();
 });
 
-test('163 企业邮箱卡同步延迟与连接异常：每个邮箱一行、恢复指引按服务商（带 SMTP）、来信暂存、回复进待发队列、「重新检测」；失败浮层写邮箱与怎么查；只有发信坏了写 SMTP 的指引、不写来信暂存', async ({
+test('163 企业邮箱卡同步延迟与连接异常：每个邮箱一行、恢复指引按服务商（带 SMTP）、来信暂存、回复进待发队列、「重新检测」；失败浮层写邮箱与怎么查；只有发信异常写「发信失败」与 SMTP 的指引、不写来信暂存', async ({
   page,
 }) => {
   let failed = false;
@@ -147,13 +147,13 @@ test('163 企业邮箱卡同步延迟与连接异常：每个邮箱一行、恢�
   await page.reload();
   await expect(card(page)).toContainText('连接异常');
   await expect(lines).toHaveText([
-    `amz-auto@forcome.com 访问失败（10:05 起连续 3 次）：${QIYE_SMTP_GUIDE}`,
+    `amz-auto@forcome.com 发信失败（10:05 起连续 3 次）：${QIYE_SMTP_GUIDE}`,
     SEND_QUEUE,
   ]);
   await expect(card(page).getByRole('button', { name: '重新检测' })).toBeVisible();
 });
 
-test('全站横幅（G4）：163 企业邮箱连接异常时所有角色都看到，「查看渠道状态」只对管理员；与 Gmail 同时异常时 Gmail 在上', async ({
+test('全站横幅（G4）：163 企业邮箱连接异常时所有角色都看到，「查看渠道状态」只对管理员；与 Gmail 同时异常时 Gmail 在上；只有发信异常时写「发信中断」', async ({
   page,
 }) => {
   const qiye: ChannelAlerts['alerts'][number] = {
@@ -187,6 +187,20 @@ test('全站横幅（G4）：163 企业邮箱连接异常时所有角色都看�
   await expect(banners.nth(1)).toContainText('163 企业邮箱连接中断，来信暂存队列');
   await banners.nth(1).getByRole('link', { name: '查看渠道状态' }).click();
   await expect(page).toHaveURL(/\/settings\/channels$/);
+
+  // 只有发信异常（接口带 sendOnly，K7 补充小样与 G4 小样）：来信照常收取，不写来信暂存
+  alerts = [{ ...qiye, sendOnly: true }];
+  await loginAs(page, '李婷');
+  const sendBanner = page
+    .getByRole('alert')
+    .filter({ hasText: '163 企业邮箱发信中断，回复暂存待发队列' });
+  await expect(sendBanner).toBeVisible();
+  await expect(
+    sendBanner.getByText(
+      `09-11 10:05 起发信失败；来信照常收取。${SEND_QUEUE}。管理员、客服主管已收到通知。`,
+    ),
+  ).toBeVisible();
+  await expect(page.getByText('连接中断，来信暂存队列')).toHaveCount(0);
 });
 
 test('K8：已保存的授权码只写「已保存」；SMTP 按 IMAP 推出；按行测试连接的 IMAP、SMTP 两行结果写在行内；改了服务器没重填授权码时测试与保存都要求重填', async ({

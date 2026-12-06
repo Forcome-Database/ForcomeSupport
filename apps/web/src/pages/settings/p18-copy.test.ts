@@ -11,6 +11,7 @@ import {
   QIYE_GUIDE,
   QIYE_IMAP_DEFAULTS,
   QIYE_SMTP_DEFAULTS,
+  QIYE_SMTP_GUIDE,
   platformLabels,
   platformTerms,
   storeInputErrors,
@@ -353,6 +354,17 @@ describe('K20 补充小样：163 企业邮箱卡（D-28，待办 34，写法同 
     expectText(STATES_ADMIN, QIYE_ISSUE_LINES.held);
     expectText(STATES_ADMIN, QIYE_ISSUE_LINES.sendQueue);
     expectText(STATES_ADMIN, CHANNEL_CARDS.qiye163.mailboxes(1, 0));
+  });
+
+  it('只有发信异常（K7 补充小样，协调者 2026-12-05）：异常行写「发信失败」接 K8 按行测试 SMTP 一行的指引，再写回复进待发队列', () => {
+    const line = QIYE_ISSUE_LINES.sendFailed('amz-auto@forcome.com', '10:05', 3);
+    expectText(STATES_ADMIN, line);
+    expect(line).toBe(`amz-auto@forcome.com 发信失败（10:05 起连续 3 次）：${QIYE_SMTP_GUIDE}`);
+    expectText(STATES_ADMIN, QIYE_ISSUE_LINES.sendQueue);
+  });
+
+  it('Gmail 只有发信异常：同一写法，指引用 Gmail 现有的那句（原型只画了 163，照 PRD P18 渠道卡细则）', () => {
+    expectIn(PRD, `Gmail「${GMAIL_ISSUE_LINES.sendFailed('support@forcome.mx', '10:05', 3)}」`);
   });
 
   it('「测试连接」的结果浮层', () => {

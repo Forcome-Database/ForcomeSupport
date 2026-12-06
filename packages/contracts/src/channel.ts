@@ -657,15 +657,19 @@ export type ChannelCard = z.infer<typeof channelCardSchema>;
 /**
  * 全站横幅（G4，GET /api/channel/alerts）：连接异常的渠道（钉钉除外，6.9），所有登录成员都看得到，恢复后自动消失。
  * Gmail（09）、163 企业邮箱（35，D-28）、亚马逊订单（12）与 Shopify 订单（11）；几个渠道同时异常时各一条、按这里的顺序上下叠放
- * （Gmail 在上，协调者 2026-10-06 决定；163 企业邮箱紧随 Gmail，PRD G4 v2.37；亚马逊在 Shopify 前同渠道卡的顺序，待办 12 Q3）
+ * （Gmail 在上，协调者 2026-10-06 决定；163 企业邮箱紧随 Gmail，PRD G4 v2.37；亚马逊在 Shopify 前同渠道卡的顺序，待办 12 Q3）。
+ * 邮箱这一条：该服务商的异常邮箱全都只是发信坏了（收、发各记连续失败，只有发信满 3 次）时带 sendOnly，横幅写「发信中断，回复暂存待发队列」；
+ * 有一个收信坏了就不带，出原来那条「连接中断，来信暂存队列」（正文已写回复进待发队列，盖得住同时只是发信坏了的邮箱；PRD G4，协调者 2026-12-05）
  */
 export const channelAlertKinds = ['gmail', 'qiye163', 'amazon', 'shopify'] as const;
 export const channelAlertSchema = z.object({
   kind: z.enum(channelAlertKinds),
   /** 连接异常的邮箱（按地址排序，Gmail 与 163 企业邮箱各列各的）或店铺（按店铺名排序） */
   targets: z.array(z.string()).min(1),
-  /** 最早的一串连续失败从何时起（G4「09-11 10:05 起未收取」） */
+  /** 最早的一串连续失败从何时起（G4「09-11 10:05 起未收取」；只有发信坏了时为发信那一串，「起发信失败」） */
   since: z.iso.datetime({ offset: true }),
+  /** 只有 Gmail、163 企业邮箱有：异常邮箱全都只是发信坏了（来信照常收取） */
+  sendOnly: z.boolean().optional(),
 });
 export type ChannelAlert = z.infer<typeof channelAlertSchema>;
 export const channelAlertsSchema = z.object({ alerts: z.array(channelAlertSchema) });
@@ -700,7 +704,7 @@ export const connectionTestMessages = {
 /**
  * 店铺抽屉里按行「测试连接」（K8，PRD P18，D-28；POST /api/channel/mailbox-tests）：用这一行当前填的地址、IMAP 与 SMTP 的服务器与端口、
  * 授权码，测一次 IMAP 登录与收件箱、「已发送」能否访问，再测一次 SMTP 登录（不发信，K8 完整版，待办 09），不保存、不记同步记录，
- * 只给管理员；用已保存的授权码时 SMTP 登录成功清零该邮箱发信一侧的连续失败（待办 09 验收返工）。没带授权码时用该地址已保存的（要给出它所在的店铺 storeId，新店铺的行必须带）；数据来源按抽屉当前的选择
+ * 不改连接状态（测的是还没保存的配置，协调者 2026-12-05），只给管理员。没带授权码时用该地址已保存的（要给出它所在的店铺 storeId，新店铺的行必须带）；数据来源按抽屉当前的选择
  * （不给时按店铺，新店铺在非生产环境为模拟数据）。SMTP 两项不传时按 IMAP 推出（deriveSmtpHost、465）。
  * 填错时 400，fields 的键为 address、imapHost、imapPort、smtpHost、smtpPort、authCode
  */

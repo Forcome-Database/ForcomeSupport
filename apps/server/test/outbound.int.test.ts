@@ -3,12 +3,15 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   amazonDomains,
+  channelAlertsSchema,
   channelSettingsSchema,
+  mailboxTestResultSchema,
   notificationListSchema,
   ticketDetailSchema,
   type StoreMailboxInput,
   type TicketDetail,
 } from '@forcome/contracts';
+import { businessDateTime } from '@forcome/calendar';
 import { getDemoFixture } from '@forcome/fixtures';
 import { sql } from 'drizzle-orm';
 import nodemailer from 'nodemailer';
@@ -230,6 +233,26 @@ async function failureCounts(address: string) {
           FROM channel.mailbox_sync WHERE address = ${address}`,
   );
   return rows[0] ?? null;
+}
+
+/** 发信一侧这一串连续失败开始的北京时间「HH:mm」（只有发信异常的通知说明写「10:05 起发信失败」） */
+async function sendFailingClock(address: string) {
+  const { rows } = await t.runtime.db.execute<{ since: Date | string }>(
+    sql`SELECT send_failing_since AS since FROM channel.mailbox_sync WHERE address = ${address}`,
+  );
+  return businessDateTime(new Date(rows[0]!.since)).slice(11, 16);
+}
+
+/** 只有发信异常时站内通知的说明（11.4 渠道连接异常的第二种说明，协调者 2026-12-05） */
+async function sendOnlyNoticeBody(address: string) {
+  return `${address} ${await sendFailingClock(address)} 起发信失败；来信照常收取。回复进入待发队列，恢复后按提交顺序自动发出。`;
+}
+
+/** 全站横幅（GET /api/channel/alerts）里某个服务商的那一条 */
+async function alertOf(kind: 'gmail' | 'qiye163') {
+  const res = await agent.get('/api/channel/alerts');
+  expect(res.status).toBe(200);
+  return channelAlertsSchema.parse(await res.json()).alerts.find((a) => a.kind === kind) ?? null;
 }
 
 /** P18 渠道卡（GET /api/channel/settings） */
@@ -894,14 +917,19 @@ describe('E-02：邮箱连接中断时进待发队列；收、发各记连续失
       next_attempt_at: null,
     });
     expect(await failureCounts(MX.mailbox)).toEqual({ receive: 0, send: 3 });
+    // 只有发信异常：标题照 11.4 不变，说明写发信失败、来信照常收取；横幅带 sendOnly（「Gmail 发信中断，回复暂存待发队列」）
     expect(await newNotices(admin, ['channel_disconnected'])).toEqual([
-      expect.objectContaining({ title: 'Gmail 连接异常' }),
+      expect.objectContaining({
+        title: 'Gmail 连接异常',
+        body: await sendOnlyNoticeBody(MX.mailbox),
+      }),
     ]);
     expect(await cardIssue('gmail', MX.mailbox)).toMatchObject({
       status: 'error',
       failures: 3,
       sendOnly: true,
     });
+    expect(await alertOf('gmail')).toMatchObject({ targets: [MX.mailbox], sendOnly: true });
 
     t.clock.advance({ minutes: 1 });
     const second = await replyTo(pia, 'req-pia-1');
@@ -965,7 +993,7 @@ describe('E-02：邮箱连接中断时进待发队列；收、发各记连续失
       {
         type: 'channel_disconnected',
         title: '163 企业邮箱连接异常',
-        body: `${AUTO.mailbox} 连续 3 次失败，来信暂存`,
+        body: await sendOnlyNoticeBody(AUTO.mailbox),
         object: { type: 'channel', id: 'qiye163', label: 'P18 · 163 企业邮箱' },
       },
     ]);
@@ -974,6 +1002,7 @@ describe('E-02：邮箱连接中断时进待发队列；收、发各记连续失
       failures: 3,
       sendOnly: true,
     });
+    expect(await alertOf('qiye163')).toMatchObject({ targets: [AUTO.mailbox], sendOnly: true });
 
     t.clock.advance({ minutes: 1 });
     const second = await replyTo(lea, 'req-lea-moss-1');
@@ -1011,7 +1040,7 @@ describe('E-02：邮箱连接中断时进待发队列；收、发各记连续失
     expect(await failureCounts(AUTO.mailbox)).toEqual({ receive: 0, send: 0 });
   });
 
-  it('收信同步成功不清发信一侧：SMTP 失败与收信成功交替，发信一侧照样累计到 3 次为连接异常；按行测试用已保存的授权码 SMTP 通过即清零', async () => {
+  it('收信同步成功不清发信一侧：SMTP 失败与收信成功交替，发信一侧照样累计到 3 次为连接异常；按行测试 SMTP 通过不改连接状态（测的是没保存的配置），「重新检测」通过才恢复', async () => {
     imap.deliver(amazonLetter(AUTO, 'Ned Ortiz', t.clock.now()));
     await t.runJobs();
     const letter = await letterOf('<ned.ortiz-1@buyer.example>');
@@ -1043,7 +1072,7 @@ describe('E-02：邮箱连接中断时进待发队列；收、发各记连续失
       next_attempt_at: null,
     });
 
-    // 店铺抽屉里按行「测试连接」，没重填授权码（用已保存的）：SMTP 一行通过即清零发信一侧，恢复并发出
+    // 店铺抽屉里按行「测试连接」（K8）：SMTP 一行通过，但测的是抽屉里当前填的、还没保存的配置——不改连接状态（PRD P18），发信计数不变
     smtp.acceptLogin(AUTO.mailbox);
     const test = await admin.post('/api/channel/mailbox-tests', {
       address: AUTO.mailbox,
@@ -1052,6 +1081,22 @@ describe('E-02：邮箱连接中断时进待发队列；收、发各记连续失
       storeId: AUTO.id,
     });
     expect(test.status, await test.clone().text()).toBe(200);
+    expect(mailboxTestResultSchema.parse(await test.json()).smtp.ok).toBe(true);
+    expect(await failureCounts(AUTO.mailbox)).toEqual({ receive: 0, send: 3 });
+    expect(await cardIssue('qiye163', AUTO.mailbox)).toMatchObject({
+      status: 'error',
+      sendOnly: true,
+    });
+    expect(await newNotices(admin, ['channel_recovered'])).toEqual([]);
+    await t.runJobs();
+    expect(await outboundRow(outboundId)).toMatchObject({
+      status: 'queued',
+      next_attempt_at: null,
+    });
+
+    // 渠道卡「重新检测」用已保存的配置：SMTP 登录成功清零发信一侧，恢复并发出
+    const recheck = await admin.post('/api/channel/connection-tests/qiye163');
+    expect(recheck.status, await recheck.clone().text()).toBe(200);
     expect(await failureCounts(AUTO.mailbox)).toEqual({ receive: 0, send: 0 });
     expect(await newNotices(admin, ['channel_recovered'])).toEqual([
       expect.objectContaining({ title: '163 企业邮箱已恢复' }),
@@ -1082,11 +1127,12 @@ describe('E-02：邮箱连接中断时进待发队列；收、发各记连续失
       status: 'error',
       issues: [{ target: AUTO.mailbox, status: 'error', failures: 3 }],
     });
+    // 这里只有 SMTP 登录失败（IMAP 照常收信）：通知写只有发信异常的说明
     expect(await newNotices(admin, ['channel_disconnected'])).toEqual([
       {
         type: 'channel_disconnected',
         title: '163 企业邮箱连接异常',
-        body: `${AUTO.mailbox} 连续 3 次失败，来信暂存`,
+        body: await sendOnlyNoticeBody(AUTO.mailbox),
         object: { type: 'channel', id: 'qiye163', label: 'P18 · 163 企业邮箱' },
       },
     ]);

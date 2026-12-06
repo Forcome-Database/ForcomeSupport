@@ -124,10 +124,10 @@ describe('Gmail 卡', () => {
     ]);
   });
 
-  it('只有发信坏了（sendOnly，待办 09 验收返工）：恢复指引同收信（全域委派范围已含发信），不写来信暂存', () => {
+  it('只有发信异常（sendOnly，收、发各记连续失败）：写「发信失败」，恢复指引同收信（全域委派范围已含发信），不写来信暂存（PRD P18，协调者 2026-12-05）', () => {
     const sendOnly = card({ status: 'error', issues: [issue({ sendOnly: true })] });
     expect(channelCardLines(sendOnly, STORES)).toEqual([
-      'support@forcome.mx 访问失败（10:05 起连续 3 次）：请检查全域委派范围与邮箱状态',
+      'support@forcome.mx 发信失败（10:05 起连续 3 次）：请检查全域委派范围与邮箱状态',
       '回复进入待发队列，恢复后按提交顺序自动发出',
     ]);
     expect(needsRecheck(sendOnly)).toBe(true);
@@ -185,13 +185,13 @@ describe('163 企业邮箱卡（D-28，待办 36：写法同 Gmail 卡，恢复�
     expect(needsRecheck(failed)).toBe(true);
   });
 
-  it('只有 SMTP 坏了（sendOnly，待办 09 验收返工）：恢复指引用按行测试 SMTP 一行的那句（K8），不写来信暂存；另一个邮箱收信也坏了的照写暂存', () => {
+  it('只有发信异常（sendOnly）：写「发信失败」接按行测试 SMTP 一行的指引（K8），不写来信暂存（K7 补充小样）；另一个邮箱收信也坏了的照写暂存', () => {
     const sendOnly = qiye({
       status: 'error',
       issues: [issue({ target: 'amz-auto@forcome.com', sendOnly: true })],
     });
     expect(channelCardLines(sendOnly, MIXED)).toEqual([
-      'amz-auto@forcome.com 访问失败（10:05 起连续 3 次）：请检查客户端授权码，以及网易企业邮箱是否开启 SMTP',
+      'amz-auto@forcome.com 发信失败（10:05 起连续 3 次）：请检查客户端授权码，以及网易企业邮箱是否开启 SMTP',
       '回复进入待发队列，恢复后按提交顺序自动发出',
     ]);
     const both = qiye({
@@ -202,7 +202,7 @@ describe('163 企业邮箱卡（D-28，待办 36：写法同 Gmail 卡，恢复�
       ],
     });
     expect(channelCardLines(both, MIXED)).toEqual([
-      'amz-auto@forcome.com 访问失败（10:05 起连续 3 次）：请检查客户端授权码，以及网易企业邮箱是否开启 SMTP',
+      'amz-auto@forcome.com 发信失败（10:05 起连续 3 次）：请检查客户端授权码，以及网易企业邮箱是否开启 SMTP',
       'amz-direct@forcome.com 访问失败（10:05 起连续 4 次）：请检查客户端授权码，以及网易企业邮箱是否开启 IMAP、SMTP 与客户端登录',
       '该邮箱来信暂存，恢复后自动补拉',
       '回复进入待发队列，恢复后按提交顺序自动发出',

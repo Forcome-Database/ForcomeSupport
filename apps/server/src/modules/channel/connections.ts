@@ -273,7 +273,8 @@ function earliestFailure(
 }
 
 /**
- * 全站横幅（G4）：连接异常的渠道，钉钉除外（6.9）。Gmail 与 163 企业邮箱——该服务商任一进线邮箱连接异常就出，列出这些邮箱（各一条）；亚马逊（待办 12）与 Shopify
+ * 全站横幅（G4）：连接异常的渠道，钉钉除外（6.9）。Gmail 与 163 企业邮箱——该服务商任一进线邮箱连接异常就出，列出这些邮箱（各一条），
+ * 这些邮箱全都只是发信坏了时带 sendOnly（「发信中断，回复暂存待发队列」，待办 09 验收返工，协调者 2026-12-05）；亚马逊（待办 12）与 Shopify
  * （待办 11）——该平台任一店铺的订单同步连接异常就出，列出这些店铺。时刻取其中最早的一串连续失败的开始；几个渠道都异常时各一条，
  * 顺序 Gmail → 163 企业邮箱 → 亚马逊 → Shopify（contracts 的 channelAlertKinds；协调者 2026-10-06 决定，PRD G4 v2.37）。
  * 订单通知队列（SQS）不出横幅
@@ -290,10 +291,13 @@ export function channelAlerts(
       )
       .sort((a, b) => a.address.localeCompare(b.address));
     if (failingMailboxes.length > 0) {
+      const failures = failingMailboxes.map(mailboxFailure);
       alerts.push({
         kind: provider,
         targets: failingMailboxes.map((health) => health.address),
-        since: earliestFailure(failingMailboxes.map(mailboxFailure), snapshot.now),
+        since: earliestFailure(failures, snapshot.now),
+        // 全都只是发信坏了才写「发信中断」；有一个收信坏了出原来那条（正文已写回复进待发队列）
+        ...(failures.every((failure) => failure.sendOnly) ? { sendOnly: true } : {}),
       });
     }
   }

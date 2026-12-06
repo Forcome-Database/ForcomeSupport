@@ -62,7 +62,7 @@ import {
   type MailboxTarget,
   type MailOutcome,
 } from './mail-ingest';
-import { mailboxHealths, recordMailboxSendSuccess, recordMailboxSuccess } from './mailbox-health';
+import { mailboxHealths, recordMailboxSuccess } from './mailbox-health';
 import type { SenderRule } from './recognition';
 import { mailboxSync, message, store, storeMailbox, type ImapCursor } from './schema';
 import { loadSenderRules } from './sender-rules';
@@ -861,8 +861,9 @@ function failureReason(error: unknown): MailboxTestFailureReason | null {
 
 /**
  * 店铺抽屉里按行「测试连接」（K8，PRD P18，D-28）：用这一行当前填的地址、服务器、端口与授权码，先登录 IMAP 看收件箱与「已发送」能否访问，
- * 再登录 SMTP（只登录、不发信，K8 完整版，待办 09），两种协议各报一行。不保存、不记同步记录；连接状态只在一种情况下变：用已保存的
- * 授权码、数据来源同店铺时 SMTP 登录成功，清零发信一侧的连续失败（待办 09 验收返工，同渠道卡「测试连接」）。
+ * 再登录 SMTP（只登录、不发信，K8 完整版，待办 09），两种协议各报一行。不保存、不记同步记录、不改连接状态（PRD P18：测的是抽屉里当前填的、
+ * 还没保存的配置，测通了也不能说已保存的邮箱恢复了；发信一侧只由发出成功、渠道卡「测试连接」/「重新检测」与店铺保存后的发信校验清零，
+ * 协调者 2026-12-05）。
  * 没带授权码时用该地址已保存的——只认 storeId 给出的店铺里这个地址已登记为 163 企业邮箱、保存过、IMAP 与 SMTP 的服务器与端口也都没改的
  * （新店铺、新加的行、从 Gmail 改来的、改了服务器或端口的都要带，reusesSavedAuthCode）。SMTP 两项没传时按 IMAP 推出。
  * 填错（地址、服务器、端口、授权码）抛 FieldValidationError（接口 400）。
@@ -954,10 +955,6 @@ export async function testMailboxRow(
     try {
       await smtp.verify(smtpAccount);
       smtpLine = { ok: true, reason: null, message: mailboxTestMessages.smtp.ok };
-      // 用的是已保存的授权码、数据来源也同店铺：等于发信会用的那一套登录成功，清零发信一侧（待办 09 验收返工）
-      if (!authCode && owner?.provider === 'qiye163' && adapterMode === storeRow?.adapterMode) {
-        await transaction(runtime, (tx) => recordMailboxSendSuccess(tx, address, 'qiye163'));
-      }
     } catch (error) {
       smtpLine = lineOfError('smtp', error, smtpHost, smtpPort as number, address, logger);
     }

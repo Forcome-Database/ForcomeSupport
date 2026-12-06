@@ -35,5 +35,29 @@ export const CHANNEL_ALERT_COPY: Record<
   },
 };
 
+/** 邮箱只有发信异常时的说明（来信照常收取；Gmail 与 163 企业邮箱同一句） */
+const sendOnlyDescription = (since: string) =>
+  `${since} 起发信失败；来信照常收取。回复进入待发队列，恢复后按提交顺序自动发出。管理员、客服主管已收到通知。`;
+
+/**
+ * 邮箱只有发信异常时的横幅（PRD G4，原型 G4_BANNER_QIYE_SEND：K7 补充小样与 G4 下方小样，协调者 2026-12-05）：
+ * 接口在该服务商的异常邮箱全都只是发信坏了时带 sendOnly；Gmail 原型没画，照 PRD G4 正文同一写法
+ */
+export const SEND_ONLY_ALERT_COPY: Record<
+  'gmail' | 'qiye163',
+  { readonly title: string; readonly description: (since: string) => string }
+> = {
+  gmail: { title: 'Gmail 发信中断，回复暂存待发队列', description: sendOnlyDescription },
+  qiye163: { title: '163 企业邮箱发信中断，回复暂存待发队列', description: sendOnlyDescription },
+};
+
+/** 一条横幅用哪种写法：邮箱只有发信异常（sendOnly）写「发信中断」，否则按渠道 */
+export function channelAlertCopy(alert: ChannelAlert) {
+  if (alert.sendOnly && (alert.kind === 'gmail' || alert.kind === 'qiye163')) {
+    return SEND_ONLY_ALERT_COPY[alert.kind];
+  }
+  return CHANNEL_ALERT_COPY[alert.kind];
+}
+
 /** 横幅右侧的按钮：进 P18，只对管理员显示（G4） */
 export const VIEW_CHANNEL_STATUS = '查看渠道状态';

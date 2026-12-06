@@ -1,3 +1,4 @@
+import { businessDateTime } from '@forcome/calendar';
 import {
   CONNECTION_FAILURE_LIMIT,
   SYNC_DELAY_MS,
@@ -31,11 +32,12 @@ import { mailboxSync, outbound, storeMailbox } from './schema';
  *   见 outbound.ts）。只有发信坏了时（网易后台单独关了 SMTP、限制了发信 IP、SMTP 服务器推错）收信照常成功，共用一个数会被收信清零、
  *   永远到不了连接异常，所以分开记；
  * - 任一边连续第 3 次（另一边还没到）时转为连接异常——给在职的管理员与客服主管发站内通知（连接异常另排钉钉工作通知，org 的
- *   notifyByRule 按 11.4 自动），记审计「连接异常」，全站横幅随之出现（alerts）；
+ *   notifyByRule 按 11.4 自动；发信那一边满 3 次的说明写「HH:mm 起发信失败；来信照常收取……」），记审计「连接异常」，
+ *   全站横幅随之出现（alerts；异常邮箱全都只是发信坏了时写「发信中断」）；
  * - 收信成功：一次同步把游标之后的消息全部入库（游标过期时是区间补拉全部完成）才算，清零收信一侧、记下时间，另记这次取清单的时刻
  *   （synced_through：那之前到达的信都已入库，按时关闭据此判断邮箱同步到了哪里，待办 33）；发信一侧不清零；
- * - 发信成功（recordMailboxSendSuccess）：发出成功（163 为 SMTP 已接受）、「重新检测」或按行测试连接里 SMTP（Gmail 为发信权限）登录成功，
- *   清零发信一侧；
+ * - 发信成功（recordMailboxSendSuccess）：发出成功（163 为 SMTP 已接受），渠道卡「测试连接」/「重新检测」或店铺保存后的发信校验
+ *   （mailbox-send-check.ts，用的都是已保存的配置）登录成功，清零发信一侧；按行测试连接（K8）测的是还没保存的配置，不改连接状态；
  * - 恢复要两边都好：清零的那一边原来满 3 次、另一边也没满，发「Gmail 已恢复」（163 企业邮箱为「163 企业邮箱已恢复」，写补拉了几封来信，
  *   发信一侧恢复时为 0 封）并记审计「恢复连接」，横幅随之消失；
  * - 待发队列（E-02，发信记录 channel.outbound）的冲刷 channel.flush_outbox：收信同步成功、发信一侧也没满 3 次时，同一事务排一次——
@@ -196,6 +198,7 @@ export async function recordMailboxFailure(
               failures: mailboxSync.sendFailures,
               other: mailboxSync.consecutiveFailures,
               lastSuccessAt: mailboxSync.lastSuccessAt,
+              failingSince: mailboxSync.sendFailingSince,
             })
         : await tx.db
             .insert(mailboxSync)
@@ -213,10 +216,14 @@ export async function recordMailboxFailure(
               failures: mailboxSync.consecutiveFailures,
               other: mailboxSync.sendFailures,
               lastSuccessAt: mailboxSync.lastSuccessAt,
+              failingSince: mailboxSync.failingSince,
             });
     const failures = row?.failures ?? 1;
     if (failures === CONNECTION_FAILURE_LIMIT && (row?.other ?? 0) < CONNECTION_FAILURE_LIMIT) {
-      await disconnected(tx, address, provider, row?.lastSuccessAt ?? null);
+      await disconnected(tx, address, provider, row?.lastSuccessAt ?? null, {
+        side,
+        failingSince: row?.failingSince ?? tx.now,
+      });
     }
     return failures;
   });
@@ -238,11 +245,16 @@ export async function mailboxDisconnected(db: DbExecutor, address: string): Prom
 const channelOf = (provider: MailProvider) =>
   provider === 'gmail' ? {} : ({ channel: provider } as const);
 
+/**
+ * 转为连接异常：通知（11.4 渠道连接异常；只有发信异常时说明写「HH:mm 起发信失败；来信照常收取……」，标题不变，协调者 2026-12-05）
+ * 与审计。trigger 是这次满 3 次的那一边与它那一串连续失败的开始
+ */
 async function disconnected(
   tx: Tx,
   address: string,
   provider: MailProvider,
   lastSuccessAt: Date | null,
+  trigger: { side: MailboxSide; failingSince: Date },
 ): Promise<void> {
   const notices = mailboxConnectionNotices(provider);
   await notifyByRule(
@@ -251,7 +263,13 @@ async function disconnected(
     {},
     {
       title: notices.disconnected.title,
-      body: notices.disconnected.body(address),
+      body:
+        trigger.side === 'send'
+          ? notices.disconnected.sendBody(
+              address,
+              businessDateTime(trigger.failingSince).slice(11, 16),
+            )
+          : notices.disconnected.body(address),
       object: { ...notices.object },
     },
   );
@@ -333,7 +351,7 @@ export async function recordMailboxSuccess(
 }
 
 /**
- * 记一次发信一侧成功（发出成功、163 SMTP 已接受，「重新检测」或按行测试连接里 SMTP、Gmail 发信权限登录成功）：清零发信一侧。
+ * 记一次发信一侧成功（发出成功、163 SMTP 已接受，渠道卡「测试连接」/「重新检测」或店铺保存后的发信校验通过）：清零发信一侧。
  * 发信一侧原来满 3 次、收信一侧没满的，邮箱这时恢复：待发队列有信的立即排冲刷（不等收信），发「已恢复」（补拉 0 封）并记审计。
  * 发信一侧本来就是 0 的不做事
  */

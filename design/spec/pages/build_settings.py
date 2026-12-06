@@ -178,8 +178,12 @@ def gmail_card(err=False):
 
 def qiye_card(err=False):
     """163 企业邮箱卡（D-28，待办 34）：结构同 Gmail 卡；按邮箱用客户端授权码经 IMAP 收信（常驻连接 + 每 5 分钟检查）、SMTP 发信（第二阶段起）。
-    连接异常的恢复指引按服务商写：检查客户端授权码与网易后台的 IMAP、客户端登录设置（Gmail 为全域委派）。"""
+    连接异常的恢复指引按服务商写：检查客户端授权码与网易后台的 IMAP、客户端登录设置（Gmail 为全域委派）。
+    err='send'：只有发信异常（v2.61）——异常行写「发信失败」接 K8 的 SMTP 指引，再写回复进待发队列，不写来信暂存。"""
     e = QIYE_ISSUE
+    if err == 'send':
+        return ch_card('inbox', QIYE, state('连接异常'), [QIYE_SEND_LINE, MAIL_SEND_QUEUE],
+                       row(btn('重新检测', 'primary', 'sm', 'refresh') + CALL_LOG_BTN(), 6), 'bad', 'danger', sync=e['last'])
     if err:
         return ch_card('inbox', QIYE, state('连接异常'),
                        ['%s 访问失败（%s 起连续 %d 次）：%s' % (e['mailbox'], e['since'], e['failures'], QIYE_GUIDE_FULL), '该邮箱来信暂存，恢复后自动补拉', MAIL_SEND_QUEUE],
