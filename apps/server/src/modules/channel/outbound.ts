@@ -379,12 +379,18 @@ async function deferUnsynced(tx: Tx, row: OutboundRow): Promise<void> {
 async function markFailed(
   tx: Tx,
   row: OutboundRow,
-  cause: OutboundFailureCause,
+  cause: Exclude<OutboundFailureCause, 'bounced'>,
   error: string,
 ): Promise<void> {
   await tx.db
     .update(outbound)
-    .set({ status: 'failed', nextAttemptAt: null, lastError: error, updatedAt: tx.now })
+    .set({
+      status: 'failed',
+      nextAttemptAt: null,
+      lastError: error,
+      failureCause: cause,
+      updatedAt: tx.now,
+    })
     .where(eq(outbound.id, row.id));
   await tx.publish(outboundFailedEvent, { ...eventRef(row), cause, error });
 }
@@ -831,7 +837,7 @@ export async function resendOutbound(
 /**
  * 「立即重试」（I5 ①③；在调用方的事务里，ticket 的接口调）：同一条发信记录马上再试，幂等键与 Message-ID 不变，照样过发出前复核。
  * 在等自动重试（排队、有下次尝试时刻、尝试过）的把下次尝试提到此刻；自动重试用尽（失败、不是退信）的重新排上，尝试次数清零
- * （之后照 E-04 再自动重试 3 次）。不是这张工单的抛 ReplyTargetError，别的状态抛 OutboundStateError
+ * （之后照 E-04 再自动重试 3 次）。不可重试的失败（failed_permanent）不能重试。不是这张工单的抛 ReplyTargetError，别的状态抛 OutboundStateError
  */
 export async function retryOutboundNow(
   tx: Tx,
@@ -851,6 +857,10 @@ export async function retryOutboundNow(
   if (!waiting && !exhausted) {
     throw new OutboundStateError(`这封回复已是 ${row.status}，不能立即重试`);
   }
+  // 不可重试的失败：同一个幂等键不再调用，重试只会当场再失败（界面不给「立即重试」，这里兜住直接调接口的）
+  if (exhausted && row.failureCause === 'permanent') {
+    throw new OutboundStateError('这封回复发不出去（不可重试的失败），不能立即重试');
+  }
   await tx.db
     .update(outbound)
     .set(
@@ -860,6 +870,7 @@ export async function retryOutboundNow(
             attempts: 0,
             attemptTimes: [],
             nextAttemptAt: tx.now,
+            failureCause: null,
             updatedAt: tx.now,
           }
         : { nextAttemptAt: tx.now, updatedAt: tx.now },

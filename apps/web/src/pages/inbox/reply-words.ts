@@ -46,10 +46,11 @@ export function outboundStatusWords(
 }
 
 /**
- * 底栏那封回复处在 I5 的哪一种（没有为 null，照常写发信状态行）：① 发送失败、等自动重试（排队且尝试过）；② 待发队列；③ 失败；
- * ④ 结果不明；⑤ 未发出 · 客户又来信——只给发送人（正文只给发送人），别人写状态行。退信的已经发出，不算
+ * 底栏那封回复处在 I5 的哪一种（没有为 null，照常写发信状态行）：① 发送失败、等自动重试（排队且尝试过）；② 待发队列；③ 失败——
+ * 其中不可重试的（failed_permanent）单作 permanent，不给「立即重试」；④ 结果不明；⑤ 未发出 · 客户又来信——只给发送人（正文只给
+ * 发送人），别人写状态行。退信的已经发出，不算
  */
-export type SendStateKind = 'retrying' | 'outbox' | 'failed' | 'unknown' | 'held';
+export type SendStateKind = 'retrying' | 'outbox' | 'failed' | 'permanent' | 'unknown' | 'held';
 
 export function sendStateOf(last: ComposerOutbound | null, viewerId: string): SendStateKind | null {
   if (!last || last.bounced) return null;
@@ -58,7 +59,7 @@ export function sendStateOf(last: ComposerOutbound | null, viewerId: string): Se
       if (last.outbox) return 'outbox';
       return last.attempts > 0 && last.nextAttemptAt !== null ? 'retrying' : null;
     case 'failed':
-      return 'failed';
+      return last.permanent ? 'permanent' : 'failed';
     case 'unknown':
       return 'unknown';
     case 'held_new_inbound':
@@ -88,7 +89,7 @@ function lastAttemptAt(last: ComposerOutbound): string {
   return last.attemptTimes.at(-1) ?? last.submittedAt;
 }
 
-/** I5 ①–④ 底栏右侧的状态框（⑤ 是单独的卡片） */
+/** I5 ①–④ 底栏右侧的状态框（⑤ 是单独的卡片）；不可重试的失败第二行写怎么办 */
 export function sendStatusBox(
   kind: Exclude<SendStateKind, 'held'>,
   last: ComposerOutbound,
@@ -122,6 +123,12 @@ export function sendStatusBox(
         detail: SEND_FAILURE.exhaustedDetail(retries, notified),
       };
     }
+    case 'permanent':
+      return {
+        tone: 'bad',
+        title: SEND_FAILURE.failed(clockWords(lastAttemptAt(last), now), reason),
+        detail: last.remedy ?? '',
+      };
     case 'unknown':
       return {
         tone: 'unknown',
@@ -168,6 +175,17 @@ export function sendOutcomeToast(outbound: MyOutbound): SendOutcomeToast | null 
         terminal: false,
       };
     case 'failed':
+      // 不可重试的：不给「立即重试」（重试只会当场再失败），说明写怎么办
+      if (outbound.permanent) {
+        return {
+          key: 'failed',
+          tone: 'error',
+          title: SEND_OUTCOME_TOAST.failed(reason),
+          description: SEND_OUTCOME_TOAST.permanent(customer, number, outbound.remedy ?? ''),
+          retry: false,
+          terminal: true,
+        };
+      }
       return {
         key: 'failed',
         tone: 'error',

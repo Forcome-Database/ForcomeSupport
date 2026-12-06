@@ -37,6 +37,8 @@ const outbound = (patch: Partial<ComposerOutbound>): ComposerOutbound => ({
   attemptTimes: ['2026-09-11T02:21:00Z'],
   nextAttemptAt: null,
   reason: null,
+  permanent: false,
+  remedy: null,
   changedAt: '2026-09-11T02:21:00Z',
   resultUnknownAt: null,
   queuePosition: null,
@@ -146,6 +148,12 @@ describe('I5 发送失败：底栏那封处在哪一种', () => {
     expect(sendStateOf(outbound({ status: 'unknown' }), LI_TING.id)).toBe('unknown');
   });
 
+  it('③ 里不可重试的失败（failed_permanent）单作一种：不给「立即重试」', () => {
+    expect(sendStateOf(outbound({ status: 'failed', permanent: true }), LI_TING.id)).toBe(
+      'permanent',
+    );
+  });
+
   it('刚提交（排队没尝试过）、发送中、已发出、退信、没有那封：照常写状态行', () => {
     expect(sendStateOf(outbound({ status: 'queued', attempts: 0 }), LI_TING.id)).toBeNull();
     expect(sendStateOf(outbound({ status: 'sending' }), LI_TING.id)).toBeNull();
@@ -235,12 +243,27 @@ describe('I5 状态框（原型 ①–④ 的写法）', () => {
     });
   });
 
-  it('③ 没有重试过的失败（拒收等不可重试）：写原因与「不会自动重试」', () => {
+  it('③ 没有重试过的失败（待办 11 之前、认不出种类的旧记录）：写原因与「不会自动重试」', () => {
     const rejected = outbound({ status: 'failed', reason: '163 企业邮箱 拒收（554）' });
     expect(sendStatusBox('failed', rejected, 'draft_review', NOW)).toEqual({
       tone: 'bad',
       title: '10:21 发送失败：163 企业邮箱 拒收（554）· 草稿已保留',
       detail: '不会自动重试 · 已站内通知发送人 · SLA 继续计时',
+    });
+  });
+
+  it('不可重试的失败：标题写原因，第二行写怎么办（不写「立即重试」能做的事）', () => {
+    const remedy = '请管理员在「设置 · 渠道与店铺」把这个邮箱加回店铺后，复制草稿重新发送';
+    const gone = outbound({
+      status: 'failed',
+      permanent: true,
+      reason: '发件邮箱已不在这个店铺里',
+      remedy,
+    });
+    expect(sendStatusBox('permanent', gone, 'draft_review', NOW)).toEqual({
+      tone: 'bad',
+      title: '10:21 发送失败：发件邮箱已不在这个店铺里 · 草稿已保留',
+      detail: remedy,
     });
   });
 
@@ -280,6 +303,8 @@ describe('离开页面后的浮层', () => {
     attempts: 1,
     nextAttemptAt: '2026-09-11T02:22:00Z',
     reason: 'Gmail 返回错误（503）',
+    permanent: false,
+    remedy: null,
     ...patch,
   });
 
@@ -315,6 +340,29 @@ describe('离开页面后的浮层', () => {
     ).toMatchObject({
       tone: 'warning',
       title: '回复未发出 · 客户又来信',
+      retry: false,
+      terminal: true,
+    });
+  });
+
+  it('不可重试的失败：不带「立即重试」，说明写怎么办', () => {
+    const remedy =
+      '开发测试环境只发往白名单里的地址；请管理员把收件人加进发信白名单后，复制草稿重新发送';
+    expect(
+      sendOutcomeToast(
+        mine({
+          status: 'failed',
+          nextAttemptAt: null,
+          reason: '收件人不在发信白名单里',
+          permanent: true,
+          remedy,
+        }),
+      ),
+    ).toEqual({
+      key: 'failed',
+      tone: 'error',
+      title: '发送失败：收件人不在发信白名单里',
+      description: `Sarah Mitchell · T-20260911-0001 · ${remedy}`,
       retry: false,
       terminal: true,
     });

@@ -5,6 +5,7 @@ import {
 } from '@forcome/contracts';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { DbExecutor } from '../core';
+import type { OutboundFailureCause } from './events';
 import { mailboxSync, outbound, storeMailbox } from './schema';
 
 /*
@@ -82,6 +83,10 @@ const PROVIDER_LABEL: Record<MailProvider, string> = { gmail: 'Gmail', qiye163: 
 export function sendFailureReason(provider: MailProvider | null, error: string | null): string {
   const who = provider ? PROVIDER_LABEL[provider] : '邮箱';
   const text = error ?? '';
+  // 不可重试的（failed_permanent，integration/reply-action.ts 的 definiteFailure）：不是服务商的错，不带服务商
+  if (text.startsWith('收件人不在发信白名单里')) return '收件人不在发信白名单里';
+  if (text.includes('已不是这个店铺的进线邮箱')) return '发件邮箱已不在这个店铺里';
+  if (text.includes('缺 IMAP 或 SMTP 的服务器配置')) return '发件邮箱缺 IMAP 或 SMTP 的服务器配置';
   if (text.includes('调用超时')) return `${who} 接口超时`;
   if (text.includes('连接已断开')) return `${who} 连接在提交后断开`;
   if (text.startsWith('mailbox_access:')) return `${who} 登录失败`;
@@ -92,6 +97,24 @@ export function sendFailureReason(provider: MailProvider | null, error: string |
   if (text.includes('本地限速')) return `${who} 发信排队超时`;
   if (text.includes('对账') || text.includes('结果不明')) return `${who} 没有返回发送结果`;
   return `${who} 返回错误`;
+}
+
+/**
+ * 不可重试的失败怎么办（待办 11 验收：不给「立即重试」，原因后面写怎么办；照 E-31「按原因修改后重发」与 09 失败通知的写法，
+ * 登记 prototype.md）：发不出去的这封只能复制草稿另发一封
+ */
+export function failureRemedy(error: string | null): string {
+  const text = error ?? '';
+  if (text.startsWith('收件人不在发信白名单里')) {
+    return '开发测试环境只发往白名单里的地址；请管理员把收件人加进发信白名单后，复制草稿重新发送';
+  }
+  if (text.includes('已不是这个店铺的进线邮箱')) {
+    return '请管理员在「设置 · 渠道与店铺」把这个邮箱加回店铺后，复制草稿重新发送';
+  }
+  if (text.includes('缺 IMAP 或 SMTP 的服务器配置')) {
+    return '请管理员在「设置 · 渠道与店铺」补全这个邮箱的服务器配置后，复制草稿重新发送';
+  }
+  return '这封不会再自动重试；复制草稿重新发送，仍发不出请联系管理员';
 }
 
 /** 回复框底栏要的一条发信记录（I5 ①–⑤；待办 11） */
@@ -111,6 +134,10 @@ export interface OutboundDetail extends OutboundState {
   readonly nextAttemptAt: Date | null;
   /** 失败、结果不明的原因（sendFailureReason）；没有为 null */
   readonly reason: string | null;
+  /** 不可重试的失败（failed_permanent）：不给「立即重试」 */
+  readonly permanent: boolean;
+  /** 不可重试的失败怎么办（failureRemedy）；别的为 null */
+  readonly remedy: string | null;
   /** 状态最近一次变化的时刻（I5 ①③ 失败的时刻、④ 查「已发送」的时刻、⑤ 拦下的时刻） */
   readonly updatedAt: Date;
   readonly sentAt: Date | null;
@@ -165,6 +192,8 @@ async function detailOf(db: DbExecutor, row: DetailRow): Promise<OutboundDetail>
     queuePosition = (ahead?.n ?? 0) + 1;
   }
   const failed = row.status === 'failed' || row.status === 'unknown' || row.lastError !== null;
+  const permanent =
+    row.status === 'failed' && row.bouncedAt === null && row.failureCause === 'permanent';
   return {
     ...base,
     ticketId: row.ticketId,
@@ -181,6 +210,8 @@ async function detailOf(db: DbExecutor, row: DetailRow): Promise<OutboundDetail>
       failed && row.status !== 'sent'
         ? sendFailureReason(box?.provider ?? null, row.lastError)
         : null,
+    permanent,
+    remedy: permanent ? failureRemedy(row.lastError) : null,
     updatedAt: row.updatedAt,
     sentAt: row.sentAt,
     resultUnknownAt: row.resultUnknownAt,
@@ -237,7 +268,8 @@ export interface OutboundOutcome {
   readonly autoSendId: string | null;
   readonly heldMessageId: string | null;
   readonly bounced: boolean;
-  readonly attempts: number;
+  /** 失败的种类（失败时才有）：退信为 bounced，其余取发信记录记下的 failure_cause（迁移 0059 已回填旧记录；万一为空按重试用尽） */
+  readonly cause: OutboundFailureCause | null;
   readonly lastError: string | null;
   readonly updatedAt: Date;
 }
@@ -274,7 +306,12 @@ export async function listOutboundOutcomes(
     autoSendId: row.autoSendId,
     heldMessageId: row.heldMessageId,
     bounced: row.bouncedAt !== null,
-    attempts: row.attempts,
+    cause:
+      row.status !== 'failed'
+        ? null
+        : row.bouncedAt !== null
+          ? 'bounced'
+          : (row.failureCause ?? 'exhausted'),
     lastError: row.lastError,
     updatedAt: row.updatedAt,
   }));

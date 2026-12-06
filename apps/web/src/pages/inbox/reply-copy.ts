@@ -199,6 +199,9 @@ export const SEND_OUTCOME_TOAST = {
   retrying: (customer: string, number: string) =>
     `${customer} · ${number} · 草稿已保留，稍后自动重试`,
   kept: (customer: string, number: string) => `${customer} · ${number} · 草稿已保留`,
+  /** 不可重试的失败：不带「立即重试」，说明写怎么办（服务端 failureRemedy 给的那句） */
+  permanent: (customer: string, number: string, remedy: string) =>
+    `${customer} · ${number} · ${remedy}`,
   unknownDetail: (customer: string, number: string) =>
     `${customer} · ${number} · 核对后在工单里选「已发出」或「重新发送」`,
   heldDetail: (customer: string, number: string) =>

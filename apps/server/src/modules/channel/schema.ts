@@ -402,6 +402,12 @@ export const outbound = channelSchema.table(
     postSendActions: jsonb('post_send_actions').$type<unknown[]>(),
     /** 最近一次失败的原因（E-04、E-31 的说明） */
     lastError: text('last_error'),
+    /**
+     * 失败的种类（待办 11，迁移 0059）：E-04 自动重试用尽为 exhausted，不可重试的（发信白名单拦下、发件邮箱已不在店铺或缺服务器配置，
+     * 统一动作记 failed_permanent）为 permanent——同一个幂等键不再调用，回复框与离开页面的浮层不给「立即重试」，写原因与怎么办。
+     * 不是失败的为空；「立即重试」重新排上时清空
+     */
+    failureCause: text('failure_cause', { enum: ['exhausted', 'permanent'] }),
     sentAt: timestamptz('sent_at'),
     /** 「已发送」同步回来的那封（channel.message）；还没同步为空 */
     sentMessageId: uuid('sent_message_id').references((): AnyPgColumn => message.id),

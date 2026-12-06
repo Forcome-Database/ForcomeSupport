@@ -44,6 +44,7 @@ import {
   SENT,
 } from './reply-copy';
 import {
+  CopyButton,
   HeldCard,
   ResendDialog,
   SendStateButtons,
@@ -58,6 +59,7 @@ import {
   outboundStatusWords,
   sendStateOf,
   sendStatusBox,
+  type SendStateKind,
 } from './reply-words';
 
 /*
@@ -335,9 +337,14 @@ function ComposerCard({
   const takenOver = held?.takenOverFrom?.id === member.id;
   const supervisor = can(member.roles, 'ticket.supervise');
   const busy = check.kind === 'checking' || sending;
-  // ①–④：正文框显示保留的那封（只读），底栏换成那种情形的按钮与状态框
-  const kept = last !== null && sendState !== null && sendState !== 'held' ? last : null;
-  const keptKind = kept ? (sendState as Exclude<typeof sendState, 'held' | null>) : null;
+  // ①–④：正文框显示保留的那封（只读），底栏换成那种情形的按钮与状态框。不可重试的失败不保留：回复框照常可写（另发一封），
+  // 底栏「发送」旁加「复制草稿」，状态框写原因与怎么办
+  const kept =
+    last !== null && sendState !== null && sendState !== 'held' && sendState !== 'permanent'
+      ? last
+      : null;
+  const keptKind = kept ? (sendState as Exclude<SendStateKind, 'held' | 'permanent'>) : null;
+  const permanent = sendState === 'permanent' ? last : null;
   const readOnly = held !== null || busy || kept !== null;
   const shownBody = kept ? (kept.body ?? '') : body;
   const checked = check.kind === 'checked' && check.body === body ? check.result : null;
@@ -554,9 +561,15 @@ function ComposerCard({
   }
   const empty = body.trim() === '';
 
+  const box =
+    kept && keptKind
+      ? sendStatusBox(keptKind, kept, composer.ticketStatus, now)
+      : permanent
+        ? sendStatusBox('permanent', permanent, composer.ticketStatus, now)
+        : null;
   let right: ReactNode = null;
-  if (kept && keptKind) {
-    right = <SendStatusBoxView box={sendStatusBox(keptKind, kept, composer.ticketStatus, now)} />;
+  if (box) {
+    right = <SendStatusBoxView box={box} />;
   } else if (held) {
     right = (
       <span className="flex items-center gap-1.5" data-testid="reply-lock-holder">
@@ -580,6 +593,34 @@ function ComposerCard({
       <span className="text-11 whitespace-nowrap text-subtle-foreground">{COMPOSER.autoNext}</span>
     );
   }
+
+  const controls =
+    kept && keptKind ? (
+      <SendStateButtons
+        kind={keptKind}
+        last={kept}
+        now={now}
+        lockReason={held ? blocked : null}
+        acting={acting !== null}
+        onRetry={() => void onRetry(kept)}
+        onConfirmSent={() => void onConfirmSent(kept)}
+        onResend={() => setResendOpen(true)}
+      />
+    ) : (
+      <>
+        <DisabledReason reason={blocked}>
+          <Button
+            onClick={() => void onSend()}
+            disabled={blocked !== null || busy || empty || !composer.mailbox}
+            data-testid="reply-send"
+          >
+            {busy ? <Loader2 className="animate-spin" /> : <Send />}
+            {check.kind === 'checking' ? CHECK.checking : sending ? CHECK.sending : COMPOSER.send}
+          </Button>
+        </DisabledReason>
+        {permanent && <CopyButton text={permanent.body ?? ''} label={SEND_FAILURE.copyDraft} />}
+      </>
+    );
 
   return (
     <div className={cn('flex shrink-0 flex-col gap-2.5', className)} data-testid="reply-composer">
@@ -659,44 +700,34 @@ function ComposerCard({
               : COMPOSER.viaMail(composer.mailbox)}
           </div>
         )}
-        <div className="flex items-center gap-2 border-t border-border-soft pt-2">
-          {kept && keptKind ? (
-            <SendStateButtons
-              kind={keptKind}
-              last={kept}
-              now={now}
-              lockReason={held ? blocked : null}
-              acting={acting !== null}
-              onRetry={() => void onRetry(kept)}
-              onConfirmSent={() => void onConfirmSent(kept)}
-              onResend={() => setResendOpen(true)}
-            />
+        {/* 有状态框时（I5 ①–④、不可重试的失败）按钮一组、状态框一组：放得下同一行（状态框靠右），放不下时状态框换到按钮上方独占一行 */}
+        <div
+          className={cn(
+            'flex items-center gap-2 border-t border-border-soft pt-2',
+            box && 'flex-wrap-reverse justify-between',
+          )}
+          data-testid="reply-footer"
+        >
+          {box ? (
+            <>
+              <div className="flex items-center gap-2">{controls}</div>
+              {right}
+            </>
           ) : (
-            <DisabledReason reason={blocked}>
-              <Button
-                onClick={() => void onSend()}
-                disabled={blocked !== null || busy || empty || !composer.mailbox}
-                data-testid="reply-send"
-              >
-                {busy ? <Loader2 className="animate-spin" /> : <Send />}
-                {check.kind === 'checking'
-                  ? CHECK.checking
-                  : sending
-                    ? CHECK.sending
-                    : COMPOSER.send}
-              </Button>
-            </DisabledReason>
+            <>
+              {controls}
+              {last && sendState !== 'held' && (
+                <span
+                  className="min-w-0 truncate text-12 text-muted-foreground"
+                  data-testid="reply-outbound-status"
+                >
+                  {outboundStatusWords(last, now)}
+                </span>
+              )}
+              <div className="flex-1" />
+              {right}
+            </>
           )}
-          {last && !kept && sendState !== 'held' && (
-            <span
-              className="min-w-0 truncate text-12 text-muted-foreground"
-              data-testid="reply-outbound-status"
-            >
-              {outboundStatusWords(last, now)}
-            </span>
-          )}
-          <div className="flex-1" />
-          {right}
         </div>
       </Card>
       {kept && keptKind === 'unknown' && (

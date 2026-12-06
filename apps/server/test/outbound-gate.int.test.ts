@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { businessDateTime } from '@forcome/calendar';
 import {
   amazonDomains,
+  myOutboundsSchema,
   notificationListSchema,
   replyComposerSchema,
   replySendResultSchema,
@@ -533,6 +534,87 @@ describe('发出前复核新来信：提交之后客户又来信的不发出（M
     expect((await outboundRow(outboundId)).status).toBe('sent');
     expect(eventsOf(onHeld.name, outboundId)).toEqual([]);
   });
+
+  /*
+   * 与 R-SL-08 乱序归并同一口径（待办 13 核对、协调者 2026-12-06 定）：「回复覆盖哪几封」按归入本工单的时刻（endTimersForSentReply：
+   * attached_at ≤ 提交时刻），复核新来信也按归入时刻，不按到达时刻。回复先发出、晚到的来信后归并的那一半见 outbound.int.test.ts
+   * 「R-SL-08 乱序只看系统外回复」；这里是回复还没发出、晚到的来信先归并的一半
+   */
+  it('R-SL-08 乱序：到达早于回复提交、归入工单晚于提交的来信，复核照新来信拦下（按归入时刻，不按到达时刻）；重新提交的回复两封一起覆盖', async () => {
+    gmail.deliver(directLetter(COM, 'Ivy Jones', t.clock.now()));
+    await t.runJobs();
+    const letter = await letterOf('<ivy.jones-1@customer.example>');
+
+    // 第二封到达邮箱、同步入库，归并任务还没跑：工单里还看不到它
+    t.clock.advance({ seconds: 20 });
+    gmail.deliver(directLetter(COM, 'Ivy Jones', t.clock.now(), 2));
+    await t.runJobs({ only: ['channel.gmail_sync'] });
+
+    // 坐席这时提交回复（第一次尝试时复核放行，Gmail 报错进 E-04 重试）
+    t.clock.advance({ seconds: 20 });
+    const submittedAt = t.clock.now();
+    gmail.faults.failNext({ kind: 'error', status: 503 }, { operation: 'users.messages.send' });
+    const { outboundId } = await replyTo(letter, 'req-ivy-1');
+    await t.runJobs({ only: ['channel.send_outbound'], allowFailures: true });
+    expect(await outboundRow(outboundId)).toMatchObject({ status: 'queued', attempts: 1 });
+    const sentBefore = gmail.sentMessages.length;
+
+    // 第二封随后才归并：到达早于提交，归入晚于提交（与提交同一刻归入的算被这封回复覆盖，同 endTimersForSentReply 的 ≤）
+    t.clock.advance({ seconds: 10 });
+    await t.runJobs({ only: ['ticket.on_inbound_received'] });
+    await t.dropJobs('ai.on_inbound_ready');
+    const again = await letterOf('<ivy.jones-2@customer.example>');
+    expect(again.ticketId).toBe(letter.ticketId);
+    expect(again.receivedAt.getTime()).toBeLessThan(submittedAt.getTime());
+
+    // 到点重试（E-04 第一次重试在失败 1 分钟后）：复核找到它，不发出
+    await retryAfter(outboundId, { seconds: 50 });
+    expect(await outboundRow(outboundId)).toMatchObject({
+      status: 'held_new_inbound',
+      attempts: 1,
+      held_message_id: again.messageId,
+    });
+    expect(gmail.sentMessages).toHaveLength(sentBefore);
+    let detail = await detailOf(letter.number);
+    expect(detail.ticket.status).toBe('triage');
+    expect(
+      detail.messages
+        .filter((m) => m.direction === 'inbound')
+        .map((m) => [m.firstReplyAt, m.sla?.result ?? null]),
+    ).toEqual([
+      [null, 'pending'],
+      [null, 'pending'],
+    ]);
+    // 通知与「未发出」卡写的是它到达的时刻（早于点发送也照实写）
+    expect(await newNotices(liting, ['reply_held_new_inbound'])).toEqual([
+      {
+        type: 'reply_held_new_inbound',
+        title: '回复未发出 · 客户又来信',
+        body: `Ivy Jones ${clockOf(again.receivedAt)} 又来了一封信，这封回复没有发出，正文已保留`,
+      },
+    ]);
+    expect((await composerOf(liting, letter.number)).lastOutbound).toMatchObject({
+      id: outboundId,
+      status: 'held_new_inbound',
+      heldBy: { messageId: again.messageId, receivedAt: iso(again.receivedAt) },
+    });
+
+    // 坐席看过新来信重新提交：两封都在提交之前归入，发出后一起结束计时
+    t.clock.advance({ minutes: 1 });
+    const second = await replyTo(again, 'req-ivy-2');
+    await t.runJobs({ allowFailures: true });
+    const row = await outboundRow(second.outboundId);
+    expect(row.status).toBe('sent');
+    detail = await detailOf(letter.number);
+    expect(
+      detail.messages
+        .filter((m) => m.direction === 'inbound')
+        .map((m) => [m.firstReplyAt, m.sla?.result ?? null]),
+    ).toEqual([
+      [row.sent_at, 'met'],
+      [row.sent_at, 'met'],
+    ]);
+  });
 });
 
 describe('5.3「发信排队或重试中 vs 客户又来信」：复核锁工单行，与来信归并串行（两事务屏障）', () => {
@@ -1028,6 +1110,50 @@ describe('发送失败的「立即重试」（E-04，I5 ①③）', () => {
     );
     expect(held.status).toBe(409);
     expect(await held.json()).toMatchObject({ error: 'edit_locked' });
+  });
+
+  it('不可重试的失败（发件邮箱已不在店铺里，failed_permanent）：不自动重试；回复框与浮层写原因与怎么办、不给「立即重试」（接口 409）；通知不写「请手动重试」', async () => {
+    gmail.deliver(directLetter(COM, 'Ola Grant', t.clock.now()));
+    await t.runJobs();
+    const letter = await letterOf('<ola.grant-1@customer.example>');
+    const { outboundId } = await replyTo(letter, 'req-ola-1');
+    // 发出之前发件邮箱已不在店铺里（模拟：发信记录的发件邮箱换成店铺里没有的地址），统一动作记 failed_permanent
+    await t.runtime.db.execute(
+      sql`UPDATE channel.outbound SET mailbox = 'gone@forcome.com' WHERE id = ${outboundId}`,
+    );
+    await t.runJobs({ allowFailures: true });
+    expect(await outboundRow(outboundId)).toMatchObject({ status: 'failed', attempts: 1 });
+    expect(await attemptOf('req-ola-1')).toMatchObject({ status: 'failed_permanent' });
+    const remedy = '请管理员在「设置 · 渠道与店铺」把这个邮箱加回店铺后，复制草稿重新发送';
+    expect((await composerOf(liting, letter.number)).lastOutbound).toMatchObject({
+      status: 'failed',
+      permanent: true,
+      reason: '发件邮箱已不在这个店铺里',
+      remedy,
+      body: BODY,
+    });
+    expect(await newNotices(liting, ['reply_send_failed'])).toEqual([
+      {
+        type: 'reply_send_failed',
+        title: '回复发送失败',
+        body: `Ola Grant · 发件邮箱已不在这个店铺里，未能发出，草稿已保留。${remedy}`,
+      },
+    ]);
+    const mine = await liting.get(`/api/inbox/outbounds?ids=${outboundId}`);
+    expect(myOutboundsSchema.parse(await mine.json()).outbounds).toEqual([
+      expect.objectContaining({ status: 'failed', permanent: true, remedy }),
+    ]);
+    // 直接调「立即重试」也不重试（同一个幂等键不再调用）
+    const sent = gmail.sentMessages.length;
+    const retry = await liting.post(
+      `/api/inbox/tickets/${letter.number}/outbounds/${outboundId}/retry`,
+      { requestId: randomUUID(), memberId: liTing.id },
+    );
+    expect(retry.status).toBe(409);
+    expect(await retry.json()).toMatchObject({ error: 'outbound_changed' });
+    await t.runJobs({ allowFailures: true });
+    expect(gmail.sentMessages).toHaveLength(sent);
+    expect((await outboundRow(outboundId)).status).toBe('failed');
   });
 });
 

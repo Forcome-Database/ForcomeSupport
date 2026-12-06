@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import type { MyOutbound } from '@forcome/contracts';
 import {
   confirmOutboundSent,
+  failureRemedy,
   findInboundMessage,
   listOutboundOutcomes,
   outboundDetails,
@@ -14,6 +15,7 @@ import {
   ReplyTargetError,
   resendOutbound,
   retryOutboundNow,
+  sendFailureReason,
   sendReply as channelSendReply,
   type OutboundFailureCause,
   type OutboundGate,
@@ -191,7 +193,10 @@ export async function handleOutboundSent(
   });
 }
 
-/** 通知的写法（G10；退信没有原型小样，照「回复发送失败」那条的格式写拒收原因） */
+/**
+ * 通知的写法（G10；退信没有原型小样，照「回复发送失败」那条的格式写拒收原因）。不可重试的失败不写「请手动重试」（重试只会当场
+ * 再失败），写原因与怎么办（待办 11 验收，登记 prototype.md）
+ */
 export const outboundFailureNotices = {
   failed: {
     title: '回复发送失败',
@@ -199,7 +204,8 @@ export const outboundFailureNotices = {
   },
   permanent: {
     title: '回复发送失败',
-    body: (customer: string) => `${customer} · 未能发出，草稿已保留，请手动重试`,
+    body: (customer: string, error: string) =>
+      `${customer} · ${sendFailureReason(null, error)}，未能发出，草稿已保留。${failureRemedy(error)}`,
   },
   bounced: {
     title: '回复被退信',
@@ -219,7 +225,7 @@ function noticeOf(cause: OutboundFailureCause, customer: string, error: string) 
       return {
         type: 'reply_send_failed' as const,
         title: outboundFailureNotices.permanent.title,
-        body: outboundFailureNotices.permanent.body(customer),
+        body: outboundFailureNotices.permanent.body(customer, error),
       };
     case 'bounced':
       return {
@@ -463,11 +469,8 @@ export async function reconcileOutboundOutcomes(
         ? {
             ...outcome,
             kind,
-            cause: outcome.bounced
-              ? 'bounced'
-              : outcome.attempts > SEND_ATTEMPTS
-                ? 'exhausted'
-                : 'permanent',
+            // 失败的种类以发信记录记下的为准（failure_cause，待办 11 验收后），与事件里的同一个
+            cause: outcome.cause ?? 'exhausted',
             error: outcome.lastError ?? '',
           }
         : kind === 'unknown'
@@ -480,9 +483,6 @@ export async function reconcileOutboundOutcomes(
   }
   return fixed;
 }
-
-/** E-04：第 1 次加 3 次自动重试，尝试满 4 次仍失败为重试用尽；不满 4 次就失败的是不可重试的 */
-const SEND_ATTEMPTS = 3;
 
 /** 结果不明的那封要在这张工单上（工单标着的那封，或标记还没补上的这张工单的那封） */
 async function lockUnknown(tx: Tx, ticketId: string, outboundId: string): Promise<void> {
@@ -593,6 +593,8 @@ export async function myOutbounds(
         attempts: d.attempts,
         nextAttemptAt: d.nextAttemptAt?.toISOString() ?? null,
         reason: d.reason,
+        permanent: d.permanent,
+        remedy: d.remedy,
       },
     ];
   });

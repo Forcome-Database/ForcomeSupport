@@ -66,6 +66,8 @@ async function composerOutbound(
     attemptTimes: detail.attemptTimes.map((at) => at.toISOString()),
     nextAttemptAt: detail.nextAttemptAt?.toISOString() ?? null,
     reason: detail.reason,
+    permanent: detail.permanent,
+    remedy: detail.remedy,
     changedAt: detail.updatedAt.toISOString(),
     resultUnknownAt: detail.resultUnknownAt?.toISOString() ?? null,
     queuePosition: detail.queuePosition,

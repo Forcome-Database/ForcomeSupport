@@ -8,8 +8,11 @@ import {
   type CurrentMember,
   type InboxQueue,
   type InboxQueueItem,
+  type MyOutbound,
   type MyOutbounds,
   type ReplyComposer,
+  type TicketDetail,
+  type TicketMessage,
 } from '@forcome/contracts';
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
@@ -124,6 +127,8 @@ function outbound(
     attemptTimes: [iso(now - 60_000)],
     nextAttemptAt: null,
     reason: null,
+    permanent: false,
+    remedy: null,
     changedAt: iso(now - 60_000),
     resultUnknownAt: null,
     queuePosition: null,
@@ -131,6 +136,23 @@ function outbound(
     heldBy: null,
     ...patch,
   };
+}
+
+/**
+ * 状态框整段可见（待办 11 验收：失败原因与「SLA 继续计时」不靠悬停才看得全）：文字没有省略号、没有溢出，框也没有伸出底栏。
+ * 中栏放不下时底栏把它换到按钮上方独占一行
+ */
+async function expectWhole(status: Locator): Promise<void> {
+  const clipped = await status.evaluate((box) => {
+    const footer = box.closest('[data-testid="reply-footer"]')!.getBoundingClientRect();
+    const rect = box.getBoundingClientRect();
+    const overflow = [box, ...box.querySelectorAll('div')].some(
+      (el) =>
+        el.scrollWidth > el.clientWidth + 1 || getComputedStyle(el).textOverflow === 'ellipsis',
+    );
+    return overflow || rect.left < footer.left - 1 || rect.right > footer.right + 1;
+  });
+  expect(clipped, '状态框被截断或伸出底栏').toBe(false);
 }
 
 /** 悬停置灰按钮（DisabledReason 外面那层），读浮出的说明 */
@@ -187,6 +209,7 @@ test('① 发送失败、等自动重试：状态框写原因与第几次，倒�
   await expect(composer.getByTestId('reply-body')).toHaveAttribute('readonly', '');
   await expect(composer.getByRole('button', { name: '复制草稿' })).toBeVisible();
   await expect(composer.getByTestId('reply-send')).toHaveCount(0);
+  await expectWhole(status);
   await shot(page, testInfo, '11-i5-1-retrying');
   const tooltip = await hoverReason(page, countdown);
   await expect(tooltip).toHaveText(
@@ -224,6 +247,7 @@ test('② 待发队列：置灰「邮箱恢复后自动发出」悬停写中断�
   );
   const button = composer.getByRole('button', { name: '邮箱恢复后自动发出' });
   await expect(button).toBeDisabled();
+  await expectWhole(status);
   await shot(page, testInfo, '11-i5-2-outbox');
   await expect(await hoverReason(page, button)).toHaveText(
     `${real.mailbox} 连接中断（${hhmm(now - 7 * 60_000)} 起），邮箱恢复后按提交顺序自动发出`,
@@ -255,7 +279,39 @@ test('③ 3 次自动重试均失败：主按钮「立即重试」，状态框�
   );
   await expect(composer.getByRole('button', { name: '立即重试' })).toBeEnabled();
   await expect(composer.getByRole('button', { name: '复制草稿' })).toBeVisible();
+  await expectWhole(status);
   await shot(page, testInfo, '11-i5-3-exhausted');
+});
+
+test('③ 不可重试的失败（failed_permanent）：不给「立即重试」，状态框写原因与怎么办；回复框照常可写，底栏「发送」「复制草稿」', async ({
+  page,
+}, testInfo) => {
+  const { item, real } = await pickTicket(page);
+  const now = Date.parse(real.now);
+  const remedy = '请管理员在「设置 · 渠道与店铺」把这个邮箱加回店铺后，复制草稿重新发送';
+  const last = outbound(real, me, {
+    status: 'failed',
+    reason: '发件邮箱已不在这个店铺里',
+    permanent: true,
+    remedy,
+  });
+  await stubComposer(page, item.number, () => ({ lastOutbound: last }));
+  await page.goto(`/inbox?ticket=${item.number}`);
+  const composer = page.getByTestId('reply-composer');
+  const status = composer.getByTestId('reply-send-status');
+  await expect(status).toContainText(
+    `${hhmm(now - 60_000)} 发送失败：发件邮箱已不在这个店铺里 · 草稿已保留`,
+  );
+  await expect(status).toContainText(remedy);
+  await expectWhole(status);
+  await expect(composer.getByRole('button', { name: '立即重试' })).toHaveCount(0);
+  await expect(composer.getByRole('button', { name: '复制草稿' })).toBeVisible();
+  const body = composer.getByTestId('reply-body');
+  await expect(body).toHaveValue('');
+  await expect(body).not.toHaveAttribute('readonly', '');
+  await expect(composer.getByTestId('reply-send')).toBeVisible();
+  await expect(composer.getByTestId('reply-outbound-status')).toHaveCount(0);
+  await shot(page, testInfo, '11-i5-3-permanent');
 });
 
 test('④ 结果不明：「已发出」「重新发送」，重新发送先二次确认（默认焦点在取消），确认后带 confirmedResend；不带的真接口 400', async ({
@@ -299,6 +355,7 @@ test('④ 结果不明：「已发出」「重新发送」，重新发送先二�
   await expect(composer).toContainText(
     `请到 ${real.mailbox} 的「已发送」按收件人与时间核对。「已发出」：按回复已发出处理，结束 SLA，工单转等客户；「重新发送」用新的邮件编号再发一次。选之前工单保持「${ticketStatusLabels[real.ticketStatus]}」，SLA 继续计时。`,
   );
+  await expectWhole(status);
   await shot(page, testInfo, '11-i5-4-unknown');
 
   await composer.getByRole('button', { name: '重新发送' }).click();
@@ -327,36 +384,117 @@ test('④ 结果不明：「已发出」「重新发送」，重新发送先二�
   expect(refused.status()).toBe(400);
 });
 
-test('⑤ 未发出 · 客户又来信：发送人看到卡片，「填回回复框」填回正文，「查看新来信」定位那封；别人只在底栏看到状态', async ({
+/** 原型 ⑤ 那封新来信的原文 */
+const NEW_MAIL = "Actually, could you just refund me instead? I'd rather not wait for a trace.";
+
+/**
+ * ⑤ 的演示：李婷 2 分钟前提交的回复，1 分钟前客户又来了一封信（拦下它）。回复框与工单详情（P01 的收件箱工单、P05 的工单详情）都打桩：
+ * 详情里补上这封新来信；triage 时工单按新来信回到分诊中（工单头、全程记录与状态流转补上这一步），否则工单状态不变
+ */
+async function stubHeld(page: Page, item: InboxQueueItem, real: ReplyComposer, triage: boolean) {
+  const res = await page.request.get(`/api/tickets/${item.number}`);
+  expect(res.ok()).toBe(true);
+  const detail = ticketDetailSchema.parse(await res.json());
+  const previous = detail.messages.filter((m) => m.direction === 'inbound').at(-1)!;
+  const now = Date.parse(real.now);
+  const arrivedAt = iso(now - 60_000);
+  const letter: TicketMessage = {
+    ...previous,
+    id: randomUUID(),
+    arrivedAt,
+    body: NEW_MAIL,
+    firstReplyAt: null,
+    noReply: null,
+    sla: previous.sla && {
+      ...previous.sla,
+      dueAt: iso(now - 60_000 + 24 * 3_600_000),
+      result: 'pending',
+    },
+  };
+  const last = outbound(real, me, {
+    status: 'held_new_inbound',
+    customer: previous.from.name || 'Sarah Mitchell',
+    heldBy: { messageId: letter.id, receivedAt: arrivedAt },
+    submittedAt: iso(now - 2 * 60_000),
+  });
+  await stubComposer(page, item.number, () => ({
+    lastOutbound: last,
+    ...(triage ? { ticketStatus: 'triage' as const } : {}),
+  }));
+  const step = {
+    at: arrivedAt,
+    event: 'inbound' as const,
+    from: detail.ticket.status,
+    to: 'triage' as const,
+    trigger: 'system' as const,
+    actorName: '系统',
+    closeReason: null,
+  };
+  const patch = (real: TicketDetail): TicketDetail => ({
+    ...real,
+    messages: [...real.messages, letter],
+    ...(triage
+      ? {
+          ticket: { ...real.ticket, status: 'triage' },
+          events: [...real.events, { kind: 'status', ...step }],
+          statusFlow: [...real.statusFlow, step],
+        }
+      : {}),
+  });
+  for (const pathname of [`/api/tickets/${item.number}`, `/api/inbox/tickets/${item.number}`]) {
+    await page.route(
+      (url) => url.pathname === pathname,
+      async (route) => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const response = await route.fetch();
+        const real = ticketDetailSchema.loose().parse(await response.json());
+        await route.fulfill({ response, json: patch(real) });
+      },
+    );
+  }
+  return { letter, last, sentAt: hhmm(now - 2 * 60_000), arrivedAt: hhmm(now - 60_000) };
+}
+
+test('⑤ 未发出 · 客户又来信，工单已回到分诊中（从通知点开到 P05）：卡片照原型原文写「工单已回到「分诊中」，AI 正在按新来信重新起草」，工单头同为分诊中', async ({
+  page,
+}, testInfo) => {
+  const { item, real } = await pickTicket(page);
+  const { letter, sentAt, arrivedAt } = await stubHeld(page, item, real, true);
+  await page.goto(`/tickets/${item.number}`);
+  await expect(page.getByRole('main').getByText(ticketStatusLabels.triage).first()).toBeVisible();
+  const card = page.getByTestId('reply-held-card');
+  await expect(card).toContainText(`你 ${sentAt} 发送的回复没有发出`);
+  await expect(card).toContainText('未发出 · 客户又来信');
+  await expect(card).toContainText(`李婷 ${sentAt} 点发送`);
+  await expect(card).toContainText(
+    `${arrivedAt} 又来了一封信。系统在发出前核对到新来信，这封回复没有发出。工单已回到「分诊中」，AI 正在按新来信重新起草；你写的正文保留在这里。`,
+  );
+  await expect(card).toContainText('填回后照常编辑、检查再发送；不需要时不用处理');
+  await expect(page.getByTestId('reply-outbound-status')).toHaveCount(0);
+  await shot(page, testInfo, '11-i5-5-held-in-triage');
+
+  await page.evaluate(() => window.scrollTo({ top: 0 }));
+  await card.getByRole('button', { name: '查看新来信' }).click();
+  await expect(page.locator(`[data-message-id="${letter.id}"]`)).toBeInViewport();
+});
+
+test('⑤ 未发出 · 客户又来信，工单不在分诊中（P01）：原因不写回到分诊中；「填回回复框」填回正文，「查看新来信」定位那封；别人只在底栏看到状态', async ({
   page,
   browser,
   baseURL,
 }, testInfo) => {
   const { item, real } = await pickTicket(page);
-  const res = await page.request.get(`/api/tickets/${item.number}`);
-  expect(res.ok()).toBe(true);
-  const detail = ticketDetailSchema.parse(await res.json());
-  const letter = detail.messages.filter((m) => m.direction === 'inbound').at(-1)!;
-  const now = Date.parse(real.now);
-  const last = outbound(real, me, {
-    status: 'held_new_inbound',
-    customer: letter.from.name || 'Sarah Mitchell',
-    heldBy: { messageId: letter.id, receivedAt: letter.arrivedAt },
-    submittedAt: iso(now - 2 * 60_000),
-  });
-  // 工单按新来信回到了分诊中（原型的原文）
-  await stubComposer(page, item.number, () => ({ lastOutbound: last, ticketStatus: 'triage' }));
+  expect(real.ticketStatus).not.toBe('triage');
+  const { letter, last, sentAt, arrivedAt } = await stubHeld(page, item, real, false);
   await page.goto(`/inbox?ticket=${item.number}`);
   const card = page.getByTestId('reply-held-card');
-  await expect(card).toContainText(`你 ${hhmm(now - 2 * 60_000)} 发送的回复没有发出`);
-  await expect(card).toContainText('未发出 · 客户又来信');
-  await expect(card).toContainText(`李婷 ${hhmm(now - 2 * 60_000)} 点发送`);
+  await expect(card).toContainText(`你 ${sentAt} 发送的回复没有发出`);
   await expect(card).toContainText(
-    '系统在发出前核对到新来信，这封回复没有发出。工单已回到「分诊中」，AI 正在按新来信重新起草；你写的正文保留在这里。',
+    `${arrivedAt} 又来了一封信。系统在发出前核对到新来信，这封回复没有发出。你写的正文保留在这里。`,
   );
-  await expect(card).toContainText('填回后照常编辑、检查再发送；不需要时不用处理');
+  await expect(card).not.toContainText('分诊中');
   await expect(page.getByTestId('reply-outbound-status')).toHaveCount(0);
-  await shot(page, testInfo, '11-i5-5-held');
+  await shot(page, testInfo, '11-i5-5-held-not-triage');
 
   const thread = page.getByTestId('inbox-thread');
   await thread.evaluate((el) => el.scrollTo({ top: 0 }));
@@ -374,22 +512,27 @@ test('⑤ 未发出 · 客户又来信：发送人看到卡片，「填回回复
   const context = await browser.newContext({ baseURL });
   const other = await context.newPage();
   await loginAs(other, '陈晨');
-  await stubComposer(other, item.number, () => ({
-    lastOutbound: { ...last, body: null },
-    ticketStatus: 'triage',
-  }));
+  await stubComposer(other, item.number, () => ({ lastOutbound: { ...last, body: null } }));
   await other.goto(`/inbox?ticket=${item.number}`);
   await expect(other.getByTestId('reply-outbound-status')).toHaveText(
-    `${hhmm(now - 2 * 60_000)} 发送 · 未发出 · 客户又来信`,
+    `${sentAt} 发送 · 未发出 · 客户又来信`,
   );
   await expect(other.getByTestId('reply-held-card')).toHaveCount(0);
+  // 回复框每 5 秒的后台重取可能正走在桩的 route.fetch 上：先撤桩再关（同 afterEach）
+  await other.unrouteAll({ behavior: 'ignoreErrors' });
   await context.close();
 });
 
-test('离开页面后的浮层：停在这张工单上只在底栏写，离开后弹「发送失败」，带「立即重试」「回到工单」', async ({
-  page,
-}, testInfo) => {
-  const { item } = await pickTicket(page);
+/**
+ * 离开页面后的浮层：在 P05 发一封（发送与轮询接口打桩，轮询返回 outbound 这个结果），停在这张工单上不弹，点顶栏「收件箱」离开后弹。
+ * 返回浮层标题（离开前已核对不在）
+ */
+async function leaveAfterOutcome(
+  page: Page,
+  item: InboxQueueItem,
+  outcome: Omit<MyOutbound, 'id' | 'ticketNumber' | 'customer'>,
+  title: string,
+) {
   const outboundId = randomUUID();
   await page.route(`**/api/ai/tickets/${item.number}/replies`, async (route) => {
     const real = await composerOf(page, item.number);
@@ -404,16 +547,7 @@ test('离开页面后的浮层：停在这张工单上只在底栏写，离开�
       expect(url.searchParams.get('ids')).toBe(outboundId);
       const body: MyOutbounds = {
         outbounds: [
-          {
-            id: outboundId,
-            ticketNumber: item.number,
-            customer: item.customer.name,
-            status: 'failed',
-            outbox: false,
-            attempts: 4,
-            nextAttemptAt: null,
-            reason: 'Gmail 返回错误（503）',
-          },
+          { id: outboundId, ticketNumber: item.number, customer: item.customer.name, ...outcome },
         ],
       };
       return route.fulfill({ json: body });
@@ -429,9 +563,9 @@ test('离开页面后的浮层：停在这张工单上只在底栏写，离开�
   await composer.getByTestId('reply-send').click();
   await expect(page.getByText('回复已提交', { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect.poll(() => polled).toBeGreaterThan(0);
-  // 结果已经取到（失败），还停在这张工单上：不弹
+  // 结果已经取到，还停在这张工单上：不弹
   await page.waitForTimeout(1_000);
-  await expect(page.getByText('发送失败：3 次自动重试均失败', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(title, { exact: true })).toHaveCount(0);
   // 发送接口打了桩，服务端没有发出后释放编辑锁：自己释放
   await page.request.delete(`/api/inbox/tickets/${item.number}/edit-lock`);
 
@@ -440,15 +574,65 @@ test('离开页面后的浮层：停在这张工单上只在底栏写，离开�
     .getByRole('banner')
     .getByRole('link', { name: /^收件箱/ })
     .click();
-  const toast = page.getByText('发送失败：3 次自动重试均失败', { exact: true });
+  const toast = page.getByText(title, { exact: true });
   await expect(toast).toBeVisible();
+  // 收件箱自动打开的那张工单回复框加载完再截图
+  await expect(page.getByTestId('reply-composer')).toBeVisible();
+  return toast;
+}
+
+test('离开页面后的浮层：停在这张工单上只在底栏写，离开后弹「发送失败」，带「立即重试」「回到工单」', async ({
+  page,
+}, testInfo) => {
+  const { item } = await pickTicket(page);
+  const toast = await leaveAfterOutcome(
+    page,
+    item,
+    {
+      status: 'failed',
+      outbox: false,
+      attempts: 4,
+      nextAttemptAt: null,
+      reason: 'Gmail 返回错误（503）',
+      permanent: false,
+      remedy: null,
+    },
+    '发送失败：3 次自动重试均失败',
+  );
   await expect(
     page.getByText(`${item.customer.name} · ${item.number} · 草稿已保留`, { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: '立即重试' })).toBeVisible();
-  // 收件箱自动打开的那张工单回复框加载完再截图
-  await expect(page.getByTestId('reply-composer')).toBeVisible();
   await shot(page, testInfo, '11-i5-leave-page-toast');
+  await page.getByRole('button', { name: '回到工单' }).click();
+  await expect(page).toHaveURL(new RegExp(`/tickets/${item.number}$`));
+  await expect(toast).toHaveCount(0);
+});
+
+test('离开页面后的浮层 · 不可重试的失败：标题写原因，说明写怎么办，只带「回到工单」，不给「立即重试」', async ({
+  page,
+}, testInfo) => {
+  const { item } = await pickTicket(page);
+  const remedy = '请管理员在「设置 · 渠道与店铺」把这个邮箱加回店铺后，复制草稿重新发送';
+  const toast = await leaveAfterOutcome(
+    page,
+    item,
+    {
+      status: 'failed',
+      outbox: false,
+      attempts: 1,
+      nextAttemptAt: null,
+      reason: '发件邮箱已不在这个店铺里',
+      permanent: true,
+      remedy,
+    },
+    '发送失败：发件邮箱已不在这个店铺里',
+  );
+  await expect(
+    page.getByText(`${item.customer.name} · ${item.number} · ${remedy}`, { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: '立即重试' })).toHaveCount(0);
+  await shot(page, testInfo, '11-i5-leave-page-toast-permanent');
   await page.getByRole('button', { name: '回到工单' }).click();
   await expect(page).toHaveURL(new RegExp(`/tickets/${item.number}$`));
   await expect(toast).toHaveCount(0);

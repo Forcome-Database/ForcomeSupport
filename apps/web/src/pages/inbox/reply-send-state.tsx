@@ -26,14 +26,15 @@ import {
 /*
  * 回复框的 I5 发送失败（待办 11；StatesInbox I5 ①–⑤，原型 build_states_inbox.py 的 send_status、i5_*）：
  * - ①–④ 停留在本页时只在底栏行内显示：左边按情形换按钮（① 置灰的倒计时 +「立即重试」，② 置灰的「邮箱恢复后自动发出」，③「立即重试」，
- *   ④「已发出」「重新发送」），都带「复制草稿」；右边是状态框（色调：失败红、待发队列与结果不明黄）。④ 卡片下方另有一行下注；
- *   「重新发送」先二次确认（默认焦点在「取消」）。
+ *   ④「已发出」「重新发送」），都带「复制草稿」；右边是状态框（色调：失败红、待发队列与结果不明黄），放不下时换到按钮上方。④ 卡片下方
+ *   另有一行下注；「重新发送」先二次确认（默认焦点在「取消」）。③ 里不可重试的失败（failed_permanent）不给「立即重试」：回复框照常
+ *   可写，底栏「发送」旁加「复制草稿」，状态框第二行写怎么办。
  * - ⑤ 未发出 · 客户又来信：回复框上方一张警示卡片（只给发送人），写明没发出与原因，正文只读保留，「填回回复框」「查看新来信」「复制」。
  * 回复框本身（正文只读、按钮可不可点、调接口）在 reply-composer.tsx。
  */
 
 /** 复制正文（复制后图标短暂变成勾，同 P18 平台标识的复制） */
-function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -51,7 +52,10 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-/** 底栏右侧的状态框（原型 send_status：浅底、1px 边线、8 圆角，图标 15，标题 12 / 600，第二行 11 次要色） */
+/**
+ * 底栏右侧的状态框（原型 send_status：浅底、1px 边线、8 圆角，图标 15，标题 12 / 600，第二行 11 次要色）。不截断：失败原因与
+ * 「SLA 继续计时」是坐席要看的，中栏放不下时由底栏把它换到按钮上方独占一行，独占一行仍放不下时折行（待办 11 验收）
+ */
 export function SendStatusBoxView({ box }: { box: SendStatusBox }) {
   const bad = box.tone === 'bad';
   const Icon = box.tone === 'warn' ? Clock : TriangleAlert;
@@ -70,22 +74,19 @@ export function SendStatusBoxView({ box }: { box: SendStatusBox }) {
       <div className="flex min-w-0 flex-col gap-px">
         <div
           className={cn(
-            'truncate text-12 font-semibold',
+            'text-12 font-semibold',
             bad ? 'text-destructive-text' : 'text-warning-text',
           )}
-          title={box.title}
         >
           {box.title}
         </div>
-        <div className="truncate text-11 text-muted-foreground" title={box.detail}>
-          {box.detail}
-        </div>
+        <div className="text-11 text-muted-foreground">{box.detail}</div>
       </div>
     </div>
   );
 }
 
-/** ①–④ 底栏左侧的按钮；lockReason 为别人持编辑锁时的置灰原因（I6） */
+/** ①–④ 底栏左侧的按钮；lockReason 为别人持编辑锁时的置灰原因（I6）。不可重试的失败不在这里（回复框照常可写，见 reply-composer.tsx） */
 export function SendStateButtons({
   kind,
   last,
@@ -96,7 +97,7 @@ export function SendStateButtons({
   onConfirmSent,
   onResend,
 }: {
-  kind: Exclude<SendStateKind, 'held'>;
+  kind: Exclude<SendStateKind, 'held' | 'permanent'>;
   last: ComposerOutbound;
   now: Date;
   lockReason: string | null;

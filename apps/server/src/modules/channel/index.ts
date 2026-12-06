@@ -68,6 +68,7 @@ export {
   watchOutbounds,
 } from './outbound-watchdog';
 export {
+  failureRemedy,
   latestOutboundDetailOf,
   latestOutboundOf,
   listOutboundOutcomes,
