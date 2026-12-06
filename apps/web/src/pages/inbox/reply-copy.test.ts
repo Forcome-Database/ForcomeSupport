@@ -1,12 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { editLockMessages } from '@forcome/contracts';
 import { describe, expect, it } from 'vitest';
-import { CHECK, COMPOSER, CONCURRENCY, DRAFT_SAVED, EDIT_LOCK } from './reply-copy';
+import {
+  CHECK,
+  COMPOSER,
+  CONCURRENCY,
+  DRAFT_SAVED,
+  EDIT_LOCK,
+  SEND_FAILURE,
+  SENT,
+} from './reply-copy';
 
 /*
  * 回复框的界面文案与原型逐字一致（CLAUDE.md「文案逐字照原型」，合并期待办 10）：读原型生成物 TicketEmail（P02）、TicketEscalated
- * （P03）、StatesInbox（I4、I6）、StatesInboxAI（I31）与 GlobalStates（G7、G8）。原型没画的（发送后的浮层、底栏的发信状态行、
- * 检查中）登记在 docs/agents/prototype.md「当期没有原型的界面」，不在这里核对。
+ * （P03）、StatesInbox（I4、I5、I6）、StatesInboxAI（I31）与 GlobalStates（G7、G8）。原型没画的（发送后的浮层、底栏的发信状态行、
+ * 检查中，I5 的几种补充写法与离开页面后的浮层）登记在 docs/agents/prototype.md「当期没有原型的界面」，不在这里核对。
  */
 
 const read = (path: string) =>
@@ -96,5 +104,69 @@ describe('I31 ③ 手写回复的回复检查与 I4 模型不可用', () => {
     expect(STATES_AI).toContain(CHECK.failedReason);
     expect(STATES_AI).toContain(`${CHECK.failedCount(2)}「by Friday」`);
     expect(STATES_AI).toContain(`${CHECK.failedSeparator}「already refunded」`);
+  });
+});
+
+describe('I5 发送失败（待办 11）', () => {
+  it('① 倒计时按钮与悬停说明、「立即重试」「复制草稿」与状态框', () => {
+    expectText(STATES_INBOX, SEND_FAILURE.countdown(48));
+    expect(STATES_INBOX).toContain(`title="${SEND_FAILURE.countdownReason(48)}"`);
+    expectText(STATES_INBOX, SEND_FAILURE.retryNow);
+    expectText(STATES_INBOX, SEND_FAILURE.copyDraft);
+    expectText(STATES_INBOX, SEND_FAILURE.failed('10:21', 'Gmail 返回错误（503）'));
+    expectText(STATES_INBOX, SEND_FAILURE.retrying(1, '待审草稿'));
+  });
+
+  it('② 待发队列：置灰按钮与悬停说明、状态框', () => {
+    expectText(STATES_INBOX, SEND_FAILURE.outboxButton);
+    expect(STATES_INBOX).toContain(
+      `title="${SEND_FAILURE.outboxReason('support@forcome.com', '10:24')}"`,
+    );
+    expectText(STATES_INBOX, SEND_FAILURE.outbox('10:31', 'support@forcome.com'));
+    expectText(STATES_INBOX, SEND_FAILURE.outboxDetail(2, '待审草稿'));
+  });
+
+  it('③ 3 次自动重试均失败', () => {
+    expectText(STATES_INBOX, SEND_FAILURE.failed('10:42', SEND_FAILURE.exhausted(3)));
+    expectText(STATES_INBOX, SEND_FAILURE.exhaustedDetail(['10:22', '10:27', '10:42'], true));
+  });
+
+  it('④ 结果不明：按钮、状态框、下注与「重新发送」的二次确认', () => {
+    expectText(STATES_INBOX, SEND_FAILURE.confirmSent);
+    expectText(STATES_INBOX, SEND_FAILURE.resend);
+    expectText(STATES_INBOX, SEND_FAILURE.unknown('10:21'));
+    expectText(STATES_INBOX, SEND_FAILURE.unknownDetail('Gmail 接口超时', '10:23', true));
+    expectText(STATES_INBOX, SEND_FAILURE.unknownNote('amz-direct@forcome.com', '待审草稿'));
+    expectText(STATES_INBOX, SEND_FAILURE.resendTitle);
+    expectText(STATES_INBOX, SEND_FAILURE.resendBody('Sarah Mitchell', 'amz-direct@forcome.com'));
+    expectText(STATES_INBOX, SEND_FAILURE.cancel);
+    // 原型「Sarah Mitchell · B 版 · 10:21 第一次发送，结果不明」：手写回复没有版本，去掉「B 版 · 」
+    expect(STATES_INBOX).toContain('>Sarah Mitchell · B 版 · 10:21 第一次发送，结果不明<');
+    expect(SEND_FAILURE.resendMeta('Sarah Mitchell', '10:21')).toBe(
+      'Sarah Mitchell · 10:21 第一次发送，结果不明',
+    );
+  });
+
+  it('⑤ 未发出 · 客户又来信：卡片标题、标签、原因（分诊中）、按钮与提示', () => {
+    expectText(STATES_INBOX, SEND_FAILURE.heldTitle('10:21'));
+    expectText(STATES_INBOX, SEND_FAILURE.heldChip);
+    expectText(STATES_INBOX, SEND_FAILURE.heldReason('Sarah Mitchell', '10:22', true));
+    expectText(STATES_INBOX, SEND_FAILURE.fillBack);
+    expectText(STATES_INBOX, SEND_FAILURE.viewNew);
+    expectText(STATES_INBOX, SEND_FAILURE.copy);
+    expectText(STATES_INBOX, SEND_FAILURE.fillHint);
+    // 原型「B 版 · 李婷 10:21 点发送」：手写回复没有版本
+    expectText(STATES_INBOX, `B 版 · ${SEND_FAILURE.heldMeta('李婷', '10:21')}`);
+    // 别人看到的状态行用同一个标签
+    expect(SENT.states.heldNewInbound).toBe(SEND_FAILURE.heldChip);
+  });
+
+  it('⑤ 工单不在分诊中：去掉「工单已回到「分诊中」，AI 正在按新来信重新起草；」（协调者 2026-12-06 定）', () => {
+    expect(SEND_FAILURE.heldReason('Sarah Mitchell', '10:22', false)).toBe(
+      SEND_FAILURE.heldReason('Sarah Mitchell', '10:22', true).replace(
+        '工单已回到「分诊中」，AI 正在按新来信重新起草；',
+        '',
+      ),
+    );
   });
 });

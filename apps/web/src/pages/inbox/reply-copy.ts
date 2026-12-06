@@ -80,7 +80,7 @@ export const CHECK = {
   sending: '发送中…',
 } as const;
 
-/** 发送后的浮层与底栏的发信状态行（原型没画，协调者 2026-12-05 定；第 11 张接上 I5 后改用 I5 的写法） */
+/** 发送后的浮层与底栏的发信状态行（原型没画，协调者 2026-12-05 定；失败、待发队列、结果不明、未发出按 I5 写，见 SEND_FAILURE） */
 export const SENT = {
   submittedTitle: '回复已提交',
   submitted: (mailbox: string) => `正在从 ${mailbox} 发出`,
@@ -97,8 +97,112 @@ export const SENT = {
     failed: '失败',
     unknown: '结果不明',
     held: '未发出',
+    /** I5 ⑤ 的标签：别人看到的发信状态行（卡片只给发送人，协调者 2026-12-06 定） */
+    heldNewInbound: '未发出 · 客户又来信',
   },
   failedAction: '发送',
   checkFailedAction: '回复检查',
   kept: '回复框里的内容已保留',
+} as const;
+
+/**
+ * I5 发送失败（待办 11；StatesInbox I5 ①–⑤）：底栏行内的状态框、按钮与悬停说明，④ 的下注与「重新发送」二次确认，⑤ 未发出 · 客户又来信
+ * 的卡片。原型画在 AI 草稿卡上，手写回复没有版本，「B 版 · 」不写。原型之外的几种（倒计时满 1 分钟与到点、待发队列不知道第几封或中断
+ * 时刻、没有重试过的失败、⑤ 工单不在分诊中时的说明）照同一写法补，登记在 docs/agents/prototype.md「当期没有原型的界面」。
+ */
+export const SEND_FAILURE = {
+  retryNow: '立即重试',
+  copyDraft: '复制草稿',
+  /** ① 置灰的主按钮：倒计时（原型「48 秒后自动重试」）；满 1 分钟按分钟写，到点后写「正在自动重试」 */
+  countdown: (seconds: number) =>
+    seconds >= 60
+      ? `${Math.ceil(seconds / 60)} 分钟后自动重试`
+      : seconds > 0
+        ? `${seconds} 秒后自动重试`
+        : '正在自动重试',
+  countdownReason: (seconds: number) =>
+    seconds > 0
+      ? `正在倒计时，${SEND_FAILURE.countdown(seconds)}；想马上发送请点「立即重试」`
+      : '正在自动重试，结果出来后这里会更新',
+  /** ①③ 状态框标题「10:21 发送失败：Gmail 返回错误（503）· 草稿已保留」「10:42 发送失败：3 次自动重试均失败 · 草稿已保留」 */
+  // 原因以全角括号结尾时「·」前不空格（原型「（503）· 草稿已保留」「均失败 · 草稿已保留」）
+  failed: (at: string, reason: string) =>
+    `${at} 发送失败：${reason}${reason.endsWith('）') ? '' : ' '}· 草稿已保留`,
+  exhausted: (retries: number) => `${retries} 次自动重试均失败`,
+  /** ① 第二行「第 1 / 3 次自动重试 · 工单仍为「待审草稿」，SLA 继续计时」 */
+  retrying: (attempt: number, status: string) =>
+    `第 ${attempt} / 3 次自动重试 · 工单仍为「${status}」，SLA 继续计时`,
+  /** ③ 第二行「10:22、10:27、10:42 各重试一次 · 已站内通知发送人 · SLA 继续计时」；没有重试过（拒收等不可重试的失败）写「不会自动重试」 */
+  exhaustedDetail: (times: readonly string[], notified: boolean) =>
+    [
+      times.length > 0 ? `${times.join('、')} 各重试一次` : '不会自动重试',
+      ...(notified ? ['已站内通知发送人'] : []),
+      'SLA 继续计时',
+    ].join(' · '),
+  /** ② 置灰的主按钮与悬停说明「support@forcome.com 连接中断（10:24 起），邮箱恢复后按提交顺序自动发出」 */
+  outboxButton: '邮箱恢复后自动发出',
+  outboxReason: (mailbox: string, since: string | null) =>
+    since
+      ? `${mailbox} 连接中断（${since} 起），邮箱恢复后按提交顺序自动发出`
+      : `${mailbox} 连接中断，邮箱恢复后按提交顺序自动发出`,
+  /** ② 状态框「10:31 已进待发队列：support@forcome.com 连接中断 · 草稿已保留」 */
+  outbox: (at: string, mailbox: string) => `${at} 已进待发队列：${mailbox} 连接中断 · 草稿已保留`,
+  outboxDetail: (position: number | null, status: string) =>
+    position === null
+      ? `恢复后按提交顺序自动发出 · 工单仍为「${status}」，SLA 继续计时`
+      : `恢复后按提交顺序自动发出，本封排第 ${position} · 工单仍为「${status}」，SLA 继续计时`,
+  /** ④ 状态框、下注与按钮 */
+  unknown: (at: string) => `${at} 发送结果不明：可能已经发出，系统无法确认`,
+  unknownDetail: (reason: string, checkedAt: string, notified: boolean) =>
+    [
+      reason,
+      `${checkedAt} 在「已发送」里没有查到这封`,
+      '不会自动重发',
+      ...(notified ? ['已站内通知发送人'] : []),
+    ].join(' · '),
+  unknownNote: (mailbox: string, status: string) =>
+    `请到 ${mailbox} 的「已发送」按收件人与时间核对。「已发出」：按回复已发出处理，结束 SLA，工单转等客户；「重新发送」用新的邮件编号再发一次。选之前工单保持「${status}」，SLA 继续计时。`,
+  confirmSent: '已发出',
+  resend: '重新发送',
+  /** ④「重新发送」的二次确认（默认焦点在「取消」） */
+  resendTitle: '重新发送这封回复？',
+  resendMeta: (customer: string, at: string) => `${customer} · ${at} 第一次发送，结果不明`,
+  resendBody: (customer: string, mailbox: string) =>
+    `这封回复可能已经发出。重新发送后，${customer} 可能收到两封内容相同的邮件；原来那封如果其实已经发出，不会撤回。建议先到 ${mailbox} 的「已发送」里按收件人与时间核对。`,
+  cancel: '取消',
+  /** ⑤ 未发出 · 客户又来信（只给发送人；工单不在分诊中时去掉「工单已回到「分诊中」，AI 正在按新来信重新起草；」，协调者 2026-12-06 定） */
+  heldTitle: (at: string) => `你 ${at} 发送的回复没有发出`,
+  heldChip: '未发出 · 客户又来信',
+  heldMeta: (sender: string, at: string) => `${sender} ${at} 点发送`,
+  heldReason: (customer: string, at: string, triage: boolean) =>
+    triage
+      ? `${customer} ${at} 又来了一封信。系统在发出前核对到新来信，这封回复没有发出。工单已回到「分诊中」，AI 正在按新来信重新起草；你写的正文保留在这里。`
+      : `${customer} ${at} 又来了一封信。系统在发出前核对到新来信，这封回复没有发出。你写的正文保留在这里。`,
+  fillBack: '填回回复框',
+  viewNew: '查看新来信',
+  copy: '复制',
+  fillHint: '填回后照常编辑、检查再发送；不需要时不用处理',
+  /** 这几个动作失败时的浮层标题「<动作>失败：原因」 */
+  retryAction: '重试',
+  confirmAction: '确认已发出',
+  resendAction: '重新发送',
+} as const;
+
+/**
+ * 离开页面后的浮层（I5 规格「坐席离开本页后才弹右上浮层」：不自动消失，带「立即重试」与「回到工单」）。原型没画浮层本身，
+ * 写法照 G5「发送失败：Gmail 接口超时」与站内通知（G10）的说明，登记在 docs/agents/prototype.md
+ */
+export const SEND_OUTCOME_TOAST = {
+  failed: (reason: string) => `发送失败：${reason}`,
+  unknown: '发送结果不明：可能已经发出',
+  held: '回复未发出 · 客户又来信',
+  retrying: (customer: string, number: string) =>
+    `${customer} · ${number} · 草稿已保留，稍后自动重试`,
+  kept: (customer: string, number: string) => `${customer} · ${number} · 草稿已保留`,
+  unknownDetail: (customer: string, number: string) =>
+    `${customer} · ${number} · 核对后在工单里选「已发出」或「重新发送」`,
+  heldDetail: (customer: string, number: string) =>
+    `${customer} · ${number} · 客户在发出前又来信，正文已保留`,
+  retryNow: '立即重试',
+  back: '回到工单',
 } as const;

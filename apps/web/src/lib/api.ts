@@ -18,6 +18,8 @@ import {
   editLockStateSchema,
   inboxQueueSchema,
   inboxTicketSchema,
+  myOutboundsSchema,
+  outboundActionResultSchema,
   replyCheckResultSchema,
   replyComposerSchema,
   replySendResultSchema,
@@ -109,6 +111,10 @@ import {
   type TicketDetail,
   type TicketList,
   type EditLockState,
+  type MyOutbounds,
+  type OutboundActionRequest,
+  type OutboundActionResult,
+  type OutboundResendRequest,
   type ReplyCheckResult,
   type ReplyComposer,
   type ReplySendRequest,
@@ -500,6 +506,59 @@ export const api = {
       `/api/ai/tickets/${encodeURIComponent(number)}/replies`,
       replySendResultSchema,
       jsonBody('POST', input),
+    ),
+
+  /**
+   * 结果不明的回复选「已发出」（I5 ④，待办 11）：按回复已发出处理（结束 SLA、按「回复已发出」迁移）。request_id 幂等；
+   * 别人持锁 409 edit_locked，这封已不是结果不明 409 outbound_changed
+   */
+  confirmSent: (
+    number: string,
+    outboundId: string,
+    input: OutboundActionRequest,
+  ): Promise<OutboundActionResult> =>
+    call(
+      `/api/inbox/tickets/${encodeURIComponent(number)}/outbounds/${encodeURIComponent(outboundId)}/confirm-sent`,
+      outboundActionResultSchema,
+      jsonBody('POST', input),
+    ),
+
+  /**
+   * 「立即重试」（I5 ①③，待办 11）：等自动重试的提前到此刻，失败的同一封重新排队（同一个幂等键与 Message-ID，照样过发出前复核）。
+   * request_id 幂等；别人持锁 409 edit_locked，这封已发出或不在可重试的状态 409 outbound_changed
+   */
+  retrySend: (
+    number: string,
+    outboundId: string,
+    input: OutboundActionRequest,
+  ): Promise<OutboundActionResult> =>
+    call(
+      `/api/inbox/tickets/${encodeURIComponent(number)}/outbounds/${encodeURIComponent(outboundId)}/retry`,
+      outboundActionResultSchema,
+      jsonBody('POST', input),
+    ),
+
+  /**
+   * 结果不明的回复「重新发送」（I5 ④，E-35）：二次确认后带 confirmedResend；照原样换新的 Message-ID 再发一次。request_id 幂等；
+   * 别人持锁 409 edit_locked，这封已不是结果不明 409 outbound_changed
+   */
+  resendReply: (
+    number: string,
+    outboundId: string,
+    input: OutboundResendRequest,
+  ): Promise<ReplySendResult> =>
+    call(
+      `/api/ai/tickets/${encodeURIComponent(number)}/outbounds/${encodeURIComponent(outboundId)}/resend`,
+      replySendResultSchema,
+      jsonBody('POST', input),
+    ),
+
+  /** 自己这次提交、还没有结果的几封回复此刻的发信状态（离开页面后的发送失败浮层，待办 11；最多 20 封，别人发的不返回） */
+  myOutbounds: (ids: readonly string[]): Promise<MyOutbounds> =>
+    call(
+      `/api/inbox/outbounds?ids=${ids.map(encodeURIComponent).join(',')}`,
+      myOutboundsSchema,
+      backgroundRequest,
     ),
 
   /** P05 工单详情（店铺范围外 403、没有 404） */

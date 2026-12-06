@@ -1,6 +1,6 @@
 import { businessDate, businessDateTime } from '@forcome/calendar';
 import { queryOptions } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { TicketListQuery } from '@forcome/contracts';
 import { api, ApiRequestError } from './api';
 import { isBackgroundFetch } from './background-fetch';
@@ -37,21 +37,26 @@ const CLOCK_TICK_MS = 30_000;
 /**
  * 服务端时钟的「现在」（P04 的 SLA 剩余与「最近来信」当天只写时分都按它）：接口给的服务端当前时刻加上取到之后过去的时间，
  * 每 30 秒走一次——数据没变时剩余照样往下走、到点变成「已超时」（开发测试环境 CLOCK_START 时与浏览器时钟不同，所以不直接用浏览器时钟）。
- * 还没取到时用浏览器时钟
+ * 还没取到时用浏览器时钟。tickMs 改走的间隔（I5 ① 自动重试的倒计时每秒走一次，待办 11）
  */
-export function useServerNow(serverNow: string | null): Date {
+export function useServerNow(serverNow: string | null, tickMs: number = CLOCK_TICK_MS): Date {
   // 还没取到时用打开页面时的浏览器时钟
   const [opened] = useState(() => Date.now());
   // 取到之后过去了多久（按这份数据的服务端时刻记，换了数据从 0 算起）
   const [elapsed, setElapsed] = useState({ base: serverNow, ms: 0 });
+  // 取到这份数据时的浏览器时刻：只在换了数据时重记（改间隔时不重记，否则倒计时会往回跳）
+  const receivedAt = useRef<{ readonly base: string | null; readonly at: number } | null>(null);
   useEffect(() => {
-    const received = Date.now();
+    if (receivedAt.current?.base !== serverNow) {
+      receivedAt.current = { base: serverNow, at: Date.now() };
+    }
+    const received = receivedAt.current.at;
     const timer = setInterval(
       () => setElapsed({ base: serverNow, ms: Date.now() - received }),
-      CLOCK_TICK_MS,
+      tickMs,
     );
     return () => clearInterval(timer);
-  }, [serverNow]);
+  }, [serverNow, tickMs]);
   if (serverNow === null) return new Date(opened);
   return new Date(Date.parse(serverNow) + (elapsed.base === serverNow ? elapsed.ms : 0));
 }

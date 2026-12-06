@@ -328,3 +328,16 @@ status: accepted
 
 - **工作日历的三个纯函数**在 `packages/calendar`：`addWorkingDays`、`addWorkingHours`、`workingHoursBetween`，工作时间配置（`WorkCalendar`：工作日 1–7、开始与结束的「时:分」，北京时间）作参数传入；上线初始值 `DEFAULT_WORK_CALENDAR` 为周一至周五 09:00–18:00。不扣节假日（D-15）。
 - **配置按版本存**：迁移 0047 建 `core.work_calendar`（生效时刻唯一、工作日与时段由约束把关），写入 1970-01-01 起生效的初始值，任何时刻都取得到一版。`core.workCalendarAt(db, at)` 取「起算时刻」那一刻生效的一版——从保存后到达的来信起按新工作时间算，已到达的不重算；`core.saveWorkCalendar(tx, calendar)` 从 `tx.now` 起生效。审计与 K22 页面随待办 60；算时限的各片（SLA、审批截止、售后环节）取起算时刻的那一版再调纯函数。
+
+## 修订（2026-12-06，第 8 片 ② 落地：合并期待办 11「发出前复核、结果不明与发信看门狗」）
+
+依据：合并期规格 1.4、1.8、3.5「发出前再核对」、5.3。代码在 `apps/server/src/modules/channel/` 的 `outbound-gate.ts`、`outbound.ts`、`outbound-watchdog.ts`、`mailbox-health.ts`，工单一侧在 `ticket/outbound-replies.ts`。
+
+- **发出前复核只有一个入口**：`outbound.ts` 的 `begin`（`channel.send_outbound` 与 `channel.flush_outbox` 共用）每次真正发出前调 `checkOutboundGate`，手动发送、草稿发送、自动发送、绑定回复都经它。新来信经端口 `OutboundGate.newInboundSince(tx, ticketId, since)`：`channel` 定义、`ticket` 实现（`ticketOutboundGate`），组装根 `src/jobs.ts` 注入（同 `MemberHandover`），`channel` 不依赖 `ticket`。
+- **加锁顺序 工单 → 发信记录**：端口实现先 `lockForUpdate` 工单行，`begin` 之后才 `FOR UPDATE` 发信记录。来信归并的第二个事务也锁同一张工单（`targetForCustomer` 的 `for('update')`），两者串行：来信先提交就拦下（`held_new_inbound`），复核先提交就照常发出、新来信照常进流水线（5.3 竞争表；屏障测试两种先后都有）。「新来信」按 `attached_at > 发信记录建立时刻`、客户来信、没有首次回复、没标无需回复判，正好是 `endTimersForSentReply`（`attached_at ≤ 提交时刻`）的补集。
+- **按需同步**：等待标记 `sync_requested_at` 放在 `channel.mailbox_sync`（按地址的同步记录，编辑店铺时进线邮箱整行替换不会丢；规格 3.5 已改），`requestMailboxSync` 就是收信的 `channel.gmail_sync` / `channel.imap_sync`（`stately`、`singletonKey` = 邮箱），同一邮箱的并发请求只排一条。同步成功（`recordMailboxSuccess`）时标记不为空且不晚于这一轮取清单的时刻，就在同一事务里清掉、发 `channel.mailbox_synced`（`{ mailbox, syncedThrough }`），并把这个邮箱里等同步顺延着、参照时刻不晚于新水位的系统发信提到此刻再排——事件只加速，顺延 1 分钟的重试是保证；定时同步没人等就不发。
+- **系统替人发的等同步**：`sync_ref_at` 不为空的发信记录，水位没到就 `requestMailboxSync`、`next_attempt_at` 顺延 1 分钟（`UNSYNCED_DEFER`，不加尝试次数）；从发信记录建立起满 15 分钟（`UNSYNCED_LIMIT`）置 `held_unsynced`、发 `channel.outbound_held`（原因 `mailbox_unsynced`）。自动发送遇到邮箱连接异常不进待发队列，同样顺延、同样 15 分钟。
+- **坐席手动发送等同步**：在 `begin` 的事务之外（`waitForMailboxSync`），先排一次同步，每 0.5 秒读一次水位、过了提交时刻即止，最多 5 秒（`MANUAL_SYNC_WAIT`），失败或超时都不阻塞，接着只核对新来信。测试的组装根传 `NO_SYNC_WAIT`（不等），等待本身另有用例。
+- **发信看门狗 `channel.outbound_watchdog`**（`defineScan`，每分钟；判死只看发信记录，抢占是条件更新、同一事务重排，`claimEach`）：① 排队过了下次尝试时刻 1 分钟、发送中最近一次活动超过 10 分钟（`OUTBOUND_STALE`）→ 重排 `channel.send_outbound`，任务看到 `submitting` 先对账；② `accepted` 的意图记录最近一次活动超过 5 分钟（`ACCEPTED_STALE`，经 integration 的 `staleAcceptedAttempts` 找）→ 重排它的发信记录补写 APPEND；③ 待发队列：邮箱已恢复、恢复后第一轮收信同步已完成、进队列（或上次排冲刷）后 1 分钟仍有信 → 排 `channel.flush_outbox`。每类每轮最多 200 条。
+- **工单一侧的兜底**：`ticket.time_limits` 每分钟按发信记录对账（`reconcileOutboundOutcomes`）：状态已是失败、结果不明、未发出（坐席手动发送的客户又来信）且状态变化满 2 分钟（7 天内、每轮 200 条）而工单这一侧没处理的，补标记与通知。「只处理一次」靠 `ticket.outbound_notice`（主键 `(outbound_id, kind)`，登记为「主键是 UUIDv7 的 id 列」的例外）：订阅处理者与对账都先插这一行，冲突即已处理过；「立即重试」把失败的那封重新排上时删掉 `failed` 那行。结果不明的处理者先锁工单、再核发信记录仍是结果不明且没重发过，人已经选了「已发出」或「重新发送」的不再标、不再通知。
+- **起点数值**：1 分钟、10 分钟、5 分钟、5 秒 / 0.5 秒、结果不明的 2 分钟与 10 分钟、对账的 2 分钟都是起点值，本机只有 Fake 测不出真实耗时；校准的环境、数据、判定与回写位置见规格 1.8 表后「起点数值的校准（第 8 片 ②）」，实测随第 09 张的真实邮箱。

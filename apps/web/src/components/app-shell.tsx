@@ -29,6 +29,7 @@ import { avatarText } from '@/lib/avatar';
 import { useLiveUpdates } from '@/lib/live-updates';
 import { navBadgesQuery, shownBadges } from '@/lib/nav-badges';
 import { pages, sectionPaths } from '@/lib/pages';
+import { useSendOutcomeToasts } from '@/lib/send-outcome-watch';
 import { LOGOUT_PATH, useSaveDensity } from '@/lib/session';
 import { useTopbarScope } from '@/lib/topbar-store';
 import { Brand } from './brand';
@@ -41,10 +42,12 @@ import { StoreScopeSwitcher } from './store-scope-switcher';
  * 登录后的外壳（原型 app() 与 _topbar()，PRD 4.1）：56px 白色顶栏 + 浅灰内容区。
  * 顶栏：品牌标 · 分段导航（按角色，/api/me 的 nav；有数的入口带角标）· 右侧店铺范围（G10 ⑥）、全局搜索（G10 ⑦，Ctrl K）、
  * 密度按钮、站内通知铃铛（G10）、当前成员（头像菜单）。顶栏下方：渠道连接异常时的全站红色横幅（G4，待办 09）。
- * 登录期间连着实时推送（待办 18）：数据变化时对应的页面在后台重新拉取。
+ * 登录期间连着实时推送（待办 18）：数据变化时对应的页面在后台重新拉取。自己这次提交、还没结果的回复离开页面后出了发送失败、
+ * 结果不明、未发出时弹浮层（I5，待办 11，lib/send-outcome-watch.ts）。
  */
 export function AppShell({ member, children }: { member: CurrentMember; children: ReactNode }) {
   useLiveUpdates();
+  useSendOutcomeToasts(member.id);
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
       <header className="flex h-14 shrink-0 items-center gap-4 border-b bg-card px-4">
