@@ -53,16 +53,16 @@ describe('sendFailureReason', () => {
  * 不可重试的失败怎么办（待办 11 验收：不给「立即重试」，原因后面写怎么办；登记 docs/agents/prototype.md）
  */
 describe('failureRemedy', () => {
-  it('白名单拦下、邮箱不在店铺、缺服务器配置各一句；认不出的写复制草稿重新发送', () => {
+  it('白名单拦下、邮箱不在店铺、缺服务器配置各一句；认不出的写可以再点「发送」', () => {
     expect(failureRemedy('收件人不在发信白名单里，未发送：ava.bloom@customer.example')).toBe(
-      '开发测试环境只发往白名单里的地址；请管理员把收件人加进发信白名单后，复制草稿重新发送',
+      '开发测试环境只发往白名单里的地址；请管理员把收件人加进发信白名单后，再点「发送」',
     );
     expect(failureRemedy('support@forcome.com 已不是这个店铺的进线邮箱，回复发不出去')).toBe(
-      '请管理员在「设置 · 渠道与店铺」把这个邮箱加回店铺后，复制草稿重新发送',
+      '请管理员在「设置 · 渠道与店铺」把这个邮箱加回店铺后，再点「发送」',
     );
     expect(failureRemedy('cs@forcome.cn 缺 IMAP 或 SMTP 的服务器配置，回复发不出去')).toBe(
-      '请管理员在「设置 · 渠道与店铺」补全这个邮箱的服务器配置后，复制草稿重新发送',
+      '请管理员在「设置 · 渠道与店铺」补全这个邮箱的服务器配置后，再点「发送」',
     );
-    expect(failureRemedy(null)).toBe('这封不会再自动重试；复制草稿重新发送，仍发不出请联系管理员');
+    expect(failureRemedy(null)).toBe('这封不会再自动重试；可以再点「发送」，仍发不出请联系管理员');
   });
 });

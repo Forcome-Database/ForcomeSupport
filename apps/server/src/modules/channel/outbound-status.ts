@@ -101,20 +101,20 @@ export function sendFailureReason(provider: MailProvider | null, error: string |
 
 /**
  * 不可重试的失败怎么办（待办 11 验收：不给「立即重试」，原因后面写怎么办；照 E-31「按原因修改后重发」与 09 失败通知的写法，
- * 登记 prototype.md）：发不出去的这封只能复制草稿另发一封
+ * 登记 prototype.md）：这封的正文留在回复框里，原因修好后坐席再点「发送」（新的一封、新的幂等键）
  */
 export function failureRemedy(error: string | null): string {
   const text = error ?? '';
   if (text.startsWith('收件人不在发信白名单里')) {
-    return '开发测试环境只发往白名单里的地址；请管理员把收件人加进发信白名单后，复制草稿重新发送';
+    return '开发测试环境只发往白名单里的地址；请管理员把收件人加进发信白名单后，再点「发送」';
   }
   if (text.includes('已不是这个店铺的进线邮箱')) {
-    return '请管理员在「设置 · 渠道与店铺」把这个邮箱加回店铺后，复制草稿重新发送';
+    return '请管理员在「设置 · 渠道与店铺」把这个邮箱加回店铺后，再点「发送」';
   }
   if (text.includes('缺 IMAP 或 SMTP 的服务器配置')) {
-    return '请管理员在「设置 · 渠道与店铺」补全这个邮箱的服务器配置后，复制草稿重新发送';
+    return '请管理员在「设置 · 渠道与店铺」补全这个邮箱的服务器配置后，再点「发送」';
   }
-  return '这封不会再自动重试；复制草稿重新发送，仍发不出请联系管理员';
+  return '这封不会再自动重试；可以再点「发送」，仍发不出请联系管理员';
 }
 
 /** 回复框底栏要的一条发信记录（I5 ①–⑤；待办 11） */

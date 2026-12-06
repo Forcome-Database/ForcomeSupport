@@ -295,7 +295,14 @@ function ComposerCard({
   // ① 的倒计时每秒走
   const now = useServerNow(composer.now, sendState === 'retrying' ? 1000 : undefined);
   const lock = useEditLock(number, composer.editLock, member.id);
-  const [body, setBody] = useState(() => loadReplyDraft(member.id, number) ?? '');
+  const [body, setBody] = useState(
+    () =>
+      loadReplyDraft(member.id, number) ?? (sendState === 'permanent' ? last?.body : null) ?? '',
+  );
+  /** 不可重试的失败：正文已填进回复框的是哪一封（每封只填一次） */
+  const [prefilledFrom, setPrefilledFrom] = useState(() =>
+    sendState === 'permanent' ? (last?.id ?? null) : null,
+  );
   const [check, setCheck] = useState<CheckState>(IDLE);
   const [acknowledged, setAcknowledged] = useState<ReadonlySet<ReplyCheckModelItem>>(new Set());
   const [sending, setSending] = useState(false);
@@ -312,6 +319,10 @@ function ComposerCard({
   const dirty = useRef(false);
   /** 正文的最新值（在事件里同步写；卸载时与发送重试读它） */
   const bodyRef = useRef(body);
+  // 不是坐席输入改的正文（不可重试的失败填回那封）也跟上
+  useEffect(() => {
+    bodyRef.current = body;
+  }, [body]);
 
   useEffect(
     () => () => {
@@ -337,8 +348,8 @@ function ComposerCard({
   const takenOver = held?.takenOverFrom?.id === member.id;
   const supervisor = can(member.roles, 'ticket.supervise');
   const busy = check.kind === 'checking' || sending;
-  // ①–④：正文框显示保留的那封（只读），底栏换成那种情形的按钮与状态框。不可重试的失败不保留：回复框照常可写（另发一封），
-  // 底栏「发送」旁加「复制草稿」，状态框写原因与怎么办
+  // ①–④：正文框显示保留的那封（只读），底栏换成那种情形的按钮与状态框。不可重试的失败也把草稿留在回复框里（I5「草稿原样保留」），
+  // 但可以改、「发送」照常：原因修好后再点「发送」；底栏「发送」旁加「复制草稿」，状态框写原因与怎么办，没有「立即重试」
   const kept =
     last !== null && sendState !== null && sendState !== 'held' && sendState !== 'permanent'
       ? last
@@ -348,6 +359,13 @@ function ComposerCard({
   const readOnly = held !== null || busy || kept !== null;
   const shownBody = kept ? (kept.body ?? '') : body;
   const checked = check.kind === 'checked' && check.body === body ? check.result : null;
+
+  // 不可重试的失败：那封正文填进回复框。像恢复本机草稿一样只是显示——不加锁（改正文或点「发送」时才加）、不算改过（离开不弹
+  // 「草稿已保存」）；本机存着别的草稿时不覆盖。这次打开里每封只填一次：坐席清空后不再填回
+  if (permanent && permanent.id !== prefilledFrom) {
+    setPrefilledFrom(permanent.id);
+    if (body.trim() === '' && permanent.body !== null) setBody(permanent.body);
+  }
 
   const edit = (value: string) => {
     dirty.current = true;

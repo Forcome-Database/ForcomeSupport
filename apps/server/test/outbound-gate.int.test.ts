@@ -1124,7 +1124,7 @@ describe('发送失败的「立即重试」（E-04，I5 ①③）', () => {
     await t.runJobs({ allowFailures: true });
     expect(await outboundRow(outboundId)).toMatchObject({ status: 'failed', attempts: 1 });
     expect(await attemptOf('req-ola-1')).toMatchObject({ status: 'failed_permanent' });
-    const remedy = '请管理员在「设置 · 渠道与店铺」把这个邮箱加回店铺后，复制草稿重新发送';
+    const remedy = '请管理员在「设置 · 渠道与店铺」把这个邮箱加回店铺后，再点「发送」';
     expect((await composerOf(liting, letter.number)).lastOutbound).toMatchObject({
       status: 'failed',
       permanent: true,

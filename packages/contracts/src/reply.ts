@@ -83,9 +83,9 @@ export const composerOutboundSchema = z.object({
   nextAttemptAt: z.iso.datetime().nullable(),
   /** 失败、结果不明的原因（「Gmail 返回错误（503）」「Gmail 接口超时」）；没有为 null */
   reason: z.string().nullable(),
-  /** 不可重试的失败（统一动作 failed_permanent：发信白名单拦下、发件邮箱已不在店铺或缺服务器配置）：不给「立即重试」，回复框照常可写 */
+  /** 不可重试的失败（统一动作 failed_permanent：发信白名单拦下、发件邮箱已不在店铺或缺服务器配置）：不给「立即重试」，正文留在回复框里可以改、原因修好后再点「发送」 */
   permanent: z.boolean(),
-  /** 不可重试的失败怎么办（原因后面那句，如「请管理员……后，复制草稿重新发送」）；别的为 null */
+  /** 不可重试的失败怎么办（原因后面那句，如「请管理员……后，再点「发送」」）；别的为 null */
   remedy: z.string().nullable(),
   /** 状态最近一次变化的时刻（I5 ② 进待发队列、④ 在「已发送」里没查到的时刻） */
   changedAt: z.iso.datetime(),
