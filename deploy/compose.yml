@@ -98,10 +98,14 @@ x-app: &app
     ALERT_RECONCILE_STALE_HOURS: ${ALERT_RECONCILE_STALE_HOURS:-}
     ALERT_BACKUP_STALE_HOURS: ${ALERT_BACKUP_STALE_HOURS:-}
     ALERT_REPEAT_HOURS: ${ALERT_REPEAT_HOURS:-}
+    # 来信附件（合并期待办 09，规格 3.5 channel.attachment）：存在附件卷里，按内容哈希分目录；附件卷随备份（backup 服务）
+    ATTACHMENT_DIR: /var/lib/forcome/attachments
     TZ: UTC
   volumes:
     # 不用真实 Gmail 时挂仓库里的空目录 deploy/keys（密钥文件不进 git）
     - ${GOOGLE_KEY_DIR:-./keys}:/run/forcome-keys:ro
+    # 附件卷：worker 收信时写、api 读（下载随第 14 张）；镜像里这个目录属于 node，卷第一次挂上时沿用
+    - attachments:/var/lib/forcome/attachments
   depends_on:
     postgres:
       condition: service_healthy
@@ -155,7 +159,8 @@ services:
       # WAL-G 的基础备份直接读数据目录（与数据库容器共用卷，只读）
       - pgdata:/var/lib/postgresql:ro
       - ${BACKUP_DIR:-backup}:/backup
-      # 要一起备份的卷挂在 /backup-src 下（第一期是 caddy 内部 CA 的根证书与私钥；第二期的附件卷加在这里）
+      # 要一起备份的卷挂在 /backup-src 下：caddy 内部 CA 的根证书与私钥，来信附件（合并期待办 09）
+      - attachments:/backup-src/attachments:ro
       - caddy_data:/backup-src/caddy_data:ro
     depends_on:
       postgres:
@@ -303,6 +308,8 @@ services:
 
 volumes:
   pgdata:
+  # 来信附件（ATTACHMENT_DIR）：删掉这个卷，来信的附件文件就没了（记录还在库里），要从备份恢复（docs/运维手册.md 4.1）
+  attachments:
   caddy_data:
   caddy_config:
   # 备份目录（没设 BACKUP_DIR 时；开发测试环境用它当 NAS 的替身）

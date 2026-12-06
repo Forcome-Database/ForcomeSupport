@@ -30,5 +30,7 @@ COPY --from=build /out/package.json ./package.json
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /repo/apps/server/dist ./dist
 COPY --from=build /repo/apps/server/drizzle ./drizzle
+# 来信附件目录（ATTACHMENT_DIR，deploy/compose.yml 把附件卷挂在这里，合并期待办 09）：先建好交给 node，命名卷第一次挂上时沿用这个属主
+RUN mkdir -p /var/lib/forcome/attachments && chown -R node:node /var/lib/forcome
 USER node
 CMD ["node", "dist/api.mjs"]

@@ -407,7 +407,7 @@ PRD 里有两类「5 秒撤销」：
 - **职责**：全部外部适配器与它们的 Fake（ADR 0009）；统一动作接口；外部调用记录；积加与 17TRACK 的连接状态；模型网关（用途配置、主备与熔断、模型调用记录）。不放业务规则：哪个动作何时执行、谁确认，由 `approval` 决定；提示词与输出模式归 `ai`。
 - **数据**：
   - `integration.action_mapping`：「动作 × 平台 → 执行方式」（P22；执行方式取 11.1 审批项的五种，含人工操作清单），带 `risk_level`（只读、低风险、按发送方式、高风险，P22「风险等级」，ADR 0009 第三批修订）与版本。
-  - `integration.call_record`：第一期已有；加 `idempotency_key`、`ticket_id`、`approval_item_id`（动作名沿用第一期已有的 `operation` 列，不另加 `action`）；保留 90 天（1.6）。
+  - `integration.call_record`：第一期已有；加 `idempotency_key`、`ticket_id`、`approval_item_id`（动作名沿用第一期已有的 `operation` 列，不另加 `action`）；加 `mailbox`（Gmail、IMAP、SMTP 的调用带调用的邮箱，小写，K26「店铺邮箱另带该邮箱」按它筛，第 8 片落地）；保留 90 天（1.6）。
   - `integration.action_attempt`：外部写动作与发信的意图记录（1.2，M-05）——对象（审批项或发信记录）、动作、幂等键（唯一）、请求摘要、状态（`submitting`、`accepted` 只用于 163 SMTP——服务器已返回 250、`APPEND` 还没补写（第四轮，N-S11）、`succeeded`、`pending`、`failed_retryable`、`failed_permanent`、`unknown`）、外部回执（feedId、补单号、Shopify 退款 id、Message-ID）、对账结果与时刻。Feeds 的「幂等键 → feedId」就记在这里，不另建映射表。
   - `integration.connection_health`：积加与 17TRACK 的连接状态，按「平台 × 店铺」记（17TRACK 不分店铺，记一行）。照 PRD 6.9，只看该数据源自己已有的周期调用（第五轮改，S-4，协调者定）：积加看 `integration.jijia_poll`（每 5 分钟；没有待查回执时也按更新时间调一次配货单列表增量，算作这一轮的周期调用，用的是与业务同一个接口），17TRACK 看 `integration.tracking_poll`（每 4 小时；没有在途运单时查一次额度）；连续 3 次调用失败为连接异常，超过 6.9 的延迟阈值（积加 10 分钟、17TRACK 5 小时）为延迟，一次成功即清零。写动作（积加补单、Feeds、Shopify 写动作）自身的失败不计入连接状态（PRD E-01 v2.55，D-45）。亚马逊与 Shopify 的连接状态沿用第一期 `order/sync-health.ts`（订单增量同步：连续 3 次失败为异常、超过 10 分钟为延迟、同步成功清零），由 `order.orderConnectionStatus` 读出（3.4）；邮箱的状态仍在第一期的同步记录里；NewAPI 不进连接状态，模型可用只看 `integration.model_breaker`（4.6）。第四轮「以统一动作与模型网关的调用结果为准、异常时每分钟只读探测」作废：一次探测成功就恢复用的正是 6.9 说不改连接状态的「能否访问」，读接口通、写接口不通时会在异常与恢复之间来回翻转（review-04 S-4）。
   - `integration.model_use`：每个用途一行（P25）——主模型、备用模型、思考开关、单次时限、输出上限、`prompt_version` 提示词版本、`schema_version` 输出模式版本（P25 可改，M-10）、单价（输入、输出、缓存命中分开，4.6 算成本用）、启用状态、`version`；`triage`、`draft`、`check` 三行另有备用模型的硬规则层结果（`passed` / `failed` 与时刻，由 `ai` 跑完写回，4.6）。
@@ -462,8 +462,8 @@ PRD 里有两类「5 秒撤销」：
 
 - **职责**：收信、同步与连接状态、来源规则、未归属店铺队列（第一期已有）；本次加发信、附件、163 SMTP 配置。
 - **数据**：
-  - `channel.outbound`：发信记录——工单、来信（回复的是哪封）、发送人、回复类型、正文、`message_id`（自己生成，域名取进线邮箱域名）、`in_reply_to`、`references`、`idempotency_key`（唯一）、状态（`queued`、`sending`、`sent`、`failed`、`unknown` 结果不明、`held_new_inbound` 发出前客户又来信、`held_unsynced` 系统替人发的回复等邮箱同步满 15 分钟，第三轮加）、尝试次数、下次重试时刻、首次因邮箱未同步顺延的时刻、邮箱同步的参照时刻 `sync_ref_at`（系统替人发的才有，3.5 发信规则，N-M2）、审批单 id、草稿 id、自动发送记录 id、`post_send_actions`（「发出后 · 不需审批」组，6.2）。`channel.message` 仍只由「已发送」同步写入；同步回来按 `message_id` 关联回发信记录。
-  - `channel.attachment`：文件名、类型、大小、内容哈希（按哈希去重）、存储路径；`channel.message` 关联附件。只为 T0 时未关闭工单的来信与上线后的来信存附件（票 10）。附件卷纳入备份。
+  - `channel.outbound`：发信记录——工单、来信（回复的是哪封）、发送人、回复类型、正文、`message_id`（自己生成，域名取进线邮箱域名）、`in_reply_to`、`references`、`idempotency_key`（唯一）、状态（`queued`、`sending`、`sent`、`failed`、`unknown` 结果不明、`held_new_inbound` 发出前客户又来信、`held_unsynced` 系统替人发的回复等邮箱同步满 15 分钟，第三轮加）、尝试次数、下次重试时刻、首次因邮箱未同步顺延的时刻、邮箱同步的参照时刻 `sync_ref_at`（系统替人发的才有，3.5 发信规则，N-M2）、审批单 id、草稿 id、自动发送记录 id、`post_send_actions`（「发出后 · 不需审批」组，6.2）。`channel.message` 仍只由「已发送」同步写入；同步回来按 `message_id` 关联回发信记录。第 8 片落地另加：店铺、发件邮箱 `mailbox`、发件显示名 `from_name`（建记录时的店铺名）与 Gmail 线程 `thread_id`（163 为空）——建记录时定下，重试与待发队列期间店铺改名不影响同一封；收件人、主题、纯文本与 HTML 正文；最近一次失败原因、发出时刻、「已发送」同步回来的那封 `sent_message_id`；退信的 `bounced_at`、`bounce_reason`、`bounce_message_id`（AC-TK-30、E-31）。待发队列（E-02）即 `queued` 且下次尝试时刻为空，不另设状态。
+  - `channel.attachment`：来信附件，按内容 SHA-256 去重——一份内容一行（内容哈希唯一、类型、大小、存储路径），文件在附件目录（配置 `ATTACHMENT_DIR`，部署时是附件卷 `attachments`）下「哈希前两位/哈希」。信与附件的对应在 `channel.message_attachment`（来信 id + 在信里的顺序为主键，记文件名、信里写的类型、内联与 Content-ID；第 8 片落地：文件名随对应表、不在 `attachment`，同一内容在几封信里文件名可以不同）。只为 T0 时未关闭工单的来信与上线后的来信存附件（票 10；入库时还不知道工单关没关，回放的来信一律存）。附件卷纳入备份（只读挂进备份服务的 `/backup-src/attachments`；恢复演练与运维手册 4.1 核对库里每行附件都有内容哈希对得上的文件）。
   - `channel.store_mailbox` 加 `smtp_host`、`smtp_port`（K8；默认值按 IMAP 服务器推出，`imap.qiye.163.com` → `smtp.qiye.163.com`、`imaphz.qiye.163.com` → `smtphz.qiye.163.com`，端口 465）；「沿用已保存的授权码」与表约束 `store_mailbox_imap_server_check` 扩到同时比较 SMTP 服务器与端口。
   - `channel.store_mailbox` 另加 `sync_requested_at`（有人在等这个邮箱同步的最早时刻；`requestMailboxSync` 在为空时写，按需同步完成时清，第五轮，C-3）。
   - `channel.store` 加签名、覆盖配置（R-ST-04）。
@@ -486,7 +486,7 @@ PRD 里有两类「5 秒撤销」：
   - 失败按 E-04：1、5、15 分钟重试；认证类失败同时计入该邮箱连接失败（6.9），连接异常期间进待发队列（E-02），恢复后按提交顺序发出。
   - 系统外回复只认「已发送」里 `In-Reply-To` 指向客户来信的我方邮件（6.1 补充说明 6）。
 - **任务**：沿用第一期收信任务；加 `channel.send_outbound`（单封发信，`singleton` 策略，`singletonKey` = 发信记录 id）、`channel.flush_outbox`（邮箱恢复、且恢复后第一轮收信同步完成之后，按提交顺序发待发队列，发前同样过 `OutboundGate`）、`channel.outbound_watchdog`（每分钟，发信记录的兜底：排队、发送中、`accepted`、待发队列，1.4、1.8，N-S9）。
-- **事件**：沿用 `channel.inbound_received`、`channel.outbound_synced`；加 `channel.outbound_sent`、`channel.outbound_failed`、`channel.outbound_unknown`、`channel.outbound_held`（带发信记录 id、草稿 id、审批单 id、自动发送记录 id；`held` 另带原因：客户又来信或邮箱未同步）；加 `channel.mailbox_synced`（某邮箱的按需同步完成：`sync_requested_at` 有人在等的那一轮同步成功才发，定时与推送的同步不发，第五轮，C-3；带邮箱 id 与新水位；`ai`、`approval` 订阅，只加速等邮箱同步的到点核对，N-M2）。订阅方：`ticket`（结束 SLA、按「回复已发出」规则迁移、标「发送结果不明」、手动发送被拦下时通知发送人，3.6）、`ai`（写草稿与自动发送记录的最终处置，3.8）、`approval`（绑定回复的发出、失败与暂停，5.1）。
+- **事件**：沿用 `channel.inbound_received`、`channel.outbound_synced`；加 `channel.outbound_sent`、`channel.outbound_failed`、`channel.outbound_unknown`、`channel.outbound_held`（带发信记录 id、草稿 id、审批单 id、自动发送记录 id；`held` 另带原因：客户又来信或邮箱未同步；`failed` 另带原因 `cause`：`exhausted` E-04 重试用尽、`permanent` 不可重试——发信白名单拦下或发件邮箱已不在店铺、`bounced` 退信，第 8 片落地）；加 `channel.mailbox_synced`（某邮箱的按需同步完成：`sync_requested_at` 有人在等的那一轮同步成功才发，定时与推送的同步不发，第五轮，C-3；带邮箱 id 与新水位；`ai`、`approval` 订阅，只加速等邮箱同步的到点核对，N-M2）。订阅方：`ticket`（结束 SLA、按「回复已发出」规则迁移、标「发送结果不明」、手动发送被拦下时通知发送人，3.6）、`ai`（写草稿与自动发送记录的最终处置，3.8）、`approval`（绑定回复的发出、失败与暂停，5.1）。
 
 #### 3.6 `ticket`
 

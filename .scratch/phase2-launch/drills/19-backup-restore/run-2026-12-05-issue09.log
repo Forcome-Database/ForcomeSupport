@@ -1,0 +1,155 @@
+2026-12-05 18:12:31 演练输出目录：C:/Users/User/AppData/Local/Temp/claude/c3c4bc418921bf72/43b12e59-3b9b-4a39-9e81-6a740c13ce38/scratchpad/drill19
+2026-12-05 18:12:33 1. 构建镜像 fs19-verify-postgres:18（deploy/postgres/Dockerfile），起源库
+PostgreSQL 18.7 (Debian 18.7-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+2026-12-05 18:13:01    用时 28 秒
+2026-12-05 18:13:01 2. 源库：第一期库补跑迁移，建向量表，写附件卷
+
+迁移 52 条，最后 fd6493845a78afefc2058f8b0828e6b89f13d4b8f2ffb90e8e76468da8a32ca2
+vector 扩展 0.8.7
+向量表 500 行，维数 1536
+工单 16 张，来信 30 封，售后单 12 张
+2026-12-05 18:13:37    附件卷 42 个文件，17761076 字节；附件记录 40 条；用时 36 秒
+2026-12-05 18:13:38 3. 整库备份（备份服务 forcome-backup run manual）
+ Volume fs19-verify_caddy_data Creating 
+ Volume fs19-verify_caddy_data Creating 
+ Volume fs19-verify_caddy_data Created 
+ Volume fs19-verify_caddy_data Created 
+ Container fs19-verify-backup-run-a6a16219366d Creating 
+ Container fs19-verify-backup-run-a6a16219366d Created 
+2026-12-06 08:13:42 CST ▶ 准备 restic 仓库
+2026-12-06 08:13:42 CST restic 仓库 /backup/restic 还不存在，新建（用 RESTIC_PASSWORD 加密）
+created restic repository 0558dad982 at /backup/restic
+
+Please note that knowledge of your password is required to access
+the repository. Losing your password means that your data is
+irrecoverably lost.
+2026-12-06 08:13:44 CST ▶ 物理基础备份（WAL-G backup-push）
+INFO: 2026/12/06 08:13:44.488494 Backup will be pushed to storage: default
+INFO: 2026/12/06 08:13:44.567993 Calling pg_start_backup()
+INFO: 2026/12/06 08:13:48.876491 Started backup with name base_000000010000000000000003 at LSN 0/3000028
+INFO: 2026/12/06 08:13:48.878941 Initializing the PG alive checker (interval=1m0s)...
+INFO: 2026/12/06 08:13:48.885763 Starting a new tar bundle
+INFO: 2026/12/06 08:13:48.886383 Walking ...
+INFO: 2026/12/06 08:13:48.887311 Starting part 1 of backup base_000000010000000000000003 ...
+INFO: 2026/12/06 08:13:50.148400 Packing ...
+INFO: 2026/12/06 08:13:50.153381 Finished writing part 1 of backup base_000000010000000000000003.
+INFO: 2026/12/06 08:13:50.373495 Starting part 2 of backup base_000000010000000000000003 ...
+INFO: 2026/12/06 08:13:50.374551 /global/pg_control
+INFO: 2026/12/06 08:13:50.375681 Finished writing part 2 of backup base_000000010000000000000003.
+INFO: 2026/12/06 08:13:50.375701 Calling pg_stop_backup()
+INFO: 2026/12/06 08:13:51.501461 Starting part 3 of backup base_000000010000000000000003 ...
+INFO: 2026/12/06 08:13:51.503901 backup_label
+INFO: 2026/12/06 08:13:51.503935 tablespace_map
+INFO: 2026/12/06 08:13:51.504352 Finished writing part 3 of backup base_000000010000000000000003.
+INFO: 2026/12/06 08:13:51.567357 Querying pg_database
+INFO: 2026/12/06 08:13:52.118795 Wrote backup with name base_000000010000000000000003 to storage default
+2026-12-06 08:13:52 CST ▶ 逻辑备份（pg_dump → restic）
+no parent snapshot found, will read all files
+
+Files:           1 new,     0 changed,     0 unmodified
+Dirs:            0 new,     0 changed,     0 unmodified
+Added to the repository: 3.524 MiB (3.382 MiB stored)
+
+processed 1 files, 3.524 MiB in 0:04
+snapshot 950f7fa7 saved
+2026-12-06 08:13:57 CST ▶ 卷 attachments（restic）
+no parent snapshot found, will read all files
+
+Files:          42 new,     0 changed,     0 unmodified
+Dirs:           38 new,     0 changed,     0 unmodified
+Added to the repository: 16.968 MiB (16.956 MiB stored)
+
+processed 42 files, 16.938 MiB in 0:02
+snapshot a4de39f1 saved
+2026-12-06 08:13:59 CST ▶ 卷 caddy_data（restic）
+no parent snapshot found, will read all files
+
+Files:           0 new,     0 changed,     0 unmodified
+Dirs:            2 new,     0 changed,     0 unmodified
+Added to the repository: 756 B (691 B stored)
+
+processed 0 files, 0 B in 0:01
+snapshot 78721781 saved
+2026-12-06 08:14:01 CST 备份完成（manual）：基础备份 base_000000010000000000000003；pg_dump 快照 950f7fa7；卷 attachments 快照 a4de39f1；卷 caddy_data 快照 78721781；用时 19 秒
+manual|t|基础备份 base_000000010000000000000003；pg_dump 快照 950f7fa7；卷 attachments 快照 a4de39f1；卷 caddy_data 快照 78721781；用时 19 秒
+2026-12-05 18:14:12    用时 33 秒
+2026-12-05 18:14:12 4. 备份之后再改（向量表加 100 行、改 10 行、删 5 行，写一行审计），切 WAL 段并等归档
+2026-12-05 18:14:27    切到的 WAL 段 000000010000000000000004，已归档到 000000010000000000000004
+2026-12-05 18:14:33    用时 20 秒
+2026-12-05 18:14:33 5. 物理恢复到临时实例 physical：取回基础备份，重放 WAL 到最新，promote
+ Volume fs19-verify_pgdata_physical Creating 
+ Volume fs19-verify_pgdata_physical Creating 
+ Volume fs19-verify_pgdata_physical Created 
+ Volume fs19-verify_pgdata_physical Created 
+ Container fs19-verify-restore-run-ab2dd4a0911e Creating 
+ Container fs19-verify-restore-run-ab2dd4a0911e Created 
+INFO: 2026/12/06 00:14:41.691226 List backups from storages: [default]
+2026-12-06 00:14:41 UTC 取回基础备份 base_000000010000000000000003（结束于 2026-12-06 00:13:51 UTC）
+INFO: 2026/12/06 00:14:41.954640 Selecting the backup with name base_000000010000000000000003...
+INFO: 2026/12/06 00:14:41.954893 Backup to fetch will be searched in storages: [default]
+INFO: 2026/12/06 00:15:02.024127 Finished extraction of part_001.tar.zst
+INFO: 2026/12/06 00:15:02.038662 Finished extraction of pg_control.tar.zst
+INFO: 2026/12/06 00:15:02.049520 Finished extraction of backup_label.tar.zst
+INFO: 2026/12/06 00:15:02.049748 
+Backup extraction complete.
+2026-12-06 00:15:02 UTC 已准备好：起数据库后重放 WAL 到 最新，到点自动 promote
+RESTORE_BASE_BACKUP=base_000000010000000000000003
+RESTORE_BASE_FINISHED=2026-12-06T00:13:51Z
+ pg_reload_conf 
+----------------
+ t
+(1 row)
+
+2026-12-06 00:15:12 UTC 已清掉恢复参数；数据库在新的时间线上照常运行
+physical-1  | 2026-12-06 00:15:08.478 UTC [1] LOG:  database system is ready to accept read-only connections
+physical-1  | 2026-12-06 00:15:08.743 UTC [32] LOG:  redo done at 0/4506DF0 system usage: CPU: user: 0.02 s, system: 0.03 s, elapsed: 0.63 s
+physical-1  | 2026-12-06 00:15:09.416 UTC [32] LOG:  selected new timeline ID: 2
+physical-1  | 2026-12-06 00:15:09.746 UTC [32] LOG:  archive recovery complete
+physical-1  | 2026-12-06 00:15:10.451 UTC [1] LOG:  database system is ready to accept connections
+2026-12-05 18:15:16    用时 42 秒
+2026-12-05 18:15:17 6. 逻辑恢复到临时实例 logical：建角色 report_reader，restic dump 出 pg_dump，pg_restore
+ Container fs19-verify-backup-run-9833b16ea642 Creating 
+ Container fs19-verify-backup-run-9833b16ea642 Created 
+2026-12-05 18:15:43    用时 26 秒
+2026-12-05 18:15:44 7. 附件卷：restic restore 到新卷，逐个文件核对
+2026-12-05 18:15:50    用时 5 秒
+2026-12-05 18:15:50 8. 向量检索：两个恢复出来的库与源库
+2026-12-05 18:15:54 9. 核对
+2026-12-05 18:15:55    physical：63 张表、1 个序列、157 个索引、扩展 extension plpgsql|1.0 extension vector|0.8.7 全部一致
+2026-12-05 18:15:56    logical：62 张表、1 个序列、157 个索引、扩展 extension plpgsql|1.0 extension vector|0.8.7 全部一致
+2026-12-05 18:15:57    logical 的 core.backup_run（pg_dump 取快照时这次备份还没结束，应为 manual|开始|空|空）：manual|true|空|空
+2026-12-05 18:15:58    附件卷：42 个文件的权限、大小与 sha256 全部一致
+2026-12-05 18:16:00    附件记录（physical）：channel.attachment 40 条，文件都在恢复出来的附件卷里，大小与 sha256 与记录一致
+2026-12-05 18:16:01    附件记录（logical）：channel.attachment 40 条，文件都在恢复出来的附件卷里，大小与 sha256 与记录一致
+== postgres
+vector 0.8.7
+hnsw 索引有效 true
+Limit
+  InitPlan 1
+    ->  Result
+  ->  Index Scan using s19_drill_entry_embedding on s19_drill_entry
+        Order By: (embedding <=> (InitPlan 1).col1)
+前 5 条（索引）entry 436, entry 488, after 92, after 48, entry 280
+前 5 条（精确）entry 436, entry 488, after 92, after 48, entry 280
+== physical
+vector 0.8.7
+hnsw 索引有效 true
+Limit
+  InitPlan 1
+    ->  Result
+  ->  Index Scan using s19_drill_entry_embedding on s19_drill_entry
+        Order By: (embedding <=> (InitPlan 1).col1)
+前 5 条（索引）entry 436, entry 488, after 92, after 48, entry 280
+前 5 条（精确）entry 436, entry 488, after 92, after 48, entry 280
+== logical
+vector 0.8.7
+hnsw 索引有效 true
+Limit
+  InitPlan 1
+    ->  Result
+  ->  Index Scan using s19_drill_entry_embedding on s19_drill_entry
+        Order By: (embedding <=> (InitPlan 1).col1)
+前 5 条（索引）entry 436, entry 488, entry 280, entry 18, entry 424
+前 5 条（精确）entry 436, entry 488, entry 280, entry 18, entry 424
+2026-12-05 18:16:01 合计用时 210 秒
+2026-12-05 18:16:07 已删除临时项目 fs19-verify（容器与卷）与镜像 fs19-verify-postgres:18
