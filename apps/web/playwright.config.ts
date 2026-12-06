@@ -47,7 +47,8 @@ export default defineConfig({
           timeout: 120_000,
         },
         {
-          command: 'pnpm exec vite build && pnpm exec vite preview',
+          // 主应用与公网入口 portal.html 两个构建（package.json 的 build）
+          command: 'pnpm build && pnpm exec vite preview',
           env: { API_PORT: String(API_PORT) },
           url: `http://127.0.0.1:${WEB_PORT}`,
           reuseExistingServer: false,

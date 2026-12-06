@@ -198,6 +198,22 @@ export async function storeNamesById(
 }
 
 /**
+ * 店铺邮箱的服务商（收件箱来信卡头「Gmail · 进线邮箱 · 时刻」，PRD P02；待办 06）：调用方传入的是它已按店铺范围查出的消息里的
+ * 进线邮箱地址；没登记（例如登记后又删了）的地址不在结果里
+ */
+export async function mailProvidersByAddress(
+  db: DbExecutor,
+  addresses: readonly string[],
+): Promise<Map<string, MailProvider>> {
+  if (addresses.length === 0) return new Map();
+  const rows = await db
+    .select({ address: storeMailbox.address, provider: storeMailbox.provider })
+    .from(storeMailbox)
+    .where(inArray(storeMailbox.address, [...new Set(addresses)]));
+  return new Map(rows.map((row) => [row.address, row.provider]));
+}
+
+/**
  * 选了某个店铺（P13 台账与 P04 工单的店铺筛选、新建登记或改店铺）时交给 access.requireStores 的对象：越权时审计的对象名写店铺名
  * （P27「对象」列与对象编号搜索按它；只在越权时才查店铺名）
  */

@@ -38,12 +38,18 @@ import {
   type AuditLogEntry,
   type AuditLogField,
 } from './audit-log';
-import { memberStatusLabels, storeScopeSchema } from './auth';
+import {
+  memberStatusLabels,
+  sessionOriginLabels,
+  sessionOriginSchema,
+  storeScopeSchema,
+} from './auth';
 import { connectionStatusLabels, mailProviderLabels, platformLabels } from './channel';
 import { formatRate, formatRateDate } from './exchange-rate';
 import { FINANCE_HIDDEN, maskFinanceFields } from './finance';
 import { adapterModeLabels } from './integration';
 import { formatMoney } from './money';
+import { apiGroupOfPath, PORTAL_GROUPS } from './portal';
 import { roleLabels, roles } from './roles';
 import { storeScopeWords } from './team';
 import { ticketChannelLabels, ticketStatusLabels } from './ticket';
@@ -224,8 +230,12 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
     field('noReply', '无需回复', 'whoAt'),
   ],
   accessDenied: [
-    field('reason', '原因', 'text', { store_scope: '店铺不在授权范围内' }),
+    field('reason', '原因', 'text', {
+      store_scope: '店铺不在授权范围内',
+      session_origin: '会话来源与接口不符',
+    }),
     field('storeIds', '店铺', 'stores'),
+    field('origin', '会话来源', 'text', sessionOriginLabels),
     field('method', '请求方法'),
     field('path', '请求地址'),
   ],
@@ -539,19 +549,37 @@ function channelSummary(before: unknown, after: unknown, ctx: FormatContext): st
   return head;
 }
 
+/**
+ * 会话来源与接口不符的摘要（公网白名单，待办 36）：「内网会话调用了工厂工作台的接口」「手机审批会话调用了内网的接口」
+ */
+function sessionOriginDeniedWords(after: Record<string, unknown>): string {
+  const origin = sessionOriginSchema.safeParse(after.origin);
+  if (!origin.success || typeof after.path !== 'string') return EMPTY;
+  const group = apiGroupOfPath(after.path);
+  const called = group ? PORTAL_GROUPS[group].label : sessionOriginLabels.intranet;
+  return `${sessionOriginLabels[origin.data]}会话调用了${called}的接口`;
+}
+
 /** 另有写法的摘要（按快照）：登录、退出、导出、越权访问、渠道连接；其余写第一个变化的字段 */
 const snapshotSummaries: Partial<
   Record<AuditSnapshotKind, (after: unknown, ctx: FormatContext, before: unknown) => string>
 > = {
-  login: () => '会话有效期 7 天（无操作）',
+  login: (after) =>
+    isPlainObject(after) &&
+    (after.origin === 'factory_portal' || after.origin === 'mobile_approval')
+      ? '会话有效期 24 小时（无操作）'
+      : '会话有效期 7 天（无操作）',
   empty: () => EMPTY,
   ledgerExport: exportSummary('ledgerExport'),
   auditExport: exportSummary('auditExport'),
   reportExport: exportSummary('reportExport'),
-  accessDenied: (after, ctx) =>
-    isPlainObject(after) && Array.isArray(after.storeIds)
+  accessDenied: (after, ctx) => {
+    if (!isPlainObject(after)) return EMPTY;
+    if (after.reason === 'session_origin') return sessionOriginDeniedWords(after);
+    return Array.isArray(after.storeIds)
       ? `店铺 ${valueWords(fieldAt('accessDenied', 'storeIds'), after.storeIds, ctx)} 不在授权范围内（R-ST-06）`
-      : EMPTY,
+      : EMPTY;
+  },
   channel: (after, ctx, before) => channelSummary(before, after, ctx),
 };
 

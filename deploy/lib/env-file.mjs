@@ -120,6 +120,8 @@ export function readDeployEnv(text, environment) {
     }
   }
 
+  const portal = portalSettings(vars, { httpsPort, pgPort }, problems);
+
   return {
     vars,
     siteHost: vars.SITE_HOST,
@@ -132,7 +134,47 @@ export function readDeployEnv(text, environment) {
     connectHost: httpsBind === '0.0.0.0' ? '127.0.0.1' : httpsBind,
     /** 备份目录（NAS 的挂载目录）；没设为 null，用 Compose 的命名卷 backup */
     backupDir,
+    /** 公网站点（Compose 的 portal 服务）：开放时的公网子域名、监听地址与端口；默认不开放为 null */
+    portal,
     problems,
+  };
+}
+
+/**
+ * 公网站点（ADR 0003 修订（第 26 片落地），待办 36）：工厂工作台与手机审批唯一的公网入口，Compose 里单独的 portal 服务
+ * （profile portal），只放行 portal.html 的静态资源与三组接口。默认不开放（PORTAL_ENABLED 不写或 false），上线第 ⑥ 步「开放」时
+ * 改为 true，部署脚本才起它；不开放时也不要求公网域名与端口。
+ */
+function portalSettings(vars, { httpsPort, pgPort }, problems) {
+  const enabled = vars.PORTAL_ENABLED ?? '';
+  if (!['', 'true', 'false'].includes(enabled)) {
+    problems.push(
+      'PORTAL_ENABLED：只填 true 或 false（默认 false，上线第 ⑥ 步「开放」时改为 true）',
+    );
+    return null;
+  }
+  if (enabled !== 'true') return null;
+  const host = vars.PORTAL_HOST ?? '';
+  if (!HOSTNAME.test(host)) {
+    problems.push(
+      'PORTAL_HOST：开放公网站点时必填，只填公网子域名（如 portal.forcome.com），不带协议与端口',
+    );
+  } else if (host.toLowerCase() === (vars.SITE_HOST ?? '').toLowerCase()) {
+    problems.push(
+      'PORTAL_HOST：不能与内网域名 SITE_HOST 相同（公网与内网的会话 Cookie 靠域名分开）',
+    );
+  }
+  const portalPort = port(vars, 'PORTAL_PORT', problems);
+  if (portalPort === httpsPort || portalPort === pgPort) {
+    problems.push('PORTAL_PORT：不能与 HTTPS_PORT、PG_PORT 相同');
+  }
+  const bind = vars.PORTAL_BIND || '127.0.0.1';
+  return {
+    host,
+    bind,
+    port: portalPort,
+    /** 部署脚本在服务器本机核对公网站点时连接的地址：监听全部网卡时从回环地址连 */
+    connectHost: bind === '0.0.0.0' ? '127.0.0.1' : bind,
   };
 }
 

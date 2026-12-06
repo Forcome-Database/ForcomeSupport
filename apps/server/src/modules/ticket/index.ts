@@ -20,6 +20,7 @@ export { findTicketReference, ticketNumbersOfMessages, type TicketReference } fr
 export { attributeReplyJob } from './replies';
 export { clearTickets } from './reset';
 export { searchTickets, type TicketSearchGroups } from './search';
+export { countInboxNeedsAction } from './inbox';
 export { createTicketRoutes } from './routes';
 export {
   applyTransition,
