@@ -13,8 +13,12 @@ import {
   dingtalkInAppParamsSchema,
   dingtalkLoginStartSchema,
   exchangeRatesOnSchema,
+  editLockStateSchema,
   inboxQueueSchema,
   inboxTicketSchema,
+  replyCheckResultSchema,
+  replyComposerSchema,
+  replySendResultSchema,
   EXPORT_ROWS_HEADER,
   ledgerItemSchema,
   ledgerOptionsSchema,
@@ -97,6 +101,11 @@ import {
   type TeamMemberAdd,
   type TicketDetail,
   type TicketList,
+  type EditLockState,
+  type ReplyCheckResult,
+  type ReplyComposer,
+  type ReplySendRequest,
+  type ReplySendResult,
   type TicketListQuery,
   type ReportQuery,
   type TicketReport,
@@ -409,6 +418,66 @@ export const api = {
   /** P01–P03 中栏与右栏的工单（P05 详情 + 负责人与优先级；店铺范围外 403 带店铺名、没有 404） */
   inboxTicket: (number: string, mode?: FetchMode): Promise<InboxTicket> =>
     call(`/api/inbox/tickets/${encodeURIComponent(number)}`, inboxTicketSchema, modeInit(mode)),
+
+  /**
+   * 回复框的状态（P01–P03 与 P05 同一个组件，待办 10）：编辑锁、发信邮箱、最近一封我方回复的发信状态、编辑期间又来的信。只读取，没有副作用
+   */
+  replyComposer: (number: string, mode?: FetchMode): Promise<ReplyComposer> =>
+    call(
+      `/api/inbox/tickets/${encodeURIComponent(number)}/reply`,
+      replyComposerSchema,
+      modeInit(mode),
+    ),
+
+  /** 加锁或续期（开始编辑回复等用户操作，R-TK-06）：别人持着 409（message 写是谁），工单已关闭 400 */
+  acquireEditLock: (number: string): Promise<EditLockState> =>
+    call(
+      `/api/inbox/tickets/${encodeURIComponent(number)}/edit-lock`,
+      editLockStateSchema,
+      jsonBody('POST', {}),
+    ),
+
+  /** 编辑锁心跳（30 秒，只证明在线）：带距最后一次用户操作的毫秒数；返回此刻的锁（已超时、被接手的不再是自己的） */
+  heartbeatEditLock: (number: string, idleMs: number): Promise<EditLockState> =>
+    call(
+      `/api/inbox/tickets/${encodeURIComponent(number)}/edit-lock/heartbeat`,
+      editLockStateSchema,
+      jsonBody('POST', { idleMs }),
+    ),
+
+  /** 释放自己的编辑锁（离开工单、发出后）；keepalive 为关页面时发出 */
+  releaseEditLock: (number: string, options: { readonly keepalive?: boolean } = {}) =>
+    call(`/api/inbox/tickets/${encodeURIComponent(number)}/edit-lock`, editLockStateSchema, {
+      method: 'DELETE',
+      keepalive: options.keepalive === true,
+    }),
+
+  /** 客服主管强制接手（I6 ②）：没有别人在编辑 409 */
+  takeOverEditLock: (number: string): Promise<EditLockState> =>
+    call(
+      `/api/inbox/tickets/${encodeURIComponent(number)}/edit-lock/take-over`,
+      editLockStateSchema,
+      jsonBody('POST', {}),
+    ),
+
+  /**
+   * 检查手写回复（R-CK，I31 ③）：先加锁或续期（别人持着 409）；规则项与模型项的逐项结果与检查凭证。模型项最多等 15 秒，超时按模型不可用
+   */
+  checkReply: (number: string, body: string, signal?: AbortSignal): Promise<ReplyCheckResult> =>
+    call(`/api/ai/tickets/${encodeURIComponent(number)}/reply-check`, replyCheckResultSchema, {
+      ...jsonBody('POST', { body }),
+      signal,
+    }),
+
+  /**
+   * 发送手写回复：request_id 幂等（同一次发送重试带同一个）；凭证对不上、规则项不通过、没勾全 400，别人持锁 409，成员已更换 403
+   */
+  sendReply: (number: string, input: ReplySendRequest): Promise<ReplySendResult> =>
+    call(
+      `/api/ai/tickets/${encodeURIComponent(number)}/replies`,
+      replySendResultSchema,
+      jsonBody('POST', input),
+    ),
 
   /** P05 工单详情（店铺范围外 403、没有 404） */
   ticketDetail: (number: string, mode?: FetchMode): Promise<TicketDetail> =>

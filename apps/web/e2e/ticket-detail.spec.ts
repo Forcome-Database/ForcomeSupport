@@ -105,6 +105,8 @@ test('坐席打开 Oliver Grant 的工单：全程记录、工单信息、订单
   for (const name of ['重新打开', '合并', '内部备注', '导出记录']) {
     await expect(page.getByRole('button', { name })).toHaveCount(0);
   }
+  // 可回复（合并期待办 10，第一期的只读随之删掉）：未关闭的工单在全程记录卡下方出回复框，已解决照出，已关闭的不出
+  await expect(page.getByTestId('reply-composer')).toHaveCount(oliver.status === 'closed' ? 0 : 1);
 
   // 全程记录：三封来信（亚马逊买家消息）、两封我方回复（经亚马逊买家消息）；第三封被李婷标记
   await expect(inboundCards(page)).toHaveCount(3);

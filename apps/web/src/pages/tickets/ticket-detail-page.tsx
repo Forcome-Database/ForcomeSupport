@@ -15,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ApiRequestError, OutOfScopeError } from '@/lib/api';
 import { useCurrentMember } from '@/lib/current-member';
 import { pages } from '@/lib/pages';
+import { ReplyComposer } from '@/pages/inbox/reply-composer';
 import { adminContactsQuery } from '@/lib/session';
 import { ticketDetailQuery } from '@/lib/tickets';
 import { useMarkNoReply } from './no-reply';
@@ -24,9 +25,11 @@ import { TicketSide } from './ticket-side';
 import { TicketTimeline } from './ticket-timeline';
 
 /*
- * P05 工单详情（第一阶段，PRD P05「第一阶段」、I18 与补充小样③–⑧；参照图 design/spec/shots/phase1/P05_TicketDetail*.png；待办 17）：
- * 只读，标题区没有重新打开、合并、内部备注、导出记录、添加标签与负责人，客户名不是链接；唯一的操作是来信卡上的「标记无需回复」
- * （坐席、客服主管）。布局：标题区（主题 · 状态 · 渠道与店铺；元信息「编号 · 客户 · 订单 · 自动关闭」）+ 左边全程记录（卡片内滚动）、
+ * P05 工单详情（第一期做的只读版，PRD 17 节、待办 17；合并期待办 10 起可回复，第一阶段过渡板 I18 随之删掉）：
+ * 标题区的重新打开、合并、内部备注、导出记录、添加标签与负责人由合并期各自的待办加（14、41、55 等），客户名不是链接；
+ * 来信卡上的「标记无需回复」（坐席、客服主管）。回复框（待办 10，协调者 2026-12-05）：左栏「全程记录」卡下方另起一张卡，
+ * 与收件箱同一个组件（pages/inbox/reply-composer.tsx），有「处理工单」能力的成员在未关闭的工单上才出（已解决照出），发出后不自动
+ * 打开下一张。布局：标题区（主题 · 状态 · 渠道与店铺；元信息「编号 · 客户 · 订单 · 自动关闭」）+ 左边全程记录（卡片内滚动）、
  * 右边 380 的四张卡（页头与右栏不随全程记录滚动）。加载骨架；其他店铺的工单 G7 数据范围横幅（合并期待办 05 起，原为 G2），
  * 不存在的 G3（只有「返回工单列表」）。
  */
@@ -167,12 +170,17 @@ function TicketDetailView({ detail }: { detail: TicketDetail }) {
     <DetailLayout
       head={<DetailHead detail={detail} />}
       left={
-        <TicketTimeline
-          detail={detail}
-          canMark={can(member.roles, 'ticket.mark_no_reply')}
-          marking={pending}
-          onMark={(message) => void mark(message, detail.ticket.status)}
-        />
+        <>
+          <TicketTimeline
+            detail={detail}
+            canMark={can(member.roles, 'ticket.mark_no_reply')}
+            marking={pending}
+            onMark={(message) => void mark(message, detail.ticket.status)}
+          />
+          {can(member.roles, 'ticket.handle') && (
+            <ReplyComposer number={detail.ticket.number} className="mt-3" />
+          )}
+        </>
       }
       right={<TicketSide detail={detail} />}
     />

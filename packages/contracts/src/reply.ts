@@ -92,8 +92,8 @@ export type ReplyComposer = z.infer<typeof replyComposerSchema>;
 export const REPLY_CHECK_TIMEOUT_MS = 15_000;
 /** 检查凭证有效期（规格 3.8 S-15、N-S4） */
 export const REPLY_CHECK_TOKEN_TTL_MS = 10 * 60_000;
-/** 回复正文的长度上限 */
-export const REPLY_BODY_MAX = 20_000;
+/** 回复正文的长度上限（原型 StatesInbox I4 回复框的字数「96 / 2000」） */
+export const REPLY_BODY_MAX = 2000;
 
 /** R-CK 的 5 项，按 PRD 7.5 表的行序 */
 export const replyCheckItems = ['facts', 'policy', 'channel', 'language', 'internal'] as const;

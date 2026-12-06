@@ -106,7 +106,11 @@ describe('e2e 锁', () => {
       noticeEveryMs: 100,
       notice: (line) => lines.push(line),
     });
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    // 等报出开头两行与两次计时再释放：不按固定时长（原来等 350 毫秒）——并发跑全量集成测试时连库、查占用方要更久，
+    // 计时器起得晚，350 毫秒里不一定报够（合并期待办 10 跑全量时两次只报出 2 行）
+    await expect
+      .poll(() => lines.length, { timeout: 10_000, interval: 20 })
+      .toBeGreaterThanOrEqual(4);
     await first?.release();
     const second = track(await waiting);
 
