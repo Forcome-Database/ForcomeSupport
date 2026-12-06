@@ -14,6 +14,7 @@ import { sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import type { JobOptions } from 'pg-boss';
 import { createApp, type AppDeps } from '../src/app';
+import { installFakeModelDefaults } from '../src/fake-models';
 import type { ServerDeps } from '../src/deps';
 import { fixtureSteps } from '../src/fixture-steps';
 import { runImportAftersalesCommand } from '../src/import-aftersales-command';
@@ -339,6 +340,8 @@ export async function startTestHarness(
     clock,
     credentialVault: databaseCredentialVault(runtime, TEST_CREDENTIAL_MASTER_KEY),
   });
+  // Fake 模型的默认应答与 api、worker 同一套（translate 的原文语言按正文检测）
+  installFakeModelDefaults(clients);
   const deps: ServerDeps = {
     runtime,
     logger: silentLogger,
