@@ -33,8 +33,8 @@ import {
  * - 结构化输出：一个工具承载输出模式，toolChoice 指定这个工具（不用 Output.object：它走 response_format json_schema，主模型不支持）；
  *   工具参数只做 JSON 解析，按 zod 的校验与带错误重试在网关。
  * - 关掉 SDK 自带重试（maxRetries: 0）：重试走 E-03 的时间线（网关与后台任务）；时限由网关的信号控制。
- * - 思考开关经 providerOptions 透传进请求体：deepseek 系 thinking.type、Qwen 系 enable_thinking；不知道怎么关的模型（gemini）不透传，
- *   调用记录核对推理 token（进真实环境验收矩阵）。
+ * - 思考开关经 providerOptions 透传进请求体：deepseek 系 thinking.type、Qwen 系 enable_thinking、gemini 系 reasoning_effort
+ *   （见 thinkingBody）；生效与否以调用记录的推理 token 核对（进真实环境验收矩阵）。
  * - 用量：v7 的 inputTokenDetails.cacheReadTokens 只映射 prompt_tokens_details.cached_tokens，DeepSeek 原生的 prompt_cache_hit_tokens
  *   从 usage.raw 补读；实际型号取 response.modelId。
  * - 出站走代理分流（ADR 0003）：fetch 用共用的 undici 分流连接。
@@ -42,7 +42,14 @@ import {
 
 const PROVIDER = 'newapi';
 
-/** 思考开关在请求体里的写法；不知道的模型返回 null（不透传） */
+/**
+ * 思考开关的 providerOptions（K28「模型默认 · 关 · 开」）：模型默认不传；不认识的模型返回 null（不透传）。
+ * openai-compatible 把不认识的键原样放进请求体（deepseek 的 thinking、Qwen 的 enable_thinking），reasoningEffort 由 SDK 换成
+ * reasoning_effort。
+ * - gemini 系（协调者 2026-12-05，依据 Gemini 官方 OpenAI 兼容文档的 Thinking 一节 https://ai.google.dev/gemini-api/docs/openai ）：
+ *   思考用 reasoning_effort 控制，自动映射成 Gemini 的 thinking_level；Gemini 3 系 Flash 不能完全关思考，最低一档是 minimal，
+ *   所以「关」是最低思考（minimal），不是完全不思考；「开」为 medium；不传时用模型默认（3.x Flash 为 medium）。
+ */
 export function thinkingBody(
   model: string,
   thinking: ChatRequest['thinking'],
@@ -51,6 +58,7 @@ export function thinkingBody(
   const on = thinking === 'on';
   if (/deepseek/i.test(model)) return { thinking: { type: on ? 'enabled' : 'disabled' } };
   if (/qwen/i.test(model)) return { enable_thinking: on };
+  if (/gemini/i.test(model)) return { reasoningEffort: on ? 'medium' : 'minimal' };
   return null;
 }
 

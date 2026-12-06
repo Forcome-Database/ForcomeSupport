@@ -829,7 +829,7 @@ PRD 里有两类「5 秒撤销」：
   - 译文与摘要的后台任务把第几次尝试与第一次失败的时刻带在任务载荷里，按 E-03 的时间线自己重排（不交给 pg-boss 重试）；分诊流水线的尝试次数照上文记在 `ai.pipeline_run`（第 18 张）。
   - 「AI 起草」的可用：`triage` 或 `draft` 任一主备都不可用连续满 10 分钟发 `integration.model_availability_changed { available: false }`（→ 11.4「AI 起草暂不可用」，G10 ⑭）；两个用途都有模型能用时发 `{ available: true }`。「AI 起草已恢复」由第 18 张的恢复补跑跑完后发，本片只留挂点（协调者定）。
   - 实际型号变了：`judge` 与不涉及意图的用途发站内通知「模型实际型号变了」给管理员（11.4 v2.60，通知类型 `model_drift`）；`triage`、`draft`、`check` 的暂停与回归、备用硬规则层由第 45、48 张接。
-  - 思考三态：「模型默认」不传思考参数，「关」「开」显式传；输出上限的下限只在「开」时校验（K28）。
+  - 思考三态：「模型默认」不传思考参数，「关」「开」显式传；输出上限的下限只在「开」时校验（K28）。gemini 系用 `reasoning_effort`：关 → `minimal`、开 → `medium`；Gemini 3 系 Flash 不能完全关思考，「关」是最低思考（Gemini 官方 OpenAI 兼容文档，协调者过审；ADR 0012 同名修订）。
   - 提示词的不可信占位（来信、对话）只能进 user 消息，system 里出现即登记失败（S-12，协调者定）。
   - 调用记录：成本 `cost_usd` 为 `numeric(14,8)`；K26 列表把 `model_call` 与 `call_record` 并成一张（`uses` 筛选），进 K26 的地址由 contracts 的 `callRecordsHref` 生成（抽屉归第 60 张）。
   - 流式：客户端有流式接口，网关的界面一档流式调用随第一个用到它的待办接上。

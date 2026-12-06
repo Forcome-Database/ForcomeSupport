@@ -154,12 +154,16 @@ describe('Fake 模型的默认输出：sampleOf', () => {
 });
 
 describe('真实客户端：思考开关、Retry-After 与错误分类', () => {
-  it('思考开关：deepseek 与 Qwen 各按自己的写法透传；default 与不认识的模型不透传', () => {
+  it('思考开关：deepseek、Qwen、gemini 各按自己的写法透传；default 与不认识的模型不透传', () => {
     expect(thinkingBody('deepseek-v4.1-flash', 'off')).toEqual({ thinking: { type: 'disabled' } });
     expect(thinkingBody('deepseek-v4.1-flash', 'on')).toEqual({ thinking: { type: 'enabled' } });
     expect(thinkingBody('Qwen3.5-27B', 'off')).toEqual({ enable_thinking: false });
+    // Gemini 3 系 Flash 不能完全关思考：「关」是最低一档 minimal
+    expect(thinkingBody('gemini-3.5-flash', 'off')).toEqual({ reasoningEffort: 'minimal' });
+    expect(thinkingBody('gemini-3.5-flash', 'on')).toEqual({ reasoningEffort: 'medium' });
     expect(thinkingBody('deepseek-v4.1-flash', 'default')).toBeNull();
-    expect(thinkingBody('gemini-3.5-flash', 'off')).toBeNull();
+    expect(thinkingBody('gemini-3.5-flash', 'default')).toBeNull();
+    expect(thinkingBody('text-embedding-3-small', 'off')).toBeNull();
   });
 
   it('Retry-After 可以是秒数或 HTTP 日期', () => {
@@ -282,6 +286,9 @@ describe('真实客户端（openai-compatible，NewAPI）：用替身 fetch 验�
       ['Qwen3.5-27B', 'default'],
       ['Qwen3.5-27B', 'off'],
       ['Qwen3.5-27B', 'on'],
+      ['gemini-3.5-flash', 'default'],
+      ['gemini-3.5-flash', 'off'],
+      ['gemini-3.5-flash', 'on'],
     ] as const) {
       const { fetch, requests } = stubFetch(() =>
         json({
@@ -298,16 +305,25 @@ describe('真实客户端（openai-compatible，NewAPI）：用替身 fetch 验�
       const client = createRealModelClient(credentials, { fetch });
       const response = await client.chat({ ...request, model, thinking, tool: undefined });
       const body = requests[0]?.body as Record<string, unknown>;
-      bodies.push({ thinking: body.thinking, enable_thinking: body.enable_thinking });
+      bodies.push({
+        thinking: body.thinking,
+        enable_thinking: body.enable_thinking,
+        reasoning_effort: body.reasoning_effort,
+      });
       expect(response.thinkingApplied).toBe(thinking !== 'default');
     }
+    const none = { thinking: undefined, enable_thinking: undefined, reasoning_effort: undefined };
     expect(bodies).toEqual([
-      { thinking: undefined, enable_thinking: undefined },
-      { thinking: { type: 'disabled' }, enable_thinking: undefined },
-      { thinking: { type: 'enabled' }, enable_thinking: undefined },
-      { thinking: undefined, enable_thinking: undefined },
-      { thinking: undefined, enable_thinking: false },
-      { thinking: undefined, enable_thinking: true },
+      none,
+      { ...none, thinking: { type: 'disabled' } },
+      { ...none, thinking: { type: 'enabled' } },
+      none,
+      { ...none, enable_thinking: false },
+      { ...none, enable_thinking: true },
+      // gemini 系：reasoning_effort（Gemini 官方 OpenAI 兼容文档的 Thinking 一节）；「关」是最低思考 minimal
+      none,
+      { ...none, reasoning_effort: 'minimal' },
+      { ...none, reasoning_effort: 'medium' },
     ]);
   });
 
