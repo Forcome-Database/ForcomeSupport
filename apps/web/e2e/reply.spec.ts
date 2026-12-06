@@ -4,6 +4,7 @@ import {
   type InboxQueue,
   type InboxQueueItem,
   type ReplyComposer,
+  type ReplyLanguage,
 } from '@forcome/contracts';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
@@ -19,6 +20,19 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 
 /** 别的用例按状态与往来断言的示例工单，不在它们上面发回复 */
 const RESERVED = new Set(['James Walker', 'Oliver Grant', 'Emily Chen', 'FQD 品质部']);
+
+/**
+ * 发出的回复按回复框的回复语言写（默认取来信的语言）：回复检查「语言一致」会拦下与来信语言不同的回复。
+ * Fake 模型的 translate 按正文识别来信语言后（待办 12），西班牙语客户的工单回复语言是 es，不能再一律写英语
+ */
+const SENT_BODY: Record<ReplyLanguage, string> = {
+  en:
+    'Hi, thank you for your patience. We have checked your order and a replacement is on the way. ' +
+    'Please let us know if there is anything else we can help with.',
+  es:
+    'Hola, gracias por su paciencia. Hemos revisado su pedido y el reemplazo ya está en camino. ' +
+    'Por favor, avísenos si podemos ayudarle con algo más.',
+};
 
 async function loginAs(page: Page, name: string): Promise<void> {
   await page.goto('/dev-login');
@@ -83,9 +97,7 @@ test('在 P01 写回复并发送：输入即加编辑锁，检查都通过直接
   // 没写字时「发送」不可点
   await expect(composer.getByTestId('reply-send')).toBeDisabled();
 
-  const body =
-    'Hi, thank you for your patience. We have checked your order and a replacement is on the way. ' +
-    'Please let us know if there is anything else we can help with.';
+  const body = SENT_BODY[before.replyLanguage];
   await composer.getByTestId('reply-body').fill(body);
   await expect(composer).toContainText(`${body.length} / 2000`);
   // 开始编辑即加锁：持锁人是李婷
