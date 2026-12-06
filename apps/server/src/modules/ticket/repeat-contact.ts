@@ -21,10 +21,22 @@ export async function countsAsRepeatContact(
   ticketId: string,
   receivedAt: Date,
 ): Promise<boolean> {
-  const system = await latestSentReplyBefore(tx.db, ticketId, receivedAt);
-  if (system?.replyType !== 'conclusive') return false;
+  return (await lastConclusiveReplyBefore(tx.db, ticketId, receivedAt)) !== null;
+}
+
+/**
+ * 这封客户来信（到达时刻 receivedAt）之前我方最近一封回复是结论性回复时，它的发出时刻；不是（或没有回复）为 null。
+ * 计数（countsAsRepeatContact）与转人工原因横幅「同一问题第 3 次来信（上次结论性回复 09-08）」（I29 ①，inbox.ts）共用这一个判断
+ */
+export async function lastConclusiveReplyBefore(
+  db: DbExecutor,
+  ticketId: string,
+  receivedAt: Date,
+): Promise<Date | null> {
+  const system = await latestSentReplyBefore(db, ticketId, receivedAt);
+  if (system?.replyType !== 'conclusive') return null;
   // 系统发出的那封之后还有系统外的回复：最近一封是系统外回复，没有回复类型，不计
-  const outbound = await tx.db
+  const outbound = await db
     .select({ id: ticketMessage.channelMessageId, at: ticketMessage.receivedAt })
     .from(ticketMessage)
     .where(
@@ -38,12 +50,12 @@ export async function countsAsRepeatContact(
     .orderBy(desc(ticketMessage.receivedAt))
     .limit(20);
   const later = outbound.filter((row) => row.at > system.sentAt);
-  if (later.length === 0) return true;
+  if (later.length === 0) return system.sentAt;
   const systemSent = await systemSentMessageIds(
-    tx.db,
+    db,
     later.map((row) => row.id),
   );
-  return later.every((row) => systemSent.has(row.id));
+  return later.every((row) => systemSent.has(row.id)) ? system.sentAt : null;
 }
 
 /** 工单当前的重复联系次数（计了的客户来信封数；第 16 张的代码风险信号取它） */

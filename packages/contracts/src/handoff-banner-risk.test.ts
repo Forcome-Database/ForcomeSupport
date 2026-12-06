@@ -93,15 +93,33 @@ describe('P03 转人工原因横幅的风险信号几种（TicketEscalated、I29
       '原文「I want to talk to a <b>real person</b>」· 关键词规则与模型',
     ]);
 
+    // 括注是那封之前我方最近一封结论性回复的日期（服务端给出，合并期待办 14）；原型 I29 ①「同一问题第 3 次来信（上次结论性回复 09-08）」
     const repeat = handoffBanner(
-      handoff({ code: 'repeat_contact', excerpt: '', source: 'code', repeatCount: 2 }),
+      {
+        ...handoff({ code: 'repeat_contact', excerpt: '', source: 'code', repeatCount: 2 }),
+        lastConclusiveReplyAt: '2026-09-08T09:20:00.000Z', // 北京时间 09-08 17:20
+      },
       { repeatContactCount: 2 },
     );
     expect([repeat?.tone, repeat?.title, line(repeat)]).toEqual([
       'warning',
       '重复联系 2 次 · 已转人工',
-      '同一问题第 3 次来信',
+      '同一问题第 3 次来信（上次结论性回复 09-08）',
     ]);
+    // 跨日按北京时间：UTC 09-07 16:30 是北京时间 09-08 00:30
+    const lateNight = handoffBanner({
+      ...handoff({ code: 'repeat_contact', excerpt: '', source: 'code', repeatCount: 2 }),
+      lastConclusiveReplyAt: '2026-09-07T16:30:00.000Z',
+    });
+    expect(line(lateNight)).toBe('同一问题第 3 次来信（上次结论性回复 09-08）');
+    // 没给（服务端找不到那封结论性回复）不写括注
+    expect(
+      line(
+        handoffBanner(
+          handoff({ code: 'repeat_contact', excerpt: '', source: 'code', repeatCount: 2 }),
+        ),
+      ),
+    ).toBe('同一问题第 3 次来信');
 
     const lifetime = handoffBanner(
       handoff({
