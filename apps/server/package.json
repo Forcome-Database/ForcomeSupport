@@ -10,6 +10,7 @@
     "dev:api": "tsx watch --env-file=dev.env src/api.ts",
     "dev:worker": "tsx watch --env-file=dev.env src/worker.ts",
     "e2e:api": "tsx --env-file=e2e.env scripts/e2e-api.ts",
+    "e2e:run": "tsx scripts/e2e-run.ts",
     "db:generate": "drizzle-kit generate",
     "db:check": "drizzle-kit check",
     "db:migrate": "tsx --env-file=dev.env src/migrate.ts",
