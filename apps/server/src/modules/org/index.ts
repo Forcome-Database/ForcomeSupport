@@ -34,9 +34,11 @@ export { orgMembersFixtureStep } from './fixtures';
 export {
   createMember,
   listAftersalesOwners,
+  listTicketAssignees,
   lockMembersForShare,
   memberNamesById,
   type NewMember,
+  type TicketAssignee,
 } from './members';
 export {
   createNotificationRoutes,

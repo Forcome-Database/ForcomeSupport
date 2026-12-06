@@ -7,7 +7,7 @@ import {
   type Role,
   type StoreScopeValue,
 } from '@forcome/contracts';
-import { and, arrayContains, eq, inArray } from 'drizzle-orm';
+import { and, arrayContains, arrayOverlaps, eq, inArray, or } from 'drizzle-orm';
 import type { DbExecutor, Tx } from '../core';
 import { member } from './schema';
 import type { MemberRow } from './session';
@@ -166,6 +166,41 @@ export async function listAftersalesOwners(db: DbExecutor): Promise<OwnerOption[
       name: row.name,
       stores: row.allStores ? { all: true } : { all: false, storeIds: [...row.storeIds] },
     }));
+}
+
+/** 能接手工单的人（改派、转客服主管的候选）：成员 id、姓名与角色 */
+export interface TicketAssignee {
+  readonly id: string;
+  readonly name: string;
+  /** 两个角色都有的算客服主管（子菜单写「姓名（客服主管）」） */
+  readonly role: 'agent' | 'supervisor';
+}
+
+/**
+ * 能接手某店铺工单的人（PRD P01「改派」子菜单、I22 ③，合并期待办 14）：在职、有坐席或客服主管角色、店铺范围包含该店铺；
+ * 按姓名排。要在同一事务里据此校验接手人的，先 lockMembersForShare
+ */
+export async function listTicketAssignees(
+  db: DbExecutor,
+  storeId: string,
+): Promise<TicketAssignee[]> {
+  const rows = await db
+    .select({ id: member.id, name: member.name, roles: member.roles })
+    .from(member)
+    .where(
+      and(
+        eq(member.status, 'active'),
+        arrayOverlaps(member.roles, ['agent', 'supervisor']),
+        or(eq(member.allStores, true), arrayContains(member.storeIds, [storeId])),
+      ),
+    );
+  return rows
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      role: row.roles.includes('supervisor') ? ('supervisor' as const) : ('agent' as const),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
 }
 
 /**

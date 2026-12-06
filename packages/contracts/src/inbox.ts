@@ -8,6 +8,7 @@ import {
   ticketNumberSchema,
   ticketPrioritySchema,
   ticketStatusSchema,
+  ticketWaitingOnSchema,
   type TicketStatus,
 } from './ticket';
 
@@ -114,6 +115,10 @@ export const inboxQueueItemSchema = z.object({
    * 没有这样的来信为空（排在有计时的后面，按状态分组）
    */
   sla: z.object({ target: slaTargetSchema, dueAt: z.iso.datetime({ offset: true }) }).nullable(),
+  /** 等外部在等谁（I24 ①：行上写「等外部 · 在等谁」）；不在等外部为空 */
+  waitingOn: ticketWaitingOnSchema.nullable(),
+  /** 审批通过但动作执行失败（I24 ①：行上加红色「执行失败」标） */
+  executionFailed: z.boolean(),
 });
 export type InboxQueueItem = z.infer<typeof inboxQueueItemSchema>;
 
@@ -140,9 +145,9 @@ export const inboxQueueSchema = z.object({
 export type InboxQueue = z.infer<typeof inboxQueueSchema>;
 
 /**
- * 中栏工单头要的、P05 详情里没有的字段（PRD P01「标题区」）：负责人（空时写「未分配」；「认领」随待办 14）、优先级；
- * 重复联系次数（转人工原因横幅「另：重复联系 1 次」，计数随第 14 张，接上前为 0；待办 16）。系统标签在 P05 详情里
- * （systemTags，P03 与 P05 的标签行共用），转人工原因横幅的数据在 handoff。意图随待办 18 接上
+ * 中栏工单头要的、P05 详情里没有的字段（PRD P01「标题区」）：负责人（空时写「未分配 · 认领」，待办 14）、优先级、
+ * 重复联系次数（R-TK-03：右栏「重复联系 N 次」与转人工原因横幅「另：重复联系 1 次」，计数随待办 14，横幅随待办 16）。
+ * 系统标签在 P05 详情里（systemTags，P03 与 P05 的标签行共用），转人工原因横幅的数据在 handoff。意图随待办 18 接上
  */
 export const inboxTicketHeadSchema = z.object({
   owner: inboxOwnerSchema.nullable(),

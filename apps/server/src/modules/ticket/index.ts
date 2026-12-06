@@ -21,7 +21,12 @@ export {
   releaseEditLock,
 } from './edit-lock';
 export { applyFixtureMark } from './fixture-marks';
-export { createTicketJobHandlers, onInboundReceived, onOutboundSynced } from './jobs';
+export {
+  createTicketJobHandlers,
+  onInboundReceived,
+  onOutboundSynced,
+  onTrackingUpdated,
+} from './jobs';
 export { IllegalTransitionError } from './lifecycle';
 export {
   confirmSentReply,
@@ -45,13 +50,21 @@ export {
   type PipelineTicketState,
   type TriageTicket,
 } from './pipeline-facts';
+export {
+  claimTicket,
+  OwnerChangeRefusedError,
+  reassignTicket,
+  undoOwnerChange,
+  type OwnerTarget,
+} from './owners';
 export { findTicketReference, ticketNumbersOfMessages, type TicketReference } from './queries';
+export { excludeFromRepeatContact, getRepeatContactCount } from './repeat-contact';
 export { hasOtherUnrepliedInbound, recordLetterSignals, resolveThanks } from './short-circuit';
 export { findReplyTicket, type ReplyLetter, type ReplyTicket } from './reply-composer';
+export { markResolved, MarkResolvedRefusedError, undoMarkResolved } from './resolve';
 export {
   addSystemTag,
   countInjectionHits,
-  getRepeatContactCount,
   recordRiskAnalysis,
   removeSafetyTag,
   riskFactsOf,

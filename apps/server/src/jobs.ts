@@ -42,6 +42,7 @@ import {
   outboundWatchdogJob,
   placeUnassignedJob,
   reportAcceptanceJob,
+  devFakeMailJob,
   riskSampleJob,
   sendOutboundJob,
   storeChangedJob,
@@ -106,6 +107,7 @@ import {
   onOutboundHeld,
   onOutboundSent,
   onOutboundSynced,
+  onTrackingUpdated,
   onOutboundUnknown,
   ticketOutboundGate,
   ticketTimeLimitsJob,
@@ -134,6 +136,8 @@ export const eventRegistry = createEventRegistry([
   // integration「实际型号变了」「AI 起草主备都不可用满 10 分钟 / 恢复」→ ai 通知（第 6 片；暂停与重跑随第 45、48 张，恢复补跑随第 18 张）
   onModelDriftDetected,
   onModelAvailabilityChanged,
+  // order「物流轨迹更新了」→ 在等承运商查件的工单推送刷新（合并期待办 14）
+  onTrackingUpdated,
 ]);
 
 export const jobDefinitions: readonly AnyJobDefinition[] = [
@@ -146,6 +150,7 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   storeChangedJob,
   placeUnassignedJob,
   reportAcceptanceJob,
+  devFakeMailJob,
   riskSampleJob,
   gmailSyncJob,
   gmailPollJob,

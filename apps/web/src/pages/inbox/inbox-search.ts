@@ -40,19 +40,27 @@ export function segmentOf(search: InboxSearch): InboxSegment {
  * - 选中的离开了当前分段（上一次的列表里有它、这一次没有）才改选这时的第一行；
  * - 没有选中的（刚进来、切了分段或「只看我的」）自动选第一行；列表为空为不选；
  * - 选中的不在列表里、上一次也没有它（打开分享的链接、刷新时它在别的分段）：照旧选它，中栏显示这张。
+ * 自己的操作不跳（合并期待办 14，协调者定 B，依据原型 I23 ①：标记后中栏仍是这张、状态写「已解决」、撤销浮层在右下）：
+ * - 因用户自己在这张工单上的操作（标记解决、标记无需回复、改派、转客服主管）而离开当前分段时，中栏留在这张、显示新状态，
+ *   直到用户自己切走；撤销窗口过去也不自动跳。队列里这一行照常按分段移出。
+ * - 别人的操作、新来信等外部变化让它离开分段时，仍按上面改选第一行。
+ * - 「发送后自动打开下一张」照原型不变（原型明写的例外，见 inbox-page.tsx）。
  * 自动选中只改地址栏、取工单详情，没有副作用（不加编辑锁、不记查看、不改已读；见 inbox-page.tsx 的说明）。
  *
  * @param selected 地址栏里选中的工单号
  * @param numbers 这一次队列的工单号（已排好）
  * @param previous 上一次显示的队列的工单号；还没显示过为空
+ * @param kept 因用户自己的操作留在中栏的工单号（inbox-page.tsx 的 useSelectionHold）；没有为空
  */
 export function nextSelection(
   selected: string | undefined,
   numbers: readonly string[],
   previous: readonly string[] | null,
+  kept: string | null = null,
 ): string | undefined {
   if (selected !== undefined) {
     if (numbers.includes(selected)) return selected;
+    if (selected === kept) return selected;
     const left = previous?.includes(selected) ?? false;
     if (!left) return selected;
   }

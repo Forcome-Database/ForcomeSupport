@@ -40,6 +40,7 @@ import {
 } from '../order';
 import { ticketsChanged } from './changes';
 import { ticketInboundReadyEvent } from './events';
+import { countsAsRepeatContact } from './repeat-contact';
 import { lockReplyLinks, retryWaitingReplies } from './replies';
 import { markNoReplyByRule } from './short-circuit';
 import { customer, customerIdentity, ticket, ticketMessage } from './schema';
@@ -57,17 +58,19 @@ import { applyTransition, closedTimes, createTicket } from './ticket-status';
  *    目标开着就追加，已关闭照 R-TK-01 的关闭规则重开或新建。
  * 3. 新建的工单站点：Shopify 店铺关联到订单时按订单收件国家（不是 US / CA / MX 时取识别出的站点，即店铺默认站点）；
  *    其余取 channel 识别出的站点（亚马逊按发件域）。工单的来源取首封来信，追加与重开都不改（11.1 Ticket）。
- * 4. 回复与 SLA（R-SL-08，16）：来信记来源、渠道与首次回复，应回复来信（来源为客户）另记 SLA 截止与结果（sla.ts）。
+ * 4. 重复联系（R-TK-03，合并期待办 14）：追加与重开的客户来信在同一事务里判，它之前我方最近一封回复是结论性回复就记在这封来信上
+ *    （repeat-contact.ts）。致谢与确认（流水线提交段）、客户的自动回复（5a）不计：系统按规则标记无需回复时同一事务里撤出（short-circuit.ts）。
+ * 5. 回复与 SLA（R-SL-08，16）：来信记来源、渠道与首次回复，应回复来信（来源为客户）另记 SLA 截止与结果（sla.ts）。
  *    晚到的来信若早于工单里已归属的系统外回复，按 internalDate 判为已被该回复结束计时：它不是未回复来信，追加时状态不变；
  *    经本系统发出的回复（「已发送」副本，对上发信记录）不算——它只覆盖提交时已归入本工单的来信（M-2），晚归并的照新来信处理
  *    （待办 13 核对、协调者 2026-12-06 定）。其余新建、追加与重开按迁移表进分诊中。状态变更记下触发的来信（工单量只计客户来信触发的新建与重开）。
  *    归并后找等着这封来信的我方回复（回复先于来信入库），排任务重新识别（replies.ts）。
- * 4a. 客户的自动回复（PRD 7.3 表下、AC-TK-29，合并期待办 15；channel 的 isCustomerAutoReply 认）：追加到原工单、系统标记无需回复
+ * 5a. 客户的自动回复（PRD 7.3 表下、AC-TK-29，合并期待办 15；channel 的 isCustomerAutoReply 认）：追加到原工单、系统标记无需回复
  *    （no_reply_rule = auto_reply），状态不变、不重开、不计 SLA 与重复联系，不发 ticket.inbound_ready。原工单开着的追加；只有 30 天内
  *    关闭的归进那张、不重开（同「已被回复的晚到来信」；没有订单号的已关闭工单也算，同店铺同客户、按 R-TK-01 的 30 天）；都没有（或没见过这位客户）的不建工单、按原因「自动回复」归档（channel，
  *    P04「已归档来信」可恢复；协调者 2026-12-06 定），也不为它建客户。回放不走这条（回放来信一律按显式行处理）；从「已归档来信」
  *    恢复过的照普通来信归并。放在归并而不是流水线：流水线在来信进了分诊中之后才跑，那时已经迁移过、重开过了（ADR 0014 第 10 片修订）。
- * 5. 历史回放（tx.replay，D-36、14 节）：新建、追加与重开都按回放的显式行进「转人工 · 上线前来信」（replay_inbound、replay_reopen），
+ * 6. 历史回放（tx.replay，D-36、14 节）：新建、追加与重开都按回放的显式行进「转人工 · 上线前来信」（replay_inbound、replay_reopen），
  *    回放期间不跑 AI、不发 ticket.inbound_ready。实时归并进分诊中后在同一事务里发 ticket.inbound_ready（ai 订阅启动流水线；
  *    流水线接上之前由 ai 的流水线桩直接转人工，原因 pipeline_stub）。
  * 在事务内先取客户身份锁（建客户），再按「店铺 + 订单号」或「店铺 + 客户渠道身份」取 pg_advisory_xact_lock，再取回复识别的
@@ -310,7 +313,7 @@ async function targetForCustomer(
 }
 
 /**
- * 客户的自动回复找原工单的最后一步（4a）：回的是我方最近发的信，没有订单号的已关闭工单（R-TK-02 本来新建、不重开）也算原工单——
+ * 客户的自动回复找原工单的最后一步（5a）：回的是我方最近发的信，没有订单号的已关闭工单（R-TK-02 本来新建、不重开）也算原工单——
  * 同店铺同客户 30 天内关闭的（同 R-TK-01 的 30 天）归进去、不重开；都没有为新建（调用方改为归档）
  */
 async function closedTargetForAutoReply(
@@ -380,7 +383,7 @@ export async function mergeInbound(
 
   await transaction(runtime, async (tx) => {
     if (await alreadyMerged(tx, messageId)) return;
-    // 客户的自动回复（见文件头 4a）：回放不走，恢复过的照普通来信
+    // 客户的自动回复（见文件头 5a）：回放不走，恢复过的照普通来信
     const autoReply = mail.autoReply && !mail.restored && !tx.replay;
     const customerId = autoReply
       ? await existingCustomerOf(tx, sender.address)
@@ -423,7 +426,7 @@ export async function mergeInbound(
     }
     const options = { actor: systemActor, cause: { messageId } };
     let merged: { id: string; number: string };
-    // 工单里已有、晚于这封信的第一封系统外回复（乱序时才有，系统发出的不算，见文件头第 4 点）：有就说明它已被回复，不是未回复来信
+    // 工单里已有、晚于这封信的第一封系统外回复（乱序时才有，系统发出的不算，见文件头第 5 点）：有就说明它已被回复，不是未回复来信
     let firstReplyAt: Date | null = null;
     if (target.kind === 'create') {
       if (!customerId) throw new Error(`来信 ${messageId} 没有客户，不能新建工单`);
@@ -457,7 +460,7 @@ export async function mergeInbound(
         : reopen
           ? 'inbound_reopen'
           : 'inbound';
-      // 客户的自动回复同样不迁移：追加不变、已关闭的不重开（4a）
+      // 客户的自动回复同样不迁移：追加不变、已关闭的不重开（5a）
       const current =
         firstReplyAt || autoReply
           ? target.ticket
@@ -470,6 +473,11 @@ export async function mergeInbound(
       });
     }
 
+    // 重复联系（R-TK-03，repeat-contact.ts）：追加与重开的客户来信，它之前我方最近一封回复是结论性回复就计一次
+    const repeatContact =
+      target.kind !== 'create' &&
+      source === 'customer' &&
+      (await countsAsRepeatContact(tx, merged.id, mail.receivedAt));
     await tx.db.insert(ticketMessage).values({
       ticketId: merged.id,
       channelMessageId: messageId,
@@ -484,6 +492,7 @@ export async function mergeInbound(
         now: tx.now,
       }),
       attachedAt: tx.now,
+      repeatContact,
       createdAt: tx.now,
     });
     if (autoReply) {

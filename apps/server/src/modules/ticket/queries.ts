@@ -78,6 +78,12 @@ export function toListItem(
     closeReason: row.closeReason,
     lastInboundAt: row.lastInboundAt.toISOString(),
     sla,
+    // 等外部才给在等谁（能撤销的操作离开等外部时库里留着，读时带状态条件）
+    waiting:
+      row.status === 'awaiting_external' && row.waitingOn && row.waitingSince
+        ? { on: row.waitingOn, since: row.waitingSince.toISOString() }
+        : null,
+    executionFailed: row.executionFailed,
   };
 }
 

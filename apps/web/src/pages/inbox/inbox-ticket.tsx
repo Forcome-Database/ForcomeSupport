@@ -1,4 +1,5 @@
 import {
+  canMarkNoReply,
   messageSourceLabels,
   type InboxTicket,
   type MessageTranslation,
@@ -9,6 +10,7 @@ import { Check, ChevronDown, ChevronUp, Factory, History, Send, Truck } from 'lu
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { SystemTagChips } from '@/components/system-tag';
 import {
+  ExecutionFailedBadge,
   TicketChannelStore,
   TicketPriorityBadge,
   TicketSourceLabel,
@@ -17,8 +19,10 @@ import {
 import { HandoffBanner } from '@/components/handoff-banner';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { avatarText } from '@/lib/avatar';
 import { cn } from '@/lib/utils';
+import { AttachmentStrip, OurReplyCard } from '@/pages/tickets/message-parts';
 import { LETTER, OUTBOUND } from '@/pages/tickets/p05-copy';
 import { dayClockOf } from '@/pages/tickets/p05-words';
 import {
@@ -41,8 +45,10 @@ import { HEAD, HISTORY } from './p01-copy';
 /*
  * 收件箱中栏 · 会话（原型 Main、TicketEmail、TicketEscalated 的中栏；PRD P01「中栏 · 会话与草稿」，待办 06）：
  * - 标题区：主题；元信息「工单号 · 渠道与店铺 | 负责人 | 状态 · 优先级」，右侧 SLA 胶囊（口径 · 剩余 · 进度条）。
- *   右侧的「内部备注」「更多」、负责人为空时的「认领」由待办 14、55 加；第三行的意图与标签由待办 18、55 加（slots.headActions、headTags），
+ *   右侧的「更多」与负责人为空时的「未分配 · 认领」由待办 14 接上（slots.headActions、claim），「内部备注」随待办 55；
+ *   状态写「等外部 · 在等谁」、执行失败另加红色「执行失败」标（I24 ①，待办 14）；第三行的意图与标签由待办 18、55 加（slots.headTags），
  *   系统标签「安全事故」由待办 16 加在第三行最前（坐席带锁，客服主管带 ×，components/system-tag.tsx）。
+ * - 我方回复卡与来信附件条与 P05 共用（message-parts.tsx，待办 14）；未回复来信卡右上「标记无需回复」（待办 14，同 P05）。
  * - 会话：来信与我方回复按到达先后（卡头「亚马逊买家消息 · 09-10 16:00」「Gmail · support@forcome.com · 09-11 09:12」，
  *   第 2 封起的客户来信末尾「第 n 封来信」）。客户来信不止一封时，最新一封之前的往来折成历史折叠条「本工单 09-02 首次来信」+
  *   「展开历史」，就地展开、最新一封留在原处（PRD P03；协调者 2026-12-05 定三页统一）；折叠条上售后单那半句随待办 29。
@@ -56,6 +62,8 @@ import { HEAD, HISTORY } from './p01-copy';
 export interface TicketSlots {
   /** 标题区右侧：内部备注、更多（待办 14、55） */
   readonly headActions?: ReactNode;
+  /** 负责人为空时「未分配」后面的「认领」（待办 14） */
+  readonly claim?: ReactNode;
   /** 标题区第三行：意图与标签（待办 18、55） */
   readonly headTags?: ReactNode;
   /** 转人工原因横幅右侧：查看参考草稿（I29 ②，待办 18） */
@@ -107,10 +115,13 @@ function SlaMeter({ sla, now }: { sla: NonNullable<InboxTicket['ticket']['sla']>
   );
 }
 
-function Owner({ owner }: { owner: InboxTicket['head']['owner'] }) {
+function Owner({ owner, claim }: { owner: InboxTicket['head']['owner']; claim?: ReactNode }) {
   if (!owner) {
     return (
-      <span className="text-12 whitespace-nowrap text-subtle-foreground">{HEAD.unassigned}</span>
+      <span className="flex items-center gap-1.5" data-testid="inbox-owner-empty">
+        <span className="text-12 whitespace-nowrap text-subtle-foreground">{HEAD.unassigned}</span>
+        {claim}
+      </span>
     );
   }
   return (
@@ -156,10 +167,15 @@ function TicketHead({
             store={ticket.store.name}
           />
           <MetaDivider />
-          <Owner owner={head.owner} />
+          <Owner owner={head.owner} claim={slots.claim} />
           <MetaDivider />
           <span className="flex items-center gap-1">
-            <TicketStatusBadge status={ticket.status} quietHandoff />
+            <TicketStatusBadge
+              status={ticket.status}
+              quietHandoff
+              waitingOn={ticket.waiting?.on ?? null}
+            />
+            {ticket.executionFailed && <ExecutionFailedBadge />}
             <TicketPriorityBadge priority={head.priority} />
           </span>
         </div>
@@ -179,12 +195,24 @@ function TicketHead({
   );
 }
 
+/** 收件箱来信卡上的「标记无需回复」（待办 14；只给有这项能力的成员，同 P05） */
+export interface NoReplyControl {
+  readonly marking: ReadonlySet<string>;
+  readonly onMark: (message: TicketMessage) => void;
+}
+
 function Letter({
+  number,
+  status,
   message,
   providers,
   ordinal,
   translation,
+  noReply,
 }: {
+  number: string;
+  status: InboxTicket['ticket']['status'];
+  noReply: NoReplyControl | undefined;
   message: TicketMessage;
   providers: InboxTicket['mailboxProviders'];
   /** 第几封客户来信（生产厂、承运商的来信没有） */
@@ -198,6 +226,8 @@ function Letter({
   const view = chosen ?? defaultLetterView(zh?.sourceLanguage ?? null);
   const source = message.source ?? 'customer';
   const name = message.from.name || message.from.address;
+  const markable = noReply !== undefined && canMarkNoReply(status, message);
+  const marking = noReply?.marking.has(message.id) ?? false;
   const avatar =
     source === 'customer' ? (
       <MessageAvatar tone="customer">{initialsOf(name)}</MessageAvatar>
@@ -225,15 +255,27 @@ function Letter({
               <Badge tone="muted">{LETTER.notCounted(messageSourceLabels[source])}</Badge>
             </>
           )}
-          {/* 「标记无需回复」在收件箱随待办 14 加；这里只显示已标记的 */}
-          {message.noReply && (
+          {message.noReply ? (
             <Badge tone="muted" className="ml-auto">
               <Check aria-hidden className="size-3" strokeWidth={2} />
               {LETTER.marked(message.noReply.by, dayClockOf(message.noReply.at))}
             </Badge>
+          ) : (
+            markable && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="ml-auto"
+                loading={marking}
+                onClick={() => noReply?.onMark(message)}
+              >
+                {!marking && <Check />}
+                {LETTER.mark}
+              </Button>
+            )
           )}
           {zh && (
-            <div className={cn(!message.noReply && 'ml-auto')}>
+            <div className={cn(!message.noReply && !markable && 'ml-auto')}>
               <LetterViewToggle value={view} onChange={setChosen} />
             </div>
           )}
@@ -246,6 +288,7 @@ function Letter({
           ) : (
             message.body
           )}
+          <AttachmentStrip number={number} message={message} />
         </div>
       }
     />
@@ -282,28 +325,7 @@ function Reply({ message, viaAmazon }: { message: TicketMessage; viaAmazon: bool
       />
     );
   }
-  return (
-    <MessageCard
-      testId="inbox-reply"
-      avatar={
-        <MessageAvatar tone="grey">
-          <Send className="size-3.25 text-ink-2" strokeWidth={2} />
-        </MessageAvatar>
-      }
-      name={<span className="text-13 font-semibold text-foreground">{OUTBOUND.sender}</span>}
-      meta={[message.from.address, ...(viaAmazon ? [OUTBOUND.viaAmazon] : []), at].join(' · ')}
-      bubble={
-        <div
-          className={cn(
-            bubbleClass,
-            'border-primary-line bg-message-out py-2.25 text-foreground shadow-xs',
-          )}
-        >
-          {message.body}
-        </div>
-      }
-    />
-  );
+  return <OurReplyCard message={message} at={at} viaAmazon={viaAmazon} testId="inbox-reply" />;
 }
 
 /** 历史折叠条（原型 TicketEscalated）：时钟图标 · 「本工单 09-02 首次来信」· 右侧「展开历史」 */
@@ -342,13 +364,18 @@ function ThreadMessage({
   message,
   detail,
   ordinals,
+  noReply,
 }: {
   message: TicketMessage;
   detail: InboxTicket;
   ordinals: ThreadParts['ordinals'];
+  noReply: NoReplyControl | undefined;
 }) {
   return message.direction === 'inbound' ? (
     <Letter
+      number={detail.ticket.number}
+      status={detail.ticket.status}
+      noReply={noReply}
       message={message}
       providers={detail.mailboxProviders}
       ordinal={ordinals.get(message.id)}
@@ -369,6 +396,7 @@ export function ThreadView({
   expanded,
   onToggle,
   slots = {},
+  noReply,
   scrollRef,
   recentRef,
 }: {
@@ -377,6 +405,8 @@ export function ThreadView({
   expanded: boolean;
   onToggle?: () => void;
   slots?: TicketSlots;
+  /** 「标记无需回复」（待办 14）：不给时来信卡不出按钮 */
+  noReply?: NoReplyControl;
   scrollRef?: Ref<HTMLDivElement>;
   recentRef?: Ref<HTMLDivElement>;
 }) {
@@ -402,6 +432,7 @@ export function ThreadView({
             message={message}
             detail={detail}
             ordinals={parts.ordinals}
+            noReply={noReply}
           />
         ))}
       <div ref={recentRef} className="flex flex-col gap-1.75">
@@ -411,6 +442,7 @@ export function ThreadView({
             message={message}
             detail={detail}
             ordinals={parts.ordinals}
+            noReply={noReply}
           />
         ))}
       </div>
@@ -423,11 +455,13 @@ export function InboxTicketPanel({
   detail,
   now,
   slots = {},
+  noReply,
   canSupervise = false,
 }: {
   detail: InboxTicket;
   now: Date;
   slots?: TicketSlots;
+  noReply?: NoReplyControl;
   /** 客服主管（改派、强制接手能力）：能去掉系统标签 */
   canSupervise?: boolean;
 }) {
@@ -460,6 +494,7 @@ export function InboxTicketPanel({
         expanded={expanded}
         onToggle={toggle}
         slots={slots}
+        noReply={noReply}
         scrollRef={scrollRef}
         recentRef={recentRef}
       />

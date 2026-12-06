@@ -34,6 +34,7 @@ import { findMirroredOrder } from '../order';
 import { memberNamesById } from '../org';
 import { ticketDetail } from './detail';
 import { earliestPendingLetters, type TicketRow } from './queries';
+import { lastConclusiveReplyBefore } from './repeat-contact';
 import { customer, ticket, ticketMessage } from './schema';
 
 /*
@@ -213,6 +214,7 @@ export async function inboxTicketDetail(
  * 中栏顶部的转人工原因横幅要的数据（I29 ①，合并期待办 15、16）：工单在转人工时，转人工原因、引起它的来信的发件人（客户渠道身份的
  * 显示名，没有时为地址）、到达时刻与命中的风险信号。引起它的来信：转人工时工单最后归入的一封（流水线只为最后一封提交，之后再来信工单
  * 就回到分诊中）；因风险信号转人工的取最后一封有命中的来信——晚到、状态不变的来信（R-SL-08）归在它后面时横幅照样引判它转人工的那封。
+ * 那封命中重复联系时另给它之前我方最近一封结论性回复的发出时刻（原因行括注「（上次结论性回复 09-08）」，判断同计数，合并期待办 14）。
  * 其余状态为空
  */
 export async function inboxHandoffOf(
@@ -240,11 +242,17 @@ export async function inboxHandoffOf(
     .orderBy(desc(ticketMessage.attachedAt), desc(ticketMessage.receivedAt))
     .limit(1);
   const letter = latest && detail.messages.find((message) => message.id === latest.messageId);
+  const signals = [...(latest?.riskSignals ?? [])];
+  const lastConclusive =
+    latest && signals.some((hit) => hit.code === 'repeat_contact')
+      ? await lastConclusiveReplyBefore(db, row.id, latest.receivedAt)
+      : null;
   return {
     reason: row.handoffReason,
     sender: letter ? letter.from.name || letter.from.address : '',
     at: latest ? latest.receivedAt.toISOString() : null,
-    signals: [...(latest?.riskSignals ?? [])],
+    signals,
+    ...(lastConclusive ? { lastConclusiveReplyAt: lastConclusive.toISOString() } : {}),
   };
 }
 
@@ -270,6 +278,8 @@ export async function inboxQueue(
         status: ticket.status,
         ownerId: ticket.ownerId,
         lastInboundAt: ticket.lastInboundAt,
+        waitingOn: ticket.waitingOn,
+        executionFailed: ticket.executionFailed,
         dueAt: pending.dueAt,
         letterChannel: pending.channel,
       })
@@ -302,6 +312,8 @@ export async function inboxQueue(
       row.dueAt !== null && row.letterChannel !== null
         ? { target: slaTargetOf(row.letterChannel), dueAt: new Date(row.dueAt).toISOString() }
         : null,
+    waitingOn: row.status === 'awaiting_external' ? row.waitingOn : null,
+    executionFailed: row.executionFailed,
   }));
   return { segment, mine: viewer.mineOf !== null, counts, items, now: now.toISOString() };
 }

@@ -5,6 +5,7 @@ import { api, ApiRequestError } from '@/lib/api';
 import { dismissToast, showError, showUndo } from '@/lib/notify';
 import { endSessionIfUnauthenticated } from '@/lib/session';
 import { ticketDetailQuery, TICKETS_QUERY_KEY } from '@/lib/tickets';
+import { holding, type SelectionHold } from '@/pages/inbox/selection-hold';
 import { MARK_RESULT } from './p05-copy';
 
 /*
@@ -13,14 +14,15 @@ import { MARK_RESULT } from './p05-copy';
  * 还有别的未回复来信只写「已标记无需回复」；5 秒内点「撤销」提交撤销（服务端只认标记的人，多留 5 秒网络时间）。
  * 失败：被拒的（400 工单已关闭或来信已被回复、403、404、409 已被别人标记、撤销已超时）不重试，说明「已刷新为最新内容。」并重新拉取；
  * 断网、服务器出错可「立即重试」（标记失败说明「这封来信仍未标记」）；会话失效（401）按会话结束处理。
+ * 收件箱中栏也用（合并期待办 14）：标记可能让工单离开当前分段，提交前留住中栏这张（hold），重新拉取之后才结束（协调者定 B）。
  */
 
 const failedToast = (messageId: string) => `no-reply-failed-${messageId}`;
 const undoToast = (messageId: string) => `no-reply-undo-${messageId}`;
 const undoFailedToast = (messageId: string) => `no-reply-undo-failed-${messageId}`;
 
-/** 被拒、重试也不会成功的 */
-function isRefused(error: unknown): boolean {
+/** 被拒、重试也不会成功的（收件箱的工单操作同用，合并期待办 14） */
+export function isRefused(error: unknown): boolean {
   return error instanceof ApiRequestError && [400, 403, 404, 409].includes(error.status);
 }
 
@@ -29,10 +31,13 @@ function useDetailCache(number: string) {
   const { queryKey } = ticketDetailQuery(number);
   return {
     queryClient,
-    /** 换成接口返回的最新详情；P04 列表的状态随之变化 */
+    /** 换成接口返回的最新详情；P04 列表与收件箱（队列、中栏，合并期待办 14）随之变化，返回重新拉取完成 */
     apply: (detail: TicketDetail) => {
       queryClient.setQueryData(queryKey, detail);
-      void queryClient.invalidateQueries({ queryKey: [...TICKETS_QUERY_KEY, 'list'] });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: [...TICKETS_QUERY_KEY, 'list'] }),
+        queryClient.invalidateQueries({ queryKey: [...TICKETS_QUERY_KEY, 'inbox'] }),
+      ]);
     },
     refresh: () => {
       void queryClient.invalidateQueries({ queryKey: TICKETS_QUERY_KEY });
@@ -40,8 +45,8 @@ function useDetailCache(number: string) {
   };
 }
 
-/** 失败浮层：被拒的不重试并刷新，其余可重试 */
-function showFailure(
+/** 失败浮层：被拒的不重试并刷新，其余可重试（收件箱的工单操作同用，合并期待办 14） */
+export function showFailure(
   queryClient: QueryClient,
   refresh: () => void,
   options: {
@@ -87,15 +92,18 @@ function showFailure(
   });
 }
 
-/** 标记无需回复：返回提交函数与正在提交的来信（按钮显示处理中、防重复点击） */
-export function useMarkNoReply(number: string) {
+/**
+ * 标记无需回复：返回提交函数与正在提交的来信（按钮显示处理中、防重复点击）
+ * @param hold 收件箱的选中留住（自己的操作不跳）；P05 没有
+ */
+export function useMarkNoReply(number: string, hold?: SelectionHold) {
   const { queryClient, apply, refresh } = useDetailCache(number);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   // 防重复点击：同一帧里连点两次时 state 还没更新，另用 ref 记正在提交的来信
   const submitting = useRef(new Set<string>());
 
   async function undoOnce(messageId: string): Promise<void> {
-    apply(await api.undoNoReply(number, messageId));
+    void apply(await api.undoNoReply(number, messageId));
     dismissToast(undoFailedToast(messageId));
   }
 
@@ -112,18 +120,22 @@ export function useMarkNoReply(number: string) {
     }
   }
 
-  async function markOnce(message: TicketMessage, before: TicketDetail['ticket']['status']) {
-    const detail = await api.markNoReply(number, message.id);
-    apply(detail);
-    dismissToast(failedToast(message.id));
-    showUndo({
-      id: undoToast(message.id),
-      title:
-        before !== 'resolved' && detail.ticket.status === 'resolved'
-          ? MARK_RESULT.doneResolved
-          : MARK_RESULT.done,
-      seconds: NO_REPLY_UNDO_SECONDS,
-      onUndo: () => undo(message.id),
+  function markOnce(message: TicketMessage, before: TicketDetail['ticket']['status']) {
+    return holding(hold, number, async () => {
+      const detail = await api.markNoReply(number, message.id);
+      const refetched = apply(detail);
+      dismissToast(failedToast(message.id));
+      showUndo({
+        id: undoToast(message.id),
+        title:
+          before !== 'resolved' && detail.ticket.status === 'resolved'
+            ? MARK_RESULT.doneResolved
+            : MARK_RESULT.done,
+        seconds: NO_REPLY_UNDO_SECONDS,
+        onUndo: () => undo(message.id),
+      });
+      // 收件箱等重新拉取完再放开留住；P05 照旧不等（按钮不多转一会儿）
+      if (hold) await refetched;
     });
   }
 

@@ -19,6 +19,7 @@ import {
   type OrderLogisticsValue,
 } from './inbox-words';
 import { A11Y, CONTEXT, HEAD } from './p01-copy';
+import { REPEAT } from './ops-copy';
 
 /*
  * 收件箱右栏 · 工单上下文（宽 332；原型 Main、TicketEmail、TicketEscalated 的右栏；PRD P01「右栏 · 上下文」，待办 06）：
@@ -29,7 +30,8 @@ import { A11Y, CONTEXT, HEAD } from './p01-copy';
  *   物流（待办 17，原型 Main）：承运商之后「最后扫描」「预计送达」两行，超了的状态旁加「超预计送达」、预计送达标黄；已签收的状态写
  *   「已签收」；17TRACK 还没取回写「轨迹查询中」，连接异常写「轨迹暂不可用」（inbox-words.ts orderLogisticsWords）。订单卡显示时
  *   即时查一次轨迹（协调者 Q1 ②：没注册的注册，15 分钟内查过的不再查），查到了重新取工单。
- * - 工单信息：默认折叠，标题行摘要「SLA 口径 · 负责人」；展开为店铺、渠道、负责人、进线邮箱（重复联系次数随待办 14）。
+ * - 工单信息：默认折叠，标题行摘要「SLA 口径 · 负责人」；展开为店铺、渠道、负责人、进线邮箱。客户重复联系过（R-TK-03，待办 14）时
+ *   标题行摘要换成警示色「重复联系 1 次 · 陈晨」（原型 TicketEscalated），展开多一行「重复联系 N 次」。
  * 「关联售后 / 审批」（待办 24、29）与「✦ AI 分析」（待办 18）只留位置、不画空卡（slots）。标题右侧的面板图标行为未定义，
  * 不画（prototype.md「原型画了、行为未定义」）。
  */
@@ -232,9 +234,18 @@ function InfoCard({ detail }: { detail: InboxTicket }) {
       title={CONTEXT.info}
       defaultOpen={false}
       collapsedExtra={
-        <span className="truncate text-11 whitespace-nowrap text-subtle-foreground">
-          {infoSummary(slaTargetOf(ticket.channel), head.owner?.name ?? null)}
-        </span>
+        head.repeatContactCount > 0 ? (
+          <span
+            className="truncate text-11 whitespace-nowrap text-warning-text"
+            data-testid="inbox-repeat-contacts"
+          >
+            {REPEAT.summary(head.repeatContactCount, head.owner?.name ?? HEAD.unassigned)}
+          </span>
+        ) : (
+          <span className="truncate text-11 whitespace-nowrap text-subtle-foreground">
+            {infoSummary(slaTargetOf(ticket.channel), head.owner?.name ?? null)}
+          </span>
+        )
       }
       testId="inbox-info"
     >
@@ -243,6 +254,7 @@ function InfoCard({ detail }: { detail: InboxTicket }) {
         <KeyValue label={INFO.channel} value={channelLabel(ticket.channel, ticket.site)} />
         <KeyValue label={CONTEXT.owner} value={head.owner?.name ?? HEAD.unassigned} />
         <KeyValue label={INFO.mailbox} value={detail.mailbox} />
+        <KeyValue label={REPEAT.label} value={REPEAT.count(head.repeatContactCount)} />
       </div>
     </ContextCard>
   );

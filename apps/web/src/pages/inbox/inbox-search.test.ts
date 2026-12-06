@@ -47,4 +47,14 @@ describe('队列刷新后选中哪一张', () => {
     expect(nextSelection(C, [A, B], null)).toBe(C);
     expect(nextSelection(C, [A, B], [A, B])).toBe(C);
   });
+
+  it('用户自己在这张上的操作（标记解决、标记无需回复、改派、转客服主管）让它离开分段：中栏留在这张，不改选（待办 14，协调者定 B）', () => {
+    expect(nextSelection(A, [B, C], [A, B, C], A)).toBe(A);
+    expect(nextSelection(A, [], [A], A)).toBe(A);
+  });
+
+  it('别人的操作、新来信等外部变化让它离开分段：照旧改选第一行（留着的是别的工单也一样）', () => {
+    expect(nextSelection(A, [B, C], [A, B, C], null)).toBe(B);
+    expect(nextSelection(A, [B, C], [A, B, C], C)).toBe(B);
+  });
 });

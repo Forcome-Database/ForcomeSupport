@@ -1,6 +1,13 @@
 // channel：店铺与邮箱；接入与规范化：收取、去重、店铺与来源识别、订单号抽取（ADR 0005；第一期起）。
 // 其他模块只能经本文件调用本模块，不能引用内部文件或读写本模块的表。
+export {
+  latestSentReplyBefore,
+  sentReplyInfo,
+  type SentReply as SentSystemReply,
+  type SentReplyInfo,
+} from './reply-records';
 export { createDevAcceptanceRoutes, reportAcceptanceJob, riskSampleJob } from './dev-acceptance';
+export { createDevFakeMailRoutes, devFakeMailJob } from './dev-fake-mail';
 export { channelSenderRulesFixtureStep, channelStoresFixtureStep } from './fixtures';
 export {
   inboundReceivedEvent,
@@ -83,7 +90,14 @@ export {
   type OutboundState,
 } from './outbound-status';
 export { ticketsWithLiveAutoSend } from './reply-facts';
-export { listMessageAttachments, type MessageAttachmentInfo } from './attachments';
+export {
+  listAttachmentsOfMessages,
+  listMessageAttachments,
+  openMessageAttachment,
+  type MessageAttachmentEntry,
+  type MessageAttachmentInfo,
+  type OpenedAttachment,
+} from './attachments';
 export { archiveMessage as archiveInboundMail } from './archive';
 export {
   listArchivedMail,

@@ -31,6 +31,11 @@ export const inboxHandoffSchema = z.object({
   at: z.iso.datetime({ offset: true }).nullable(),
   /** 命中的风险信号，已按优先级排好（第一条写在标题，其余写在原因行末尾） */
   signals: z.array(riskSignalHitSchema),
+  /**
+   * 那封来信命中重复联系时：它之前我方最近一封结论性回复的发出时刻（I29 ① 原因行括注「（上次结论性回复 09-08）」，合并期待办 14）；
+   * 没命中重复联系不给
+   */
+  lastConclusiveReplyAt: z.iso.datetime({ offset: true }).optional(),
 });
 export type InboxHandoff = z.infer<typeof inboxHandoffSchema>;
 
@@ -184,11 +189,15 @@ function otherWords(hit: RiskSignalHit): string {
 /** 到达时刻的「09-10 11:15」（北京时间） */
 const dayClock = (at: string) => businessDateTime(new Date(at)).slice(5, 16);
 
+/** 日期的「09-08」（北京时间） */
+const monthDay = (at: string) => businessDateTime(new Date(at)).slice(5, 10);
+
 /** 标题那一条的色调、标题与原因行 */
 function riskHead(
   hit: RiskSignalHit,
-  at: string | null,
+  handoff: InboxHandoff,
 ): { tone: BannerTone; title: string; line: DetailLine } {
+  const at = handoff.at;
   switch (hit.code) {
     case 'platform_risk':
       return {
@@ -212,10 +221,13 @@ function riskHead(
       return { tone: 'warning', title: '要求真人 · 已转人工', line: quotedLine(hit, []) };
     case 'repeat_contact': {
       const count = hit.repeatCount ?? 2;
+      const last = handoff.lastConclusiveReplyAt;
       return {
         tone: 'warning',
         title: `重复联系 ${count} 次 · 已转人工`,
-        line: new DetailLine().add(`同一问题第 ${count + 1} 次来信`),
+        line: new DetailLine().add(
+          `同一问题第 ${count + 1} 次来信${last ? `（上次结论性回复 ${monthDay(last)}）` : ''}`,
+        ),
       };
     }
     case 'high_value': {
@@ -244,13 +256,14 @@ function riskHead(
  * 因风险信号转人工的横幅（I29 ①、TicketEscalated；第 16 张）：标题一行 + 原因一行。同一封命中几条时，优先级最高的一条（服务端已排好，
  * 第一条）写在标题，其余写在原因行末尾「；另：……」；工单的重复联系次数为 1（只升了一级、没有拦截）时也写进「另：」（原型「另：重复联系
  * 1 次」）。平台风险照 P03 画板，其余照 I29 ①：安全事故、疑似提示注入为危险色，要求真人、重复联系、高价值为警示色，无法处理的内容为
- * 信息色。「· 已预先起草参考草稿」「查看参考草稿」随第 21 张、「（上次结论性回复 09-08）」随第 14 张，接上之前不写
+ * 信息色。重复联系的原因行括注「（上次结论性回复 09-08）」（第 14 张接上；那封之前我方最近一封结论性回复，服务端给出）；
+ * 「· 已预先起草参考草稿」「查看参考草稿」随第 21 张，接上之前不写
  */
 function riskSignalBanner(handoff: InboxHandoff, repeatContactCount: number): HandoffBanner | null {
   if (handoff.reason !== 'risk_signal') return null;
   const [top, ...rest] = handoff.signals;
   if (!top) return null;
-  const head = riskHead(top, handoff.at);
+  const head = riskHead(top, handoff);
   const others = rest.map(otherWords);
   if (!handoff.signals.some((hit) => hit.code === 'repeat_contact') && repeatContactCount >= 1) {
     others.push(`重复联系 ${repeatContactCount} 次`);

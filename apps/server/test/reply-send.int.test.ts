@@ -307,7 +307,8 @@ describe('模型项（AC-AI-21）', () => {
     expect(await outboundOf(outboundId)).toMatchObject({
       sender_id: LI_TING.id,
       inbound_message_id: messageId,
-      reply_type: null,
+      // 不带回复类型的手写回复按结论性回复记（R-TK-03，待办 14）
+      reply_type: 'conclusive',
       // 正文之后空一行接店铺签名（R-ST-04，合并期待办 12）
       text_body: `${body}
 

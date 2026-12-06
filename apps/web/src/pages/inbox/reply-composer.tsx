@@ -1,13 +1,18 @@
 import {
   acknowledgementsNeeded,
   can,
+  DEFAULT_HANDWRITTEN_REPLY_TYPE,
   editLockMessages,
   REPLY_BODY_MAX,
   replyCheckItemKinds,
   replyCheckItemLabels,
+  replyTypeLabels,
+  replyTypes,
   ruleCheckFailed,
   type AssetCard,
   ticketStatusLabels,
+  ticketWaitingOn,
+  ticketWaitingOnLabels,
   type CurrentMember,
   type EditLock,
   type ReplyCheckModelItem,
@@ -16,9 +21,11 @@ import {
   type ReplyContent,
   type ReplyLanguage,
   type ReplyLink,
+  type ReplyType,
+  type TicketWaitingOn,
 } from '@forcome/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleX, Loader2, Lock, Pencil, RefreshCw, Send, TriangleAlert } from 'lucide-react';
+import { CircleX, Info, Loader2, Lock, Pencil, RefreshCw, Send, TriangleAlert } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { DisabledReason } from '@/components/disabled-reason';
 import { Alert } from '@/components/ui/alert';
@@ -26,6 +33,13 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { api, ApiRequestError, NetworkError } from '@/lib/api';
 import { avatarText } from '@/lib/avatar';
@@ -47,6 +61,7 @@ import {
   withImage,
   withLink,
 } from './reply-assist-state';
+import { REPLY_TYPE } from './ops-copy';
 import {
   CHECK,
   COMPOSER,
@@ -80,11 +95,15 @@ import {
  * 回复框（合并期待办 10；PRD R-TK-06、E-12、7.5 R-CK 手写回复一段；原型 P02、P03 的回复框与底栏，状态板 I4、I6、I31 ③，G7、G8）。
  * P01–P03 收件箱中栏会话下方与 P05 左栏「全程记录」卡下方（另起一张卡，协调者 2026-12-05）用同一个组件；未关闭的工单才出
  * （已解决照出，已关闭、已合并不出）。第 10 张做回复框本身：正文、字数、发信邮箱、「发送」与回复检查、编辑锁、草稿自动保存；
- * 第 12 张加回复辅助（工具行、用中文写、插入图片与链接，见 reply-assist.tsx）；回复类型（第 14 张）、让 AI 起草与草稿区（第 18、
- * 22 张）、提交审批等按钮由各自的待办加。
+ * 第 12 张加回复辅助（工具行、用中文写、插入图片与链接，见 reply-assist.tsx）；第 14 张加回复类型与「发送后转『等外部』」；让 AI 起草
+ * 与草稿区（第 18、22 张）、提交审批等按钮由各自的待办加。
  * - 回复辅助：回复内容是正文 + 插入的素材库图片与白名单链接（contracts 的 ReplyContent）；任一变了检查结果作废、点「发送」重新检查。
  *   用中文写时发出去的是对得上当前中文稿的译文；点「发送」时译文过期（或还在生成）先生成并展开回译、不发出，对上了再点一次才检查
  *   并发出（协调者 2026-12-06 定）。中文稿不存本机草稿（只存客户语言的正文）。
+ * - 回复类型（第 14 张，R-TK-03；原型 reply_type_row()）：正文下方一行（插入卡与检查结果之后），左「回复类型」下拉（默认结论性回复，
+ *   每项一句对重复联系计数的影响）与当前项的说明，右侧发信邮箱说明；底栏「发送」右侧勾「发送后转『等外部』」并选在等谁（I24 ②，
+ *   6.1 补充说明 5；不勾按 6.1 转等客户或等内部）。原型「在等谁」是输入框，这里用下拉列 contracts 的四个枚举（承运商查件 · 平台申诉 ·
+ *   易仓 · 客户退货），后端只认这四个。
  * - 编辑锁（lib/edit-lock.ts）：第一次输入、点「发送」即加锁；别人持着时出 I6 横幅（坐席只有「刷新」，客服主管另有「强制接手」）、
  *   正文只读（浅底）、「发送」置灰写原因、底栏「陈晨 编辑中」；被客服主管强制接手的人看到 G7 横幅，写的内容保留、可复制。
  *   持锁期间编辑期间又来了客户来信：G7 黄色横幅，「查看新消息」滚到会话最新处。
@@ -297,12 +316,102 @@ function CheckPanel({
   );
 }
 
+/** 回复类型一行（原型 reply_type_row()）：左「回复类型」+ 116 宽的下拉 + 当前项的说明；右侧发信邮箱说明 */
+function ReplyTypeRow({
+  value,
+  onChange,
+  disabled,
+  right,
+}: {
+  value: ReplyType;
+  onChange: (value: ReplyType) => void;
+  disabled: boolean;
+  right: ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3" data-testid="reply-type-row">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="text-12 whitespace-nowrap text-muted-foreground">{REPLY_TYPE.label}</span>
+        <Select value={value} onValueChange={(v) => onChange(v as ReplyType)} disabled={disabled}>
+          <SelectTrigger
+            className="h-7 w-29"
+            aria-label={REPLY_TYPE.label}
+            data-testid="reply-type"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="w-80">
+            {replyTypes.map((type) => (
+              <SelectItem key={type} value={type} description={REPLY_TYPE.notes[type]}>
+                {replyTypeLabels[type]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <span className="flex min-w-0 items-center gap-1">
+          <Info aria-hidden className="size-3.25 shrink-0 text-subtle-foreground" />
+          <span className="truncate text-11 text-muted-foreground">{REPLY_TYPE.notes[value]}</span>
+        </span>
+      </div>
+      {right}
+    </div>
+  );
+}
+
+/** 发送后转「等外部」（I24 ②）：勾选后选在等谁，不勾不出下拉 */
+function ToExternal({
+  waitingOn,
+  onChange,
+  disabled,
+}: {
+  waitingOn: TicketWaitingOn | null;
+  onChange: (value: TicketWaitingOn | null) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="flex items-center gap-2" data-testid="reply-to-external">
+      <label className="flex items-center gap-2 text-13 whitespace-nowrap text-foreground">
+        <Checkbox
+          checked={waitingOn !== null}
+          disabled={disabled}
+          onCheckedChange={(checked) => onChange(checked === true ? ticketWaitingOn[0] : null)}
+        />
+        {REPLY_TYPE.toExternal}
+      </label>
+      {waitingOn !== null && (
+        <>
+          <span className="text-12 whitespace-nowrap text-muted-foreground">
+            {REPLY_TYPE.waitingOn}
+          </span>
+          <Select
+            value={waitingOn}
+            onValueChange={(v) => onChange(v as TicketWaitingOn)}
+            disabled={disabled}
+          >
+            <SelectTrigger className="h-7 w-30" aria-label={REPLY_TYPE.waitingOn}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ticketWaitingOn.map((on) => (
+                <SelectItem key={on} value={on}>
+                  {ticketWaitingOnLabels[on]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </>
+      )}
+    </div>
+  );
+}
+
 function ComposerCard({
   number,
   composer,
   member,
   autoNext,
   onSent,
+  actions,
   className,
 }: {
   number: string;
@@ -310,6 +419,7 @@ function ComposerCard({
   member: CurrentMember;
   autoNext: boolean;
   onSent?: () => void;
+  actions?: ReactNode;
   className?: string;
 }) {
   const queryClient = useQueryClient();
@@ -330,6 +440,8 @@ function ComposerCard({
   const [acknowledged, setAcknowledged] = useState<ReadonlySet<ReplyCheckModelItem>>(new Set());
   const [sending, setSending] = useState(false);
   const [takingOver, setTakingOver] = useState(false);
+  const [replyType, setReplyType] = useState<ReplyType>(DEFAULT_HANDWRITTEN_REPLY_TYPE);
+  const [waitingOn, setWaitingOn] = useState<TicketWaitingOn | null>(null);
   const [seenInbound, setSeenInbound] = useState<string | null>(null);
   const [language, setLanguage] = useState<ReplyLanguage>(composer.replyLanguage);
   const [chineseMode, setChineseMode] = useState(false);
@@ -459,6 +571,8 @@ function ComposerCard({
         ...sentContent,
         checkToken: result.token,
         acknowledged: [...ack],
+        replyType,
+        waitingOn,
       });
       attempt.current = null;
       watchOutbound(member.id, sent.outboundId, number);
@@ -473,6 +587,8 @@ function ComposerCard({
       setLinks([]);
       setCheck(IDLE);
       setAcknowledged(new Set());
+      setReplyType(DEFAULT_HANDWRITTEN_REPLY_TYPE);
+      setWaitingOn(null);
       if (sent.outbox) {
         showWarning({
           id: `reply-outbox-${sent.outboundId}`,
@@ -716,6 +832,9 @@ function ComposerCard({
           </Button>
         </DisabledReason>
         {permanent && <CopyButton text={permanent.body ?? ''} label={SEND_FAILURE.copyDraft} />}
+        {/* 底栏的工单操作（P03「转客服主管」）与「发送后转『等外部』」只跟着「发送」：发信状态框（I5 ①–④）显示时不出（待办 14） */}
+        {actions}
+        <ToExternal waitingOn={waitingOn} onChange={setWaitingOn} disabled={readOnly} />
       </>
     );
 
@@ -845,13 +964,20 @@ function ComposerCard({
             }}
           />
         )}
-        {composer.mailbox && (
-          <div className="flex justify-end text-11 text-subtle-foreground">
-            {composer.viaAmazon
-              ? COMPOSER.viaAmazon(composer.storeName)
-              : COMPOSER.viaMail(composer.mailbox)}
-          </div>
-        )}
+        <ReplyTypeRow
+          value={replyType}
+          onChange={setReplyType}
+          disabled={readOnly}
+          right={
+            composer.mailbox && (
+              <span className="truncate text-11 text-subtle-foreground">
+                {composer.viaAmazon
+                  ? COMPOSER.viaAmazon(composer.storeName)
+                  : COMPOSER.viaMail(composer.mailbox)}
+              </span>
+            )
+          }
+        />
         {/* 有状态框时（I5 ①–④、不可重试的失败）按钮一组、状态框一组：放得下同一行（状态框靠右），放不下时状态框换到按钮上方独占一行 */}
         <div
           className={cn(
@@ -912,17 +1038,20 @@ function ComposerCard({
 }
 
 /**
- * 回复框（见文件头）。autoNext：P01–P03 底栏写「发送后自动打开下一张」，发出后调 onSent 打开下一张；P05 不写、不打开
+ * 回复框（见文件头）。autoNext：P01–P03 底栏写「发送后自动打开下一张」，发出后调 onSent 打开下一张；P05 不写、不打开。
+ * actions：底栏发送按钮后面的工单操作（P03 转人工工单的「转客服主管」，待办 14）
  */
 export function ReplyComposer({
   number,
   autoNext = false,
   onSent,
+  actions,
   className,
 }: {
   number: string;
   autoNext?: boolean;
   onSent?: () => void;
+  actions?: ReactNode;
   /** 外框的位置与留白（收件箱中栏接着会话的灰底，P05 在全程记录卡下方） */
   className?: string;
 }) {
@@ -937,6 +1066,7 @@ export function ReplyComposer({
       member={member}
       autoNext={autoNext}
       onSent={onSent}
+      actions={actions}
       className={className}
     />
   );

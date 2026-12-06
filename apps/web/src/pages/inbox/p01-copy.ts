@@ -11,6 +11,8 @@ export const QUEUE = {
   summary: (count: number) => `${count} 张 · 按 SLA 剩余升序`,
   /** 邮件与 Shopify 工单第三行右侧（SLA 为内部目标、不计平台考核） */
   internalTarget: '内部目标',
+  /** 等外部的行没有 SLA 计时时第一行右侧写「已回复」（I24 ①，待办 14） */
+  replied: '已回复',
   /** 列表底部第一行「需处理的 4 张已全部列出」 */
   allListed: (segment: string, count: number) => `${segment}的 ${count} 张已全部列出`,
   /** 需处理分段列表底部第二行「待审批 2 · 等待中 4 在对应分段查看」 */
