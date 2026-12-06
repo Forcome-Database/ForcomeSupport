@@ -204,7 +204,11 @@ export function TicketsTable({
         <col className="w-52" />
         <col className="w-31" />
         <col className="w-40" />
-        <col className="w-20.5" />
+        {/*
+          状态：执行失败的工单在状态旁加红色「执行失败」标（原型 I24 ① 的 P04 局部，状态列 120 + 列间距 12）；两枚标不折行、约 140，
+          加上单元格左右内边距放宽到 152，不挤进 SLA 列（合并期待办 14）
+        */}
+        <col className="w-38" />
         {/* SLA 剩余：等外部写「在等：承运商查件 · 已等 3 天」，宽 180 照原型 I24 的 P04 局部（合并期待办 14） */}
         <col className="w-45" />
         <col className="w-24.5" />

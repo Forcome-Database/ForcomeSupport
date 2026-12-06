@@ -1,9 +1,13 @@
-import { TICKET_OPS_UNDO_SECONDS, type OwnerChangeResult } from '@forcome/contracts';
+import {
+  TICKET_OPS_UNDO_SECONDS,
+  type InboxTicket,
+  type OwnerChangeResult,
+} from '@forcome/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { dismissToast, showUndo } from '@/lib/notify';
-import { replyComposerQuery } from '@/lib/inbox';
+import { inboxTicketQuery, replyComposerQuery } from '@/lib/inbox';
 import { TICKETS_QUERY_KEY } from '@/lib/tickets';
 import { showFailure } from '@/pages/tickets/no-reply';
 import { dayClockOf } from '@/pages/tickets/p05-words';
@@ -17,7 +21,8 @@ import { holding, type SelectionHold } from './selection-hold';
  * - 改派与转客服主管：点了即生效，浮层「已改派 T-…」「负责人：李婷 → 陈晨，已记入审计日志。」带 5 秒撤销（I22 ③；转客服主管同改派，协调者定）；
  * - 标记解决：浮层「已标记解决」「7 天无来信将于 09-16 17:20 自动关闭」带 5 秒撤销（I23 ①）；
  * - 失败同 P05 标记无需回复（no-reply.ts）：被拒的（400、403、404、409）不重试，「已刷新为最新内容。」并重新拉取；断网、服务器出错可重试；
- *   会话失效按会话结束处理。成功后重新拉取工单这一组（队列、中栏、右栏、P04）。
+ *   会话失效按会话结束处理。成功后先把服务端确认的结果（新负责人、已解决）写进中栏这张，浮层出现时标题区已是新的（I22 ③、I23 ①），
+ *   再重新拉取工单这一组（队列、中栏、右栏、P04）。
  * - 改派、转客服主管与标记解决会让工单离开当前分段：提交前留住中栏这张（hold，见 selection-hold.ts），重新拉取之后才结束，
  *   中栏不跳到第一行（协调者定 B）；认领与强制接手不改分段，不留。
  */
@@ -37,6 +42,13 @@ export function useTicketOps(number: string, hold?: SelectionHold) {
   const refresh = () => {
     void refetch();
   };
+
+  /** 把服务端已确认的结果先写进中栏这张的缓存（没打开这张时不动），随后整组重新拉取覆盖 */
+  function applyToDetail(patch: (detail: InboxTicket) => InboxTicket) {
+    queryClient.setQueryData(inboxTicketQuery(number).queryKey, (detail) =>
+      detail ? patch(detail) : detail,
+    );
+  }
 
   async function once(kind: Pending, work: () => Promise<void>): Promise<void> {
     if (submitting.current) return;
@@ -92,6 +104,7 @@ export function useTicketOps(number: string, hold?: SelectionHold) {
     return holding(hold, number, async () => {
       const result = await api.reassignTicket(number, ownerId, toSupervisor);
       dismissToast(`owner-failed-${number}`);
+      applyToDetail((detail) => ({ ...detail, head: { ...detail.head, owner: result.to } }));
       const refetched = refetch();
       ownerUndoToast(result);
       await refetched;
@@ -108,6 +121,10 @@ export function useTicketOps(number: string, hold?: SelectionHold) {
     return holding(hold, number, async () => {
       const result = await api.markResolved(number);
       dismissToast(`resolve-failed-${number}`);
+      applyToDetail((detail) => ({
+        ...detail,
+        ticket: { ...detail.ticket, status: 'resolved', waiting: null },
+      }));
       const refetched = refetch();
       resolveUndoToast(result.autoCloseAt);
       await refetched;
