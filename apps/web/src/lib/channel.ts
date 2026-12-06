@@ -52,8 +52,23 @@ const dayClock = new Intl.DateTimeFormat('zh-CN', {
 
 /** 北京时间的「月-日 时:分」（G4 横幅「09-11 10:05 起未收取」） */
 export function formatDayClock(iso: string): string {
-  const parts = Object.fromEntries(
+  const parts = dayParts(iso);
+  return `${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+}
+
+function dayParts(iso: string): Record<string, string> {
+  return Object.fromEntries(
     dayClock.formatToParts(new Date(iso)).map((part) => [part.type, part.value]),
   );
-  return `${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+}
+
+/** 北京时间的「月-日」（P25「硬规则层已过 · 09-08」） */
+export function formatMonthDay(iso: string): string {
+  const parts = dayParts(iso);
+  return `${parts.month}-${parts.day}`;
+}
+
+/** 与 now 同一天（北京时间）只写「时:分」，否则写「月-日 时:分」（P25 实际型号的首次看到时刻） */
+export function formatClockOrDay(iso: string, now: string): string {
+  return formatMonthDay(iso) === formatMonthDay(now) ? formatClock(iso) : formatDayClock(iso);
 }

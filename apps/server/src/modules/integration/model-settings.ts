@@ -225,6 +225,7 @@ export async function modelSettings(
     versions[use] = versionOptions(catalog, use, row);
   }
   return modelSettingsSchema.parse({
+    now: now.toISOString(),
     rows: result,
     catalog: {
       chat: [...MODEL_CATALOG.chat],
@@ -384,6 +385,7 @@ export async function modelBreakerCard(
     ];
   });
   return modelBreakerCardSchema.parse({
+    now: now.toISOString(),
     rows: result,
     backlog: waiting ? { count: waiting.count, earliest: waiting.earliest.toISOString() } : null,
   });

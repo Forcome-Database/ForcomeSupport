@@ -185,7 +185,7 @@ describe('真实客户端（openai-compatible，NewAPI）：用替身 fetch 验�
 
   function stubFetch(respond: (url: string, body: unknown) => Response) {
     const requests: { url: string; body: unknown; headers: Headers }[] = [];
-    const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const fetch = vi.fn((input: string | URL | Request, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
       const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : null;
       requests.push({ url, body, headers: new Headers(init?.headers) });

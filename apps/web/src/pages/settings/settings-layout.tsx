@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { Lock, Shield, Store, Users, type LucideIcon } from 'lucide-react';
+import { Lock, RefreshCw, Shield, Sparkles, Store, Users, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { useCurrentMember } from '@/lib/current-member';
@@ -20,6 +20,8 @@ const ICONS: Record<SettingsMenuItem['icon'], LucideIcon> = {
   store: Store,
   shield: Shield,
   users: Users,
+  spark: Sparkles,
+  refresh: RefreshCw,
 };
 
 export function SettingsLayout({ children, footer }: { children: ReactNode; footer?: ReactNode }) {

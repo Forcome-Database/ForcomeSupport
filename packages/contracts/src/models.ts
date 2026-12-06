@@ -233,6 +233,8 @@ export type ModelUseRow = z.infer<typeof modelUseRowSchema>;
 
 /** GET /api/settings/models：11 行 + 下拉的选项 */
 export const modelSettingsSchema = z.object({
+  /** 服务端此刻（保存成功浮层写「几点保存」） */
+  now: isoDateTime,
   rows: z.array(modelUseRowSchema),
   catalog: z.object({
     chat: z.array(z.string()),
@@ -303,6 +305,8 @@ export const modelBreakerRowSchema = z.object({
 export type ModelBreakerRow = z.infer<typeof modelBreakerRowSchema>;
 
 export const modelBreakerCardSchema = z.object({
+  /** 服务端此刻 */
+  now: isoDateTime,
   rows: z.array(modelBreakerRowSchema),
   /** 排队等 AI 的来信（第 18 张经端口接上；为空时这一行不显示） */
   backlog: z.object({ count: z.number().int().positive(), earliest: isoDateTime }).nullable(),

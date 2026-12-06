@@ -47,6 +47,21 @@ export const pages = {
     label: '团队与权限',
     capability: 'settings.channels_team',
   },
+  /** P25 设置 · 模型（合并期待办 07） */
+  settingsModels: {
+    path: '/settings/models',
+    label: '模型',
+    capability: 'settings.admin_system',
+  },
+  /**
+   * P26 设置 · 系统状态（合并期待办 07 建页面骨架与模型熔断卡，其余三张卡与 K26 抽屉随第 60 张）；地址带 calls=1 时打开 K26
+   * （contracts 的 callRecordsHref，路径同 CALL_RECORDS_PAGE_PATH）
+   */
+  settingsHealth: {
+    path: '/settings/health',
+    label: '系统状态',
+    capability: 'settings.admin_system',
+  },
   /** P27 审计日志（从头像菜单进入） */
   audit: { path: '/audit', label: '审计日志', capability: 'audit.view' },
 } as const satisfies Record<string, PageDefinition>;
