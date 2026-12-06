@@ -254,6 +254,10 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
   ],
   // 编辑锁的强制接手（待办 10）：持锁人
   ticketEditLock: [field('holder', '编辑锁持有人')],
+  // 认领、改派、转客服主管与撤销（待办 14）：负责人（未分配为空）
+  ticketOwner: [field('owner', '负责人')],
+  // 标记解决与撤销（待办 14）：工单状态
+  ticketStatus: [field('status', '工单状态', 'text', ticketStatusLabels)],
   // 手写回复检查的「已核对」（待办 10）：勾选的项、可疑句、模型是否可用
   replyAcknowledgement: [
     field('items', '已核对', 'list', replyCheckItemLabels),

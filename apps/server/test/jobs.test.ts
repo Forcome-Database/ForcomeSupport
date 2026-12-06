@@ -77,7 +77,6 @@ const SUBSCRIPTIONS_NOT_YET_WIRED: readonly string[] = [
   'integration.action_settled → approval',
   'integration.action_settled → aftersales',
   'integration.connection_changed → approval',
-  'order.tracking_updated → ticket',
   'channel.outbound_sent → ai',
   'channel.outbound_failed → ai',
   'channel.outbound_failed → approval',

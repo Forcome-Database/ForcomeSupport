@@ -1,3 +1,4 @@
+import type { TicketWaitingOn } from '@forcome/contracts';
 import { and, eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
@@ -22,7 +23,7 @@ import { notifyByRule } from '../org';
 import { ticketsChanged } from './changes';
 import { assertEditLockHolder } from './edit-lock';
 import { ticketReplySentEvent } from './events';
-import { ticket, ticketMessage } from './schema';
+import { outboundFollowUp, ticket, ticketMessage } from './schema';
 import { endTimersForSentReply, hasUnrepliedInbound } from './sla';
 import { transitionIfAllowed } from './ticket-status';
 
@@ -44,8 +45,14 @@ export const onOutboundSent = subscribe(outboundSentEvent, 'ticket');
 /** 订阅 channel「回复发送失败」：通知发送人（队列 ticket.on_outbound_failed） */
 export const onOutboundFailed = subscribe(outboundFailedEvent, 'ticket');
 
-/** 上层发回复的入参：同 channel 的 sendReply，店铺由工单给出；manual 为坐席手动发送（要持编辑锁） */
-export type TicketReplyInput = Omit<SendReplyInput, 'storeId'> & { readonly manual: boolean };
+/**
+ * 上层发回复的入参：同 channel 的 sendReply，店铺由工单给出；manual 为坐席手动发送（要持编辑锁）；waitingOn 为发送时勾选了
+ * 「发送后转『等外部』」写的在等谁（I24 ②、6.1 补充说明 5），随发信记录记在 outbound_follow_up，回复真正发出时按它转等外部
+ */
+export type TicketReplyInput = Omit<SendReplyInput, 'storeId'> & {
+  readonly manual: boolean;
+  readonly waitingOn?: TicketWaitingOn | null;
+};
 
 /**
  * 给工单发一封回复（在调用方的事务里）：回复的来信必须在这张工单里，发件店铺取工单所在的店铺。返回发信记录 id；
@@ -70,12 +77,34 @@ export async function sendReply(tx: Tx, input: TicketReplyInput): Promise<SentRe
     )
     .limit(1);
   if (!linked) throw new ReplyTargetError('回复的来信不在这张工单里');
-  const { manual, ...reply } = input;
+  const { manual, waitingOn, ...reply } = input;
   if (manual) {
     if (!reply.senderId) throw new ReplyTargetError('坐席手动发送要有发送人');
     await assertEditLockHolder(tx, input.ticketId, reply.senderId);
   }
-  return channelSendReply(tx, { ...reply, storeId: row.storeId });
+  const sent = await channelSendReply(tx, { ...reply, storeId: row.storeId });
+  if (waitingOn && sent.created) {
+    await tx.db
+      .insert(outboundFollowUp)
+      .values({
+        outboundId: sent.outboundId,
+        ticketId: input.ticketId,
+        waitingOn,
+        createdAt: tx.now,
+      })
+      .onConflictDoNothing();
+  }
+  return sent;
+}
+
+/** 发送时选的在等谁（发送后转「等外部」）；没选为空 */
+async function waitingOnOf(tx: Tx, outboundId: string): Promise<TicketWaitingOn | null> {
+  const [row] = await tx.db
+    .select({ waitingOn: outboundFollowUp.waitingOn })
+    .from(outboundFollowUp)
+    .where(eq(outboundFollowUp.outboundId, outboundId))
+    .limit(1);
+  return row?.waitingOn ?? null;
 }
 
 type OutboundSent = z.infer<(typeof outboundSentEvent)['payload']>;
@@ -99,8 +128,8 @@ export async function handleOutboundSent(
       !(await hasUnrepliedInbound(tx, current.id)) &&
       (await transitionIfAllowed(tx, current.id, 'reply_sent', {
         actor: systemActor,
-        // 等客户的 7 天从回复真正发出的时刻起算
-        cause: { at: sentAt },
+        // 等客户的 7 天从回复真正发出的时刻起算；发送时选了等外部的转等外部（补充说明 5）
+        cause: { at: sentAt, waitingOn: await waitingOnOf(tx, payload.outboundId) },
       }));
     await ticketsChanged(tx);
     await tx.publish(ticketReplySentEvent, {

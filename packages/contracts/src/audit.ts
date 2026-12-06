@@ -347,6 +347,14 @@ export const replyAcknowledgementAuditSnapshotSchema = z.object({
   modelAvailable: z.boolean(),
 });
 
+/**
+ * 工单负责人（认领、改派、转客服主管与撤销，I22 ②③，合并期待办 14）：对象是工单，前后值为负责人姓名（未分配为空）
+ */
+export const ticketOwnerAuditSnapshotSchema = z.object({ owner: z.string().nullable() });
+
+/** 工单状态（标记解决与撤销，I23 ①，合并期待办 14）：对象是工单，前后值为工单状态 */
+export const ticketStatusAuditSnapshotSchema = z.object({ status: ticketStatusSchema });
+
 /** 没有前后值的动作（如退出登录） */
 export const emptyAuditSnapshotSchema = z.object({});
 
@@ -367,6 +375,8 @@ export const auditSnapshotSchemas = {
   messageInjection: messageInjectionAuditSnapshotSchema,
   ticketEditLock: ticketEditLockAuditSnapshotSchema,
   replyAcknowledgement: replyAcknowledgementAuditSnapshotSchema,
+  ticketOwner: ticketOwnerAuditSnapshotSchema,
+  ticketStatus: ticketStatusAuditSnapshotSchema,
   empty: emptyAuditSnapshotSchema,
 } as const;
 export type AuditSnapshotKind = keyof typeof auditSnapshotSchemas;
@@ -492,6 +502,21 @@ export const auditActions = {
     label: '回复检查已核对',
     objectType: 'ticket',
     snapshot: 'replyAcknowledgement',
+  },
+  // 工单操作（合并期待办 14，I22、I23 ①）：认领、改派（客服主管）、转客服主管（坐席也能用）与 5 秒内撤销；标记解决与 5 秒内撤销
+  'ticket.claim': { label: '认领工单', objectType: 'ticket', snapshot: 'ticketOwner' },
+  'ticket.reassign': { label: '改派工单', objectType: 'ticket', snapshot: 'ticketOwner' },
+  'ticket.transfer_to_supervisor': {
+    label: '转客服主管',
+    objectType: 'ticket',
+    snapshot: 'ticketOwner',
+  },
+  'ticket.undo_reassign': { label: '撤销改派', objectType: 'ticket', snapshot: 'ticketOwner' },
+  'ticket.mark_resolved': { label: '标记解决', objectType: 'ticket', snapshot: 'ticketStatus' },
+  'ticket.undo_mark_resolved': {
+    label: '撤销标记解决',
+    objectType: 'ticket',
+    snapshot: 'ticketStatus',
   },
 } as const satisfies Record<string, AuditActionDefinition>;
 

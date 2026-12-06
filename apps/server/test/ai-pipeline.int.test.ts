@@ -31,9 +31,11 @@ import {
 import { gmailClient, type FakeGmail, type FakeMailInput } from '../src/modules/integration';
 import {
   applyTransition,
+  claimTicket,
   lockTicketForPipeline,
   onInboundReceived,
   onOutboundSent,
+  reassignTicket,
   sendReply,
 } from '../src/modules/ticket';
 import { mergeInbound } from '../src/modules/ticket/merge';
@@ -48,7 +50,7 @@ import { interleave } from './tx-barrier';
  * - ai.triage_watchdog ①：补排一次再转人工；运行记录判死只看它自己（running 15 分钟没有活动、waiting_model 过下次重试时刻 2 分钟）；
  *   自动发送在 E-04 重试期间不补排（S-2）；
  * - 补跑让出实时（N-C1、S-7）；等模型（E-03 时间线，用尽转人工）；
- * - 5.3「流水线进行中 vs 客户又来信」「vs 我方回复发出」的两事务屏障测试；
+ * - 5.3「流水线进行中 vs 客户又来信」「vs 我方回复发出」「vs 认领、改派」（待办 14）的两事务屏障测试；
  * - 1.8「工单 · 分诊中（流水线未出结果）」「流水线运行记录 · running、waiting_model」：掐掉正常推进，断言兜底扫描推进或交给人。
  * 计算段由测试注入（compute）：要「计算期间」做点什么的，计算段停在一道闸上，测试做完再放行；流水线任务直接调处理者（不经 runJobs），
  * 免得与测试里同时跑的其余任务抢同一个队列。来信与回复都是示例店铺 Forcome Auto 的亚马逊买家消息（Fake Gmail）。
@@ -58,11 +60,23 @@ const fixture = getDemoFixture();
 const AUTO = fixture.stores.find((s) => s.name === 'Forcome Auto')!;
 const RELAY_US = amazonDomains.US.relay;
 const liTing = fixture.members.find((m) => m.name === '李婷')!;
-const LI_TING: Actor = {
+const chenChen = fixture.members.find((m) => m.name === '陈晨')!;
+const zhouMin = fixture.members.find((m) => m.name === '周敏')!;
+type MemberActor = Extract<Actor, { kind: 'member' }>;
+const LI_TING: MemberActor = {
   kind: 'member',
   memberId: liTing.id,
   name: liTing.name,
   roles: ['agent'],
+  ip: null,
+  source: 'intranet',
+};
+/** 客服主管周敏（改派） */
+const ZHOU_MIN: MemberActor = {
+  kind: 'member',
+  memberId: zhouMin.id,
+  name: zhouMin.name,
+  roles: ['supervisor'],
   ip: null,
   source: 'intranet',
 };
@@ -190,6 +204,11 @@ interface Letter {
   readonly ticketId: string;
   readonly number: string;
   readonly messageId: string;
+}
+
+/** 认领、改派的目标（示例店铺 Forcome Auto 的工单） */
+function ownerTarget(found: { ticketId: string; number: string }) {
+  return { id: found.ticketId, number: found.number, storeId: AUTO.id };
 }
 
 /** 某封来信（按 Message-ID）：入库的 id、所在工单 */
@@ -581,10 +600,10 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     };
     const job = runPipeline(l1);
     await g.reached;
-    // 认领与改优先级的接口随第 14、55 张；这里直接改负责人与优先级并加 version，模拟计算期间的无关改动
+    // 计算期间李婷认领（待办 14 的认领，AC-AI-52 补核：负责人保留）；改优先级的接口随第 55 张，这里直接改并加 version
+    await claimTicket(t.runtime, LI_TING, ownerTarget(l1));
     await t.runtime.db.execute(sql`
-      UPDATE ticket.ticket SET owner_id = ${liTing.id}, priority = 'high', version = version + 1
-       WHERE id = ${l1.ticketId}`);
+      UPDATE ticket.ticket SET priority = 'high', version = version + 1 WHERE id = ${l1.ticketId}`);
     g.release();
     await job;
     expect(await ticketRow(l1.ticketId)).toMatchObject({
@@ -1057,7 +1076,7 @@ describe('等模型（E-03 时间线；运行记录可直接给第 18、21 张�
   });
 });
 
-describe('5.3 两事务屏障（流水线提交段 vs 来信、vs 回复发出）', () => {
+describe('5.3 两事务屏障（流水线提交段 vs 来信、vs 回复发出、vs 认领与改派）', () => {
   it('流水线进行中 vs 客户又来信（来信先提交）：计算开始后归入的来信让提交段前提 ② 不过、丢弃；新来信那次紧接着跑', async () => {
     const T = '2026-10-16T10:00:00+08:00';
     t.clock.set(T);
@@ -1182,5 +1201,87 @@ describe('5.3 两事务屏障（流水线提交段 vs 来信、vs 回复发出�
       discarded_premise: 'not_in_triage',
     });
     expect((await statusChanges(l1.ticketId)).map((c) => c[0])).toEqual(['inbound', 'reply_sent']);
+  });
+
+  it('流水线进行中 vs 认领（流水线开始计算的事务先提交）：认领等锁后生效；提交段照常提交，负责人保留（AC-AI-52）', async () => {
+    const T = '2026-10-16T13:00:00+08:00';
+    t.clock.set(T);
+    const l1 = await pending('Vic Claim', 1, T);
+    await t.dropJobs(pipelineJob);
+
+    const result = await interleave(
+      t.runtime,
+      {
+        first: () => runPipeline(l1),
+        second: () => claimTicket(t.runtime, LI_TING, ownerTarget(l1)),
+      },
+      { pauseAt: { first: 1, second: 99 } },
+    );
+    expect(result.secondBlocked).toBe(true);
+    expect(result.first.status).toBe('fulfilled');
+    expect(result.second.status).toBe('fulfilled');
+    expect(await ticketRow(l1.ticketId)).toMatchObject({
+      status: 'handoff',
+      handoff_reason: 'pipeline_stub',
+      owner_id: liTing.id,
+    });
+    expect((await runsOf(l1.ticketId))[0]).toMatchObject({
+      status: 'done',
+      discarded_premise: null,
+      result: STUB_HANDOFF,
+    });
+  });
+
+  it('流水线进行中 vs 改派（改派先提交）：提交段等锁后照常提交，不改负责人；负责人取改派后的人', async () => {
+    const T = '2026-10-16T14:00:00+08:00';
+    t.clock.set(T);
+    const l1 = await pending('Wes Move', 1, T);
+    await t.dropJobs(pipelineJob);
+    await claimTicket(t.runtime, LI_TING, ownerTarget(l1));
+
+    // 第一方：周敏改派给陈晨，停在提交前（锁着工单）；第二方：流水线开始计算的事务等工单行锁
+    const result = await interleave(
+      t.runtime,
+      {
+        first: () => reassignTicket(t.runtime, ZHOU_MIN, ownerTarget(l1), chenChen.id, 'reassign'),
+        second: () => runPipeline(l1),
+      },
+      { pauseAt: { first: 1, second: 99 } },
+    );
+    expect(result.secondBlocked).toBe(true);
+    expect(result.first.status).toBe('fulfilled');
+    expect(result.second.status).toBe('fulfilled');
+    expect(await ticketRow(l1.ticketId)).toMatchObject({
+      status: 'handoff',
+      handoff_reason: 'pipeline_stub',
+      owner_id: chenChen.id,
+    });
+    expect((await runsOf(l1.ticketId))[0]).toMatchObject({ status: 'done', result: STUB_HANDOFF });
+  });
+
+  it('流水线进行中 vs 改派（提交段先提交）：改派等锁后生效；流水线的结果不因改派作废', async () => {
+    const T = '2026-10-16T15:00:00+08:00';
+    t.clock.set(T);
+    const l1 = await pending('Xia Move', 1, T);
+    await t.dropJobs(pipelineJob);
+    await claimTicket(t.runtime, LI_TING, ownerTarget(l1));
+
+    const result = await interleave(
+      t.runtime,
+      {
+        first: () => runPipeline(l1),
+        second: () => reassignTicket(t.runtime, ZHOU_MIN, ownerTarget(l1), chenChen.id, 'reassign'),
+      },
+      { pauseAt: { first: 2, second: 99 } },
+    );
+    expect(result.secondBlocked).toBe(true);
+    expect(result.first.status).toBe('fulfilled');
+    expect(result.second.status).toBe('fulfilled');
+    expect(await ticketRow(l1.ticketId)).toMatchObject({
+      status: 'handoff',
+      handoff_reason: 'pipeline_stub',
+      owner_id: chenChen.id,
+    });
+    expect((await runsOf(l1.ticketId))[0]).toMatchObject({ status: 'done', result: STUB_HANDOFF });
   });
 });

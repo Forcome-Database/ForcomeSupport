@@ -230,6 +230,8 @@ export async function inboxQueue(
         status: ticket.status,
         ownerId: ticket.ownerId,
         lastInboundAt: ticket.lastInboundAt,
+        waitingOn: ticket.waitingOn,
+        executionFailed: ticket.executionFailed,
         dueAt: pending.dueAt,
         letterChannel: pending.channel,
       })
@@ -262,6 +264,8 @@ export async function inboxQueue(
       row.dueAt !== null && row.letterChannel !== null
         ? { target: slaTargetOf(row.letterChannel), dueAt: new Date(row.dueAt).toISOString() }
         : null,
+    waitingOn: row.status === 'awaiting_external' ? row.waitingOn : null,
+    executionFailed: row.executionFailed,
   }));
   return { segment, mine: viewer.mineOf !== null, counts, items, now: now.toISOString() };
 }

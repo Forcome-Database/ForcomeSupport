@@ -6,6 +6,8 @@ import {
   ruleCheckFailed,
   type ReplyCheckModelItem,
   type ReplySendResult,
+  type ReplyType,
+  type TicketWaitingOn,
 } from '@forcome/contracts';
 import { outboundState } from '../channel';
 import { recordAudit, runClientRequest, type Actor, type Logger, type Runtime } from '../core';
@@ -24,7 +26,8 @@ import { REPLY_RULES_VERSION } from './reply-rules';
  *   不一致 403。
  * - 核对检查凭证：签名、没过期、规则版本、工单 / 渠道 / 店铺 / 成员与这次请求一致、正文哈希一致，任一不符 400「请重新检查」；
  *   凭证里规则项有不通过的 400；模型项可疑、模型不可用时要勾的项没勾全 400「请先勾选」。
- * - 发送是用户操作：加锁或续期（别人持着 409），经 ticket.sendReply（manual：核对持锁）建发信记录（回复类型随第 14 张，这里为空），
+ * - 发送是用户操作：加锁或续期（别人持着 409），经 ticket.sendReply（manual：核对持锁）建发信记录，带坐席选的回复类型（R-TK-03，
+ *   默认结论性回复）与发送后转「等外部」时在等谁（I24 ②；第 14 张），
  *   有勾选的记审计「回复检查已核对」（带凭证里的可疑句），发出后释放编辑锁。全部在 runClientRequest 的同一个事务里。
  * - 返回发信邮箱与是否进了待发队列（邮箱连接异常，规格 3.5），界面据此出「回复已提交」或「回复已进入待发队列」浮层。
  */
@@ -52,6 +55,10 @@ export interface ReplySendInput {
   readonly body: string;
   readonly checkToken: string;
   readonly acknowledged: readonly ReplyCheckModelItem[];
+  /** 回复类型（工具行右端下拉；不带按结论性回复，contracts DEFAULT_HANDWRITTEN_REPLY_TYPE） */
+  readonly replyType: ReplyType;
+  /** 发送后转「等外部」时在等谁；为空按 6.1 转等客户或等内部 */
+  readonly waitingOn: TicketWaitingOn | null;
 }
 
 /** 发送一段检查过的手写回复（见文件头）；被拒抛 ReplySendRefusedError、EditLockRefusedError、MemberMismatchError */
@@ -114,7 +121,8 @@ export async function sendCheckedReply(
         ticketId: ticket.id,
         inReplyTo: ticket.letter.channelMessageId,
         body: input.body,
-        replyType: null,
+        replyType: input.replyType,
+        waitingOn: input.waitingOn,
         senderId: actor.memberId,
         idempotencyKey: input.requestId,
         manual: true,

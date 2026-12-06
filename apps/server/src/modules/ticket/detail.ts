@@ -1,6 +1,8 @@
 import { businessDate } from '@forcome/calendar';
 import {
+  attachmentKindOf,
   autoClosesAfterIdle,
+  isPreviewableAttachment,
   isTicketSource,
   slaTargetOf,
   usdOf,
@@ -12,7 +14,13 @@ import {
   type TicketTimelineEvent,
 } from '@forcome/contracts';
 import { asc, eq } from 'drizzle-orm';
-import { findOrderStore, listMessageSummaries, storeNamesById } from '../channel';
+import {
+  findOrderStore,
+  listAttachmentsOfMessages,
+  listMessageSummaries,
+  sentReplyInfo,
+  storeNamesById,
+} from '../channel';
 import {
   exchangeRateOn,
   type DbExecutor,
@@ -22,6 +30,7 @@ import {
 } from '../core';
 import type { IntegrationClients } from '../integration';
 import { findMirroredOrder, orderLogistics, refreshTracking, type MirroredOrder } from '../order';
+import { memberNamesById } from '../org';
 import { summaryOf, translationsOf } from './ai-records';
 import { transition } from './lifecycle';
 import { pendingSla, toListItem, type TicketRow } from './queries';
@@ -165,6 +174,19 @@ export async function ticketDetail(
   const order = await orderCardOf(db, scope, row, now);
   const names = await storeNamesById(db, [row.storeId]);
   const byId = new Map(summaries.map((s) => [s.id, s]));
+  // 我方回复卡（I24 ③）：「已发送」对上发信记录的带发送人与回复类型，对不上的是系统外回复；来信的附件条
+  const outboundIds = links
+    .filter((l) => l.direction === 'outbound')
+    .map((l) => l.channelMessageId);
+  const sent = await sentReplyInfo(db, outboundIds);
+  const senderNames = await memberNamesById(
+    db,
+    [...sent.values()].flatMap((info) => (info.senderId ? [info.senderId] : [])),
+  );
+  const attachments = await listAttachmentsOfMessages(
+    db,
+    links.filter((l) => l.direction === 'inbound').map((l) => l.channelMessageId),
+  );
 
   const messages: TicketMessage[] = links.map((link) => {
     const s = byId.get(link.channelMessageId);
@@ -191,7 +213,23 @@ export async function ticketDetail(
     };
     if (s.direction === 'outbound') {
       // 我方回复：发件人是店铺邮箱，没有来源、渠道与 SLA
-      return { ...common, from: { ...s.from }, source: null, channel: null, sla: null };
+      const info = sent.get(s.id);
+      const reply = info
+        ? {
+            outside: false,
+            sender: info.senderId ? { name: senderNames.get(info.senderId) ?? '' } : null,
+            replyType: info.replyType,
+          }
+        : { outside: true, sender: null, replyType: null };
+      return {
+        ...common,
+        from: { ...s.from },
+        source: null,
+        channel: null,
+        sla: null,
+        reply,
+        attachments: [],
+      };
     }
     // 工单里的来信都识别过，来源也不会是归档的平台通知与营销
     const recognized = s.recognition;
@@ -212,6 +250,15 @@ export async function ticketDetail(
       source: recognized.source,
       channel: link.channel ?? recognized.channel,
       sla,
+      reply: null,
+      attachments: (attachments.get(s.id) ?? []).map((a) => ({
+        position: a.position,
+        filename: a.filename,
+        contentType: a.contentType,
+        size: a.size,
+        kind: attachmentKindOf(a.contentType),
+        previewable: isPreviewableAttachment(a.contentType),
+      })),
     };
   });
 

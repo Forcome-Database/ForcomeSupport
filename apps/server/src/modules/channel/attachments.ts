@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { asc, eq } from 'drizzle-orm';
+import { Readable } from 'node:stream';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Attachment as ParsedAttachment } from 'postal-mime';
 import type { DbExecutor, Tx } from '../core';
 import { attachment, messageAttachment } from './schema';
@@ -125,4 +127,79 @@ export async function listMessageAttachments(
     .innerJoin(attachment, eq(attachment.id, messageAttachment.attachmentId))
     .where(eq(messageAttachment.messageId, messageId))
     .orderBy(asc(messageAttachment.position));
+}
+
+/** 附件条的一项（合并期待办 14，I24 ③）：在信里的序号、文件名、类型与大小 */
+export interface MessageAttachmentEntry {
+  readonly position: number;
+  readonly filename: string;
+  readonly contentType: string;
+  readonly size: number;
+}
+
+/** 几封信的附件（按信分组、按在信里的顺序）；没有附件的信不在结果里 */
+export async function listAttachmentsOfMessages(
+  db: DbExecutor,
+  messageIds: readonly string[],
+): Promise<Map<string, MessageAttachmentEntry[]>> {
+  const grouped = new Map<string, MessageAttachmentEntry[]>();
+  if (messageIds.length === 0) return grouped;
+  const rows = await db
+    .select({
+      messageId: messageAttachment.messageId,
+      position: messageAttachment.position,
+      filename: messageAttachment.filename,
+      contentType: messageAttachment.contentType,
+      size: attachment.size,
+    })
+    .from(messageAttachment)
+    .innerJoin(attachment, eq(attachment.id, messageAttachment.attachmentId))
+    .where(inArray(messageAttachment.messageId, [...messageIds]))
+    .orderBy(asc(messageAttachment.messageId), asc(messageAttachment.position));
+  for (const { messageId, ...entry } of rows) {
+    const list = grouped.get(messageId) ?? [];
+    list.push(entry);
+    grouped.set(messageId, list);
+  }
+  return grouped;
+}
+
+/** 打开的一个附件：附件条的那一项与文件内容的流（下载与预览接口按它返回） */
+export interface OpenedAttachment extends MessageAttachmentEntry {
+  readonly stream: ReadableStream<Uint8Array>;
+}
+
+/**
+ * 按信与序号打开一个附件（合并期待办 14：P01、P02、P05 的下载与预览）。调用方先按店铺范围核过这封信所在的工单；
+ * 没有这个附件或文件不在了为 null
+ */
+export async function openMessageAttachment(
+  db: DbExecutor,
+  attachmentDir: string,
+  messageId: string,
+  position: number,
+): Promise<OpenedAttachment | null> {
+  const [row] = await db
+    .select({
+      position: messageAttachment.position,
+      filename: messageAttachment.filename,
+      contentType: messageAttachment.contentType,
+      size: attachment.size,
+      storagePath: attachment.storagePath,
+    })
+    .from(messageAttachment)
+    .innerJoin(attachment, eq(attachment.id, messageAttachment.attachmentId))
+    .where(
+      and(eq(messageAttachment.messageId, messageId), eq(messageAttachment.position, position)),
+    )
+    .limit(1);
+  if (!row) return null;
+  const path = join(attachmentDir, row.storagePath);
+  const file = await stat(path).catch(() => null);
+  if (!file?.isFile()) return null;
+  const { storagePath: _path, ...entry } = row;
+  return {
+    ...entry,
+    stream: Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>,
+  };
 }
