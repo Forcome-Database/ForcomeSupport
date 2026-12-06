@@ -443,6 +443,7 @@ describe('创建售后出库单（积加补单 V2：异步回执，重做有损�
           idempotencyKey: key,
           actorId: null,
           markAccepted: () => Promise.resolve(),
+          readStoredFile: () => Promise.reject(new Error('积加对账不读文件')),
           now: () => t.clock.now(),
         },
         outboundInput,

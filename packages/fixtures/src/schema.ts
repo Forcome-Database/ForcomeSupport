@@ -66,6 +66,32 @@ export const fixtureStoreSchema = z.object({
   provider: z.enum(['gmail', 'qiye163']),
   /** 平台标识（亚马逊卖家 ID 或 Shopify 店铺域名），不带「卖家 ID」之类的字段名 */
   platformId: z.string(),
+  /** 签名（K8，合并期待办 12）：回复末尾使用 */
+  signature: z.string(),
+});
+
+/** 素材库图片（K14，合并期待办 12）：图在 data/assets/<image>，纯文字版步骤、排查主题与匹配词 */
+export const fixtureAssetSchema = z.object({
+  id: uuid,
+  code: z.string(),
+  kind: z.literal('image'),
+  title: z.string(),
+  image: z.string(),
+  textSteps: z.array(z.string()),
+  topic: z.string(),
+  keywords: z.array(z.string()),
+});
+
+/** 模板（K24，合并期待办 12）：渠道为平台（null 为全部），适用店铺为店铺 key（空为全部） */
+export const fixtureTemplateSchema = z.object({
+  id: uuid,
+  name: z.string(),
+  purpose: z.enum(['progress', 'notice']),
+  language: z.enum(['en', 'es']),
+  platform: z.enum(['amazon', 'shopify']).nullable(),
+  stores: z.array(z.string()),
+  body: z.string(),
+  updatedAt: instant,
 });
 
 export const fixtureTicketSchema = z.object({
@@ -372,11 +398,17 @@ export const demoFixtureSchema = z.object({
     shopifyEmail: z.int().positive(),
   }),
   models: fixtureModelsSchema,
+  /** 回复辅助（合并期待办 12）：素材库图片、链接白名单（域名与适用店铺 key）、模板 */
+  assets: z.array(fixtureAssetSchema),
+  linkWhitelist: z.array(z.object({ domain: z.string(), stores: z.array(z.string()) })),
+  templates: z.array(fixtureTemplateSchema),
 });
 
 export type DemoFixture = z.infer<typeof demoFixtureSchema>;
 export type FixtureMember = z.infer<typeof fixtureMemberSchema>;
 export type FixtureStore = z.infer<typeof fixtureStoreSchema>;
+export type FixtureAsset = z.infer<typeof fixtureAssetSchema>;
+export type FixtureTemplate = z.infer<typeof fixtureTemplateSchema>;
 export type FixtureTicket = z.infer<typeof fixtureTicketSchema>;
 export type FixtureLedgerRow = z.infer<typeof fixtureLedgerRowSchema>;
 export type FixtureFee = z.infer<typeof fixtureFeeSchema>;

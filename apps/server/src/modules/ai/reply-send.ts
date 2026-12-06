@@ -5,6 +5,7 @@ import {
   replySendResultSchema,
   ruleCheckFailed,
   type ReplyCheckModelItem,
+  type ReplyLink,
   type ReplySendResult,
 } from '@forcome/contracts';
 import { outboundState } from '../channel';
@@ -22,7 +23,8 @@ import { REPLY_RULES_VERSION } from './reply-rules';
  * 坐席发送手写回复（ai.sendReply；规格 3.8、S-15、N-S4；合并期待办 10）。发送没有撤销窗口（PRD D-20 ① 不含「发送」）：
  * - 客户端 request_id 幂等（runClientRequest，操作 ai.send_reply）：同一个 request_id 再来返回第一次的结果；请求里点下时的成员与会话
  *   不一致 403。
- * - 核对检查凭证：签名、没过期、规则版本、工单 / 渠道 / 店铺 / 成员与这次请求一致、正文哈希一致，任一不符 400「请重新检查」；
+ * - 核对检查凭证：签名、没过期、规则版本、工单 / 渠道 / 店铺 / 成员与这次请求一致、回复内容（正文与插入的图片、链接，合并期
+ *   待办 12）的哈希一致，任一不符 400「请重新检查」；
  *   凭证里规则项有不通过的 400；模型项可疑、模型不可用时要勾的项没勾全 400「请先勾选」。
  * - 发送是用户操作：加锁或续期（别人持着 409），经 ticket.sendReply（manual：核对持锁）建发信记录（回复类型随第 14 张，这里为空），
  *   有勾选的记审计「回复检查已核对」（带凭证里的可疑句），发出后释放编辑锁。全部在 runClientRequest 的同一个事务里。
@@ -50,6 +52,10 @@ export interface ReplySendInput {
   readonly requestId: string;
   readonly memberId: string;
   readonly body: string;
+  /** 插入的素材库图片（素材 id，按插入先后；合并期待办 12） */
+  readonly assetIds: readonly string[];
+  /** 插入的链接（按插入先后；合并期待办 12） */
+  readonly links: readonly ReplyLink[];
   readonly checkToken: string;
   readonly acknowledged: readonly ReplyCheckModelItem[];
 }
@@ -81,6 +87,8 @@ export async function sendCheckedReply(
           storeId: ticket.storeId,
           memberId: actor.memberId,
           body: input.body,
+          assetIds: input.assetIds,
+          links: input.links,
         },
         tx.now,
       );
@@ -114,6 +122,8 @@ export async function sendCheckedReply(
         ticketId: ticket.id,
         inReplyTo: ticket.letter.channelMessageId,
         body: input.body,
+        assetIds: input.assetIds,
+        links: input.links,
         replyType: null,
         senderId: actor.memberId,
         idempotencyKey: input.requestId,

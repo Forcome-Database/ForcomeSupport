@@ -8,6 +8,7 @@ export {
   fixtureCurrencySchema,
   fixtureFeeSchema,
   type DemoFixture,
+  type FixtureAsset,
   type FixtureFee,
   type FixtureLedgerRow,
   type FixtureMember,
@@ -16,6 +17,7 @@ export {
   type FixtureShopifyOrder,
   type FixtureAmazonOrder,
   type FixtureStore,
+  type FixtureTemplate,
   type FixtureTicket,
   type FixtureUnassignedMail,
 } from './schema';

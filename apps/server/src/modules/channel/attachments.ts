@@ -1,9 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { asc, eq } from 'drizzle-orm';
 import type { Attachment as ParsedAttachment } from 'postal-mime';
-import type { DbExecutor, Tx } from '../core';
+import { asc, eq } from 'drizzle-orm';
+import { contentHashOf, storedFilePath, writeStoredFile, type DbExecutor, type Tx } from '../core';
 import { attachment, messageAttachment } from './schema';
 
 /*
@@ -11,7 +8,8 @@ import { attachment, messageAttachment } from './schema';
  * - 按内容的 SHA-256 去重：同一份内容（几封信带同一张图、同一封信发到几个店铺邮箱）只存一个文件、一行 attachment；
  *   信与附件的对应（文件名、在信里的顺序、内联还是附件）各记一行 message_attachment；
  * - 文件在附件目录（runtime.attachmentDir，部署时是随备份的附件卷）下「哈希前两位/哈希」，同第 19 张恢复演练的布局；
- *   先写临时文件再改名，写到一半断掉不会留下内容不对的文件；已有同名且大小对得上的不重写；
+ *   先写临时文件再改名，写到一半断掉不会留下内容不对的文件；已有同名且大小对得上的不重写（写法在 core/file-store.ts，
+ *   素材库图片共用，待办 12 挪过去）；
  * - 只存来信（客户发来的附件要在 P01、P02、P05 显示与下载，第 14 张）；「已发送」里我方发出的、同一封信的其余副本、
  *   归档的平台通知与营销不存（规格「只为 T0 时未关闭工单的来信与上线后的来信存附件」：入库时还不知道工单关没关，
  *   回放的来信一律存，多存不少存）；
@@ -21,34 +19,12 @@ import { attachment, messageAttachment } from './schema';
 
 const FALLBACK_TYPE = 'application/octet-stream';
 
-/** 附件文件相对附件目录的路径：哈希前两位/哈希 */
-export function attachmentStoragePath(contentHash: string): string {
-  return `${contentHash.slice(0, 2)}/${contentHash}`;
-}
-
-/** 内容的 SHA-256（小写十六进制） */
-export function contentHashOf(content: Uint8Array): string {
-  return createHash('sha256').update(content).digest('hex');
-}
+/** 附件文件相对附件目录的路径：哈希前两位/哈希（core 的 storedFilePath） */
+export const attachmentStoragePath = storedFilePath;
 
 function bytesOf(content: ParsedAttachment['content']): Uint8Array {
   if (typeof content === 'string') return new Uint8Array(Buffer.from(content, 'utf8'));
   return new Uint8Array(content);
-}
-
-/** 写一个附件文件（已有且大小对得上的不重写）；先写临时文件再改名 */
-async function writeOnce(root: string, relativePath: string, content: Uint8Array): Promise<void> {
-  const target = join(root, relativePath);
-  const existing = await stat(target).catch(() => null);
-  if (existing?.isFile() && existing.size === content.byteLength) return;
-  await mkdir(dirname(target), { recursive: true });
-  const temporary = `${target}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(temporary, content);
-    await rename(temporary, target);
-  } finally {
-    await rm(temporary, { force: true });
-  }
 }
 
 /** 解析出来的一封信里要存的附件（postal-mime 的 attachments，含内联图片与退信报告里的各段） */
@@ -64,7 +40,7 @@ export async function storeMessageAttachments(
     const contentHash = contentHashOf(content);
     const storagePath = attachmentStoragePath(contentHash);
     const contentType = part.mimeType?.toLowerCase() || FALLBACK_TYPE;
-    await writeOnce(attachmentDir, storagePath, content);
+    await writeStoredFile(attachmentDir, storagePath, content);
     await tx.db
       .insert(attachment)
       .values({

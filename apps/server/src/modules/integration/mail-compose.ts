@@ -5,7 +5,8 @@ import nodemailer from 'nodemailer';
  * 发信的邮件原文（规格 3.5「发信规则」，ADR 0015，待办 09）：Gmail（users.messages.send 的 raw）与 163 SMTP 发同一份 RFC 822 原文，
  * SMTP 发完补写「已发送」（IMAP APPEND）的也是这一份，所以 Message-ID、日期与两个回复头只在这里生成一次。
  * 用 Nodemailer 的 MailComposer 拼（ADR 0015「第二期发信用 Nodemailer」）：头字段编码、正文的传输编码、纯文本 + HTML 的
- * multipart/alternative 都由它处理。回复不带附件（规格 3.5、票 20 Answer：本期不做），所以这里不收附件。
+ * multipart/alternative 都由它处理。回复不带附件（规格 3.5、票 20 Answer：本期不做）；只有素材库图片以 CID 内联（合并期待办 12，
+ * 协调者 2026-12-06 定）：照 Nodemailer 的 attachments（带 cid），HTML 引用 cid: 时它拼成 multipart/related。
  * 另有测试与 Fake 用的退信报告（DSN，RFC 3464）的构造：AC-TK-30 的「我方回复被退信」。
  */
 
@@ -18,6 +19,8 @@ export interface OutgoingMail {
   readonly subject: string;
   readonly text: string;
   readonly html?: string | null;
+  /** 内联图片（素材库图片，HTML 里 <img src="cid:…">）；没有为空 */
+  readonly inlineImages?: readonly InlineImage[];
   /** 我们生成的 Message-ID（带尖括号，域名取进线邮箱的域名） */
   readonly messageId: string;
   /** In-Reply-To：客户最近一封来信的 Message-ID（带尖括号）；来信没有 Message-ID 时为 null */
@@ -26,6 +29,14 @@ export interface OutgoingMail {
   readonly references: readonly string[];
   /** Date 头：发信记录建立的时刻（重试时不变，同一个幂等键的输入不变） */
   readonly date: Date;
+}
+
+/** 一张内联图片：Content-ID（不带尖括号）、文件名、类型与内容 */
+export interface InlineImage {
+  readonly cid: string;
+  readonly filename: string;
+  readonly contentType: string;
+  readonly content: Uint8Array;
 }
 
 /** 生成我方的 Message-ID：随机 UUID @ 进线邮箱的域名（规格 3.5） */
@@ -59,6 +70,17 @@ export async function composeMail(mail: OutgoingMail): Promise<Uint8Array> {
     date: mail.date,
     ...(mail.inReplyTo ? { inReplyTo: mail.inReplyTo } : {}),
     ...(mail.references.length > 0 ? { references: [...mail.references] } : {}),
+    ...(mail.inlineImages && mail.inlineImages.length > 0
+      ? {
+          attachments: mail.inlineImages.map((image) => ({
+            filename: image.filename,
+            content: Buffer.from(image.content),
+            contentType: image.contentType,
+            cid: image.cid,
+            contentDisposition: 'inline' as const,
+          })),
+        }
+      : {}),
     // 不让 Nodemailer 另加 X-Mailer 识别头
     xMailer: false,
   });

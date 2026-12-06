@@ -134,7 +134,57 @@ def stores():
         'provider': PROVIDERS[s['provider']],
         # 原型的 sid 是显示写法（亚马逊带「卖家 ID 」前缀），夹具只取标识本身；字段名由店铺表按平台另写
         'platformId': s['sid'].rsplit(' ', 1)[-1],
+        # 签名（K8，合并期待办 12）：回复末尾使用，只在店铺抽屉维护
+        'signature': s['signature'],
     } for s in d.STORES]
+
+
+# ---------------------------------------------------------------- 回复辅助（合并期待办 12）
+LANGUAGES = {'英语': 'en', '西班牙语': 'es'}
+PURPOSES = {'进展回复': 'progress', '通知': 'notice'}
+CHANNEL_PLATFORMS = {'全部': None, '亚马逊': 'amazon', 'Shopify': 'shopify'}
+STORE_NAMES = {s['name']: s['id'] for s in d.STORES}
+
+
+def assets():
+    """素材库图片（K14）：图文版的图在 packages/fixtures/data/assets/<编号>.png，纯文字版步骤成对保存；全部渠道、全部店铺。"""
+    out = []
+    for title, code, _refs, steps in d.KB_ASSETS:
+        topic, keywords = d.KB_ASSET_TOPICS[code]
+        out.append({
+            'id': entity_id('asset', code),
+            'code': code,
+            'kind': 'image',
+            'title': title,
+            'image': '%s.png' % code,
+            'textSteps': list(steps),
+            'topic': topic,
+            'keywords': list(keywords),
+        })
+    return out
+
+
+def link_whitelist():
+    """链接白名单（K16）：起步的域名，全部店铺。"""
+    return [{'domain': domain, 'stores': []} for domain in d.LINK_WHITELIST]
+
+
+def templates():
+    """模板（K24）：用途、语言、渠道（平台）、适用店铺（店铺 key，空为全部）、正文与更新日。"""
+    out = []
+    for name, purpose, language, channel, stores, updated in d.TEMPLATES:
+        keys = [] if stores == '全部店铺' else [STORE_NAMES[n] for n in stores.split('、')]
+        out.append({
+            'id': entity_id('template', name),
+            'name': name,
+            'purpose': PURPOSES[purpose],
+            'language': LANGUAGES[language],
+            'platform': CHANNEL_PLATFORMS[channel],
+            'stores': keys,
+            'body': d.TEMPLATE_BODIES[name],
+            'updatedAt': at('%s 10:00' % updated),
+        })
+    return out
 
 
 def factories():
@@ -581,6 +631,9 @@ def build():
         'notificationSamples': notification_samples(),
         'reportAcceptance': report_acceptance(),
         'models': models(),
+        'assets': assets(),
+        'linkWhitelist': link_whitelist(),
+        'templates': templates(),
     }
 
 

@@ -33,12 +33,20 @@ export const channelStoresFixtureStep = defineFixtureStep({
           sites: fixtureStore.sites,
           defaultSite: fixtureStore.defaultSite,
           platformId: fixtureStore.platformId,
+          signature: fixtureStore.signature,
           adapterMode: 'fake',
           createdAt: at,
           updatedAt: at,
           updatedByName: null,
         })
         .onConflictDoNothing({ target: store.id });
+      // 签名随待办 12 加：之前加载过、没人改过的示例店铺补上签名
+      await tx.db
+        .update(store)
+        .set({ signature: fixtureStore.signature })
+        .where(
+          and(eq(store.id, fixtureStore.id), isNull(store.updatedByName), isNull(store.signature)),
+        );
       const qiye = fixtureStore.provider === 'qiye163';
       const mailbox = {
         provider: fixtureStore.provider,

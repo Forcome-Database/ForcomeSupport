@@ -835,6 +835,12 @@ KB_ASSETS = [('拆下并清洗 HEPA 滤芯', 'IMG-V2-014', 15, ['Twist the dust 
              ('集尘杯卡扣安装', 'IMG-V2-017', 8, ['Line up the arrow on the cup with the arrow on the body.', 'Push the cup in until it clicks.',
                                                 'Tug it gently to check it is locked.']),
              ('软管接口重新安装', 'IMG-V2-021', 6, ['Press the release button and pull the hose off.', 'Push the hose back in until the latch clicks.'])]
+# 素材的排查主题与匹配词（合并期待办 12）：K14「按本工单推荐」按工单来信的主题与正文匹配，推荐的排前、依据写主题（「吸力下降」）；
+# 按意图推荐等第 18 张给来信写上意图后接上。P16 的素材管理在第 20 张
+KB_ASSET_TOPICS = {'IMG-V2-014': ('吸力下降', ['suction', 'filter', 'hepa', 'succión', 'filtro']),
+                   'IMG-V2-009': ('车充不通电', ['charge', 'charger', 'charging', 'plug', 'fuse', '12v', 'cargador', 'carga']),
+                   'IMG-V2-017': ('吸力下降', ['suction', 'dust cup', 'succión', 'depósito']),
+                   'IMG-V2-021': ('吸力下降', ['suction', 'hose', 'succión', 'manguera'])}
 
 # ---------------------------------------------------------------- 报表示例（近 7 天 09-05 至 09-11；数字为示例，界面不显示「指标为示例数据」，待办 24 Q1）
 REPORT = {
@@ -1575,6 +1581,14 @@ TAG_LIBRARY = [('路途急', '客户写明了出行或使用期限', 38, '已启
 # 签名不再是一种模板（票 07 07-2）：签名只在 P18 店铺抽屉维护，模板页只有进展回复与通知
 TEMPLATES = [('进展回复 · 英语', '进展回复', '英语', '全部', '全部店铺', '09-02'), ('进展回复 · 西班牙语', '进展回复', '西班牙语', '全部', 'Forcome Direct、forcome.mx', '09-02'),
              ('补发已寄出通知', '通知', '英语', '全部', '全部店铺', '09-05')]
+# K24 模板的正文（合并期待办 12）：进展回复 · 英语取 SARAH_PROGRESS 的写法（不含承诺、金额与具体时刻，R-SL-05），变量用 {客户名} {订单号} {店铺名}
+TEMPLATE_BODIES = {
+    '进展回复 · 英语': "Hi {客户名}, thanks for your patience. We've received your message about order {订单号} and are working on it. "
+                   "We'll update you with the next step as soon as we can.",
+    '进展回复 · 西班牙语': 'Estimado/a {客户名}: gracias por su paciencia. Hemos recibido su mensaje sobre el pedido {订单号} y ya lo estamos revisando. '
+                     'Le informaremos del siguiente paso lo antes posible.',
+    '补发已寄出通知': "Hi {客户名}, the replacement for order {订单号} has shipped. You'll receive the tracking number in a separate email from {店铺名}.",
+}
 
 
 # ---------------------------------------------------------------- P15 / A11 / G7 演示

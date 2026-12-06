@@ -1,27 +1,46 @@
 import {
   apiErrorSchema,
+  channelContentSaveSchema,
+  channelContentSettingsSchema,
   editLockStateSchema,
+  REPLY_TRANSLATE_FAILED,
   replyCheckRequestSchema,
   replyCheckResultSchema,
+  replyMessages,
   replySendRequestSchema,
   replySendResultSchema,
+  replyTranslateFailureSchema,
+  replyTranslateRequestSchema,
+  replyTranslationSchema,
 } from '@forcome/contracts';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { randomBytes } from 'node:crypto';
-import { assertSameMember, type AppEnv, type Logger, type Runtime } from '../core';
+import { listStoreChoices, ReplyContentError, storeNamesById } from '../channel';
+import {
+  assertSameMember,
+  FieldValidationError,
+  transaction,
+  type AppEnv,
+  type Logger,
+  type Runtime,
+} from '../core';
 import type { IntegrationClients } from '../integration';
+import { linkWhitelistEntries, saveLinkWhitelist } from '../knowledge';
 import { requireCapability, requireSession, type Access, type AccessVariables } from '../org';
 import { EditLockRefusedError, findReplyTicket } from '../ticket';
 import { CheckTokenSigner } from './check-token';
 import { checkReply } from './reply-check';
 import { ReplySendRefusedError, sendCheckedReply } from './reply-send';
+import { ReplyTranslateFailedError, translateReply } from './reply-translate';
 
 /*
  * ai 的接口（合并期待办 10）：P01–P03 与 P05 回复框的「检查」与「发送」（规格 3.8 ai.checkReply、ai.sendReply）。路径放在
  * /api/ai/tickets/* 下（不放 /api/inbox/tickets/*：那组前缀由 ticket 挂了会话与能力的中间件，子应用的中间件会作用到同前缀的路由上，
  * 重复把关）。有「处理工单」能力的成员（坐席、客服主管、售后负责人）可调，工单按店铺范围取（范围外 403 并记越权审计，E-24）。
  * 检查凭证的签名密钥在这里（api 进程启动时）随机生成、只在内存，见 check-token.ts。
+ * 合并期待办 12 另加：回复框「用中文写」的译文与回译（同一组前缀与能力）；P19「渠道内容能力」页签（K16）的链接白名单读写——白名单
+ * 的表在 knowledge，审计要店铺名、适用店铺要核对存在（店铺在 channel），P19 的其余页签也随 ai，所以接口放这里，挂会话与「处理规则」能力。
  */
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
@@ -81,6 +100,58 @@ const sendRoute = createRoute({
   },
 });
 
+const translateRoute = createRoute({
+  method: 'post',
+  path: '/api/ai/tickets/{number}/reply-translation',
+  summary:
+    '用中文写回复（R-LG-03、AC-AI-09）：先加锁或续期编辑锁；中文稿译成回复语言，再把译文直译回中文（各一次 translate 调用，界面一档、30 秒）；没生成出来 503',
+  request: {
+    ...numberParam,
+    body: { content: { 'application/json': { schema: replyTranslateRequestSchema } } },
+  },
+  responses: {
+    200: json(replyTranslationSchema, '译文、回译与生成时刻'),
+    400: json(apiErrorSchema, '工单已关闭或已合并，不能回复；或请求参数不对'),
+    401: unauthenticated,
+    403: json(apiErrorSchema, '没有处理工单的能力，或工单不在店铺范围内（E-24，记审计）'),
+    404: notFound,
+    409: lockRefused,
+    503: json(replyTranslateFailureSchema, 'AI 暂时没有生成出来（超时、主备都不可用、调用出错）'),
+  },
+});
+
+const settingsForbidden = json(apiErrorSchema, '没有「处理规则」设置的能力（客服主管）');
+
+const channelContentRoute = createRoute({
+  method: 'get',
+  path: '/api/settings/channel-content',
+  summary: 'P19「渠道内容能力」页签（K16）：链接白名单（按加入先后），每个域名带适用店铺',
+  responses: {
+    200: json(channelContentSettingsSchema, '链接白名单'),
+    401: unauthenticated,
+    403: settingsForbidden,
+  },
+});
+
+const saveChannelContentRoute = createRoute({
+  method: 'put',
+  path: '/api/settings/channel-content',
+  summary:
+    'K16 底部统一保存：加了哪些域名、删了哪些（按增删改，同时改不同域名互不覆盖）；只填域名、不重复，错误按 add.<序号>；记审计「修改链接白名单」',
+  request: {
+    body: { content: { 'application/json': { schema: channelContentSaveSchema } } },
+  },
+  responses: {
+    200: json(channelContentSettingsSchema, '保存后的链接白名单'),
+    400: json(
+      apiErrorSchema.extend({ fields: z.record(z.string(), z.string()).optional() }),
+      '填错：请只填域名；已在白名单里；适用店铺里有不存在的店铺',
+    ),
+    401: unauthenticated,
+    403: settingsForbidden,
+  },
+});
+
 export function createAiRoutes(deps: {
   runtime: Runtime;
   appEnv: AppEnv;
@@ -100,6 +171,11 @@ export function createAiRoutes(deps: {
     await next();
   });
   routes.use('/api/ai/tickets/*', requireCapability('ticket.handle'));
+  routes.use(
+    '/api/settings/channel-content',
+    requireSession(runtime, appEnv),
+    requireCapability('settings.processing_rules'),
+  );
 
   function findOwnedTicket(access: Access, number: string) {
     return access.findOwned(
@@ -136,7 +212,7 @@ export function createAiRoutes(deps: {
         { runtime, clients, logger, signer },
         found,
         actor.memberId,
-        c.req.valid('json').body,
+        c.req.valid('json'),
         c.req.raw.signal,
       );
       return c.json(result, 200);
@@ -164,8 +240,61 @@ export function createAiRoutes(deps: {
       if (error instanceof ReplySendRefusedError) {
         return c.json({ error: error.code, message: error.message }, 400);
       }
+      // 检查与发送之间图片被移出了素材库（凭证核对过内容，只剩这一种）：照凭证对不上处理
+      if (error instanceof ReplyContentError) {
+        return c.json({ error: 'recheck', message: replyMessages.recheck }, 400);
+      }
       throw error;
     }
+  });
+
+  routes.openapi(translateRoute, async (c) => {
+    const access = c.get('access');
+    const actor = memberOf(access);
+    const found = await findOwnedTicket(access, c.req.valid('param').number);
+    if (!found) return c.json({ error: 'not_found', message: '没有这张工单' }, 404);
+    try {
+      const result = await translateReply(
+        { runtime, clients, logger },
+        found,
+        actor.memberId,
+        c.req.valid('json'),
+        c.req.raw.signal,
+      );
+      return c.json(result, 200);
+    } catch (error) {
+      if (error instanceof EditLockRefusedError) return lockRefusal(c, error);
+      if (error instanceof ReplyTranslateFailedError) {
+        return c.json(
+          { error: 'translation_unavailable' as const, message: REPLY_TRANSLATE_FAILED },
+          503,
+        );
+      }
+      throw error;
+    }
+  });
+
+  routes.openapi(channelContentRoute, async (c) =>
+    c.json({ whitelist: await linkWhitelistEntries(runtime.db) }, 200),
+  );
+
+  routes.openapi(saveChannelContentRoute, async (c) => {
+    const changes = c.req.valid('json');
+    const storeIds = [...new Set(changes.add.flatMap((entry) => entry.storeIds))];
+    // 适用店铺里的店铺要都在（表单不会出现，只有直接调接口才会）
+    const known = new Set((await listStoreChoices(runtime.db)).map((choice) => choice.id));
+    const unknown = changes.add.findIndex((entry) => entry.storeIds.some((id) => !known.has(id)));
+    if (unknown >= 0) {
+      throw new FieldValidationError({ [`add.${unknown}`]: '适用店铺里有不存在的店铺' });
+    }
+    const whitelist = await transaction(runtime, async (tx) => {
+      const current = await linkWhitelistEntries(tx.db);
+      const names = await storeNamesById(tx.db, [
+        ...new Set([...storeIds, ...current.flatMap((entry) => entry.storeIds)]),
+      ]);
+      return saveLinkWhitelist(tx, c.get('access').actor, changes, names);
+    });
+    return c.json({ whitelist }, 200);
   });
 
   return routes;

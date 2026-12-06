@@ -2,8 +2,10 @@ import {
   healthResponseSchema,
   PORTAL_GROUPS,
   portalGroups,
+  storeOverrideKinds,
   undoErrorCodes,
   type HealthResponse,
+  type StoreOverride,
 } from '@forcome/contracts';
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import { sql } from 'drizzle-orm';
@@ -17,6 +19,7 @@ import {
   createDevAcceptanceRoutes,
   listStoreChoices,
   storeNamesById,
+  type StoreOverridesSource,
 } from './modules/channel';
 import {
   AccessDeniedError,
@@ -25,6 +28,7 @@ import {
   OptimisticLockError,
   UndoConflictError,
   type ChangeFeed,
+  type DbExecutor,
   type Logger,
   type Runtime,
 } from './modules/core';
@@ -54,15 +58,37 @@ import {
   type NavBadgeCounters,
   devLoginAvailable,
 } from './modules/org';
+import { createKnowledgeRoutes, whitelistOverrideCounts } from './modules/knowledge';
 import { createReportRoutes } from './modules/report';
 import {
   countInboxNeedsAction,
   createTicketRoutes,
   searchTickets,
+  templateOverrideCounts,
   ticketNumbersOfMessages,
 } from './modules/ticket';
 
 const DATABASE_CHECK_TIMEOUT_MS = 3_000;
+
+/**
+ * P18 店铺表「覆盖项」（R-ST-04 只读汇总，合并期待办 12）：模板在 ticket、链接白名单在 knowledge，在这里汇总给 channel
+ * （channel 不依赖 ticket）；按 storeOverrideKinds 的先后，没有的项不列
+ */
+const storeOverrides: StoreOverridesSource = async (db: DbExecutor) => {
+  const [templates, whitelist] = await Promise.all([
+    templateOverrideCounts(db),
+    whitelistOverrideCounts(db),
+  ]);
+  const counts = { template: templates, whitelist };
+  const byStore = new Map<string, StoreOverride[]>();
+  for (const kind of storeOverrideKinds) {
+    for (const [storeId, count] of counts[kind]) {
+      if (count === 0) continue;
+      byStore.set(storeId, [...(byStore.get(storeId) ?? []), { kind, count }]);
+    }
+  }
+  return byStore;
+};
 
 const healthRoute = createRoute({
   method: 'get',
@@ -188,8 +214,13 @@ export function createApp(deps: AppDeps) {
       heartbeatMs: deps.liveHeartbeatMs,
     }),
   );
-  app.route('/', createChannelRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
+  app.route(
+    '/',
+    createChannelRoutes({ runtime, appEnv: config.appEnv, clients, logger, storeOverrides }),
+  );
   app.route('/', createTicketRoutes({ runtime, appEnv: config.appEnv }));
+  // 素材库的图（K14 选择器与回复框的图片卡，合并期待办 12）：登录成员都能看
+  app.route('/', createKnowledgeRoutes({ runtime, appEnv: config.appEnv }));
   // 回复框的检查与发送（合并期待办 10）：模型项经网关、发信经 ticket，所以在 ai
   app.route('/', createAiRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
   // 造数用的新建登记与开发登录同一个开关（台账上没有新建登记的入口，ADR 0010 修订：第 1 片落地）

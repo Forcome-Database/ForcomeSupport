@@ -376,7 +376,10 @@ describe('Gmail 发信（users.messages.send）', () => {
       from: { name: COM.name, address: COM.mailbox },
       to: [customerOf('Ada Stone')],
       subject: 'Re: Where is my order?',
-      text: 'Hi, your order is on the way.',
+      // 正文之后空一行接店铺签名（R-ST-04，合并期待办 12）
+      text: `Hi, your order is on the way.
+
+${COM.signature}`,
       attachments: 0,
       contentType: expect.stringMatching(/^text\/plain/) as string,
       date: expect.any(String) as string,

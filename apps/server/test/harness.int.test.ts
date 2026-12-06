@@ -223,6 +223,8 @@ describe('灌示例数据', () => {
       'channel.sender_rules',
       'factory.parts',
       'aftersales.ledger',
+      'knowledge.assets',
+      'ticket.templates',
       'core.notifications',
     ];
     await expect(t.loadFixtures()).resolves.toEqual({ steps });

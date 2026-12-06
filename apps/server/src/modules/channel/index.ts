@@ -33,6 +33,7 @@ export {
 } from './messages';
 export {
   CrossStoreReplyError,
+  ReplyContentError,
   ReplyTargetError,
   SEND_RETRY_DELAYS,
   sendReply,
@@ -67,7 +68,7 @@ export {
 } from './mail-replay';
 export { type MailOutcome } from './gmail-sync';
 export { clearInboundMail } from './reset';
-export { createChannelRoutes } from './routes';
+export { createChannelRoutes, type StoreOverridesSource } from './routes';
 export { assignStore, listUnassignedMail, placeMatchingMail } from './unassigned';
 export { producerPatterns, registerSenderRule } from './sender-rules';
 export {
@@ -77,6 +78,7 @@ export {
   listStoreChoices,
   listStoreOptions,
   mailProvidersByAddress,
+  replyStoreOf,
   storeAccessTarget,
   storeNamesById,
 } from './stores';

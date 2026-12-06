@@ -88,6 +88,20 @@ export const replyCustomerInputSchema = z.object({
   date: z.iso.datetime(),
   /** Gmail 线程（回复的那封来信所在的线程）；163 没有为 null */
   threadId: z.string().nullable(),
+  /**
+   * 内联的素材库图片（合并期待办 12）：Content-ID、文件名、类型与内容哈希，发信时按哈希读附件卷里的文件（ctx.readStoredFile）。
+   * 没有图片的不带这个键（之前建的发信记录的输入摘要不变）
+   */
+  inlineImages: z
+    .array(
+      z.object({
+        cid: z.string(),
+        filename: z.string(),
+        contentType: z.string(),
+        contentHash: z.string(),
+      }),
+    )
+    .optional(),
 });
 export type ReplyCustomerInput = z.infer<typeof replyCustomerInputSchema>;
 
@@ -166,8 +180,20 @@ function definiteFailure(error: unknown): ActionCallResult | null {
   return null;
 }
 
-function outgoing(input: ReplyCustomerInput): OutgoingMail {
+async function outgoing(
+  ctx: ActionContext<MailTransport>,
+  input: ReplyCustomerInput,
+): Promise<OutgoingMail> {
+  const inlineImages = await Promise.all(
+    (input.inlineImages ?? []).map(async (image) => ({
+      cid: image.cid,
+      filename: image.filename,
+      contentType: image.contentType,
+      content: await ctx.readStoredFile(image.contentHash),
+    })),
+  );
   return {
+    inlineImages,
     from: { address: input.mailbox, name: input.fromName },
     to: input.to,
     subject: input.subject,
@@ -195,7 +221,7 @@ async function appendIfMissing(
   if ((await ctx.client.imap.findSent(account, input.messageId)) !== null) return;
   await ctx.client.imap.appendSent(
     account,
-    await composeMail(outgoing(input)),
+    await composeMail(await outgoing(ctx, input)),
     new Date(input.date),
   );
 }
@@ -221,7 +247,7 @@ export const replyCustomerAction = defineAction({
       if (failure) return failure;
       throw error;
     }
-    const raw = await composeMail(outgoing(input));
+    const raw = await composeMail(await outgoing(ctx, input));
     if (mailbox.provider === 'gmail') {
       try {
         const sent = await ctx.client.gmail.send(mailbox.address, {

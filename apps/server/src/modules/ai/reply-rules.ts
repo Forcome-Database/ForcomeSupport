@@ -1,4 +1,14 @@
-import type { ReplyCheckFinding, Site, TicketChannel } from '@forcome/contracts';
+import {
+  hostAllowed,
+  linkDisplay,
+  linkHost,
+  linkMessages,
+  parseLinkUrl,
+  type ReplyCheckFinding,
+  type ReplyLink,
+  type Site,
+  type TicketChannel,
+} from '@forcome/contracts';
 import { eld } from 'eld/small';
 import { findNumbers, type CountryCode } from 'libphonenumber-js/max';
 
@@ -6,8 +16,10 @@ import { findNumbers, type CountryCode } from 'libphonenumber-js/max';
  * 回复检查的规则项（PRD 7.5 R-CK「能用规则判的」、规格 4.2「代码强制」；合并期待办 10 手写回复部分）：不通过就禁用发送并标出那句。
  * - 渠道内容能力：所有渠道都不写电话号码（含承运商与生产厂的；libphonenumber-js 的号码查找，默认只认有效号码（leniency VALID），免得把物流单号当电话）；
  *   亚马逊买家消息另不能有链接（含裸域名）、站外联系方式（邮箱、WhatsApp 等）、表情符号（Unicode Extended_Pictographic，©®™ 除外）
- *   与颜文字（清单）。邮件渠道的「图片只来自素材库、链接只在白名单」随第 12 张（K16 链接白名单与素材选择器）；营销与图片在纯文本里
- *   判不了（亚马逊图片只能经素材选择器插入，第 12 张）。
+ *   与颜文字（清单）。营销在纯文本里判不了。
+ * - 插入的图片与链接（合并期待办 12，PRD 7.10 R-CC、E-22）：亚马逊站内信不支持图片和链接，插入了就不通过；邮件渠道图片只能来自
+ *   素材库（按 id 查过素材库，查不到、不是图片或范围盖不住店铺的不通过），链接——插入的与正文里写的（含裸域名，邮箱地址里的不算）——
+ *   只能是对工单店铺生效的白名单域名（含子域名），不在的报「链接不在白名单：xxx.com。请从素材库选择或联系客服主管加白」。
  * - 语言一致：回复的语言（eld 语言检测，见下）与客户来信的语言一致；判不准（太短、检测不可靠）或不知道客户语言时不拦。
  *   西班牙语的 usted 敬语规则判不了（tú / usted 的动词变位与代词要看上下文），手写回复不在规则项里判，交第 21 张的模型检查。
  * - 不泄露内部信息：生产厂的邮箱与发件域（来源规则里来源为生产厂的）、其他店铺的订单号、工单内部备注里的原句（第 55 张建内部备注表，
@@ -18,7 +30,7 @@ import { findNumbers, type CountryCode } from 'libphonenumber-js/max';
  */
 
 /** 规则项的版本（检查凭证里带；规则或清单改了加一） */
-export const REPLY_RULES_VERSION = 'rules-1';
+export const REPLY_RULES_VERSION = 'rules-2';
 
 /** 一条规则命中：在正文里的位置与理由 */
 interface Hit {
@@ -153,26 +165,92 @@ const KAOMOJI_PATTERN = new RegExp(
   'gu',
 );
 
-/** 渠道内容能力（规则项）：返回标出的句子，空为通过 */
+/** 回复里插入的图片与链接（见文件头），与对工单店铺生效的白名单域名 */
+export interface ChannelInserts {
+  /** 插入的素材库图片（在素材库、是图片、范围盖得住店铺的），按插入先后 */
+  readonly images: readonly { readonly title: string }[];
+  /** 插入了但不在素材库的张数（查不到、不是图片或范围盖不住店铺） */
+  readonly unknownImages: number;
+  readonly links: readonly ReplyLink[];
+  /** 对工单店铺生效的白名单域名（亚马逊工单用不到） */
+  readonly whitelist: readonly string[];
+}
+
+/** 没有插入、也没有白名单（邮件正文里的链接一律不通过） */
+export const NO_INSERTS: ChannelInserts = {
+  images: [],
+  unknownImages: 0,
+  links: [],
+  whitelist: [],
+};
+
+/** 插入的图片在检查结果里的写法（同发信纯文本里的「[图：标题]」） */
+const imageExcerpt = (title: string) => `[图：${title}]`;
+
+/** 正文里不在白名单的链接（邮件渠道）：写不成链接的照原样报主机 */
+function whitelistHits(body: string, urls: readonly Hit[], whitelist: readonly string[]): Hit[] {
+  return urls.flatMap((hit) => {
+    const text = body.slice(hit.start, hit.end).replace(/[.,;:!?'"]+$/, '');
+    const url = parseLinkUrl(text);
+    if (url && hostAllowed(url.hostname, whitelist)) return [];
+    // 句末的标点不算链接（标出那句时按句末断句）
+    const end = hit.start + text.length;
+    return [
+      { start: hit.start, end, reason: linkMessages.notWhitelisted(url ? linkHost(url) : text) },
+    ];
+  });
+}
+
+/** 插入的图片与链接（见文件头）：标出的是「[图：标题]」与链接的写法 */
+function insertFindings(channel: TicketChannel, inserts: ChannelInserts): ReplyCheckFinding[] {
+  const findings: ReplyCheckFinding[] = [];
+  if (inserts.unknownImages > 0) {
+    findings.push({ excerpt: '插入的图片', reason: linkMessages.notInLibrary });
+  }
+  if (channel === 'amazon') {
+    for (const image of inserts.images) {
+      findings.push({ excerpt: imageExcerpt(image.title), reason: linkMessages.amazonUnsupported });
+    }
+    for (const link of inserts.links) {
+      findings.push({ excerpt: linkDisplay(link.url), reason: linkMessages.amazonUnsupported });
+    }
+    return findings;
+  }
+  for (const link of inserts.links) {
+    const url = parseLinkUrl(link.url);
+    if (url && hostAllowed(url.hostname, inserts.whitelist)) continue;
+    findings.push({
+      excerpt: linkDisplay(link.url),
+      reason: linkMessages.notWhitelisted(url ? linkHost(url) : link.url),
+    });
+  }
+  return findings;
+}
+
+/** 渠道内容能力（规则项）：返回标出的句子（正文的在前，插入的图片与链接在后），空为通过 */
 export function checkChannelContent(
   body: string,
   ticket: { readonly channel: TicketChannel; readonly site: Site },
+  inserts: ChannelInserts = NO_INSERTS,
 ): ReplyCheckFinding[] {
   const hits: Hit[] = [...phoneHits(body, ticket.site)];
+  const emails = matchAll(body, EMAIL_PATTERN, () => '亚马逊买家消息不能留站外联系方式（邮箱）');
+  const inEmail = (hit: Hit) => emails.some((e) => hit.start >= e.start && hit.end <= e.end);
+  const urls = matchAll(body, URL_PATTERN, (url) => `亚马逊买家消息不能有链接（${url}）`).filter(
+    (hit) => !inEmail(hit),
+  );
   if (ticket.channel === 'amazon') {
-    const emails = matchAll(body, EMAIL_PATTERN, () => '亚马逊买家消息不能留站外联系方式（邮箱）');
-    const inEmail = (hit: Hit) => emails.some((e) => hit.start >= e.start && hit.end <= e.end);
     hits.push(
       ...emails,
-      ...matchAll(body, URL_PATTERN, (url) => `亚马逊买家消息不能有链接（${url}）`).filter(
-        (hit) => !inEmail(hit),
-      ),
+      ...urls,
       ...matchAll(body, OFFSITE_APPS, (app) => `亚马逊买家消息不能留站外联系方式（${app}）`),
       ...matchAll(body, EMOJI_PATTERN, () => '亚马逊买家消息不能有表情符号'),
       ...matchAll(body, KAOMOJI_PATTERN, (k) => `亚马逊买家消息不能有颜文字（${k}）`),
     );
+  } else {
+    hits.push(...whitelistHits(body, urls, inserts.whitelist));
   }
-  return findingsOf(body, hits);
+  return [...findingsOf(body, hits), ...insertFindings(ticket.channel, inserts)];
 }
 
 // ---------------------------------------------------------------- 语言一致

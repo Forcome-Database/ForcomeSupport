@@ -308,7 +308,10 @@ describe('模型项（AC-AI-21）', () => {
       sender_id: LI_TING.id,
       inbound_message_id: messageId,
       reply_type: null,
-      text_body: body,
+      // 正文之后空一行接店铺签名（R-ST-04，合并期待办 12）
+      text_body: `${body}
+
+${COM.signature}`,
     });
     const [audit] = await t.auditRecords({ action: 'ticket.acknowledge_reply_check' });
     expect(audit).toMatchObject({

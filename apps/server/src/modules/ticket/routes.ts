@@ -37,6 +37,7 @@ import {
 import { inboxOrderAdminUrl, inboxOwnerOf, inboxQueue, inboxTicketDetail } from './inbox';
 import { markNoReply, NoReplyRefusedError, undoNoReply } from './no-reply';
 import { findTicketByNumber, listTickets, type TicketRow } from './queries';
+import { addReplyAssistRoutes } from './reply-assist-routes';
 import { replyComposer } from './reply-composer';
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
@@ -433,6 +434,9 @@ export function createTicketRoutes(deps: { runtime: Runtime; appEnv: AppEnv }) {
   routes.openapi(undoRoute, (c) =>
     noReplyAction(c, c.req.valid('param'), undoNoReply, [400, 404] as const),
   );
+
+  // 回复辅助（合并期待办 12）：K14 素材、插入链接的白名单、按工单取模板，与 K24 模板设置页
+  addReplyAssistRoutes(routes, { runtime, appEnv });
 
   return routes;
 }

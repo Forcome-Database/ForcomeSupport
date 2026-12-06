@@ -1,4 +1,4 @@
-import type { ReplyType } from '@forcome/contracts';
+import type { ReplyContent, ReplyLink, ReplyType } from '@forcome/contracts';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   toMilliseconds,
@@ -32,7 +32,15 @@ import {
   recordMailboxFailure,
   recordMailboxSendSuccess,
 } from './mailbox-health';
+import { assetsByIds, insertableImage } from '../knowledge';
 import { sendOutboundJob } from './outbound-jobs';
+import {
+  composeReply,
+  inlineImageCid,
+  inlineImageFilename,
+  type ComposeImage,
+  type InlineImageRef,
+} from './reply-compose';
 import { message, outbound, store, storeMailbox } from './schema';
 
 /*
@@ -90,14 +98,25 @@ export class ReplyTargetError extends Error {
   override name = 'ReplyTargetError';
 }
 
+/** 插入的图片不在素材库（不是图片、或范围盖不住这个店铺；E-22）：上层的回复检查已拦，这里兜底 */
+export class ReplyContentError extends Error {
+  override name = 'ReplyContentError';
+}
+
 export interface SendReplyInput {
   readonly ticketId: string;
   /** 工单所在的店铺（ticket 给出；来信与发件邮箱都要是它的，R-ST-03） */
   readonly storeId: string;
   /** 回复的那封来信（channel.message 的 id） */
   readonly inReplyTo: string;
+  /** 正文（不含签名：签名在这里接，见 reply-compose.ts） */
   readonly body: string;
+  /** 另给的 HTML（第 09 张的接口）；有插入的图片或链接时按组装的为准 */
   readonly html?: string | null;
+  /** 插入的素材库图片（素材 id，按插入先后；合并期待办 12）：要在素材库、是图片、范围盖得住店铺 */
+  readonly assetIds?: readonly string[];
+  /** 插入的链接（白名单内，由回复检查核对过；合并期待办 12） */
+  readonly links?: readonly ReplyLink[];
   readonly replyType: ReplyType | null;
   /** 发送人（成员 id）；系统替人发的为 null */
   readonly senderId: string | null;
@@ -177,10 +196,32 @@ export async function sendReply(tx: Tx, input: SendReplyInput): Promise<SentRepl
   const recipient = inbound.senderAddress || inbound.fromAddress;
   if (!recipient) throw new ReplyTargetError('来信没有可回复的地址');
   const [owner] = await tx.db
-    .select({ name: store.name })
+    .select({ name: store.name, platform: store.platform, signature: store.signature })
     .from(store)
     .where(eq(store.id, input.storeId))
     .limit(1);
+  if (!owner) throw new ReplyTargetError(`没有这个店铺：${input.storeId}`);
+  const assetIds = [...new Set(input.assetIds ?? [])];
+  const assets = await assetsByIds(tx.db, assetIds);
+  const images: ComposeImage[] = assetIds.map((id) => {
+    const found = assets.find((record) => record.id === id);
+    if (!found || !insertableImage(found, { id: input.storeId, platform: owner.platform })) {
+      throw new ReplyContentError(`图片不在素材库：${id}`);
+    }
+    return {
+      cid: inlineImageCid(found.code, found.contentHash!),
+      filename: inlineImageFilename(found.code, found.contentType!),
+      contentType: found.contentType!,
+      contentHash: found.contentHash!,
+      title: found.title,
+    };
+  });
+  const links = [...(input.links ?? [])];
+  const composed = composeReply({ body: input.body, images, links, signature: owner.signature });
+  const content: ReplyContent = { body: input.body, assetIds, links };
+  const inlineImages: InlineImageRef[] = images.map(
+    ({ cid, filename, contentType, contentHash }) => ({ cid, filename, contentType, contentHash }),
+  );
   const references = [
     ...new Set(
       [...inbound.references, inbound.rfcMessageId].filter((id): id is string => Boolean(id)),
@@ -198,12 +239,14 @@ export async function sendReply(tx: Tx, input: SendReplyInput): Promise<SentRepl
       replyType: input.replyType,
       storeId: input.storeId,
       mailbox,
-      fromName: owner?.name ?? null,
+      fromName: owner.name,
       threadId: inbound.threadId,
       toAddresses: [recipient],
       subject: replySubject(inbound.subject),
-      textBody: input.body,
-      htmlBody: input.html ?? null,
+      textBody: composed.text,
+      htmlBody: composed.html ?? input.html ?? null,
+      content,
+      inlineImages: inlineImages.length > 0 ? inlineImages : null,
       messageId: newMessageId(mailbox),
       inReplyTo: inbound.rfcMessageId,
       references,
@@ -267,6 +310,8 @@ function replyInput(row: OutboundRow): ReplyCustomerInput {
     references: row.references,
     date: row.createdAt.toISOString(),
     threadId: row.threadId,
+    // 没有内联图片的不带这个键：之前建的发信记录的输入摘要不变（同一个幂等键的输入不能变）
+    ...(row.inlineImages && row.inlineImages.length > 0 ? { inlineImages: row.inlineImages } : {}),
   };
 }
 

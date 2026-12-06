@@ -38,6 +38,11 @@ export { searchTickets, type TicketSearchGroups } from './search';
 export { countInboxNeedsAction } from './inbox';
 export { createTicketRoutes } from './routes';
 export {
+  templateOverrideCounts,
+  templatesForTicket,
+  ticketTemplatesFixtureStep,
+} from './templates';
+export {
   applyTransition,
   publishStatusChanged,
   triageTrigger,

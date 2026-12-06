@@ -2,8 +2,11 @@ import {
   handoffReasons,
   messageDirections,
   noReplyActions,
+  platforms,
+  replyLanguages,
   sites,
   slaResults,
+  templatePurposes,
   ticketChannels,
   ticketCloseReasons,
   ticketPriorities,
@@ -489,4 +492,34 @@ export const editLock = ticketSchema.table(
     index('edit_lock_last_activity_idx').on(t.lastActivityAt),
     check('edit_lock_activity_after_acquired', sql`${t.lastActivityAt} >= ${t.acquiredAt}`),
   ],
+);
+
+/**
+ * 模板（K24，规格 3.6 `ticket.template`；合并期待办 12）：进展回复与通知模板，按用途 × 语言，带适用范围（R-ST-04，协调者 2026-12-06 定：
+ * K24「渠道」是平台层，空为全部；「适用店铺」是店铺层，空为全部店铺）。一张工单的某种用途 × 语言按 店铺 > 平台 > 全局 取一个
+ * （core 的 pickNearest）。正文可用变量 {客户名} {订单号} {店铺名}；进展回复的正文保存时检查不得含承诺、金额与具体时刻（R-SL-05）。
+ * 签名不是模板（D-33 ②），只在店铺抽屉。新建、编辑记审计
+ */
+export const template = ticketSchema.table(
+  'template',
+  {
+    id: primaryId(),
+    name: text('name').notNull(),
+    purpose: text('purpose', { enum: templatePurposes }).notNull(),
+    language: text('language', { enum: replyLanguages }).notNull(),
+    /** 渠道（平台）；空为全部 */
+    platform: text('platform', { enum: platforms }),
+    /** 适用店铺；空为全部店铺 */
+    storeIds: uuid('store_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    body: text('body').notNull(),
+    createdAt: timestamptz('created_at').notNull(),
+    updatedAt: timestamptz('updated_at').notNull(),
+    /** 最近一次保存的人（姓名快照）；示例数据为空 */
+    updatedByName: text('updated_by_name'),
+    version: version(),
+  },
+  (t) => [index('template_purpose_language_idx').on(t.purpose, t.language)],
 );

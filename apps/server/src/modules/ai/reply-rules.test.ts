@@ -4,6 +4,7 @@ import {
   checkInternal,
   checkLanguage,
   detectLanguage,
+  NO_INSERTS,
   orderNumbersIn,
   sentenceAt,
 } from './reply-rules';
@@ -60,7 +61,7 @@ describe('渠道内容能力（AC-AI-20）', () => {
     ).toEqual([]);
   });
 
-  it('亚马逊：链接与站外联系方式不通过；邮件渠道不拦（白名单随第 12 张）', () => {
+  it('亚马逊：链接与站外联系方式不通过；邮件渠道白名单内的链接、表情不拦', () => {
     const body =
       'See www.forcome.com/support for the guide. Or email help@forcome.com. WhatsApp works too.';
     const findings = checkChannelContent(body, AMAZON);
@@ -69,8 +70,78 @@ describe('渠道内容能力（AC-AI-20）', () => {
       '亚马逊买家消息不能留站外联系方式（邮箱）',
       '亚马逊买家消息不能留站外联系方式（WhatsApp）',
     ]);
-    expect(checkChannelContent(body, EMAIL)).toEqual([]);
+    expect(checkChannelContent(body, EMAIL, { ...NO_INSERTS, whitelist: WHITELIST })).toEqual([]);
     expect(checkChannelContent('Thanks :) 😊', EMAIL)).toEqual([]);
+  });
+});
+
+/*
+ * 插入的图片与链接（合并期待办 12；PRD 7.10 R-CC、E-22、AC-AI-06、AC-AI-07）：亚马逊站内信不支持图片和链接；邮件渠道图片只来自
+ * 素材库、链接只在白名单（插入的与正文里写的都查）
+ */
+const WHITELIST = ['forcome.com', 'forcome.mx', 'youtube.com', 'ups.com', 'yuntrack.com'];
+const FILTER_IMAGE = { title: '拆下并清洗 HEPA 滤芯' };
+const GUIDE = { url: 'https://forcome.com/support/v2-filter', text: 'V2 filter care guide' };
+
+describe('插入的图片与链接（E-22）', () => {
+  it('亚马逊：插入了图片或链接就不通过（AC-AI-06）', () => {
+    expect(
+      checkChannelContent('Hi James, please see below.', AMAZON, {
+        images: [FILTER_IMAGE],
+        unknownImages: 0,
+        links: [GUIDE],
+        whitelist: WHITELIST,
+      }),
+    ).toEqual([
+      { excerpt: '[图：拆下并清洗 HEPA 滤芯]', reason: '亚马逊站内信不支持图片和链接' },
+      { excerpt: 'forcome.com/support/v2-filter', reason: '亚马逊站内信不支持图片和链接' },
+    ]);
+  });
+
+  it('邮件：插入的链接不在白名单不通过（AC-AI-07）；子域名算在白名单里', () => {
+    const inserts = { images: [FILTER_IMAGE], unknownImages: 0, whitelist: WHITELIST };
+    expect(
+      checkChannelContent('Hi Olivia,', EMAIL, {
+        ...inserts,
+        links: [GUIDE, { url: 'https://support.forcome.com/v2', text: '' }],
+      }),
+    ).toEqual([]);
+    expect(
+      checkChannelContent('Hi Olivia,', EMAIL, {
+        ...inserts,
+        links: [{ url: 'https://bit.ly/3xYz', text: 'guide' }],
+      }),
+    ).toEqual([
+      {
+        excerpt: 'bit.ly/3xYz',
+        reason: '链接不在白名单：bit.ly。请从素材库选择或联系客服主管加白',
+      },
+    ]);
+  });
+
+  it('邮件：正文里写的链接（含裸域名）也要在白名单；邮箱地址里的域名不算链接', () => {
+    const findings = checkChannelContent(
+      'Hi Olivia, the guide is at https://bit.ly/3xYz. Tracking: ups.com/track. Write to help@example.org.',
+      EMAIL,
+      { ...NO_INSERTS, whitelist: WHITELIST },
+    );
+    expect(findings).toEqual([
+      {
+        excerpt: 'Hi Olivia, the guide is at https://bit.ly/3xYz.',
+        reason: '链接不在白名单：bit.ly。请从素材库选择或联系客服主管加白',
+      },
+    ]);
+  });
+
+  it('图片不在素材库不通过（任何渠道）', () => {
+    expect(
+      checkChannelContent('Hi Olivia,', SHOPIFY_MX, { ...NO_INSERTS, unknownImages: 1 }),
+    ).toEqual([
+      {
+        excerpt: '插入的图片',
+        reason: '图片不在素材库：只能插入素材库图片；需要新图请联系知识库负责人上传',
+      },
+    ]);
   });
 });
 

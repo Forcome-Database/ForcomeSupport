@@ -18,7 +18,12 @@ export interface FixtureStep {
    * 在加载事务里写入本模块的数据。要幂等：按夹具里的确定性 id 或业务编号写入、已存在则跳过，
    * 重复运行不产生重复数据。只能写本模块的表（ADR 0005），需要别的模块的数据经它的 index.ts。
    */
-  load(tx: Tx, fixture: DemoFixture): Promise<void>;
+  load(tx: Tx, fixture: DemoFixture, context: FixtureContext): Promise<void>;
+}
+
+/** 加载步骤另需的运行环境：附件目录（素材库示例图片按内容哈希存成文件，同来信附件的卷；合并期待办 12） */
+export interface FixtureContext {
+  readonly attachmentDir: string;
 }
 
 const STEP_NAME = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
@@ -90,7 +95,7 @@ export async function loadFixtures(
   await transaction(runtime, async (tx) => {
     for (const step of steps) {
       try {
-        await step.load(tx, options.fixture);
+        await step.load(tx, options.fixture, { attachmentDir: runtime.attachmentDir });
       } catch (error) {
         throw new Error(`加载步骤 ${step.name} 失败：${(error as Error).message}`, {
           cause: error,
