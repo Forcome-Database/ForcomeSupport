@@ -1,5 +1,5 @@
 {
-  "id": "edb4c2e4-ee84-46de-9323-916d2cb8d614",
+  "id": "a90f6370-179f-4d12-b5cc-23072035c4a2",
   "prevId": "3cd3115b-eb44-41dd-8d21-a9af3a98b55e",
   "version": "7",
   "dialect": "postgresql",
@@ -942,102 +942,6 @@
       },
       "isRLSEnabled": false
     },
-    "ai.risk_signal_config": {
-      "name": "risk_signal_config",
-      "schema": "ai",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "repeat_contact_enabled": {
-          "name": "repeat_contact_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "high_value_enabled": {
-          "name": "high_value_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "high_value_threshold_usd": {
-          "name": "high_value_threshold_usd",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 300
-        },
-        "predraft_platform_risk": {
-          "name": "predraft_platform_risk",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "predraft_repeat_contact": {
-          "name": "predraft_repeat_contact",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "predraft_high_value": {
-          "name": "predraft_high_value",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "predraft_human_requested": {
-          "name": "predraft_human_requested",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_by_id": {
-          "name": "updated_by_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "risk_signal_config_singleton_check": {
-          "name": "risk_signal_config_singleton_check",
-          "value": "\"ai\".\"risk_signal_config\".\"id\" = 'risk_signals'"
-        },
-        "risk_signal_config_threshold_check": {
-          "name": "risk_signal_config_threshold_check",
-          "value": "\"ai\".\"risk_signal_config\".\"high_value_threshold_usd\" BETWEEN 1 AND 100000"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "approval.manual_task": {
       "name": "manual_task",
       "schema": "approval",
@@ -1604,6 +1508,12 @@
         "backfill_history_id": {
           "name": "backfill_history_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sync_requested_at": {
+          "name": "sync_requested_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -2241,6 +2151,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "failure_cause": {
+          "name": "failure_cause",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sent_at": {
           "name": "sent_at",
           "type": "timestamp with time zone",
@@ -2249,6 +2165,31 @@
         },
         "sent_message_id": {
           "name": "sent_message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempt_times": {
+          "name": "attempt_times",
+          "type": "timestamp with time zone[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::timestamptz[]"
+        },
+        "result_unknown_at": {
+          "name": "result_unknown_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "held_message_id": {
+          "name": "held_message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resent_as_id": {
+          "name": "resent_as_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -2380,6 +2321,34 @@
           "schemaTo": "channel",
           "columnsFrom": [
             "sent_message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "outbound_held_message_id_message_id_fk": {
+          "name": "outbound_held_message_id_message_id_fk",
+          "tableFrom": "outbound",
+          "tableTo": "message",
+          "schemaTo": "channel",
+          "columnsFrom": [
+            "held_message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "outbound_resent_as_id_outbound_id_fk": {
+          "name": "outbound_resent_as_id_outbound_id_fk",
+          "tableFrom": "outbound",
+          "tableTo": "outbound",
+          "schemaTo": "channel",
+          "columnsFrom": [
+            "resent_as_id"
           ],
           "columnsTo": [
             "id"
@@ -6775,6 +6744,66 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "ticket.outbound_notice": {
+      "name": "outbound_notice",
+      "schema": "ticket",
+      "columns": {
+        "outbound_id": {
+          "name": "outbound_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ticket_id": {
+          "name": "ticket_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "outbound_notice_ticket_id_ticket_id_fk": {
+          "name": "outbound_notice_ticket_id_ticket_id_fk",
+          "tableFrom": "outbound_notice",
+          "tableTo": "ticket",
+          "schemaTo": "ticket",
+          "columnsFrom": [
+            "ticket_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "outbound_notice_outbound_id_kind_pk": {
+          "name": "outbound_notice_outbound_id_kind_pk",
+          "columns": [
+            "outbound_id",
+            "kind"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "ticket.pending_reply": {
       "name": "pending_reply",
       "schema": "ticket",
@@ -7035,57 +7064,6 @@
         "status_change_due_at": {
           "name": "status_change_due_at",
           "value": "(\"ticket\".\"status_change\".\"event\" = 'idle_7_days') = (\"ticket\".\"status_change\".\"due_at\" IS NOT NULL) AND \"ticket\".\"status_change\".\"due_at\" <= \"ticket\".\"status_change\".\"occurred_at\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "ticket.tag": {
-      "name": "tag",
-      "schema": "ticket",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "system_code": {
-          "name": "system_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "tag_system_code_key": {
-          "name": "tag_system_code_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "system_code"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "tag_system_code_check": {
-          "name": "tag_system_code_check",
-          "value": "\"ticket\".\"tag\".\"system_code\" IS NULL OR \"ticket\".\"tag\".\"system_code\" IN ('safety_incident')"
         }
       },
       "isRLSEnabled": false
@@ -7793,104 +7771,6 @@
           "value": "\"ticket\".\"ticket_message\".\"no_reply_settled_at\" IS NULL OR (\"ticket\".\"ticket_message\".\"no_reply_at\" IS NOT NULL AND \"ticket\".\"ticket_message\".\"no_reply_settled_at\" >= \"ticket\".\"ticket_message\".\"no_reply_at\")"
         }
       },
-      "isRLSEnabled": false
-    },
-    "ticket.ticket_tag": {
-      "name": "ticket_tag",
-      "schema": "ticket",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "ticket_id": {
-          "name": "ticket_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tag_id": {
-          "name": "tag_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "added_by_id": {
-          "name": "added_by_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "added_at": {
-          "name": "added_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "ticket_tag_tag_idx": {
-          "name": "ticket_tag_tag_idx",
-          "columns": [
-            {
-              "expression": "tag_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "ticket_tag_ticket_id_ticket_id_fk": {
-          "name": "ticket_tag_ticket_id_ticket_id_fk",
-          "tableFrom": "ticket_tag",
-          "tableTo": "ticket",
-          "schemaTo": "ticket",
-          "columnsFrom": [
-            "ticket_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "ticket_tag_tag_id_tag_id_fk": {
-          "name": "ticket_tag_tag_id_tag_id_fk",
-          "tableFrom": "ticket_tag",
-          "tableTo": "tag",
-          "schemaTo": "ticket",
-          "columnsFrom": [
-            "tag_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "ticket_tag_ticket_tag_key": {
-          "name": "ticket_tag_ticket_tag_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "ticket_id",
-            "tag_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

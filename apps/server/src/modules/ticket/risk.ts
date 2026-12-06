@@ -165,7 +165,7 @@ export async function countInjectionHits(
 
 async function systemTagId(db: DbExecutor, code: SystemTagCode): Promise<string> {
   const [row] = await db.select({ id: tag.id }).from(tag).where(eq(tag.systemCode, code));
-  if (!row) throw new Error(`系统标签 ${code} 没有登记（迁移 0061 写入）`);
+  if (!row) throw new Error(`系统标签 ${code} 没有登记（迁移 0062 写入）`);
   return row.id;
 }
 

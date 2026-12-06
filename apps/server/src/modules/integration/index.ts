@@ -11,6 +11,7 @@ export {
   IdempotencyConflictError,
   postSendKey,
   settleAttempt,
+  staleAcceptedAttempts,
   type ActionCallResult,
   type ActionContext,
   type ActionDefinition,

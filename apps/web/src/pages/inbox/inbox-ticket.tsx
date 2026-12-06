@@ -43,7 +43,6 @@ import { HEAD, HISTORY } from './p01-copy';
  * - 标题区：主题；元信息「工单号 · 渠道与店铺 | 负责人 | 状态 · 优先级」，右侧 SLA 胶囊（口径 · 剩余 · 进度条）。
  *   右侧的「内部备注」「更多」、负责人为空时的「认领」由待办 14、55 加；第三行的意图与标签由待办 18、55 加（slots.headActions、headTags），
  *   系统标签「安全事故」由待办 16 加在第三行最前（坐席带锁，客服主管带 ×，components/system-tag.tsx）。
- * - 会话最前：工单因风险信号转人工时的转人工原因横幅（P03、I29 ①，待办 16，risk-banner.tsx）。
  * - 会话：来信与我方回复按到达先后（卡头「亚马逊买家消息 · 09-10 16:00」「Gmail · support@forcome.com · 09-11 09:12」，
  *   第 2 封起的客户来信末尾「第 n 封来信」）。客户来信不止一封时，最新一封之前的往来折成历史折叠条「本工单 09-02 首次来信」+
  *   「展开历史」，就地展开、最新一封留在原处（PRD P03；协调者 2026-12-05 定三页统一）；折叠条上售后单那半句随待办 29。
@@ -214,6 +213,7 @@ function Letter({
   return (
     <MessageCard
       testId="inbox-letter"
+      messageId={message.id}
       avatar={avatar}
       name={<span className="text-13 font-semibold text-foreground">{name}</span>}
       meta={letterMeta(message, providers, ordinal)}

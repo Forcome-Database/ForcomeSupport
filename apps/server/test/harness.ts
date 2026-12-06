@@ -34,6 +34,7 @@ import {
   listOrderStores,
   listReceivedMail,
   registerSenderRule,
+  type ManualSyncWait,
   type ReceivedMail,
   type SenderRule,
 } from '../src/modules/channel';
@@ -164,7 +165,19 @@ export interface StartTestHarnessOptions {
   readonly liveHeartbeatMs?: number;
   /** 导航角标的计数函数，默认同生产（app.ts 挂上的）；角标接口的测试换成假的计数 */
   readonly navBadgeCounters?: NavBadgeCounters;
+  /**
+   * 坐席手动发送开头等邮箱同步的节奏（规格 3.5，最多 5 秒、每 0.5 秒），默认不等（NO_SYNC_WAIT：照样排一次同步，不等它）——
+   * 测试的任务是串行跑的，等的时候同步任务跑不了，干等只会让每封手动发送慢 5 秒。专测这段等待的用例给假的 sleep（待办 11）
+   */
+  readonly outboundSyncWait?: ManualSyncWait;
 }
+
+/** 测试默认的手动发送等同步：不等 */
+export const NO_SYNC_WAIT: ManualSyncWait = {
+  maxMs: 0,
+  pollMs: 500,
+  sleep: () => Promise.resolve(),
+};
 
 /**
  * 以谁登录：角色（中文名如「客服主管」或标识如 supervisor，取示例数据里第一位有该角色的成员）、
@@ -331,6 +344,7 @@ export async function startTestHarness(
     logger: silentLogger,
     config: { appEnv, devLoginEnabled: appEnv !== 'production' },
     clients,
+    outboundSyncWait: options.outboundSyncWait ?? NO_SYNC_WAIT,
   };
   let app: RequestHandler;
   let handlers: readonly AnyJobHandler[];
