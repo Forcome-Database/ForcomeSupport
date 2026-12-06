@@ -18,6 +18,7 @@ import {
   ledgerItemSchema,
   ledgerOptionsSchema,
   ledgerSchema,
+  mailboxTestFailureSchema,
   mailboxTestResultSchema,
   loginDeniedSchema,
   loginFailedSchema,
@@ -170,6 +171,27 @@ export class OutOfScopeError extends ApiRequestError {
   }
 }
 
+/**
+ * 按行测试连接没通过（502 connection_test_failed，K8 完整版，待办 09）：IMAP、SMTP 两行结果都在 result 里（同通过时的 200）；
+ * message 为没通过的那几行接起来，当普通接口错误用时也看得懂
+ */
+export class MailboxTestFailedError extends ApiRequestError {
+  override name = 'MailboxTestFailedError';
+  readonly result: MailboxTestResult;
+
+  constructor(result: MailboxTestResult) {
+    super(
+      502,
+      'connection_test_failed',
+      [result.imap, result.smtp]
+        .filter((line) => !line.ok)
+        .map((line) => line.message)
+        .join('；'),
+    );
+    this.result = result;
+  }
+}
+
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 /** 导出得到的文件：内容、文件名与行数 */
@@ -201,6 +223,11 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
     const outOfScope = outOfScopeErrorSchema.safeParse(body);
     if (response.status === 403 && outOfScope.success) {
       throw new OutOfScopeError(outOfScope.data.message, outOfScope.data.store.name);
+    }
+    const testFailed = mailboxTestFailureSchema.safeParse(body);
+    if (response.status === 502 && testFailed.success) {
+      // 去掉错误码，只留两行结果（zod 对象默认丢掉多出来的键）
+      throw new MailboxTestFailedError(mailboxTestResultSchema.parse(testFailed.data));
     }
     const error = apiErrorSchema.safeParse(body);
     throw new ApiRequestError(
@@ -386,11 +413,17 @@ export const api = {
     call(`/api/channel/connection-tests/${kind}`, connectionTestResultSchema, jsonBody('POST', {})),
 
   /**
-   * 店铺抽屉里按行「测试连接」（K8，163 企业邮箱的行）：通过时返回行内结果；没通过抛 502 connection_test_failed，message 就是行内结果
-   * （登录失败、登录被拒、连不上、找不到「已发送」）；填错抛 400（fields 的键为 address、imapHost、imapPort、authCode）
+   * 店铺抽屉里按行「测试连接」（K8 完整版，163 企业邮箱的行）：同时登录 IMAP 与 SMTP，通过与没通过（502 connection_test_failed）都返回
+   * 两行结果（看 imap.ok、smtp.ok）；填错抛 400（fields 的键为 address、imapHost、imapPort、smtpHost、smtpPort、authCode），
+   * 其余失败照常抛
    */
   testMailbox: (input: MailboxTestInput): Promise<MailboxTestResult> =>
-    call('/api/channel/mailbox-tests', mailboxTestResultSchema, jsonBody('POST', input)),
+    call('/api/channel/mailbox-tests', mailboxTestResultSchema, jsonBody('POST', input)).catch(
+      (error: unknown) => {
+        if (error instanceof MailboxTestFailedError) return error.result;
+        throw error;
+      },
+    ),
 
   /** 新增店铺；字段填错时抛 ApiRequestError（fields 为各字段的错误） */
   createStore: (input: StoreInput): Promise<Store> =>

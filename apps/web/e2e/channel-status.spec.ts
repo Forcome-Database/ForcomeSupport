@@ -438,7 +438,8 @@ test('Gmail 卡同步延迟：每个延迟的邮箱一行，其余说明行照�
     gmail.getByText('support@forcome.mx 10:05 后未同步成功，超过 10 分钟'),
   ).toBeVisible();
   await expect(gmail.getByText(/^\d+ 个邮箱：/)).toBeVisible();
-  await expect(gmail.getByText('收件与「已发送」：识别到我方回复即转等客户')).toBeVisible();
+  // 发信上线后的完整版（K7，合并期待办 09）
+  await expect(gmail.getByText('新邮件推送，实时收取')).toBeVisible();
   await expect(gmail.getByRole('button', { name: '重新检测' })).toHaveCount(0);
 
   const dingtalk = card(page, 'dingtalk');
@@ -472,8 +473,8 @@ test('Gmail 卡连接异常：原因与恢复指引、来信暂存、「重新�
     ),
   ).toBeVisible();
   await expect(gmail.getByText('该邮箱来信暂存，恢复后自动补拉')).toBeVisible();
-  // 第一阶段不发信、没有错误日志页
-  await expect(gmail).not.toContainText('回复进入待发队列');
+  // 发信上线后另写回复的去向（K7 完整版，合并期待办 09）；没有「查看错误日志」（卡底「查看调用记录」随第 60 张）
+  await expect(gmail.getByText('回复进入待发队列，恢复后按提交顺序自动发出')).toBeVisible();
   await expect(gmail.getByRole('button', { name: '查看错误日志' })).toHaveCount(0);
   // 异常时不写正常的说明行
   await expect(gmail.getByText(/^\d+ 个邮箱：/)).toHaveCount(0);
@@ -510,6 +511,7 @@ test('几个邮箱同时异常又有延迟：每个一行、次数写实际的�
     'amz-auto@forcome.com 访问失败（10:12 起连续 3 次）：请检查全域委派范围与邮箱状态',
     'support@forcome.mx 访问失败（10:05 起连续 5 次）：请检查全域委派范围与邮箱状态',
     '该邮箱来信暂存，恢复后自动补拉',
+    '回复进入待发队列，恢复后按提交顺序自动发出',
     'support@forcome.com 10:06 后未同步成功，超过 10 分钟',
   ]);
 });
@@ -560,7 +562,7 @@ test('全站横幅（G4）：Gmail 连接异常时所有角色都看到，「查
   await expect(banner).toBeVisible();
   await expect(
     banner.getByText(
-      '09-11 10:05 起未收取。恢复后自动补收，按到达顺序处理，SLA 从原到达时间计算。管理员、客服主管已收到通知。',
+      '09-11 10:05 起未收取。恢复后自动补收，按到达顺序处理，SLA 从原到达时间计算；回复进入待发队列，恢复后按提交顺序自动发出。管理员、客服主管已收到通知。',
     ),
   ).toBeVisible();
   // 坐席打不开 P18：没有「查看渠道状态」；横幅不可关闭

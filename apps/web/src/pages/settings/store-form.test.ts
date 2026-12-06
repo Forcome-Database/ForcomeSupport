@@ -12,6 +12,7 @@ import {
   parseRowPath,
   refillErrors,
   sameMailboxRow,
+  smtpHostAfterImap,
   storeFormOf,
   storeInputOf,
   unsavedFieldCount,
@@ -30,6 +31,8 @@ const store: Store = {
       provider: 'gmail',
       imapHost: null,
       imapPort: null,
+      smtpHost: null,
+      smtpPort: null,
       authCodeSaved: false,
     },
   ],
@@ -52,6 +55,8 @@ const auto: Store = {
       provider: 'qiye163',
       imapHost: 'imap.qiye.163.com',
       imapPort: 993,
+      smtpHost: 'smtp.qiye.163.com',
+      smtpPort: 465,
       authCodeSaved: true,
     },
   ],
@@ -63,24 +68,63 @@ const row = (overrides: Partial<MailboxRow>): MailboxRow => ({
 });
 
 describe('进线邮箱逐行登记（K8，D-28）', () => {
-  it('新增店铺先给一个空的 Gmail 行，服务器与端口预填 163 企业邮箱的默认值', () => {
+  it('新增店铺先给一个空的 Gmail 行，IMAP 与 SMTP 的服务器与端口预填 163 企业邮箱的默认值，SMTP 跟着 IMAP 推', () => {
     expect(emptyStoreForm().mailboxes).toEqual([
       {
         address: '',
         provider: 'gmail',
         imapHost: 'imap.qiye.163.com',
         imapPort: '993',
+        smtpHost: 'smtp.qiye.163.com',
+        smtpPort: '465',
+        smtpFollows: true,
         authCode: '',
         refill: false,
       },
     ]);
   });
 
-  it('编辑时每个邮箱一行：163 企业邮箱带服务器与端口，授权码不回显', () => {
+  it('编辑时每个邮箱一行：163 企业邮箱带服务器与端口，授权码不回显；SMTP 与按 IMAP 推出的不一致视为手动改过（K8 完整版，待办 09）', () => {
     expect(storeFormOf(auto).mailboxes).toEqual([
       row({ address: 'amz-auto@forcome.com', provider: 'qiye163' }),
     ]);
     expect(storeFormOf(store).mailboxes).toEqual([row({ address: 'support@forcome.mx' })]);
+    const hz: Store = {
+      ...auto,
+      mailboxes: [
+        {
+          ...auto.mailboxes[0]!,
+          imapHost: 'imaphz.qiye.163.com',
+          smtpHost: 'smtphz.qiye.163.com',
+          smtpPort: 994,
+        },
+      ],
+    };
+    expect(storeFormOf(hz).mailboxes[0]).toMatchObject({
+      imapHost: 'imaphz.qiye.163.com',
+      smtpHost: 'smtphz.qiye.163.com',
+      smtpPort: '994',
+      smtpFollows: true,
+    });
+    const manual: Store = {
+      ...auto,
+      mailboxes: [{ ...auto.mailboxes[0]!, smtpHost: 'smtp.forcome.com' }],
+    };
+    expect(storeFormOf(manual).mailboxes[0]).toMatchObject({
+      smtpHost: 'smtp.forcome.com',
+      smtpFollows: false,
+    });
+  });
+
+  it('改 IMAP 服务器时 SMTP 跟着推（imap → smtp、imaphz → smtphz）；手动改过 SMTP 的不再跟着变', () => {
+    expect(smtpHostAfterImap(row({}), 'imaphz.qiye.163.com')).toBe('smtphz.qiye.163.com');
+    expect(smtpHostAfterImap(row({}), 'mail.forcome.com')).toBe('smtp.qiye.163.com');
+    expect(
+      smtpHostAfterImap(
+        row({ smtpHost: 'smtp.forcome.com', smtpFollows: false }),
+        'imaphz.qiye.163.com',
+      ),
+    ).toBe('smtp.forcome.com');
   });
 
   it('已保存的授权码：同一地址、服务器、端口没改且没点「重新填写」才写「已保存」；改了任何一项回到要填授权码（待办 35 ⑦）', () => {
@@ -96,6 +140,10 @@ describe('进线邮箱逐行登记（K8，D-28）', () => {
     expect(authCodeSaved({ ...saved, refill: true }, auto)).toBe(false);
     expect(authCodeSaved({ ...saved, imapHost: 'imaphz.qiye.163.com' }, auto)).toBe(false);
     expect(authCodeSaved({ ...saved, imapPort: '143' }, auto)).toBe(false);
+    // SMTP 服务器或端口改了也要重填（K8 完整版，规格 3.5，待办 09）
+    expect(authCodeSaved({ ...saved, smtpHost: 'smtphz.qiye.163.com' }, auto)).toBe(false);
+    expect(authCodeSaved({ ...saved, smtpPort: '587' }, auto)).toBe(false);
+    expect(authCodeSaved({ ...saved, smtpHost: ' SMTP.qiye.163.com ' }, auto)).toBe(true);
     expect(authCodeSaved({ ...saved, address: 'amz-auto2@forcome.com' }, auto)).toBe(false);
     // 新店铺、从 Gmail 改来、没保存过授权码的
     expect(authCodeSaved(saved, null)).toBe(false);
@@ -140,7 +188,7 @@ describe('店铺抽屉的提交内容（K8）', () => {
     });
   });
 
-  it('163 企业邮箱的行带服务器与端口，新填了授权码才带（没填由接口沿用已保存的）；地址空着也提交、由接口报错', () => {
+  it('163 企业邮箱的行带 IMAP 与 SMTP 的服务器与端口，新填了授权码才带（没填由接口沿用已保存的）；地址空着也提交、由接口报错', () => {
     expect(
       storeInputOf(
         {
@@ -151,6 +199,7 @@ describe('店铺抽屉的提交内容（K8）', () => {
               address: 'help@forcome.com',
               provider: 'qiye163',
               imapPort: ' 994',
+              smtpPort: '587',
               authCode: ' code-1 ',
             }),
             row({ provider: 'qiye163' }),
@@ -164,15 +213,26 @@ describe('店铺抽屉的提交内容（K8）', () => {
         provider: 'qiye163',
         imapHost: 'imap.qiye.163.com',
         imapPort: '993',
+        smtpHost: 'smtp.qiye.163.com',
+        smtpPort: '465',
       },
       {
         address: 'help@forcome.com',
         provider: 'qiye163',
         imapHost: 'imap.qiye.163.com',
         imapPort: ' 994',
+        smtpHost: 'smtp.qiye.163.com',
+        smtpPort: '587',
         authCode: 'code-1',
       },
-      { address: '', provider: 'qiye163', imapHost: 'imap.qiye.163.com', imapPort: '993' },
+      {
+        address: '',
+        provider: 'qiye163',
+        imapHost: 'imap.qiye.163.com',
+        imapPort: '993',
+        smtpHost: 'smtp.qiye.163.com',
+        smtpPort: '465',
+      },
     ]);
   });
 
@@ -203,6 +263,8 @@ describe('店铺抽屉的提交内容（K8）', () => {
       address: 'amz-auto@forcome.com',
       imapHost: 'imap.qiye.163.com',
       imapPort: '993',
+      smtpHost: 'smtp.qiye.163.com',
+      smtpPort: '465',
       storeId: auto.id,
       adapterMode: 'fake',
     });
@@ -216,6 +278,8 @@ describe('店铺抽屉的提交内容（K8）', () => {
       address: 'new@forcome.com',
       imapHost: 'imap.qiye.163.com',
       imapPort: '993',
+      smtpHost: 'smtp.qiye.163.com',
+      smtpPort: '465',
       authCode: 'c',
     });
   });
@@ -237,6 +301,7 @@ describe('字段错误落到表单上', () => {
           'mailboxes.1': '邮箱格式不正确，例如 info@forcome.mx',
           'mailboxes.2.authCode': '请填写客户端授权码',
           'mailboxes.2.imapPort': '端口为 1–65535 的整数',
+          'mailboxes.2.smtpHost': '请填写 SMTP 服务器',
           platformId: '请填写店铺域名',
         },
         rows,
@@ -247,6 +312,7 @@ describe('字段错误落到表单上', () => {
       { field: 'mailboxes.2.address', message: '邮箱格式不正确，例如 info@forcome.mx' },
       { field: 'mailboxes.3.authCode', message: '请填写客户端授权码' },
       { field: 'mailboxes.3.imapPort', message: '端口为 1–65535 的整数' },
+      { field: 'mailboxes.3.smtpHost', message: '请填写 SMTP 服务器' },
       { field: 'platformId', message: '请填写店铺域名' },
     ]);
     expect(formErrorsOf({ mailboxes: '至少填写一个进线邮箱' }, [row({})])).toEqual([
@@ -266,6 +332,13 @@ describe('字段错误落到表单上', () => {
     expect(firstErrorField(at('mailboxes.1', 'mailboxes.0.imapPort', 'mailboxes.0.authCode'))).toBe(
       'mailboxes.0.authCode',
     );
+    // SMTP 在 IMAP 下面
+    expect(firstErrorField(at('mailboxes.0.smtpPort', 'mailboxes.0.imapPort'))).toBe(
+      'mailboxes.0.imapPort',
+    );
+    expect(firstErrorField(at('mailboxes.0.smtpPort', 'mailboxes.0.smtpHost'))).toBe(
+      'mailboxes.0.smtpHost',
+    );
     expect(firstErrorField(at('adapterMode', 'mailboxes'))).toBe('mailboxes');
     expect(firstErrorField([])).toBeNull();
   });
@@ -284,6 +357,8 @@ describe('字段错误落到表单上', () => {
       { address: 'b@forcome.com' },
       { imapHost: 'imaphz.qiye.163.com' },
       { imapPort: '994' },
+      { smtpHost: 'smtphz.qiye.163.com' },
+      { smtpPort: '587' },
       { authCode: 'y' },
       { provider: 'gmail' as const },
       { refill: true },
@@ -295,6 +370,7 @@ describe('字段错误落到表单上', () => {
   it('控件路径拆成行号与字段：只认 mailboxes.<行>.<地址 / 授权码 / 服务器 / 端口>', () => {
     expect(parseRowPath('mailboxes.2.authCode')).toEqual({ row: 2, field: 'authCode' });
     expect(parseRowPath('mailboxes.0.address')).toEqual({ row: 0, field: 'address' });
+    expect(parseRowPath('mailboxes.1.smtpPort')).toEqual({ row: 1, field: 'smtpPort' });
     expect(parseRowPath('mailboxes.0.provider')).toBeNull();
     expect(parseRowPath('mailboxes')).toBeNull();
     expect(parseRowPath('name')).toBeNull();
@@ -342,5 +418,12 @@ describe('乐观锁冲突时对方改了哪些项（G7）', () => {
         mailboxes: [{ ...store.mailboxes[0]!, address: 'Support@Forcome.MX' }],
       }),
     ).toEqual([]);
+    // SMTP 服务器或端口改了也算进线邮箱改了
+    expect(
+      changedFields(auto, {
+        ...auto,
+        mailboxes: [{ ...auto.mailboxes[0]!, smtpPort: 587 }],
+      }),
+    ).toEqual(['进线邮箱']);
   });
 });
