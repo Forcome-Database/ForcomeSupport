@@ -11,6 +11,7 @@ import { failureReason } from './http';
  * 成功浮层 3 秒消失（showSuccess，P18 保存店铺起用）；可逆操作的撤销浮层（showUndo，P13 设为已完成起用，待办 21）
  * 固定在内容区右下的另一个容器（UNDO_TOASTER），带倒计时，倒计时结束前不消失（G5）。
  * 警示浮层（showWarning，不自动消失）与中性浮层（showNeutral，3 秒消失）随 P20 的吸底保存栏起用（K6 断网后自动重试，待办 06）。
+ * 发信结果浮层（showSendOutcome，I5 离开页面后的发送失败、结果不明、未发出，待办 11）：不自动消失，带「立即重试」与「回到工单」。
  */
 
 /** 撤销浮层的容器 id（components/ui/sonner.tsx 的 UndoToaster） */
@@ -99,6 +100,34 @@ export function showUndo(options: UndoToastOptions): void {
   toast.custom((id) => <UndoToast key={instance} toastId={id} {...options} />, {
     id: options.id,
     toasterId: UNDO_TOASTER,
+    duration: Infinity,
+  });
+}
+
+type SendOutcomeToastOptions = {
+  /** 同一封回复的标识（即浮层 id）：情形变了原地替换，发出后用 dismissToast(id) 撤掉 */
+  readonly id: string;
+  /** error：发送失败（红叉）；warning：结果不明、未发出（黄色警示） */
+  readonly tone: 'error' | 'warning';
+  readonly title: string;
+  readonly description: string;
+  /** 「立即重试」：点了进入处理中；成功后浮层消失，失败时标题换成「<retryAction>失败：原因」、浮层留着 */
+  readonly retry?: {
+    readonly label: string;
+    readonly action: string;
+    readonly run: () => Promise<unknown>;
+  };
+  /** 「回到工单」：点了浮层消失 */
+  readonly back: { readonly label: string; readonly open: () => void };
+};
+
+/**
+ * 发信结果浮层（I5「坐席离开本页后才弹右上浮层（不自动消失，带「立即重试」与「回到工单」）」）：图标、标题与说明，下方一排文字链接
+ */
+export function showSendOutcome(options: SendOutcomeToastOptions): void {
+  const instance = ++shown;
+  toast.custom((toastId) => <SendOutcomeToast key={instance} toastId={toastId} {...options} />, {
+    id: options.id,
     duration: Infinity,
   });
 }
@@ -324,6 +353,65 @@ function ErrorToast({ id, action, error, description, retry }: ErrorToastOptions
           </Button>
         </div>
       )}
+    </ToastCard>
+  );
+}
+
+function SendOutcomeToast({
+  toastId,
+  tone,
+  title,
+  description,
+  retry,
+  back,
+}: SendOutcomeToastOptions & { toastId: string | number }) {
+  const [pending, setPending] = useState(false);
+  const [retryError, setRetryError] = useState<unknown>(null);
+
+  async function onRetry() {
+    if (!retry) return;
+    setPending(true);
+    try {
+      await retry.run();
+      toast.dismiss(toastId);
+    } catch (next) {
+      setRetryError(next);
+      setPending(false);
+    }
+  }
+
+  return (
+    <ToastCard
+      id={toastId}
+      icon={
+        tone === 'error' ? (
+          <CircleX className="size-4.5 shrink-0 text-destructive" strokeWidth={2} />
+        ) : (
+          <TriangleAlert className="size-4.5 shrink-0 text-warning" strokeWidth={2} />
+        )
+      }
+    >
+      <div className="text-13 font-semibold text-foreground">
+        {retry && retryError ? `${retry.action}失败：${failureReason(retryError)}` : title}
+      </div>
+      <div className="text-12 leading-normal text-muted-foreground">{description}</div>
+      <div className="flex items-center gap-3 pt-0.5">
+        {retry && (
+          <Button variant="text-link" size="text" loading={pending} onClick={() => void onRetry()}>
+            {retry.label}
+          </Button>
+        )}
+        <Button
+          variant="text-link"
+          size="text"
+          onClick={() => {
+            toast.dismiss(toastId);
+            back.open();
+          }}
+        >
+          {back.label}
+        </Button>
+      </div>
     </ToastCard>
   );
 }

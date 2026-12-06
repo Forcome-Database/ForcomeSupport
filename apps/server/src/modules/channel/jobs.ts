@@ -20,8 +20,10 @@ import {
   syncImapMailbox,
 } from './imap-sync';
 import { verifyStoreMailboxSends } from './mailbox-send-check';
-import { attemptSend, flushOutbox } from './outbound';
+import { attemptSend, flushOutbox, type OutboundDeps } from './outbound';
+import type { ManualSyncWait, OutboundGate } from './outbound-gate';
 import { flushOutboxJob, sendOutboundJob } from './outbound-jobs';
+import { outboundWatchdogJob, watchOutbounds } from './outbound-watchdog';
 import { placeMatchingMail } from './unassigned';
 
 /**
@@ -49,12 +51,23 @@ export const storeChangedJob = defineJob(
 
 /**
  * channel 的后台任务处理器（由 apps/server/src/jobs.ts 汇总）；「来信已接收」由 ticket 处理。
- * 运行环境决定没有切换记录时实时收信开不开（生产环境待切换，待办 26 的 mail-cutover.ts）
+ * 运行环境决定没有切换记录时实时收信开不开（生产环境待切换，待办 26 的 mail-cutover.ts）。
+ * gate 是发出前复核新来信的端口（ticket 实现，组装根注入，待办 11）；outboundSyncWait 为坐席手动发送开头等邮箱同步的节奏，不给为
+ * 5 秒、每 0.5 秒（测试换成不等）
  */
 export function createChannelJobHandlers(deps: {
   clients: IntegrationClients;
   config: { appEnv: AppEnv };
+  gate: OutboundGate;
+  outboundSyncWait?: ManualSyncWait;
 }): AnyJobHandler[] {
+  const outboundDeps = (context: Pick<OutboundDeps, 'runtime' | 'logger'>): OutboundDeps => ({
+    ...context,
+    clients: deps.clients,
+    appEnv: deps.config.appEnv,
+    gate: deps.gate,
+    ...(deps.outboundSyncWait ? { syncWait: deps.outboundSyncWait } : {}),
+  });
   return [
     // 有新登记的进线邮箱时，未归属队列里收件地址匹配的来信自动归位（待办 15）
     // 发信一侧有连续失败的进线邮箱各校验一次：重新填写授权码后即恢复，不用再点「重新检测」（AC-TK-26，待办 09 验收返工）
@@ -84,12 +97,16 @@ export function createChannelJobHandlers(deps: {
       syncImapMailbox(deps.clients, deps.config.appEnv, payload, context),
     ),
     handleJob(imapPollJob, (_payload, { runtime, logger }) => pollImapMailboxes(runtime, logger)),
-    // 发信（待办 09）：单封发信（E-04 的重试与 163 补写「已发送」也走它），邮箱恢复后冲刷待发队列（E-02）
+    // 发信（待办 09）：单封发信（E-04 的重试与 163 补写「已发送」也走它），邮箱恢复后冲刷待发队列（E-02）；
+    // 每次真正发出前过发出前复核，看门狗每分钟接住停住的发信（待办 11）
     handleJob(sendOutboundJob, async (payload, { runtime, logger }) => {
-      await attemptSend({ runtime, clients: deps.clients, logger }, payload.outboundId);
+      await attemptSend(outboundDeps({ runtime, logger }), payload.outboundId);
     }),
     handleJob(flushOutboxJob, async (payload, { runtime, logger }) => {
-      await flushOutbox({ runtime, clients: deps.clients, logger }, payload.mailbox);
+      await flushOutbox(outboundDeps({ runtime, logger }), payload.mailbox);
+    }),
+    handleJob(outboundWatchdogJob, async (_payload, { runtime, logger }) => {
+      await watchOutbounds(runtime, runtime.clock.now(), logger);
     }),
     // AC-P1-14 的验收夹具（只在非生产环境由开发接口排入，待办 24）
     handleJob(reportAcceptanceJob, (_payload, context) =>

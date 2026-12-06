@@ -95,7 +95,10 @@ export function MessageAvatar({ tone, children }: { tone: AvatarTone; children: 
   );
 }
 
-/** 消息卡（原型 ui.message()）：头像 + 卡头（名字、说明、右侧补充）+ 气泡；收件箱中栏的消息同用（待办 06） */
+/**
+ * 消息卡（原型 ui.message()）：头像 + 卡头（名字、说明、右侧补充）+ 气泡；收件箱中栏的消息同用（待办 06）。
+ * messageId 写在 data-message-id 上，回复框 I5 ⑤「查看新来信」按它定位那封来信（待办 11）
+ */
 export function MessageCard({
   avatar,
   name,
@@ -103,6 +106,7 @@ export function MessageCard({
   extra,
   bubble,
   testId,
+  messageId,
 }: {
   avatar: ReactNode;
   name: ReactNode;
@@ -110,9 +114,10 @@ export function MessageCard({
   extra?: ReactNode;
   bubble: ReactNode;
   testId: string;
+  messageId?: string;
 }) {
   return (
-    <div className="flex items-start gap-2.5" data-testid={testId}>
+    <div className="flex items-start gap-2.5" data-testid={testId} data-message-id={messageId}>
       {avatar}
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -206,6 +211,7 @@ function InboundCard({
   return (
     <MessageCard
       testId="timeline-inbound"
+      messageId={message.id}
       avatar={avatar}
       name={<span className="text-13 font-semibold text-foreground">{name}</span>}
       meta={`${INBOUND_VIA[channel]} · ${clockOf(message.arrivedAt)}`}

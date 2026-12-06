@@ -236,6 +236,7 @@ function Letter({
   return (
     <MessageCard
       testId="inbox-letter"
+      messageId={message.id}
       avatar={avatar}
       name={<span className="text-13 font-semibold text-foreground">{name}</span>}
       meta={letterMeta(message, providers, ordinal)}

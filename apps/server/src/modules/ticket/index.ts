@@ -29,10 +29,18 @@ export {
 } from './jobs';
 export { IllegalTransitionError } from './lifecycle';
 export {
+  confirmSentReply,
+  myOutbounds,
   onOutboundFailed,
+  onOutboundHeld,
   onOutboundSent,
+  onOutboundUnknown,
   outboundFailureNotices,
+  outboundOutcomeNotices,
+  resendReply,
+  retryReplyNow,
   sendReply,
+  ticketOutboundGate,
   type TicketReplyInput,
 } from './outbound-replies';
 export {

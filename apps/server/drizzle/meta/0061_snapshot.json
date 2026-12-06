@@ -1,5 +1,5 @@
 {
-  "id": "63a7532d-5557-4c6e-9803-342a40e3ea46",
+  "id": "a90f6370-179f-4d12-b5cc-23072035c4a2",
   "prevId": "3cd3115b-eb44-41dd-8d21-a9af3a98b55e",
   "version": "7",
   "dialect": "postgresql",
@@ -1511,6 +1511,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "sync_requested_at": {
+          "name": "sync_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "imap_cursor": {
           "name": "imap_cursor",
           "type": "jsonb",
@@ -2145,6 +2151,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "failure_cause": {
+          "name": "failure_cause",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sent_at": {
           "name": "sent_at",
           "type": "timestamp with time zone",
@@ -2153,6 +2165,31 @@
         },
         "sent_message_id": {
           "name": "sent_message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempt_times": {
+          "name": "attempt_times",
+          "type": "timestamp with time zone[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::timestamptz[]"
+        },
+        "result_unknown_at": {
+          "name": "result_unknown_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "held_message_id": {
+          "name": "held_message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resent_as_id": {
+          "name": "resent_as_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -2284,6 +2321,34 @@
           "schemaTo": "channel",
           "columnsFrom": [
             "sent_message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "outbound_held_message_id_message_id_fk": {
+          "name": "outbound_held_message_id_message_id_fk",
+          "tableFrom": "outbound",
+          "tableTo": "message",
+          "schemaTo": "channel",
+          "columnsFrom": [
+            "held_message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "outbound_resent_as_id_outbound_id_fk": {
+          "name": "outbound_resent_as_id_outbound_id_fk",
+          "tableFrom": "outbound",
+          "tableTo": "outbound",
+          "schemaTo": "channel",
+          "columnsFrom": [
+            "resent_as_id"
           ],
           "columnsTo": [
             "id"
@@ -6679,25 +6744,25 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "ticket.outbound_follow_up": {
-      "name": "outbound_follow_up",
+    "ticket.outbound_notice": {
+      "name": "outbound_notice",
       "schema": "ticket",
       "columns": {
         "outbound_id": {
           "name": "outbound_id",
           "type": "uuid",
-          "primaryKey": true,
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
           "notNull": true
         },
         "ticket_id": {
           "name": "ticket_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "waiting_on": {
-          "name": "waiting_on",
-          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
@@ -6710,9 +6775,9 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "outbound_follow_up_ticket_id_ticket_id_fk": {
-          "name": "outbound_follow_up_ticket_id_ticket_id_fk",
-          "tableFrom": "outbound_follow_up",
+        "outbound_notice_ticket_id_ticket_id_fk": {
+          "name": "outbound_notice_ticket_id_ticket_id_fk",
+          "tableFrom": "outbound_notice",
           "tableTo": "ticket",
           "schemaTo": "ticket",
           "columnsFrom": [
@@ -6725,144 +6790,18 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
+      "compositePrimaryKeys": {
+        "outbound_notice_outbound_id_kind_pk": {
+          "name": "outbound_notice_outbound_id_kind_pk",
+          "columns": [
+            "outbound_id",
+            "kind"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "ticket.owner_change": {
-      "name": "owner_change",
-      "schema": "ticket",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "ticket_id": {
-          "name": "ticket_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "from_owner_id": {
-          "name": "from_owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "to_owner_id": {
-          "name": "to_owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_name": {
-          "name": "actor_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "undoes_id": {
-          "name": "undoes_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "undone_at": {
-          "name": "undone_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "occurred_at": {
-          "name": "occurred_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "owner_change_ticket_idx": {
-          "name": "owner_change_ticket_idx",
-          "columns": [
-            {
-              "expression": "ticket_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "occurred_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "owner_change_ticket_id_ticket_id_fk": {
-          "name": "owner_change_ticket_id_ticket_id_fk",
-          "tableFrom": "owner_change",
-          "tableTo": "ticket",
-          "schemaTo": "ticket",
-          "columnsFrom": [
-            "ticket_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "owner_change_undoes_id_fkey": {
-          "name": "owner_change_undoes_id_fkey",
-          "tableFrom": "owner_change",
-          "tableTo": "owner_change",
-          "schemaTo": "ticket",
-          "columnsFrom": [
-            "undoes_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "owner_change_undoes": {
-          "name": "owner_change_undoes",
-          "value": "(\"ticket\".\"owner_change\".\"kind\" = 'undo') = (\"ticket\".\"owner_change\".\"undoes_id\" IS NOT NULL)"
-        },
-        "owner_change_claim_to": {
-          "name": "owner_change_claim_to",
-          "value": "\"ticket\".\"owner_change\".\"kind\" <> 'claim' OR \"ticket\".\"owner_change\".\"to_owner_id\" IS NOT NULL"
-        }
-      },
       "isRLSEnabled": false
     },
     "ticket.pending_reply": {
@@ -7268,12 +7207,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "waiting_remind_at": {
-          "name": "waiting_remind_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "open_approval_id": {
           "name": "open_approval_id",
           "type": "uuid",
@@ -7448,22 +7381,6 @@
           ],
           "isUnique": false,
           "where": "\"ticket\".\"ticket\".\"status\" NOT IN ('closed', 'merged')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ticket_waiting_remind_idx": {
-          "name": "ticket_waiting_remind_idx",
-          "columns": [
-            {
-              "expression": "waiting_remind_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"ticket\".\"ticket\".\"status\" = 'awaiting_external'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -7728,13 +7645,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "repeat_contact": {
-          "name": "repeat_contact",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -7754,22 +7664,6 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ticket_message_repeat_contact_idx": {
-          "name": "ticket_message_repeat_contact_idx",
-          "columns": [
-            {
-              "expression": "ticket_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"ticket\".\"ticket_message\".\"repeat_contact\"",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -7864,10 +7758,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "ticket_message_repeat_contact_inbound": {
-          "name": "ticket_message_repeat_contact_inbound",
-          "value": "NOT \"ticket\".\"ticket_message\".\"repeat_contact\" OR \"ticket\".\"ticket_message\".\"direction\" = 'inbound'"
-        },
         "ticket_message_sla_pair": {
           "name": "ticket_message_sla_pair",
           "value": "(\"ticket\".\"ticket_message\".\"sla_due_at\" IS NULL) = (\"ticket\".\"ticket_message\".\"sla_result\" IS NULL)"
