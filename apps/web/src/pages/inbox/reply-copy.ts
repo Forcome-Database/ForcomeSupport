@@ -1,4 +1,10 @@
-import { REPLY_BODY_MAX } from '@forcome/contracts';
+import {
+  linkMessages,
+  REPLY_BODY_MAX,
+  REPLY_CHINESE_MAX,
+  REPLY_INSERTS_MAX,
+  REPLY_TRANSLATE_FAILED,
+} from '@forcome/contracts';
 
 /*
  * 回复框的界面文案（合并期待办 10；P01–P03 与 P05 同一个组件）：逐字取自原型画板 TicketEmail、TicketEscalated（底栏与发信邮箱）、
@@ -103,6 +109,66 @@ export const SENT = {
   failedAction: '发送',
   checkFailedAction: '回复检查',
   kept: '回复框里的内容已保留',
+} as const;
+
+/**
+ * 回复辅助（合并期待办 12）：工具行（原型 TicketEscalated 与 StatesInbox I4、I13 的回复框）、用中文写的两栏（TicketEscalated、
+ * StatesInboxAI I32）、正文下方的图片卡与链接卡（TicketEmail）。原型没画的几句（回译展开后的标题与收起、生成中、插满上限的原因）
+ * 照相邻的写法补，登记在 docs/agents/prototype.md「当期没有原型的界面」
+ */
+export const ASSIST = {
+  languageLabel: '回复语言',
+  /** 「用中文写」开关：关着只写「用中文写」（I4），开着写目标语言（P03「用中文写，自动译成西班牙语」） */
+  chinese: '用中文写',
+  chineseOn: (language: string) => `用中文写，自动译成${language}`,
+  /** 模型不可用时开关置灰的悬停（I4 ②；关着的不能打开，开着的保持开着） */
+  chineseUnavailable: '模型服务暂不可用，不能自动翻译；请直接用客户语言写，恢复后可切回中文写',
+  insertImage: '插入图片',
+  insertLink: '插入链接',
+  /** 亚马逊：两个插入按钮置灰的悬停（I13）与工具行末尾的短注（P03） */
+  amazonReason: linkMessages.amazonUnsupported,
+  amazonNote: '站内信不支持',
+  /** 插满上限（原型没画） */
+  imagesFull: `最多插入 ${REPLY_INSERTS_MAX} 张图片`,
+  linksFull: `最多插入 ${REPLY_INSERTS_MAX} 个链接`,
+  /** 两栏：左「中文（可编辑）」与字数「46 / 1000」，右「✦ 西班牙语译文 · 将发送」「10:20 生成 · 依据中文稿」「查看回译」 */
+  chineseLabel: '中文（可编辑）',
+  chineseAria: '中文回复正文',
+  chineseCounter: (length: number) => `${length} / ${REPLY_CHINESE_MAX}`,
+  translationLabel: (language: string) => `${language}译文 · 将发送`,
+  generatedAt: (clock: string) => `${clock} 生成 · 依据中文稿`,
+  viewBack: '查看回译',
+  hideBack: '收起回译',
+  backLabel: '中文回译',
+  generating: '生成中',
+  /** 没生成出来（E-03 界面一档）：就地写，带「重试」 */
+  failed: REPLY_TRANSLATE_FAILED,
+  failedHint: '可以重试，或关掉「用中文写」直接用客户语言写',
+  retry: '重试',
+} as const;
+
+/** 正文下方的插入卡（TicketEmail：图片卡「IMG-V2-014 · 图文版」「✓ 素材库」，链接卡「✓ 白名单」）；× 移除（原型没画，协调者定可移除） */
+export const INSERT_CARD = {
+  imageMeta: (code: string) => `${code} · 图文版`,
+  library: '素材库',
+  whitelist: '白名单',
+  remove: (title: string) => `移除「${title}」`,
+} as const;
+
+/** K14 素材库选择器（StatesAdmin K14） */
+export const PICKER = {
+  title: '插入图片',
+  search: '搜索素材',
+  recommended: '按本工单推荐',
+  note: '只能插入素材库图片；需要新图请联系知识库负责人上传。',
+  cancel: '取消',
+  insert: (code: string) => `插入 ${code}`,
+  /** 还没选（原型没画）：按钮只写「插入」并置灰 */
+  insertNone: '插入',
+  pickFirst: '先选一张素材',
+  /** 搜不到或素材库里没有对本店铺可用的图片（I10 的写法） */
+  empty: '没有找到素材',
+  emptyHint: '换个关键词试试。',
 } as const;
 
 /**

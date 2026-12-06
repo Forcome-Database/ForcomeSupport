@@ -94,6 +94,29 @@ describe('prompt-hashes.json：已发布的提示词与输出模式只增不改'
     expect(crlf.hash).toBe(lf.hash);
   });
 
+  it('同一用途下的另一组（task）跟主提示词同号：主提示词的每个版本各组都有，键里带组名、不与主提示词撞号（第 12 张）', () => {
+    const groups = new Map<string, Set<string>>();
+    for (const item of [...PROMPTS, ...OUTPUT_SCHEMAS]) {
+      if (!item.task) continue;
+      const key = `${item.use}.${item.task}`;
+      groups.set(key, (groups.get(key) ?? new Set()).add(item.version));
+    }
+    expect([...groups.keys()].sort()).toEqual(['translate.back', 'translate.reply']);
+    for (const [group, versions] of groups) {
+      const use = group.split('.')[0];
+      const main = new Set(PROMPTS.filter((p) => p.use === use && !p.task).map((p) => p.version));
+      expect({ group, versions: [...versions].sort() }).toEqual({
+        group,
+        versions: [...main].sort(),
+      });
+    }
+    expect(PROMPTS.map((p) => p.key)).toEqual(
+      expect.arrayContaining(['translate@v1', 'translate.reply@v1', 'translate.back@v1']),
+    );
+    expect(new Set(PROMPTS.map((p) => p.key)).size).toBe(PROMPTS.length);
+    expect(new Set(OUTPUT_SCHEMAS.map((s) => s.key)).size).toBe(OUTPUT_SCHEMAS.length);
+  });
+
   it('P25 / K28 的版本下拉取登记的版本', () => {
     expect(promptCatalog.versions('translate')).toEqual({
       prompts: [{ version: 'v1', addedAt: '2026-12-05' }],

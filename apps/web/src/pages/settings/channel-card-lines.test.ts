@@ -33,6 +33,8 @@ const store = (
     authCodeSaved: provider === 'qiye163',
   })),
   platformId: 'x',
+  signature: null,
+  overrides: [],
   adapterMode: 'fake',
   connections: [],
   version: 1,

@@ -125,7 +125,10 @@ export interface OutboundDetail extends OutboundState {
   readonly approvalId: string | null;
   readonly draftId: string | null;
   readonly inboundMessageId: string;
-  /** 正文（I5 ⑤ 填回回复框） */
+  /**
+   * 草稿正文（I5 ①–④ 草稿保留、「复制草稿」，⑤ 填回回复框）：回复内容里坐席写的正文，不含发信组装接上的图片、链接与签名（填回再发
+   * 签名不会重复）；合并期待办 12 之前的记录没有回复内容，取发出的纯文本
+   */
   readonly body: string;
   /** 已尝试几次（E-04） */
   readonly attempts: number;
@@ -202,7 +205,7 @@ async function detailOf(db: DbExecutor, row: DetailRow): Promise<OutboundDetail>
     approvalId: row.approvalId,
     draftId: row.draftId,
     inboundMessageId: row.inboundMessageId,
-    body: row.textBody,
+    body: row.content?.body ?? row.textBody,
     attempts: row.attempts,
     attemptTimes: row.attemptTimes,
     nextAttemptAt: row.nextAttemptAt,

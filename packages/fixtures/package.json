@@ -5,7 +5,8 @@
   "type": "module",
   "description": "原型示例数据 design/spec/data.py 转成的 JSON 夹具，供种子数据、Fake 回放与 Playwright 共用（ADR 0009 修订）",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./assets": "./src/assets.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

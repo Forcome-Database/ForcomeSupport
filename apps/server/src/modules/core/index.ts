@@ -43,6 +43,20 @@ export {
   type ClientRequestKey,
 } from './client-request';
 export { xlsxDownloadHeaders } from './download';
+export {
+  configLayerOf,
+  pickNearest,
+  scopeCovers,
+  type ConfigLayer,
+  type ScopedStore,
+} from './config-scope';
+export {
+  contentHashOf,
+  readStoredFile,
+  storeContent,
+  storedFilePath,
+  writeStoredFile,
+} from './file-store';
 export { containsPattern } from './like';
 export {
   createEventRegistry,
@@ -136,6 +150,7 @@ export {
   defineFixtureStep,
   loadFixtures,
   type FixtureLoadReport,
+  type FixtureContext,
   type FixtureStep,
   type LoadFixturesOptions,
 } from './fixtures';

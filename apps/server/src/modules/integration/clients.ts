@@ -283,8 +283,16 @@ export class IntegrationClients {
     }
   }
 
+  /**
+   * 这个外部客户端在本进程登记了没有。组装根按它决定装不装只对某个客户端的配置（如 Fake 模型的默认应答）：
+   * 测试工具可以只登记几个示范客户端
+   */
+  registered(definition: ClientDefinition<unknown, FakeClient<unknown>>): boolean {
+    return this.#definitions.has(definition);
+  }
+
   #assertRegistered(definition: ClientDefinition<unknown, FakeClient<unknown>>): void {
-    if (!this.#definitions.has(definition)) {
+    if (!this.registered(definition)) {
       throw new Error(`外部客户端未登记：${definition.system}（在 integration/registry.ts 登记）`);
     }
   }

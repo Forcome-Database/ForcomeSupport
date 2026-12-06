@@ -53,6 +53,8 @@ export interface StoreFormValues {
   defaultSite: Site | '';
   mailboxes: MailboxRow[];
   platformId: string;
+  /** 签名（选填，回复末尾使用；R-ST-04 只有店铺层，合并期待办 12） */
+  signature: string;
   adapterMode: AdapterMode;
 }
 
@@ -64,6 +66,7 @@ export const FORM_FIELDS = [
   'defaultSite',
   'mailboxes',
   'platformId',
+  'signature',
   'adapterMode',
 ] as const;
 export type FormField = (typeof FORM_FIELDS)[number];
@@ -103,6 +106,7 @@ export function emptyStoreForm(): StoreFormValues {
     defaultSite: '',
     mailboxes: [emptyMailboxRow()],
     platformId: '',
+    signature: '',
     adapterMode: 'fake',
   };
 }
@@ -129,6 +133,7 @@ export function storeFormOf(store: Store): StoreFormValues {
       ...(mailbox.smtpPort ? { smtpPort: String(mailbox.smtpPort) } : {}),
     })),
     platformId: store.platformId,
+    signature: store.signature ?? '',
     adapterMode: store.adapterMode,
   };
 }
@@ -184,6 +189,7 @@ export function storeInputOf(values: StoreFormValues, dataSourceEditable: boolea
     defaultSite: values.defaultSite || null,
     mailboxes: values.mailboxes.filter(submitted).map(mailboxInputOf),
     platformId: values.platformId,
+    signature: values.signature,
     ...(dataSourceEditable ? { adapterMode: values.adapterMode } : {}),
   };
 }
@@ -330,6 +336,7 @@ const FIELD_LABELS: Record<keyof ReturnType<typeof comparable>, string> = {
   defaultSite: '默认站点',
   mailboxes: '进线邮箱',
   platformId: '平台标识',
+  signature: '签名',
   adapterMode: '数据来源',
 };
 
@@ -361,6 +368,7 @@ function comparable(store: Store) {
       )
       .join(','),
     platformId: input.platformId,
+    signature: (store.signature ?? '').trim(),
     adapterMode: store.adapterMode,
   };
 }

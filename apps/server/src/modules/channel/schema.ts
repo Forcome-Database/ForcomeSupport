@@ -9,6 +9,7 @@ import {
   replyTypes,
   sites,
   ticketChannels,
+  type ReplyContent,
 } from '@forcome/contracts';
 import { sql } from 'drizzle-orm';
 import {
@@ -27,6 +28,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { primaryId, timestamptz, version } from '../core';
 import { ruleSources, senderRuleKinds } from './recognition';
+import type { InlineImageRef } from './reply-compose';
 
 /** channel 模块的数据库 schema（一个模块一个 schema，ADR 0006）；表随各期待办加入 */
 export const channelSchema = pgSchema('channel');
@@ -49,6 +51,10 @@ export const store = channelSchema.table(
     platformId: text('platform_id').notNull(),
     /** 数据来源：真实接口 / 模拟数据（Fake，只在非生产环境可设，ADR 0009 修订）；店铺级客户端按它选择 */
     adapterMode: text('adapter_mode', { enum: adapterModes }).notNull(),
+    /**
+     * 签名（K8，合并期待办 12；R-ST-03、R-ST-04：只有店铺层、只在 P18 抽屉维护）：发信组装时正文之后空一行接上；为空不接签名
+     */
+    signature: text('signature'),
     createdAt: timestamptz('created_at').notNull(),
     updatedAt: timestamptz('updated_at').notNull(),
     /** 最近一次保存的人（姓名快照，G7「这条记录刚被某人修改」用）；示例数据等系统写入为空 */
@@ -395,8 +401,16 @@ export const outbound = channelSchema.table(
     threadId: text('thread_id'),
     toAddresses: text('to_addresses').array().notNull(),
     subject: text('subject').notNull(),
+    /** 发出的纯文本与 HTML：发信组装拼好的（正文 → 图片 → 链接 → 签名，reply-compose.ts；没有插入的只有纯文本） */
     textBody: text('text_body').notNull(),
     htmlBody: text('html_body'),
+    /**
+     * 回复内容（contracts 的 ReplyContent：正文、插入的素材 id、链接；合并期待办 12 起）：发出的就是它加签名，
+     * 第 21、22 张的草稿采纳等按它比；之前的记录为空
+     */
+    content: jsonb('content').$type<ReplyContent>(),
+    /** 内联的图片（CID、文件名、类型、内容哈希；发信时按哈希读文件）：建记录时定下，重试原样再发；没有为空 */
+    inlineImages: jsonb('inline_images').$type<InlineImageRef[]>(),
     /** 我们生成的 Message-ID（带尖括号） */
     messageId: text('message_id').notNull(),
     inReplyTo: text('in_reply_to'),

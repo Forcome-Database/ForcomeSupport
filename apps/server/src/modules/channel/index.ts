@@ -48,6 +48,7 @@ export {
   confirmOutboundSent,
   CrossStoreReplyError,
   OutboundStateError,
+  ReplyContentError,
   ReplyTargetError,
   resendOutbound,
   retryOutboundNow,
@@ -129,7 +130,7 @@ export {
 } from './mail-replay';
 export { type MailOutcome } from './gmail-sync';
 export { clearInboundMail } from './reset';
-export { createChannelRoutes } from './routes';
+export { createChannelRoutes, type StoreOverridesSource } from './routes';
 export { assignStore, listUnassignedMail, placeMatchingMail } from './unassigned';
 export { producerPatterns, registerSenderRule } from './sender-rules';
 export {
@@ -139,6 +140,7 @@ export {
   listStoreChoices,
   listStoreOptions,
   mailProvidersByAddress,
+  replyStoreOf,
   storeAccessTarget,
   storeNamesById,
 } from './stores';

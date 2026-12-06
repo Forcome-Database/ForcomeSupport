@@ -61,6 +61,12 @@ export const pages = {
     label: '处理规则',
     capability: 'settings.processing_rules',
   },
+  /** 设置 · 模板（K24，合并期待办 12）：客服主管 */
+  settingsTemplates: {
+    path: '/settings/templates',
+    label: '模板',
+    capability: 'settings.supervisor',
+  },
   /** P20 设置 · 团队与权限 */
   settingsTeam: {
     path: '/settings/team',

@@ -3,6 +3,12 @@ import { checkPromptV1, checkSchemaV1 } from './check';
 import type { OutputSchema, Prompt } from './registry';
 import { summarizePromptV1, summarizeSchemaV1 } from './summarize';
 import { translatePromptV1, translateSchemaV1 } from './translate';
+import {
+  backTranslatePromptV1,
+  backTranslateSchemaV1,
+  translateReplyPromptV1,
+  translateReplySchemaV1,
+} from './translate-reply';
 
 /*
  * 已登记的提示词与输出模式（规格 4.4，只增不改）：新版本加在这里，跑 `pnpm ai:register-prompts` 登记哈希。
@@ -11,11 +17,15 @@ import { translatePromptV1, translateSchemaV1 } from './translate';
 
 export const PROMPTS: readonly Prompt<string>[] = [
   translatePromptV1,
+  translateReplyPromptV1,
+  backTranslatePromptV1,
   summarizePromptV1,
   checkPromptV1,
 ];
 export const OUTPUT_SCHEMAS: readonly OutputSchema<unknown>[] = [
   translateSchemaV1,
+  translateReplySchemaV1,
+  backTranslateSchemaV1,
   summarizeSchemaV1,
   checkSchemaV1,
 ];
@@ -23,14 +33,14 @@ export const OUTPUT_SCHEMAS: readonly OutputSchema<unknown>[] = [
 const byVersion = (a: { version: string }, b: { version: string }) =>
   Number(a.version.slice(1)) - Number(b.version.slice(1));
 
-/** P25 / K28 的版本下拉：某个用途已登记的提示词版本（带加入日期）与输出模式版本（带说明） */
+/** P25 / K28 的版本下拉：某个用途已登记的主提示词版本（带加入日期）与输出模式版本（带说明）；另一组（task）跟主提示词同号，不列 */
 export const promptCatalog = {
   versions(use: ChatModelUse) {
     return {
-      prompts: PROMPTS.filter((p) => p.use === use)
+      prompts: PROMPTS.filter((p) => p.use === use && !p.task)
         .sort(byVersion)
         .map((p) => ({ version: p.version, addedAt: p.addedAt })),
-      schemas: OUTPUT_SCHEMAS.filter((s) => s.use === use)
+      schemas: OUTPUT_SCHEMAS.filter((s) => s.use === use && !s.task)
         .sort(byVersion)
         .map((s) => ({ version: s.version, label: s.label })),
     };

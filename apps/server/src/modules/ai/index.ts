@@ -65,5 +65,6 @@ export {
   translateMessageJob,
   type ModelJobDeps,
 } from './model-jobs';
+export { fakeModelDefaults } from './fake-model';
 export { promptCatalog } from './prompts';
 export { createAiRoutes } from './routes';

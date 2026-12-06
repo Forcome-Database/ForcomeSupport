@@ -44,15 +44,18 @@ export type FakeModelStep =
   /** 一直不返回，直到请求被停止（网关的时限到了或调用方停止）：测网关自己的计时 */
   | { readonly hang: true };
 
+/** Fake 的应答函数：返回 undefined 表示不管这个请求，交给下一层 */
+export type FakeModelResponder = (request: ChatRequest) => FakeModelStep | undefined;
+
 /** 嵌入与重排的 Fake 给定值：每段文本一个向量（默认按文本长度造一个 8 维的）；重排默认按原顺序 */
 export interface FakeModelOptions {
   readonly dimensions?: number;
 }
 
 /**
- * Fake 模型（规格 Testing「模型网关」）：按模型名排脚本（先进先出），没排的按默认应答——不要结构化输出时回「（模拟）」+ 最后一条
- * user 消息的开头，要的按 JSON Schema 造一个最小的合法值（开发环境与端到端用）。每次请求都记下来（calls），测试据此核对选了哪个模型、
- * 思考开关与重试带的校验错误
+ * Fake 模型（规格 Testing「模型网关」）：按模型名排脚本（先进先出），没排的依次问测试设的 respondWith、组装根装上的默认应答
+ * （answerByDefault），都不管的按默认应答——不要结构化输出时回「（模拟）」+ 最后一条 user 消息的开头，要的按 JSON Schema 造一个
+ * 最小的合法值（开发环境与端到端用）。每次请求都记下来（calls），测试据此核对选了哪个模型、思考开关与重试带的校验错误
  */
 export class FakeModels implements FakeClient<ModelClient> {
   readonly calls: ChatRequest[] = [];
@@ -60,7 +63,8 @@ export class FakeModels implements FakeClient<ModelClient> {
   readonly rerankCalls: RerankRequest[] = [];
   #scripts = new Map<string, FakeModelStep[]>();
   #reported = new Map<string, string>();
-  #handler: ((request: ChatRequest) => FakeModelStep | undefined) | null = null;
+  #handler: FakeModelResponder | null = null;
+  #defaults: FakeModelResponder | null = null;
 
   /** 给某个模型（或任何模型 '*'）排几步应答 */
   script(model: string, ...steps: FakeModelStep[]): this {
@@ -87,8 +91,18 @@ export class FakeModels implements FakeClient<ModelClient> {
   }
 
   /** 没排脚本时的应答（返回 undefined 用默认） */
-  respondWith(handler: ((request: ChatRequest) => FakeModelStep | undefined) | null): this {
+  respondWith(handler: FakeModelResponder | null): this {
     this.#handler = handler;
+    return this;
+  }
+
+  /**
+   * 进程级的默认应答：排在脚本与 respondWith 之后、按 JSON Schema 造值之前。由组装根装上（api、worker 与测试工具，见
+   * `src/fake-models.ts`），装的是上层模块才知道的写法（如 ai 的 translate 按正文判原文语言）——integration 只依赖 core，不能反过来
+   * 引用 ai（ADR 0005）。它是进程的配置，不是测试留下的状态，reset 不清
+   */
+  answerByDefault(responder: FakeModelResponder | null): this {
+    this.#defaults = responder;
     return this;
   }
 
@@ -121,7 +135,7 @@ export class FakeModels implements FakeClient<ModelClient> {
       const step = queue?.shift();
       if (step) return step;
     }
-    return this.#handler?.(request) ?? {};
+    return this.#handler?.(request) ?? this.#defaults?.(request) ?? {};
   }
 
   #respond(request: ChatRequest, step: Exclude<FakeModelStep, { hang: true }>): ChatResponse {

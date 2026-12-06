@@ -9,6 +9,7 @@ import {
   type MailProvider,
   type Platform,
   type Store,
+  type StoreOverride,
   type StoreInput,
   type StoreMailboxInput,
   type StoreOption,
@@ -218,6 +219,22 @@ export async function storeNamesById(
 }
 
 /**
+ * 回复辅助要的店铺（合并期待办 12）：店铺名与平台（素材、模板、白名单按适用范围取值，R-ST-04）。调用方传入的是它已按店铺范围
+ * 取到的工单所在的店铺；没有为 null
+ */
+export async function replyStoreOf(
+  db: DbExecutor,
+  storeId: string,
+): Promise<{ id: string; name: string; platform: Platform } | null> {
+  const [row] = await db
+    .select({ id: store.id, name: store.name, platform: store.platform })
+    .from(store)
+    .where(eq(store.id, storeId))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
  * 店铺邮箱的服务商（收件箱来信卡头「Gmail · 进线邮箱 · 时刻」，PRD P02；待办 06）：调用方传入的是它已按店铺范围查出的消息里的
  * 进线邮箱地址；没登记（例如登记后又删了）的地址不在结果里
  */
@@ -254,6 +271,7 @@ export function toStore(
   record: StoreRecord,
   connections: ConnectionSnapshot,
   savedAuthCodes: ReadonlyMap<string, Date>,
+  overrides: readonly StoreOverride[] = [],
 ): Store {
   return {
     id: record.id,
@@ -266,8 +284,10 @@ export function toStore(
       authCodeSaved: mailbox.provider === 'qiye163' && savedAuthCodes.has(mailbox.address),
     })),
     platformId: record.platformId,
+    signature: record.signature,
     adapterMode: record.adapterMode,
     connections: storeConnections(record, connections),
+    overrides: [...overrides],
     version: record.version,
     updatedAt: record.updatedAt.toISOString(),
     updatedBy: record.updatedByName,
@@ -277,7 +297,14 @@ export function toStore(
 /** 抽屉里能改的全部字段（审计的前后值） */
 type StoreContent = Pick<
   StoreRecord,
-  'name' | 'platform' | 'sites' | 'defaultSite' | 'mailboxes' | 'platformId' | 'adapterMode'
+  | 'name'
+  | 'platform'
+  | 'sites'
+  | 'defaultSite'
+  | 'mailboxes'
+  | 'platformId'
+  | 'signature'
+  | 'adapterMode'
 >;
 
 /**
@@ -303,8 +330,15 @@ function snapshot(record: StoreContent, authCodeRenewed: readonly string[] = [])
     ),
     ...(authCodeRenewed.length > 0 ? { authCodeRenewed: [...authCodeRenewed] } : {}),
     platformId: record.platformId,
+    signature: record.signature,
     adapterMode: record.adapterMode,
   };
+}
+
+/** 签名的保存值：去掉首尾空白，留空为 null；不传（第一期的客户端）时保持原值（新建为 null） */
+function signatureOf(input: StoreInput, current: string | null): string | null {
+  if (input.signature === undefined) return current;
+  return input.signature.trim() || null;
 }
 
 /** 店铺配置的保存串行化（见文件头） */
@@ -522,6 +556,7 @@ export async function createStore(ctx: StoreSaveContext, raw: StoreInput): Promi
         sites: input.sites,
         defaultSite: input.defaultSite,
         platformId: input.platformId,
+        signature: signatureOf(input, null),
         adapterMode: adapter.mode,
         createdAt: tx.now,
         updatedAt: tx.now,
@@ -593,6 +628,7 @@ export async function updateStore(
         sites: input.sites,
         defaultSite: input.defaultSite,
         platformId: input.platformId,
+        signature: signatureOf(input, current.signature),
         adapterMode: adapter.mode,
         updatedAt: tx.now,
         updatedByName: actorName(ctx.actor),

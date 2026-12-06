@@ -1,4 +1,5 @@
 import {
+  ALL_STORES_LABEL,
   highValueThresholdImpact,
   HIGH_VALUE_USD_RANGE,
   riskSignalLabels,
@@ -7,9 +8,11 @@ import {
 
 /*
  * P19 处理规则的界面文案（原型画板 SettingsRules，build_settings.P19_DESC、RULE_TABS；风险信号页签照 StatesAdmin K15，
- * build_settings.p19_risk 与 data.RISK_SIGNALS、RISK_KEYWORDS）。五个页签由各自的待办接上：风险信号（K15）为第 16 张，发送方式与阈值
- * 第 47 张、渠道内容能力第 12 张、处理说明第 43 张、动作分级第 51 张；没接上的页签里只有一行「本页签由待办 NN 实现」（开发占位，
- * 不另做样式，登记在 docs/agents/prototype.md）。二次确认的写法照 K15 的补充小样与协调者 2026-12-06 定的写法。
+ * build_settings.p19_risk 与 data.RISK_SIGNALS、RISK_KEYWORDS；渠道内容能力页签照 StatesAdmin K16）。五个页签由各自的待办接上：
+ * 风险信号（K15）为第 16 张，发送方式与阈值第 47 张、渠道内容能力（K16）第 12 张、处理说明第 43 张、动作分级第 51 张；没接上的页签里
+ * 只有一行「本页签由待办 NN 实现」（开发占位，不另做样式，登记在 docs/agents/prototype.md）。二次确认的写法照 K15 的补充小样与
+ * 协调者 2026-12-06 定的写法。K16 的「添加域名」行多一个「适用店铺」下拉、限定店铺的域名后带店铺名小标（店铺层覆盖，协调者定，
+ * 原型没画）；白名单的添加与删除和风险信号的修改一起进吸底保存栏统一保存（K6）。
  */
 
 export const PAGE_TITLE = '处理规则';
@@ -29,6 +32,13 @@ export type RuleTab = (typeof RULE_TABS)[number]['value'];
 
 /** 还没接上的页签里的一行（开发占位） */
 export const tabPlaceholder = (issue: number) => `本页签由待办 ${issue} 实现`;
+
+/** 修改在底部统一保存的页签（前三个；处理说明另行发布，动作分级即时生效，不带保存栏） */
+export const BOTTOM_SAVE_TABS: readonly RuleTab[] = [
+  'send_mode',
+  'risk_signals',
+  'channel_content',
+];
 
 /** 页签名旁的圆点（该页签有未保存修改） */
 export const DIRTY_DOT = '有未保存修改';
@@ -103,6 +113,53 @@ export const RISK_CONFIRM = {
     },
     confirm: '确定',
   },
+} as const;
+
+/** K16 渠道内容能力：两行渠道表 */
+export const CHANNEL_CONTENT = {
+  title: '渠道内容能力',
+  description: '按渠道限制草稿里能放的图片与链接',
+  columns: { channel: '渠道', image: '图片', link: '链接', draft: '草稿与插入' },
+  rows: [
+    {
+      key: 'mail',
+      badge: '邮件',
+      note: 'Shopify 店铺邮箱、直邮',
+      image: '只能来自素材库',
+      link: '只能是白名单域名',
+      draft: '插入按钮可用；非白名单链接报错',
+    },
+    {
+      key: 'amazon',
+      badge: '亚马逊',
+      note: '站内信',
+      image: '不支持',
+      link: '不支持',
+      draft: '按纯文字生成，插入按钮置灰并说明原因',
+    },
+  ],
+} as const;
+
+/** K16 链接白名单与「添加域名」行 */
+export const WHITELIST = {
+  title: '链接白名单',
+  count: (count: number) => `${count} 个域名 · 邮件草稿只能放这些域名的链接`,
+  add: '添加域名',
+  confirm: '添加',
+  cancel: '取消',
+  /** 「添加域名」行的店铺下拉（原型没画）：默认全部店铺 */
+  stores: '适用店铺',
+  allStores: ALL_STORES_LABEL,
+  /** 只给读屏器 */
+  inputAria: '域名',
+  remove: (domain: string) => `删除 ${domain}`,
+} as const;
+
+/** 保存栏摘要里的一项修改 */
+export const CHANGE_LINE = {
+  add: (domain: string, stores: string | null) =>
+    `链接白名单 · 添加 ${domain}${stores ? `（${stores}）` : ''}`,
+  remove: (domain: string) => `链接白名单 · 删除 ${domain}`,
 } as const;
 
 /** 吸底保存栏（原型 save_bar()；前三个页签共用） */

@@ -64,6 +64,7 @@ import { ChannelsPage, channelsSearchSchema } from '@/pages/settings/channels-pa
 import { HealthPage, healthSearchOf } from '@/pages/settings/health-page';
 import { ModelsPage } from '@/pages/settings/models-page';
 import { RulesPage } from '@/pages/settings/rules-page';
+import { TemplatesPage, templatesSearchSchema } from '@/pages/settings/templates-page';
 import { rulesSearchSchema } from '@/pages/settings/rules-search';
 import { TeamPage, teamSearchSchema } from '@/pages/settings/team-page';
 import { TicketDetailPage } from '@/pages/tickets/ticket-detail-page';
@@ -363,6 +364,18 @@ const rulesRoute = createRoute({
   ),
 });
 
+/** 设置 · 模板（K24，合并期待办 12）：客服主管。地址栏可带店铺（P18「覆盖项」的「模板 N」按店铺筛） */
+const templatesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: pages.settingsTemplates.path,
+  validateSearch: templatesSearchSchema,
+  component: () => (
+    <PageGate page={pages.settingsTemplates}>
+      <TemplatesPage />
+    </PageGate>
+  ),
+});
+
 /** P20 团队与权限：地址栏可带要选中的成员（从 P27 点成员进来） */
 const teamRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -461,6 +474,7 @@ const routeTree = rootRoute.addChildren([
     channelsRoute,
     actionsRoute,
     rulesRoute,
+    templatesRoute,
     teamRoute,
     modelsRoute,
     healthRoute,

@@ -4,13 +4,17 @@ import { aftersalesLedgerFixtureStep } from './modules/aftersales';
 import { channelSenderRulesFixtureStep, channelStoresFixtureStep } from './modules/channel';
 import { coreNotificationsFixtureStep, type FixtureStep } from './modules/core';
 import { factoryPartsFixtureStep } from './modules/factory';
+import { knowledgeAssetsFixtureStep } from './modules/knowledge';
 import { orgMembersFixtureStep } from './modules/org';
+import { ticketTemplatesFixtureStep } from './modules/ticket';
 
 /** 按依赖先后：台账引用成员与店铺，站内通知引用成员 */
 export const fixtureSteps: readonly FixtureStep[] = [
   orgMembersFixtureStep,
   channelStoresFixtureStep,
   channelSenderRulesFixtureStep,
+  knowledgeAssetsFixtureStep,
+  ticketTemplatesFixtureStep,
   factoryPartsFixtureStep,
   aftersalesLedgerFixtureStep,
   coreNotificationsFixtureStep,

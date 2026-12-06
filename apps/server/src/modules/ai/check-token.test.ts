@@ -57,6 +57,25 @@ describe('检查凭证', () => {
     ).toEqual({ ok: false, problem: 'body' });
   });
 
+  it('插入的图片与链接一起绑定：换图、改链接、调先后都算改过内容（合并期待办 12）', () => {
+    const image = '0b8f2f4e-8a55-4c55-9d1e-2b0c58d7f0a1';
+    const other = '0b8f2f4e-8a55-4c55-9d1e-2b0c58d7f0a2';
+    const link = { url: 'https://forcome.com/support/v2-filter', text: 'V2 filter care guide' };
+    const withInserts = { ...binding, assetIds: [image, other], links: [link] };
+    const signed = signer.sign(withInserts, { items, modelAvailable: true }, NOW).token;
+    expect(signer.verify(signed, withInserts, NOW).ok).toBe(true);
+    expect(signer.verify(signed, binding, NOW)).toEqual({ ok: false, problem: 'body' });
+    expect(signer.verify(signed, { ...withInserts, assetIds: [other, image] }, NOW)).toEqual({
+      ok: false,
+      problem: 'body',
+    });
+    expect(
+      signer.verify(signed, { ...withInserts, links: [{ ...link, url: `${link.url}-2` }] }, NOW),
+    ).toEqual({ ok: false, problem: 'body' });
+    // 没有插入的，空数组与不带一样（第 10 张签的凭证照常核对）
+    expect(signer.verify(token, { ...binding, assetIds: [], links: [] }, NOW).ok).toBe(true);
+  });
+
   it('绑定的工单、渠道、店铺、成员、规则版本与请求不符的拒绝', () => {
     const other = '0b8f2f4e-8a55-4c55-9d1e-2b0c58d7f0ff';
     expect(signer.verify(token, { ...binding, ticketId: other }, NOW)).toEqual({

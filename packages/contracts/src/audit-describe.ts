@@ -55,6 +55,7 @@ import { modelThinkingLabels } from './models';
 import { formatMoney } from './money';
 import { apiGroupOfPath, PORTAL_GROUPS } from './portal';
 import { replyCheckItemLabels } from './reply';
+import { replyLanguageChineseNames, templatePurposeLabels } from './reply-assist';
 import { roleLabels, roles } from './roles';
 import { storeScopeWords } from './team';
 import { messageSourceLabels, ticketChannelLabels, ticketStatusLabels } from './ticket';
@@ -161,6 +162,7 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
     field('mailboxServers', '进线邮箱服务商', 'mailboxServers'),
     field('authCodeRenewed', '客户端授权码', 'authCodes'),
     field('platformId', '平台标识'),
+    field('signature', '签名'),
     field('adapterMode', '数据来源', 'text', adapterModeLabels),
   ],
   aftersales: [
@@ -280,6 +282,17 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
     field('items', '已核对', 'list', replyCheckItemLabels),
     field('excerpts', '可疑句', 'list'),
     field('modelAvailable', '模型项检查可用', 'boolean'),
+  ],
+  // 链接白名单（待办 12）：整份白名单
+  linkWhitelist: [field('domains', '链接白名单', 'list')],
+  // 模板（待办 12）：按 K24 抽屉自上而下；渠道没限定时为空（写「—」）
+  template: [
+    field('name', '名称'),
+    field('purpose', '用途', 'text', templatePurposeLabels),
+    field('language', '语言', 'text', replyLanguageChineseNames),
+    field('platform', '渠道', 'text', platformLabels),
+    field('storeIds', '适用店铺', 'stores'),
+    field('body', '正文'),
   ],
   // 安全事故留档（待办 16，18-7）：命中的信号、原文片段与命中来源
   ticketRiskHit: [

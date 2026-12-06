@@ -9,6 +9,7 @@ import {
   replyTypeLabels,
   replyTypes,
   ruleCheckFailed,
+  type AssetCard,
   ticketStatusLabels,
   ticketWaitingOn,
   ticketWaitingOnLabels,
@@ -17,6 +18,9 @@ import {
   type ReplyCheckModelItem,
   type ReplyCheckResult,
   type ReplyComposer as ReplyComposerState,
+  type ReplyContent,
+  type ReplyLanguage,
+  type ReplyLink,
   type ReplyType,
   type TicketWaitingOn,
 } from '@forcome/contracts';
@@ -48,6 +52,15 @@ import { clearReplyDraft, loadReplyDraft, saveReplyDraft } from '@/lib/reply-dra
 import { watchOutbound } from '@/lib/send-outcome-watch';
 import { TICKETS_QUERY_KEY, useServerNow } from '@/lib/tickets';
 import { cn } from '@/lib/utils';
+import { AssetPickerDialog } from './asset-picker';
+import { AssistToolbar, ChinesePanes, InsertCards, insertsFull } from './reply-assist';
+import {
+  chineseToggleBlocked,
+  contentKey,
+  replyContentOf,
+  withImage,
+  withLink,
+} from './reply-assist-state';
 import { REPLY_TYPE } from './ops-copy';
 import {
   CHECK,
@@ -66,6 +79,7 @@ import {
   SendStatusBoxView,
   UnknownNote,
 } from './reply-send-state';
+import { useReplyTranslation } from './use-reply-translation';
 import {
   checkedSendBlock,
   checkSummary,
@@ -80,11 +94,16 @@ import {
 /*
  * 回复框（合并期待办 10；PRD R-TK-06、E-12、7.5 R-CK 手写回复一段；原型 P02、P03 的回复框与底栏，状态板 I4、I6、I31 ③，G7、G8）。
  * P01–P03 收件箱中栏会话下方与 P05 左栏「全程记录」卡下方（另起一张卡，协调者 2026-12-05）用同一个组件；未关闭的工单才出
- * （已解决照出，已关闭、已合并不出）。本张做回复框本身：正文、字数、发信邮箱、「发送」与回复检查、编辑锁、草稿自动保存；回复语言、
- * 用中文写、插入图片与链接（第 12 张）、让 AI 起草与草稿区（第 18、22 张）、提交审批等按钮由各自的待办加。
- * - 回复类型（第 14 张，R-TK-03；原型 reply_type_row()）：正文下方一行，左「回复类型」下拉（默认结论性回复，每项一句对重复联系计数的影响）
- *   与当前项的说明，右侧发信邮箱说明；底栏「发送」右侧勾「发送后转『等外部』」并选在等谁（I24 ②，6.1 补充说明 5；不勾按 6.1 转等客户
- *   或等内部）。原型「在等谁」是输入框，这里用下拉列 contracts 的四个枚举（承运商查件 · 平台申诉 · 易仓 · 客户退货），后端只认这四个。
+ * （已解决照出，已关闭、已合并不出）。第 10 张做回复框本身：正文、字数、发信邮箱、「发送」与回复检查、编辑锁、草稿自动保存；
+ * 第 12 张加回复辅助（工具行、用中文写、插入图片与链接，见 reply-assist.tsx）；第 14 张加回复类型与「发送后转『等外部』」；让 AI 起草
+ * 与草稿区（第 18、22 张）、提交审批等按钮由各自的待办加。
+ * - 回复辅助：回复内容是正文 + 插入的素材库图片与白名单链接（contracts 的 ReplyContent）；任一变了检查结果作废、点「发送」重新检查。
+ *   用中文写时发出去的是对得上当前中文稿的译文；点「发送」时译文过期（或还在生成）先生成并展开回译、不发出，对上了再点一次才检查
+ *   并发出（协调者 2026-12-06 定）。中文稿不存本机草稿（只存客户语言的正文）。
+ * - 回复类型（第 14 张，R-TK-03；原型 reply_type_row()）：正文下方一行（插入卡与检查结果之后），左「回复类型」下拉（默认结论性回复，
+ *   每项一句对重复联系计数的影响）与当前项的说明，右侧发信邮箱说明；底栏「发送」右侧勾「发送后转『等外部』」并选在等谁（I24 ②，
+ *   6.1 补充说明 5；不勾按 6.1 转等客户或等内部）。原型「在等谁」是输入框，这里用下拉列 contracts 的四个枚举（承运商查件 · 平台申诉 ·
+ *   易仓 · 客户退货），后端只认这四个。
  * - 编辑锁（lib/edit-lock.ts）：第一次输入、点「发送」即加锁；别人持着时出 I6 横幅（坐席只有「刷新」，客服主管另有「强制接手」）、
  *   正文只读（浅底）、「发送」置灰写原因、底栏「陈晨 编辑中」；被客服主管强制接手的人看到 G7 横幅，写的内容保留、可复制。
  *   持锁期间编辑期间又来了客户来信：G7 黄色横幅，「查看新消息」滚到会话最新处。
@@ -102,7 +121,12 @@ import {
 type CheckState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'checking' }
-  | { readonly kind: 'checked'; readonly body: string; readonly result: ReplyCheckResult };
+  | {
+      readonly kind: 'checked';
+      readonly key: string;
+      readonly content: ReplyContent;
+      readonly result: ReplyCheckResult;
+    };
 
 const IDLE: CheckState = { kind: 'idle' };
 
@@ -419,6 +443,15 @@ function ComposerCard({
   const [replyType, setReplyType] = useState<ReplyType>(DEFAULT_HANDWRITTEN_REPLY_TYPE);
   const [waitingOn, setWaitingOn] = useState<TicketWaitingOn | null>(null);
   const [seenInbound, setSeenInbound] = useState<string | null>(null);
+  const [language, setLanguage] = useState<ReplyLanguage>(composer.replyLanguage);
+  const [chineseMode, setChineseMode] = useState(false);
+  /** 模型服务的最近已知状态：最近一次回复检查的 modelAvailable（第 10 张 I4 的同一个信号；没检查过为 null） */
+  const [modelAvailable, setModelAvailable] = useState<boolean | null>(null);
+  const [chinese, setChinese] = useState('');
+  const [backOpen, setBackOpen] = useState(false);
+  const [images, setImages] = useState<AssetCard[]>([]);
+  const [links, setLinks] = useState<ReplyLink[]>([]);
+  const [picking, setPicking] = useState(false);
   /** I5 的动作进行中（立即重试、已发出、重新发送） */
   const [acting, setActing] = useState<'retry' | 'confirm' | 'resend' | null>(null);
   const [resendOpen, setResendOpen] = useState(false);
@@ -469,13 +502,42 @@ function ComposerCard({
   const permanent = sendState === 'permanent' ? last : null;
   const readOnly = held !== null || busy || kept !== null;
   const shownBody = kept ? (kept.body ?? '') : body;
-  const checked = check.kind === 'checked' && check.body === body ? check.result : null;
+  /** 检查或发送被拒：别人持锁、工单已关闭时刷新回复框（横幅或回复框消失说明原因），其余给失败浮层 */
+  const refused = (error: unknown) =>
+    error instanceof ApiRequestError && (error.status === 409 || error.code === 'ticket_closed');
+  const translation = useReplyTranslation({
+    number,
+    enabled: chineseMode,
+    chinese,
+    language,
+    onError: (error) => {
+      if (refused(error)) void lock.refresh();
+    },
+  });
+  const domains = useQuery({
+    queryKey: ['inbox', 'tickets', number, 'link-rules'],
+    queryFn: () => api.linkDomains(number),
+    enabled: !composer.viaAmazon,
+  });
+  const content = replyContentOf({
+    body,
+    chineseMode,
+    translation: translation.fresh,
+    images,
+    links,
+  });
+  const key = contentKey(content);
+  const checked = check.kind === 'checked' && check.key === key ? check.result : null;
 
   // 不可重试的失败：那封正文填进回复框。像恢复本机草稿一样只是显示——不加锁（改正文或点「发送」时才加）、不算改过（离开不弹
   // 「草稿已保存」）；本机存着别的草稿时不覆盖。这次打开里每封只填一次：坐席清空后不再填回
   if (permanent && permanent.id !== prefilledFrom) {
     setPrefilledFrom(permanent.id);
-    if (body.trim() === '' && permanent.body !== null) setBody(permanent.body);
+    if (body.trim() === '' && permanent.body !== null) {
+      setBody(permanent.body);
+      // 用中文写发出的：填进来的是发出去的译文，回到直接写才看得到（发出后中文稿已清空）
+      setChineseMode(false);
+    }
   }
 
   const edit = (value: string) => {
@@ -484,28 +546,29 @@ function ComposerCard({
     setBody(value);
     saveReplyDraft(member.id, number, value);
     lock.touch();
-    if (check.kind === 'checked' && value !== check.body) {
-      setCheck(IDLE);
-      setAcknowledged(new Set());
-    }
   };
 
-  /** 检查或发送被拒：别人持锁、工单已关闭时刷新回复框（横幅或回复框消失说明原因），其余给失败浮层 */
-  const refused = (error: unknown) =>
-    error instanceof ApiRequestError && (error.status === 409 || error.code === 'ticket_closed');
+  /** 中文稿：改了译文就过期（停输约 1.5 秒或失焦重新生成） */
+  const editChinese = (value: string) => {
+    setChinese(value);
+    lock.touch();
+  };
 
-  const submit = async (result: ReplyCheckResult, ack: ReadonlySet<ReplyCheckModelItem>) => {
+  const submit = async (
+    result: ReplyCheckResult,
+    ack: ReadonlySet<ReplyCheckModelItem>,
+    sentContent: ReplyContent,
+  ) => {
     if (attempt.current?.token !== result.token) {
       attempt.current = { token: result.token, requestId: crypto.randomUUID() };
     }
     const { requestId } = attempt.current;
-    const text = bodyRef.current;
     setSending(true);
     try {
       const sent = await api.sendReply(number, {
         requestId,
         memberId: member.id,
-        body: text,
+        ...sentContent,
         checkToken: result.token,
         acknowledged: [...ack],
         replyType,
@@ -517,6 +580,11 @@ function ComposerCard({
       clearReplyDraft(member.id, number);
       bodyRef.current = '';
       setBody('');
+      setChinese('');
+      translation.reset();
+      setBackOpen(false);
+      setImages([]);
+      setLinks([]);
       setCheck(IDLE);
       setAcknowledged(new Set());
       setReplyType(DEFAULT_HANDWRITTEN_REPLY_TYPE);
@@ -547,7 +615,7 @@ function ComposerCard({
               action: SENT.failedAction,
               error,
               description: SENT.kept,
-              retry: () => submit(result, ack),
+              retry: () => submit(result, ack, sentContent),
             }
           : {
               id: `reply-send-${number}`,
@@ -563,15 +631,24 @@ function ComposerCard({
 
   const onSend = async () => {
     lock.touch();
-    if (checked) {
-      if (checkedSendBlock(checked, acknowledged) === null) await submit(checked, acknowledged);
+    // 用中文写：译文过期或还在生成时先生成、展开回译，不发出；对上了再点一次才检查并发出
+    if (chineseMode && !translation.fresh) {
+      setBackOpen(true);
+      translation.ensure();
       return;
     }
-    const text = body;
+    if (checked) {
+      if (checkedSendBlock(checked, acknowledged) === null) {
+        await submit(checked, acknowledged, content);
+      }
+      return;
+    }
+    const sentContent = content;
+    const sentKey = key;
     setCheck({ kind: 'checking' });
     let result: ReplyCheckResult;
     try {
-      result = await api.checkReply(number, text);
+      result = await api.checkReply(number, sentContent);
     } catch (error) {
       setCheck(IDLE);
       if (refused(error)) {
@@ -586,10 +663,11 @@ function ComposerCard({
       });
       return;
     }
-    setCheck({ kind: 'checked', body: text, result });
+    setCheck({ kind: 'checked', key: sentKey, content: sentContent, result });
+    setModelAvailable(result.modelAvailable);
     setAcknowledged(new Set());
     if (!ruleCheckFailed(result) && acknowledgementsNeeded(result).length === 0) {
-      await submit(result, new Set());
+      await submit(result, new Set(), sentContent);
     }
   };
 
@@ -663,6 +741,8 @@ function ComposerCard({
   const onFillBack = (outbound: NonNullable<typeof last>) => {
     if (held || outbound.body === null) return;
     edit(outbound.body);
+    // 填回的是发出去的正文（用中文写时是译文）：回到直接写
+    setChineseMode(false);
   };
 
   const onTakeOver = async () => {
@@ -692,7 +772,7 @@ function ComposerCard({
   } else if (checked) {
     blocked = checkedSendBlock(checked, acknowledged);
   }
-  const empty = body.trim() === '';
+  const empty = (chineseMode ? chinese : body).trim() === '';
 
   const box =
     kept && keptKind
@@ -786,33 +866,88 @@ function ComposerCard({
           }}
         />
       )}
-      <Card className="gap-1.25 px-4 py-2">
-        <div className="relative">
-          {held && (
-            <div className="pointer-events-none absolute top-2 right-2.5 z-1 flex items-center gap-1 text-11 whitespace-nowrap text-subtle-foreground">
-              <Pencil className="size-3" />
-              {EDIT_LOCK.readonlyHint(held.holder.name)}
-            </div>
-          )}
-          <Textarea
-            aria-label={COMPOSER.ariaLabel}
-            value={shownBody}
+      <Card className="gap-2 px-4 py-2.5">
+        <AssistToolbar
+          language={language}
+          onLanguage={(value) => {
+            lock.touch();
+            setLanguage(value);
+          }}
+          chineseMode={chineseMode}
+          chineseBlocked={chineseToggleBlocked({ chineseMode, modelAvailable })}
+          onChineseMode={(on) => {
+            lock.touch();
+            setChineseMode(on);
+            setBackOpen(false);
+          }}
+          viaAmazon={composer.viaAmazon}
+          locked={held ? (blocked ?? true) : busy || kept !== null}
+          imagesFull={insertsFull(images.length)}
+          linksFull={insertsFull(links.length)}
+          domains={domains.data ?? null}
+          onPickImage={() => {
+            lock.touch();
+            setPicking(true);
+          }}
+          onInsertLink={(link) => {
+            lock.touch();
+            setLinks((prev) => withLink(prev, link));
+          }}
+        />
+        {chineseMode && !kept ? (
+          <ChinesePanes
+            chinese={chinese}
+            onChinese={editChinese}
+            onBlur={translation.ensure}
             readOnly={readOnly}
-            rows={4}
-            maxLength={REPLY_BODY_MAX}
-            counter={COMPOSER.counter(shownBody.length)}
-            className={cn(
-              'field-sizing-content max-h-[40vh] min-h-27.5 resize-none',
-              held && 'bg-muted pt-7',
-              kept && 'bg-muted',
-            )}
-            onChange={(event) => edit(event.target.value)}
-            onClick={() => {
-              if (!readOnly) lock.touch();
-            }}
-            data-testid="reply-body"
+            language={language}
+            status={translation.status}
+            translation={translation.translation}
+            backOpen={backOpen}
+            onToggleBack={() => setBackOpen((open) => !open)}
+            onRetry={translation.ensure}
           />
-        </div>
+        ) : (
+          <div className="relative">
+            {held && (
+              <div className="pointer-events-none absolute top-2 right-2.5 z-1 flex items-center gap-1 text-11 whitespace-nowrap text-subtle-foreground">
+                <Pencil className="size-3" />
+                {EDIT_LOCK.readonlyHint(held.holder.name)}
+              </div>
+            )}
+            <Textarea
+              aria-label={COMPOSER.ariaLabel}
+              value={shownBody}
+              readOnly={readOnly}
+              rows={4}
+              maxLength={REPLY_BODY_MAX}
+              counter={COMPOSER.counter(shownBody.length)}
+              className={cn(
+                'field-sizing-content max-h-[40vh] min-h-27.5 resize-none',
+                held && 'bg-muted pt-7',
+                kept && 'bg-muted',
+              )}
+              onChange={(event) => edit(event.target.value)}
+              onClick={() => {
+                if (!readOnly) lock.touch();
+              }}
+              data-testid="reply-body"
+            />
+          </div>
+        )}
+        <InsertCards
+          images={images}
+          links={links}
+          disabled={readOnly}
+          onRemoveImage={(id) => {
+            lock.touch();
+            setImages((prev) => prev.filter((image) => image.id !== id));
+          }}
+          onRemoveLink={(url) => {
+            lock.touch();
+            setLinks((prev) => prev.filter((link) => link.url !== url));
+          }}
+        />
         {checked && !kept && (
           <CheckPanel
             result={checked}
@@ -885,6 +1020,18 @@ function ComposerCard({
             onConfirm={() => void onResend(kept)}
           />
         </>
+      )}
+      {!composer.viaAmazon && (
+        <AssetPickerDialog
+          number={number}
+          open={picking}
+          onOpenChange={setPicking}
+          excluded={images.map((image) => image.id)}
+          onInsert={(asset) => {
+            lock.touch();
+            setImages((prev) => withImage(prev, asset));
+          }}
+        />
       )}
     </div>
   );

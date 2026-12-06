@@ -1,4 +1,5 @@
 import {
+  defaultReplyLanguage,
   isOpenStatus,
   type ComposerOutbound,
   type ReplyComposer,
@@ -214,6 +215,7 @@ export async function replyComposer(
     mailbox: inbound?.mailbox ?? null,
     viaAmazon: row.channel === 'amazon',
     storeName: names.get(row.storeId) ?? '',
+    replyLanguage: defaultReplyLanguage(target.letter?.language ?? null, row.site),
     ticketStatus: row.status,
     lastOutbound: last,
     newInbound,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { outboundStatusSchema, replyTypeSchema, type ReplyType } from './channel';
+import { replyLanguageSchema } from './reply-assist';
 import { ticketStatusSchema, ticketWaitingOnSchema } from './ticket';
 
 /*
@@ -112,6 +113,8 @@ export const replyComposerSchema = z.object({
   /** 亚马逊买家消息（「经亚马逊买家消息以 Forcome Direct 发出」）还是邮件（「以 support@forcome.com 发出」） */
   viaAmazon: z.boolean(),
   storeName: z.string(),
+  /** 回复语言的默认值（R-LG-02：等于来信语言；待办 12 的「回复语言」下拉与「用中文写」的目标语言） */
+  replyLanguage: replyLanguageSchema,
   /** 工单此刻的状态（I5「工单仍为「待审草稿」」；⑤ 工单在分诊中时写「工单已回到「分诊中」…」） */
   ticketStatus: ticketStatusSchema,
   /**
@@ -187,10 +190,33 @@ export const replyCheckItemResultSchema = z.object({
 });
 export type ReplyCheckItemResult = z.infer<typeof replyCheckItemResultSchema>;
 
-export const replyCheckRequestSchema = z.object({
-  body: z.string().trim().min(1).max(REPLY_BODY_MAX),
+// ---------------------------------------------------------------- 回复内容（待办 12）
+
+/** 一封回复最多插几张图、几个链接 */
+export const REPLY_INSERTS_MAX = 10;
+
+/** 插入的一个链接（I13）：网址（已规范成 https://…）与显示文字（没填为空串，发出时写网址） */
+export const replyLinkSchema = z.object({
+  url: z.url({ protocol: /^https?$/ }).max(2048),
+  text: z.string().trim().max(200),
 });
-export type ReplyCheckRequest = z.infer<typeof replyCheckRequestSchema>;
+export type ReplyLink = z.infer<typeof replyLinkSchema>;
+
+/**
+ * 回复内容（协调者 2026-12-06 定）：正文、插入的素材库图片（素材 id，按插入先后）与链接（白名单内）。手写回复的检查与发送、
+ * 发信记录都按它存；AI 草稿（第 21、22 张）接着用，以后加插入位置时在这里加字段，不另起一种。签名不在内容里：发信组装时一处接上
+ */
+export const replyContentSchema = z.object({
+  body: z.string().trim().min(1).max(REPLY_BODY_MAX),
+  assetIds: z.array(z.uuid()).max(REPLY_INSERTS_MAX).default([]),
+  links: z.array(replyLinkSchema).max(REPLY_INSERTS_MAX).default([]),
+});
+export type ReplyContent = z.infer<typeof replyContentSchema>;
+export type ReplyContentInput = z.input<typeof replyContentSchema>;
+
+/** 检查一封手写回复：回复内容（用中文写时是将发送的译文） */
+export const replyCheckRequestSchema = replyContentSchema;
+export type ReplyCheckRequest = z.input<typeof replyCheckRequestSchema>;
 
 /** 检查结果与检查凭证（服务端签名，不落库；发送时带上，S-15、N-S4） */
 export const replyCheckResultSchema = z.object({
@@ -229,10 +255,9 @@ export const DEFAULT_HANDWRITTEN_REPLY_TYPE: ReplyType = 'conclusive';
  * 带检查凭证与勾选了「已核对」的模型项。另带回复类型（R-TK-03，工具行右端「回复类型」下拉，不带按结论性回复）与发送后转「等外部」
  * 时在等谁（I24 ②、6.1 补充说明 5；不勾选为空，按 6.1 转等客户或等内部；待办 14）
  */
-export const replySendRequestSchema = z.object({
+export const replySendRequestSchema = replyContentSchema.extend({
   requestId: z.uuid(),
   memberId: z.uuid(),
-  body: z.string().trim().min(1).max(REPLY_BODY_MAX),
   checkToken: z.string().min(1),
   acknowledged: z.array(replyCheckModelItemSchema).default([]),
   replyType: replyTypeSchema.default(DEFAULT_HANDWRITTEN_REPLY_TYPE),
@@ -308,3 +333,9 @@ export const replyMessages = {
   /** 没有可回复的来信 */
   noLetter: '这张工单没有可回复的客户来信',
 } as const;
+
+/** 发信组装：正文之后空一行接店铺签名（R-ST-03；签名留空不接）。手写、AI 草稿、自动发送都经发信组装这一处（channel） */
+export function withSignature(text: string, signature: string | null): string {
+  const trimmed = signature?.trim();
+  return trimmed ? `${text.trimEnd()}\n\n${trimmed}` : text;
+}

@@ -132,7 +132,8 @@
       "defaultSite": "US",
       "mailbox": "amz-direct@forcome.com",
       "provider": "gmail",
-      "platformId": "A1FD7Q2M9XK3LC"
+      "platformId": "A1FD7Q2M9XK3LC",
+      "signature": "Forcome Support"
     },
     {
       "id": "b6f7210f-1d82-55ff-9217-2c83ed0e80ee",
@@ -145,7 +146,8 @@
       "defaultSite": "US",
       "mailbox": "amz-auto@forcome.com",
       "provider": "qiye163",
-      "platformId": "A3KA8V1T6RW2NB"
+      "platformId": "A3KA8V1T6RW2NB",
+      "signature": "Forcome Auto Care"
     },
     {
       "id": "35d750b7-c452-57aa-8a10-16c89bad6aa3",
@@ -159,7 +161,8 @@
       "defaultSite": "US",
       "mailbox": "support@forcome.com",
       "provider": "gmail",
-      "platformId": "forcome-com.myshopify.com"
+      "platformId": "forcome-com.myshopify.com",
+      "signature": "Forcome Support"
     },
     {
       "id": "c56a15cc-f4af-5e0a-992a-aebcd3246acc",
@@ -172,7 +175,8 @@
       "defaultSite": "MX",
       "mailbox": "support@forcome.mx",
       "provider": "gmail",
-      "platformId": "forcome-mx.myshopify.com"
+      "platformId": "forcome-mx.myshopify.com",
+      "signature": "Forcome México"
     }
   ],
   "factories": [
@@ -2811,5 +2815,145 @@
       "count": 1,
       "earliest": "2026-09-11T10:17:00+08:00"
     }
-  }
+  },
+  "assets": [
+    {
+      "id": "4354c7c3-11df-550c-9f4e-172634d73e22",
+      "code": "IMG-V2-014",
+      "kind": "image",
+      "title": "拆下并清洗 HEPA 滤芯",
+      "image": "IMG-V2-014.png",
+      "textSteps": [
+        "Twist the dust cup counterclockwise and lift it off.",
+        "Pull the HEPA filter straight out.",
+        "Rinse it under cold water. No soap.",
+        "Air-dry for 24 hours before refitting."
+      ],
+      "topic": "吸力下降",
+      "keywords": [
+        "suction",
+        "filter",
+        "hepa",
+        "succión",
+        "filtro"
+      ]
+    },
+    {
+      "id": "8ed7e0b4-7159-597c-a166-370f597b9fa7",
+      "code": "IMG-V2-009",
+      "kind": "image",
+      "title": "点烟器保险丝检查",
+      "image": "IMG-V2-009.png",
+      "textSteps": [
+        "Unscrew the silver tip of the 12V plug.",
+        "Check the glass fuse for a broken wire.",
+        "Fit a new 10A fuse and screw the tip back on."
+      ],
+      "topic": "车充不通电",
+      "keywords": [
+        "charge",
+        "charger",
+        "charging",
+        "plug",
+        "fuse",
+        "12v",
+        "cargador",
+        "carga"
+      ]
+    },
+    {
+      "id": "66a44ceb-dc53-5120-ba75-66217ea8f907",
+      "code": "IMG-V2-017",
+      "kind": "image",
+      "title": "集尘杯卡扣安装",
+      "image": "IMG-V2-017.png",
+      "textSteps": [
+        "Line up the arrow on the cup with the arrow on the body.",
+        "Push the cup in until it clicks.",
+        "Tug it gently to check it is locked."
+      ],
+      "topic": "吸力下降",
+      "keywords": [
+        "suction",
+        "dust cup",
+        "succión",
+        "depósito"
+      ]
+    },
+    {
+      "id": "0e21da99-223c-5e20-bb27-ed133d8296d3",
+      "code": "IMG-V2-021",
+      "kind": "image",
+      "title": "软管接口重新安装",
+      "image": "IMG-V2-021.png",
+      "textSteps": [
+        "Press the release button and pull the hose off.",
+        "Push the hose back in until the latch clicks."
+      ],
+      "topic": "吸力下降",
+      "keywords": [
+        "suction",
+        "hose",
+        "succión",
+        "manguera"
+      ]
+    }
+  ],
+  "linkWhitelist": [
+    {
+      "domain": "forcome.com",
+      "stores": []
+    },
+    {
+      "domain": "forcome.mx",
+      "stores": []
+    },
+    {
+      "domain": "youtube.com",
+      "stores": []
+    },
+    {
+      "domain": "ups.com",
+      "stores": []
+    },
+    {
+      "domain": "yuntrack.com",
+      "stores": []
+    }
+  ],
+  "templates": [
+    {
+      "id": "23bf50ab-2cc8-53ea-81f8-efc9685b413d",
+      "name": "进展回复 · 英语",
+      "purpose": "progress",
+      "language": "en",
+      "platform": null,
+      "stores": [],
+      "body": "Hi {客户名}, thanks for your patience. We've received your message about order {订单号} and are working on it. We'll update you with the next step as soon as we can.",
+      "updatedAt": "2026-09-02T10:00:00+08:00"
+    },
+    {
+      "id": "2b30f12f-2d14-5dc1-8be6-b39d36258c39",
+      "name": "进展回复 · 西班牙语",
+      "purpose": "progress",
+      "language": "es",
+      "platform": null,
+      "stores": [
+        "amz-direct",
+        "shop-mx"
+      ],
+      "body": "Estimado/a {客户名}: gracias por su paciencia. Hemos recibido su mensaje sobre el pedido {订单号} y ya lo estamos revisando. Le informaremos del siguiente paso lo antes posible.",
+      "updatedAt": "2026-09-02T10:00:00+08:00"
+    },
+    {
+      "id": "552ce806-7209-5a30-b937-607d1f51350c",
+      "name": "补发已寄出通知",
+      "purpose": "notice",
+      "language": "en",
+      "platform": null,
+      "stores": [],
+      "body": "Hi {客户名}, the replacement for order {订单号} has shipped. You'll receive the tracking number in a separate email from {店铺名}.",
+      "updatedAt": "2026-09-05T10:00:00+08:00"
+    }
+  ]
 }

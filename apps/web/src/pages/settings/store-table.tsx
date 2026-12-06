@@ -2,10 +2,13 @@ import {
   platformLabels,
   mailProviderLabels,
   platformTerms,
+  storeOverrideText,
   type MailProvider,
   type Store,
   type StoreConnection,
+  type StoreOverride,
 } from '@forcome/contracts';
+import { Link } from '@tanstack/react-router';
 import { Check, Copy, Plus, Store as StoreIcon } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
 import { EmptyState } from '@/components/empty-state';
@@ -22,14 +25,55 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { pages } from '@/lib/pages';
 import { ConnectionBadge } from './channel-cards';
-import { A11Y, EMPTY_STORES, RULE_ROUTE, STORE_SECTION, STORE_TABLE } from './p18-copy';
+import {
+  A11Y,
+  CONFIG_LAYERS,
+  EMPTY_STORES,
+  RULE_ROUTE,
+  STORE_SECTION,
+  STORE_TABLE,
+} from './p18-copy';
 
 /*
- * P18 店铺表（第一阶段，K20；原型 build_settings.p18_stores(phase1=True)）：
- * 列为 店铺 · 站点（加粗为默认）· 进线邮箱（下一行写用途与服务商）· 平台标识（可复制）· 状态 · 行尾「编辑」，第一阶段没有覆盖项列；
- * 表头上方「店铺 N 个 | ⓘ 进线识别」，右侧「新增店铺」。上线初期没有店铺时显示空状态。
+ * P18 店铺表（原型 build_settings.p18_stores()）：
+ * 列为 店铺 · 站点（加粗为默认）· 进线邮箱（下一行写用途与服务商）· 平台标识（可复制）· 覆盖项（只读）· 状态 · 行尾「编辑」；
+ * 表头上方「店铺 N 个 | ⓘ 进线识别 ⓘ 配置取值层级」，右侧「新增店铺」。上线初期没有店铺时显示空状态。
+ * 覆盖项（R-ST-04 只读汇总，合并期待办 12）：「模板 N」跳模板页按这个店铺筛，「白名单 N」跳 P19「渠道内容能力」；处理说明（第 43 张）、
+ * SLA（第 60 张）、素材（第 20 张）随各自的待办加项；没有覆盖写「—」。
  */
+
+/** 覆盖项的一项：点击跳到维护它的设置页（客服主管的页面；管理员没有权限时那页显示 G2） */
+function OverrideLink({ store, override }: { store: Store; override: StoreOverride }) {
+  const text = storeOverrideText(override);
+  const className = 'text-13 font-medium whitespace-nowrap text-primary hover:underline';
+  if (override.kind === 'template') {
+    return (
+      <Link to={pages.settingsTemplates.path} search={{ store: store.id }} className={className}>
+        {text}
+      </Link>
+    );
+  }
+  return (
+    <Link to={pages.settingsRules.path} search={{ tab: 'channel_content' }} className={className}>
+      {text}
+    </Link>
+  );
+}
+
+function OverridesCell({ store }: { store: Store }) {
+  if (store.overrides.length === 0) {
+    return <span className="text-13 text-subtle-foreground">{STORE_TABLE.noOverrides}</span>;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5" data-testid="store-overrides">
+      {store.overrides.map((override) => (
+        <OverrideLink key={override.kind} store={store} override={override} />
+      ))}
+    </div>
+  );
+}
 
 function SiteCell({ store }: { store: Store }) {
   return (
@@ -163,6 +207,9 @@ function StoreRow({ store, onEdit }: { store: Store; onEdit: (store: Store) => v
         </div>
       </TableCell>
       <TableCell className="py-3">
+        <OverridesCell store={store} />
+      </TableCell>
+      <TableCell className="py-3">
         <StoreStatus store={store} />
       </TableCell>
       <TableCell className="py-3 text-right">
@@ -198,6 +245,7 @@ export function StoreTable({
           </span>
           <span aria-hidden className="h-3 w-px bg-border" />
           <InfoTip label={STORE_SECTION.ruleLabel} tip={RULE_ROUTE} />
+          <InfoTip label={STORE_SECTION.layersLabel} tip={CONFIG_LAYERS} />
         </div>
         <Button variant="outline" size="sm" onClick={onCreate}>
           <Plus />
@@ -220,12 +268,14 @@ export function StoreTable({
         </Card>
       ) : (
         <Table>
+          {/* 原型 grid 170 110 220 230 1fr 140 40，间距 12、左右边距 16 */}
           <colgroup>
-            <col className="w-55.5" />
-            <col className="w-40.5" />
-            <col className="w-68" />
+            <col className="w-48" />
+            <col className="w-30.5" />
+            <col className="w-58" />
+            <col className="w-60.5" />
             <col />
-            <col className="w-43" />
+            <col className="w-38" />
             <col className="w-15.5" />
           </colgroup>
           <TableHeader>
@@ -234,6 +284,7 @@ export function StoreTable({
               <TableHead>{STORE_TABLE.columns.sites}</TableHead>
               <TableHead>{STORE_TABLE.columns.mailboxes}</TableHead>
               <TableHead>{STORE_TABLE.columns.platformId}</TableHead>
+              <TableHead>{STORE_TABLE.columns.overrides}</TableHead>
               <TableHead>{STORE_TABLE.columns.status}</TableHead>
               <TableHead>
                 <span className="sr-only">{A11Y.actionsColumn}</span>

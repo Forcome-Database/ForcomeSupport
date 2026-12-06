@@ -62,7 +62,7 @@ import {
 
 /*
  * 新增 / 编辑店铺的右侧抽屉（PRD P18「第一阶段」、K8；原型 build_states_admin.k8()）：
- * 平台 | 店铺名、站点（多选）| 默认站点、进线邮箱（可填多个，含别名）、平台标识；第一期不显示签名与覆盖项；
+ * 平台 | 店铺名、站点（多选）| 默认站点、进线邮箱（可填多个，含别名）、平台标识、签名（选填，回复末尾使用，合并期待办 12）；
  * 非生产环境另有「数据来源：真实接口 / 模拟数据」。错误写在字段下方，保存按钮保持可点，点击后定位到第一个错误（AC-ST-01）。
  * 编辑时别人先保存了（409）在顶部给 G7 横幅（查看最新 / 覆盖保存，覆盖需二次确认）；有未保存的输入时关闭抽屉先确认（G8）。
  * 表单状态用 react-hook-form。点「保存」一律交给接口校验（contracts 的 storeInputErrors 加上查库的店铺名、邮箱重复），
@@ -497,6 +497,22 @@ function StoreDrawerContent({
                   formState.errors.platformId ? `${fieldId('platformId')}-error` : undefined
                 }
                 {...register('platformId', { onChange: () => clearErrors('platformId') })}
+              />
+            </FormField>
+            <FormField
+              label={DRAWER.labels.signature}
+              htmlFor={fieldId('signature')}
+              hint={DRAWER.signatureHint}
+              error={formState.errors.signature?.message}
+            >
+              <Input
+                id={fieldId('signature')}
+                autoComplete="off"
+                aria-invalid={formState.errors.signature ? true : undefined}
+                aria-describedby={
+                  formState.errors.signature ? `${fieldId('signature')}-error` : undefined
+                }
+                {...register('signature', { onChange: () => clearErrors('signature') })}
               />
             </FormField>
             {dataSourceEditable && (

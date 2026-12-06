@@ -1,9 +1,11 @@
 import {
   inboxQueueSchema,
   inboxTicketSchema,
+  replyComposerSchema,
   type InboxQueue,
   type InboxQueueItem,
   type InboxTicket,
+  type ReplyLanguage,
 } from '@forcome/contracts';
 import { getDemoFixture } from '@forcome/fixtures';
 import { expect, test, type Page } from '@playwright/test';
@@ -60,6 +62,13 @@ async function ticketOf(page: Page, number: string): Promise<InboxTicket> {
   const res = await page.request.get(`/api/inbox/tickets/${number}`);
   expect(res.ok()).toBe(true);
   return inboxTicketSchema.parse(await res.json());
+}
+
+/** 回复框的回复语言（默认取来信的语言；回复检查「语言一致」拦下与来信语言不同的回复） */
+async function replyLanguageOf(page: Page, number: string): Promise<ReplyLanguage> {
+  const res = await page.request.get(`/api/inbox/tickets/${number}/reply`);
+  expect(res.ok()).toBe(true);
+  return replyComposerSchema.parse(await res.json()).replyLanguage;
 }
 
 /** 等示例来信回放完：收件箱「全部」隔 3 秒取两次一样（工单号、状态、SLA 截止） */
@@ -248,9 +257,12 @@ test('回复类型与发送后转「等外部」：选进展回复、勾等外�
   await composer.getByRole('checkbox', { name: '发送后转「等外部」' }).click();
   await composer.getByRole('combobox', { name: '在等谁' }).click();
   await page.getByRole('option', { name: '平台申诉' }).click();
-  await composer
-    .getByTestId('reply-body')
-    .fill('Hi, we have opened an appeal with Amazon and will update you as soon as we hear back.');
+  // 按来信的语言写（Fake 模型按正文识别来信语言，待办 12）：这张是西班牙语客户时写西班牙语
+  const appeal: Record<ReplyLanguage, string> = {
+    en: 'Hi, we have opened an appeal with Amazon and will update you as soon as we hear back.',
+    es: 'Hola, hemos abierto una apelación con Amazon y le informaremos en cuanto tengamos respuesta.',
+  };
+  await composer.getByTestId('reply-body').fill(appeal[await replyLanguageOf(page, item.number)]);
   await composer.getByTestId('reply-send').click();
   await expect(page.getByText('回复已提交', { exact: true })).toBeVisible({ timeout: 20_000 });
 

@@ -62,6 +62,7 @@ import { registerTicketOpsRoutes, type OwnedTicketLookup } from './ops-routes';
 import { repeatContactCountOf } from './repeat-contact';
 import { confirmSentReply, myOutbounds, retryReplyNow } from './outbound-replies';
 import { findTicketByNumber, listTickets, type TicketRow } from './queries';
+import { addReplyAssistRoutes } from './reply-assist-routes';
 import { replyComposer } from './reply-composer';
 import { removeSafetyTag, SafetyTagNotFoundError } from './risk';
 
@@ -721,6 +722,8 @@ export function createTicketRoutes(deps: {
     noReplyAction(c, c.req.valid('param'), undoNoReply, [400, 404] as const),
   );
 
+  // 回复辅助（合并期待办 12）：K14 素材、插入链接的白名单、按工单取模板，与 K24 模板设置页
+  addReplyAssistRoutes(routes, { runtime, appEnv });
   // 工单操作：认领、改派、转客服主管、撤销改派，标记解决与撤销，来信附件（合并期待办 14）
   registerTicketOpsRoutes(routes, { runtime, lookupOwnedTicket });
 

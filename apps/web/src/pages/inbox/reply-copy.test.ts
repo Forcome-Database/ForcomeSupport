@@ -1,12 +1,16 @@
 import { readFileSync } from 'node:fs';
-import { editLockMessages } from '@forcome/contracts';
+import { editLockMessages, linkMessages } from '@forcome/contracts';
 import { describe, expect, it } from 'vitest';
+import { LINK_INSERT } from '@/components/link-insert-popover';
 import {
+  ASSIST,
   CHECK,
   COMPOSER,
   CONCURRENCY,
   DRAFT_SAVED,
   EDIT_LOCK,
+  INSERT_CARD,
+  PICKER,
   SEND_FAILURE,
   SENT,
 } from './reply-copy';
@@ -24,6 +28,7 @@ const ESCALATED = read('design/TicketEscalated.dc.html');
 const STATES_INBOX = read('design/StatesInbox.dc.html');
 const STATES_AI = read('design/StatesInboxAI.dc.html');
 const GLOBAL = read('design/GlobalStates.dc.html');
+const STATES_ADMIN = read('design/StatesAdmin.dc.html');
 
 /** 原型里有这段界面文字，且是一个元素的完整文本 */
 function expectText(html: string, text: string) {
@@ -104,6 +109,63 @@ describe('I31 ③ 手写回复的回复检查与 I4 模型不可用', () => {
     expect(STATES_AI).toContain(CHECK.failedReason);
     expect(STATES_AI).toContain(`${CHECK.failedCount(2)}「by Friday」`);
     expect(STATES_AI).toContain(`${CHECK.failedSeparator}「already refunded」`);
+  });
+});
+
+describe('回复辅助（合并期待办 12：P03 与 I4 的工具行、I13、中文两栏、P02 的插入卡、K14）', () => {
+  it('工具行：回复语言、用中文写（关 / 开）、插入图片与链接、亚马逊的悬停与短注', () => {
+    expectText(ESCALATED, ASSIST.languageLabel);
+    expectText(STATES_INBOX, ASSIST.chinese);
+    expectText(ESCALATED, ASSIST.chineseOn('西班牙语'));
+    expectText(STATES_INBOX, ASSIST.chineseOn('英语'));
+    expectText(ESCALATED, ASSIST.insertImage);
+    expectText(ESCALATED, ASSIST.insertLink);
+    expect(ESCALATED.includes(`title="${ASSIST.amazonReason}"`)).toBe(true);
+    expect(STATES_INBOX.includes(`title="${ASSIST.amazonReason}"`)).toBe(true);
+    expectText(ESCALATED, ASSIST.amazonNote);
+  });
+
+  it('中文两栏：中文（可编辑）、字数、译文 · 将发送、生成时刻、查看回译', () => {
+    expectText(ESCALATED, ASSIST.chineseLabel);
+    expect(ESCALATED.includes(`>${ASSIST.chineseCounter(46)}<`)).toBe(true);
+    expectText(ESCALATED, ASSIST.translationLabel('西班牙语'));
+    expectText(STATES_AI, ASSIST.translationLabel('英语'));
+    expectText(ESCALATED, ASSIST.generatedAt('10:20'));
+    expectText(ESCALATED, ASSIST.viewBack);
+  });
+
+  it('没生成出来与重试（I4 的写法）', () => {
+    expect(STATES_INBOX.includes(ASSIST.failed)).toBe(true);
+    expectText(STATES_INBOX, ASSIST.retry);
+  });
+
+  it('I4 ② 模型不可用：「用中文写」置灰，悬停写原因', () => {
+    expect(STATES_INBOX.includes(`title="${ASSIST.chineseUnavailable}"`)).toBe(true);
+  });
+
+  it('I13 插入链接浮层：标题、字段、按钮、报错与「插入」置灰的悬停', () => {
+    expectText(STATES_INBOX, LINK_INSERT.title);
+    expectText(STATES_INBOX, LINK_INSERT.url);
+    expectText(STATES_INBOX, LINK_INSERT.text);
+    expectText(STATES_INBOX, LINK_INSERT.cancel);
+    expectText(STATES_INBOX, LINK_INSERT.insert);
+    expect(STATES_INBOX.includes(`title="${LINK_INSERT.notWhitelisted}"`)).toBe(true);
+    expect(STATES_INBOX.includes(linkMessages.notWhitelisted('bit.ly'))).toBe(true);
+  });
+
+  it('P02 正文下方的图片卡与链接卡', () => {
+    expectText(EMAIL, INSERT_CARD.imageMeta('IMG-V2-014'));
+    expect(EMAIL.includes(`${INSERT_CARD.library}</div>`)).toBe(true);
+    expect(EMAIL.includes(`${INSERT_CARD.whitelist}</div>`)).toBe(true);
+  });
+
+  it('K14 素材库选择器：标题、搜索、按本工单推荐、带锁说明与按钮', () => {
+    expectText(STATES_ADMIN, PICKER.title);
+    expectText(STATES_ADMIN, PICKER.search);
+    expectText(STATES_ADMIN, PICKER.recommended);
+    expectText(STATES_ADMIN, PICKER.note);
+    expectText(STATES_ADMIN, PICKER.cancel);
+    expect(STATES_ADMIN.includes(PICKER.insert('IMG-V2-014'))).toBe(true);
   });
 });
 

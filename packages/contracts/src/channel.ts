@@ -181,10 +181,18 @@ export const storeInputSchema = z.object({
   /** 进线邮箱：可填多个（含别名），寄到这些地址的来信归到本店铺；不能与其他店铺重复。每个各选服务商（D-28） */
   mailboxes: z.array(storeMailboxInputSchema),
   platformId: z.string(),
+  /**
+   * 签名（K8，待办 12；R-ST-03、R-ST-04：签名只在这里维护，只有店铺层）：回复末尾使用，发信组装时正文之后空一行接上；选填，
+   * 留空不接签名。不传（第一期的客户端）时新建为空、编辑保持原值
+   */
+  signature: z.string().optional(),
   /** 数据来源（真实接口 / 模拟数据）：只在非生产环境可设；不传时新建按环境取默认，编辑保持原值 */
   adapterMode: adapterModeSchema.optional(),
 });
 export type StoreInput = z.infer<typeof storeInputSchema>;
+
+/** 签名的长度上限 */
+export const STORE_SIGNATURE_MAX = 200;
 
 /** 编辑店铺：带上打开抽屉时读到的版本号（乐观锁，冲突返回 409，G7） */
 export const storeUpdateSchema = storeInputSchema.extend({ version: z.int().positive() });
@@ -385,6 +393,9 @@ export function storeInputErrors(raw: StoreInput): FieldErrors {
       ? platformTerms[input.platform].platformIdMissing
       : '请填写平台标识';
   }
+  if ((raw.signature ?? '').trim().length > STORE_SIGNATURE_MAX) {
+    errors.signature = `签名最多 ${STORE_SIGNATURE_MAX} 个字`;
+  }
   return errors;
 }
 
@@ -484,6 +495,28 @@ export const storeMailboxSchema = z.object({
 });
 export type StoreMailbox = z.infer<typeof storeMailboxSchema>;
 
+/**
+ * 店铺的覆盖项（P18「覆盖项」列，只读汇总，点一项跳到对应设置页；协调者 2026-12-06 定）：每项各报一个数、列里汇总，以后加项
+ * （处理说明第 43 张、SLA 第 60 张、素材第 20 张）只加一种 kind，不改列
+ */
+export const storeOverrideKinds = ['template', 'whitelist'] as const;
+export const storeOverrideKindSchema = z.enum(storeOverrideKinds);
+export type StoreOverrideKind = z.infer<typeof storeOverrideKindSchema>;
+export const storeOverrideLabels: Record<StoreOverrideKind, string> = {
+  template: '模板',
+  whitelist: '白名单',
+};
+export const storeOverrideSchema = z.object({
+  kind: storeOverrideKindSchema,
+  count: z.int().positive(),
+});
+export type StoreOverride = z.infer<typeof storeOverrideSchema>;
+
+/** 覆盖项的写法：「模板 1」「白名单 2」 */
+export function storeOverrideText(override: StoreOverride): string {
+  return `${storeOverrideLabels[override.kind]} ${override.count}`;
+}
+
 /** 店铺（P18 店铺表与抽屉） */
 export const storeSchema = z.object({
   id: z.uuid(),
@@ -493,9 +526,13 @@ export const storeSchema = z.object({
   defaultSite: siteSchema,
   mailboxes: z.array(storeMailboxSchema),
   platformId: z.string(),
+  /** 签名；没填为 null（不接签名） */
+  signature: z.string().nullable(),
   adapterMode: adapterModeSchema,
   /** 该店铺各连接的状态（店铺表「状态」列） */
   connections: z.array(storeConnectionSchema),
+  /** 覆盖项（店铺表「覆盖项」列，只读汇总，待办 12）：没有为空，界面写「—」 */
+  overrides: z.array(storeOverrideSchema),
   version: z.int(),
   updatedAt: z.iso.datetime({ offset: true }),
   /** 最近一次保存的人（姓名快照）；示例数据等系统写入的为 null，界面写「系统」 */

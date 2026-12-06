@@ -18,6 +18,7 @@ import { connectionStatusSchema, mailProviderSchema, platformSchema, siteSchema 
 import { financeField } from './finance';
 import { adapterModeSchema } from './integration';
 import { modelThinkingSchema } from './models';
+import { replyLanguageSchema, templatePurposeSchema } from './reply-assist';
 import { reportPeriodSchema } from './report';
 import { riskHitSourceSchema, riskSignalCodeSchema } from './risk-signals';
 import { roleSchema } from './roles';
@@ -110,6 +111,8 @@ export const storeAuditSnapshotSchema = z.object({
     .optional(),
   authCodeRenewed: z.array(z.string()).optional(),
   platformId: z.string(),
+  /** 签名（K8，待办 12 起才有；之前的记录没有） */
+  signature: z.string().nullable().optional(),
   adapterMode: adapterModeSchema,
 });
 
@@ -362,6 +365,22 @@ export const replyAcknowledgementAuditSnapshotSchema = z.object({
 });
 
 /**
+ * 链接白名单（P19「渠道内容能力」K16，合并期待办 12）：底部统一保存一次一条，对象为「设置」，对象名「处理规则 · 链接白名单」。
+ * 前后值为整份白名单，每个域名一项，限定店铺的写成「域名（店铺名、店铺名）」（店铺名取保存时的）
+ */
+export const linkWhitelistAuditSnapshotSchema = z.object({ domains: z.array(z.string()) });
+
+/** 模板（K24，合并期待办 12）：抽屉的全部字段，对象为「设置」，对象名「模板 · 名称」 */
+export const templateAuditSnapshotSchema = z.object({
+  name: z.string(),
+  purpose: templatePurposeSchema,
+  language: replyLanguageSchema,
+  platform: platformSchema.nullable(),
+  storeIds: z.array(z.string()),
+  body: z.string(),
+});
+
+/**
  * 工单负责人（认领、改派、转客服主管与撤销，I22 ②③，合并期待办 14）：对象是工单，前后值为负责人姓名（未分配为空）
  */
 export const ticketOwnerAuditSnapshotSchema = z.object({ owner: z.string().nullable() });
@@ -425,6 +444,8 @@ export const auditSnapshotSchemas = {
   messageInjection: messageInjectionAuditSnapshotSchema,
   ticketEditLock: ticketEditLockAuditSnapshotSchema,
   replyAcknowledgement: replyAcknowledgementAuditSnapshotSchema,
+  linkWhitelist: linkWhitelistAuditSnapshotSchema,
+  template: templateAuditSnapshotSchema,
   ticketOwner: ticketOwnerAuditSnapshotSchema,
   ticketStatus: ticketStatusAuditSnapshotSchema,
   ticketRiskHit: ticketRiskHitAuditSnapshotSchema,
@@ -562,6 +583,14 @@ export const auditActions = {
     objectType: 'ticket',
     snapshot: 'replyAcknowledgement',
   },
+  // 回复辅助（合并期待办 12）：P19「渠道内容能力」的链接白名单（底部统一保存）、K24 模板的新建与编辑（抽屉内保存）
+  'setting.link_whitelist': {
+    label: '修改链接白名单',
+    objectType: 'setting',
+    snapshot: 'linkWhitelist',
+  },
+  'setting.template_create': { label: '新建模板', objectType: 'setting', snapshot: 'template' },
+  'setting.template_update': { label: '编辑模板', objectType: 'setting', snapshot: 'template' },
   // 工单操作（合并期待办 14，I22、I23 ①）：认领、改派（客服主管）、转客服主管（坐席也能用）与 5 秒内撤销；标记解决与 5 秒内撤销
   'ticket.claim': { label: '认领工单', objectType: 'ticket', snapshot: 'ticketOwner' },
   'ticket.reassign': { label: '改派工单', objectType: 'ticket', snapshot: 'ticketOwner' },

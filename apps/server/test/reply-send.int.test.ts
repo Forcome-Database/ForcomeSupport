@@ -309,7 +309,10 @@ describe('模型项（AC-AI-21）', () => {
       inbound_message_id: messageId,
       // 不带回复类型的手写回复按结论性回复记（R-TK-03，待办 14）
       reply_type: 'conclusive',
-      text_body: body,
+      // 正文之后空一行接店铺签名（R-ST-04，合并期待办 12）
+      text_body: `${body}
+
+${COM.signature}`,
     });
     const [audit] = await t.auditRecords({ action: 'ticket.acknowledge_reply_check' });
     expect(audit).toMatchObject({

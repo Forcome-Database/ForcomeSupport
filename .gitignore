@@ -39,5 +39,6 @@ deploy/.state/
 deploy/keys/*
 !deploy/keys/.gitkeep
 
-# 本机与 e2e 的来信附件（ATTACHMENT_DIR 不设时为当前目录下的 data/attachments，待办 09）
+# 本机与 e2e 的来信附件与素材图片（ATTACHMENT_DIR 不设时为当前目录下的 data/attachments，待办 09；e2e 与 server 包的脚本当前目录是 apps/server，待办 12）
 data/attachments/
+apps/server/data/attachments/

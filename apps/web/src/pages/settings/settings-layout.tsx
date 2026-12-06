@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import {
+  FileText,
   Link2,
   Lock,
   RefreshCw,
@@ -32,6 +33,7 @@ const ICONS: Record<SettingsMenuItem['icon'], LucideIcon> = {
   users: Users,
   spark: Sparkles,
   refresh: RefreshCw,
+  file: FileText,
 };
 
 export function SettingsLayout({ children, footer }: { children: ReactNode; footer?: ReactNode }) {

@@ -15,6 +15,7 @@ import {
   databaseCallRecorder,
   databaseCredentialVault,
 } from './modules/integration';
+import { installFakeModelDefaults } from './fake-models';
 import { onShutdown } from './shutdown';
 
 const config = loadConfig();
@@ -39,6 +40,7 @@ const clients = createIntegrationClients(config, {
   // 模型渠道限速按进程分份额（第 6 片，ADR 0012 修订）：后台与批量在 worker
   process: 'worker',
 });
+installFakeModelDefaults(clients);
 const deps: ServerDeps = { runtime, logger, config, clients };
 const handlers = createJobHandlers(deps);
 await startWorker(runtime, handlers, { logger });

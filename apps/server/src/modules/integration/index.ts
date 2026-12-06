@@ -128,7 +128,12 @@ export {
   MODEL_BREAKER_OPEN_MS,
   MODEL_BREAKER_WINDOW_MS,
 } from './model-breaker';
-export { FakeModels, modelClient, type FakeModelStep } from './model-client';
+export {
+  FakeModels,
+  modelClient,
+  type FakeModelResponder,
+  type FakeModelStep,
+} from './model-client';
 export {
   loadModelUse,
   markModelCalls,
@@ -160,6 +165,7 @@ export {
 export {
   ModelCallError,
   type ChatMessage,
+  type ChatRequest,
   type ModelClient,
   type ModelErrorKind,
 } from './model-types';

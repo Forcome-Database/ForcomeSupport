@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   defineEvent,
   isStale,
+  readStoredFile,
   staleCondition,
   toMilliseconds,
   transaction,
@@ -136,6 +137,8 @@ export interface ActionContext<C> {
   readonly markAccepted: (receipt: ActionReceipt) => Promise<void>;
   /** 注入的时钟（对账按日期查对方列表时用；测试里是手动时钟） */
   readonly now: () => Date;
+  /** 按内容哈希读附件卷里的文件（回复客户的内联图片，合并期待办 12）；别的动作用不到 */
+  readonly readStoredFile: (contentHash: string) => Promise<Uint8Array>;
 }
 
 /** 对账时可参考的意图记录 */
@@ -553,6 +556,7 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
         onAccepted?.();
       },
       now: () => runtime.clock.now(),
+      readStoredFile: (contentHash) => readStoredFile(runtime.attachmentDir, contentHash),
     };
   }
 
@@ -808,6 +812,7 @@ export function createActionRunner(options: ActionRunnerOptions): ActionRunner {
         actorId: null,
         markAccepted: () => Promise.reject(new Error('只读动作没有「已接受」')),
         now: () => runtime.clock.now(),
+        readStoredFile: (contentHash) => readStoredFile(runtime.attachmentDir, contentHash),
       };
       try {
         const result = await withCallContext(

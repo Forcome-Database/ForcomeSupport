@@ -20,12 +20,14 @@ import {
   storeSchema,
   storeUpdateSchema,
   unassignedMailListSchema,
+  type StoreOverride,
 } from '@forcome/contracts';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import {
   assertSameMember,
   runClientRequest,
   type AppEnv,
+  type DbExecutor,
   type Logger,
   type Runtime,
 } from '../core';
@@ -235,6 +237,11 @@ const assignStoreRoute = createRoute({
   },
 });
 
+/** 各店铺的覆盖项（P18「覆盖项」列，待办 12）：模板在 ticket、白名单在 knowledge，由组装根汇总注入；店铺 id → 各项的数 */
+export type StoreOverridesSource = (
+  db: DbExecutor,
+) => Promise<ReadonlyMap<string, readonly StoreOverride[]>>;
+
 const archivedListRoute = createRoute({
   method: 'get',
   path: '/api/inbox/archived',
@@ -282,8 +289,11 @@ export function createChannelRoutes(deps: {
   appEnv: AppEnv;
   clients: IntegrationClients;
   logger: Logger;
+  storeOverrides?: StoreOverridesSource;
 }) {
   const { runtime, appEnv, clients, logger } = deps;
+  const storeOverrides: StoreOverridesSource =
+    deps.storeOverrides ?? (() => Promise.resolve(new Map()));
   const routes = new OpenAPIHono<{ Variables: AccessVariables }>();
   const session = requireSession(runtime, appEnv);
   const admin = requireCapability('settings.channels_team');
@@ -337,7 +347,12 @@ export function createChannelRoutes(deps: {
           { mode: clients.globalMode('dingtalk'), ...dingtalk },
           { jijia, track17, shopifyWriteAccess },
         ),
-        stores: stores.map((record) => toStore(record, connections, saved)),
+        stores: await (async () => {
+          const overrides = await storeOverrides(runtime.db);
+          return stores.map((record) =>
+            toStore(record, connections, saved, overrides.get(record.id) ?? []),
+          );
+        })(),
         dataSourceEditable: appEnv !== 'production',
       },
       200,
@@ -353,6 +368,7 @@ export function createChannelRoutes(deps: {
         runtime.db,
         record.mailboxes.map((mailbox) => mailbox.address),
       ),
+      (await storeOverrides(runtime.db)).get(record.id) ?? [],
     );
 
   routes.openapi(createStoreRoute, async (c) => {
