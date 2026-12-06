@@ -6,7 +6,7 @@ import {
   type Site,
   type TicketChannel,
 } from '@forcome/contracts';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
 import { storeScopeCondition, type DbExecutor, type StoreScope } from '../core';
 import { autoReplyHeader, isAutoReply } from './auto-reply';
 import { displayBody } from './body';
@@ -219,6 +219,29 @@ export async function systemSentMessageIds(
     .innerJoin(outbound, eq(outbound.messageId, message.rfcMessageId))
     .where(and(inArray(message.id, [...ids]), eq(message.direction, 'outbound')));
   return new Set(rows.map((row) => row.id));
+}
+
+/**
+ * 同一发件人某时刻起到达的来信（S-12「同一发件人 24 小时内第 3 次命中疑似提示注入」计数用，合并期待办 16）：发件人按客户渠道身份
+ * （sender_address：亚马逊中转地址、Shopify 联系表单的回复邮箱，其余同 From；联系表单的 From 都是 mailer@shopify.com，不能按它），
+ * 不分大小写，按到达时刻；去重的副本不算。系统操作，不带店铺范围（发件人不属于某个店铺）
+ */
+export async function inboundIdsFromSender(
+  db: DbExecutor,
+  query: { readonly address: string; readonly since: Date },
+): Promise<string[]> {
+  const rows = await db
+    .select({ id: message.id })
+    .from(message)
+    .where(
+      and(
+        eq(message.direction, 'inbound'),
+        eq(message.senderAddress, query.address.trim().toLowerCase()),
+        gte(message.receivedAt, query.since),
+        isNull(message.duplicateOfId),
+      ),
+    );
+  return rows.map((row) => row.id);
 }
 
 /** 一封我方回复可能回复的邮件：按 Message-ID 或同一 Gmail 线程找到的已入库邮件（不论方向） */

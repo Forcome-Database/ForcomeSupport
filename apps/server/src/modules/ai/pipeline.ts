@@ -28,6 +28,8 @@ import {
   type PipelineTicketState,
 } from '../ticket';
 import { enqueueTranslateAndSummarize } from './model-jobs';
+import { commitRisk, riskResultOf, withRiskSignals } from './risk-step';
+import type { RiskAssessment } from './risk-signals';
 import {
   pipelineRun,
   type PipelineDegradation,
@@ -179,11 +181,12 @@ export interface PipelineComputeContext {
 
 /**
  * 计算段的结果：
- * - handoff：转人工（骨架一律 pipeline_stub；ai_unprocessed 走「AI 未处理」那一行）；
+ * - handoff：转人工（骨架一律 pipeline_stub；ai_unprocessed 走「AI 未处理」那一行；代码风险信号命中为 risk_signal，待办 16）；
  * - reply：带回复（草稿、自动发送；第 21 张起）：提交段先重判发送方式，再交给 commitReply 写；
  * - model_unavailable：主备都不可用，按 E-03 等下次重试。
+ * 三种都可带计算 ① 的代码风险信号（risk，待办 16）：提交段先写它（命中、优先级、注入嫌疑、安全事故标签与通知），再迁移或写回复。
  */
-export type PipelineOutcome =
+export type PipelineOutcome = (
   | { readonly kind: 'handoff'; readonly reason: HandoffReason }
   | {
       readonly kind: 'reply';
@@ -196,13 +199,20 @@ export type PipelineOutcome =
       readonly step: string;
       readonly message: string;
       readonly retryAfterMs: number | null;
-    };
+    }
+) & { readonly risk?: RiskAssessment };
 
 export type PipelineCompute = (context: PipelineComputeContext) => Promise<PipelineOutcome>;
 
 /** 骨架的计算段（待办 13）：分诊与起草接上之前一律按 pipeline_stub 转人工；第 18 张接上分诊时换成 N-C4 过渡规则 */
 export const skeletonCompute: PipelineCompute = () =>
   Promise.resolve({ kind: 'handoff', reason: 'pipeline_stub' });
+
+/**
+ * 不注入计算段时用的：计算 ① 的代码风险信号（待办 16，命中即按 risk_signal 转人工）包在骨架外面；第 18、21 张接上分诊与起草后
+ * 换掉里面的骨架
+ */
+export const defaultCompute: PipelineCompute = withRiskSignals(skeletonCompute);
 
 /** 运行记录已被判死（degraded）或已结束：计算段停下，不再提交 */
 export class PipelineRunAbandonedError extends Error {
@@ -214,7 +224,7 @@ export class PipelineRunAbandonedError extends Error {
 
 export interface PipelineDeps {
   readonly clients: IntegrationClients;
-  /** 计算段；不给用骨架 */
+  /** 计算段；不给用 defaultCompute（代码风险信号 + 骨架） */
   readonly compute?: PipelineCompute;
   /** 写带回复的结果（草稿、自动发送排队与工单迁移，第 21、49 张给）；sendMode 是提交段重判后的 */
   readonly commitReply?: (
@@ -376,11 +386,14 @@ async function commit(
             computed: outcome.sendMode,
           })
         : null;
-    const result =
-      outcome.kind === 'handoff'
+    const result = {
+      ...(outcome.kind === 'handoff'
         ? { kind: 'handoff', reason: outcome.reason }
-        : { kind: 'reply', flow: outcome.flow, sendMode, computedSendMode: outcome.sendMode };
+        : { kind: 'reply', flow: outcome.flow, sendMode, computedSendMode: outcome.sendMode }),
+      ...(outcome.risk ? { risk: riskResultOf(outcome.risk) } : {}),
+    };
     if (!(await finishRun(tx, run.id, { status: 'done', result }))) return { kind: 'lost' };
+    if (outcome.risk) await commitRisk(tx, run, outcome.risk);
     if (outcome.kind === 'handoff') {
       await applyTransition(
         tx,
@@ -527,7 +540,7 @@ async function runPipeline(
     modelAttempt: row.modelAttempt,
     computeStartedAt: started.computeStartedAt,
   };
-  const compute = deps.compute ?? skeletonCompute;
+  const compute = deps.compute ?? defaultCompute;
   let outcome: PipelineOutcome;
   try {
     outcome = await compute({
@@ -566,8 +579,8 @@ async function runPipeline(
       );
       return;
     }
-    // 用尽或 SLA 剩余不足 2 小时：按 AI 未处理转人工（同样经提交段核对三条前提）
-    outcome = { kind: 'handoff', reason: 'ai_unprocessed' };
+    // 用尽或 SLA 剩余不足 2 小时：按 AI 未处理转人工（同样经提交段核对三条前提）；计算 ① 的代码风险信号照写
+    outcome = { kind: 'handoff', reason: 'ai_unprocessed', risk: outcome.risk };
   }
 
   const committed = await commit(runtime, deps, run, started.seen, outcome);

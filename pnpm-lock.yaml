@@ -65,6 +65,9 @@ importers:
       eld:
         specifier: 2.1.1
         version: 2.1.1
+      email-reply-parser:
+        specifier: 3.0.0
+        version: 3.0.0
       exceljs:
         specifier: ^4.4.0
         version: 4.4.0
@@ -2889,6 +2892,10 @@ packages:
 
   electron-to-chromium@1.5.444:
     resolution: {integrity: sha512-5ss/uJfoDYDHT0lfJzT6FbcskIzROIOPf0BbbFkGcvDzoJU7i//9GDrwwIHQVmIsrAGiF3ihpADBRIsrEFt1rQ==}
+
+  email-reply-parser@3.0.0:
+    resolution: {integrity: sha512-6IM3HCu5PaxhYMW6e2eVdBtoavxTBGtcZjljcpJD1KqatSAu2icqtlPJdHwU8XysEPS4I7JBNPA0LppJMkxu9A==}
+    engines: {node: '>= 22.0.0'}
 
   empathic@2.1.0:
     resolution: {integrity: sha512-AnfC1ATldl49/cvZdLPDjBfrRNwbDO05aibiOtzQu3qtlbJtomNLhF30HEtn/7iBz50dlMECqATo3fG0LrdEgw==}
@@ -6660,6 +6667,8 @@ snapshots:
   eld@2.1.1: {}
 
   electron-to-chromium@1.5.444: {}
+
+  email-reply-parser@3.0.0: {}
 
   empathic@2.1.0: {}
 

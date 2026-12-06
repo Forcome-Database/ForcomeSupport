@@ -21,6 +21,28 @@ export {
   type PipelineRunView,
 } from './pipeline';
 export { reassessSendMode, type SendMode, type SendModeInput } from './send-mode';
+// 代码风险信号（合并期待办 16）：第 15 张（无法处理的内容）、第 18 张（模型信号取并集、③b 冲突）、第 21 张（预先起草）从这里接
+export {
+  assessRiskSignals,
+  DEFAULT_RISK_SIGNAL_CONFIG,
+  keywordIntentConflict,
+  nextPriority,
+  sortRiskHits,
+  unionRiskHits,
+  type RiskAssessment,
+  type RiskInputs,
+  type RiskSignalConfigView,
+} from './risk-signals';
+export { RISK_KEYWORD_LIST_VERSION, RISK_KEYWORDS, scanKeywords } from './risk-keywords';
+export {
+  INJECTION_NOTICE_AT,
+  INJECTION_WINDOW_MS,
+  letterBodyForRisk,
+  loadRiskInputs,
+  RISK_NOTICES,
+  withRiskSignals,
+} from './risk-step';
+export { loadRiskSignalConfig } from './risk-config';
 export {
   aiSelfCheckProbe,
   createTriageWatchdogHandlers,

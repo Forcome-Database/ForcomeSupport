@@ -21,6 +21,7 @@ export {
 export {
   findInboundMessage,
   findOutboundMessage,
+  inboundIdsFromSender,
   listMergeableInboundIds,
   listMessageSummaries,
   listReceivedMail,

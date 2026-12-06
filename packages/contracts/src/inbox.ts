@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { mailProviderSchema, siteSchema } from './channel';
+import { riskSignalHitSchema } from './risk-signals';
 import { slaTargetSchema } from './sla';
 import { ticketDetailSchema } from './ticket-detail';
 import {
@@ -139,12 +140,26 @@ export const inboxQueueSchema = z.object({
 export type InboxQueue = z.infer<typeof inboxQueueSchema>;
 
 /**
- * 中栏工单头要的、P05 详情里没有的字段（PRD P01「标题区」）：负责人（空时写「未分配」；「认领」随待办 14）、优先级。
- * 意图与标签随待办 18、55 接上
+ * 转人工原因横幅的风险信号部分（P03、I29 ①，合并期待办 16）：工单因风险信号转人工（handoff 且原因 risk_signal）时，判它转人工的那封
+ * 来信（按归入顺序最近一封有命中的来信）的命中与到达时刻；命中已按优先级排好（第一条写在标题，其余写在原因行末尾）
+ */
+export const inboxRiskHandoffSchema = z.object({
+  messageId: z.uuid(),
+  at: z.iso.datetime({ offset: true }),
+  hits: z.array(riskSignalHitSchema).min(1),
+});
+export type InboxRiskHandoff = z.infer<typeof inboxRiskHandoffSchema>;
+
+/**
+ * 中栏工单头要的、P05 详情里没有的字段（PRD P01「标题区」）：负责人（空时写「未分配」；「认领」随待办 14）、优先级；
+ * 转人工原因横幅的风险信号部分与重复联系次数（横幅「另：重复联系 1 次」，计数随第 14 张，接上前为 0；待办 16）。系统标签在 P05 详情里
+ * （systemTags，P03 与 P05 的标签行共用）。意图随待办 18 接上
  */
 export const inboxTicketHeadSchema = z.object({
   owner: inboxOwnerSchema.nullable(),
   priority: ticketPrioritySchema,
+  riskHandoff: inboxRiskHandoffSchema.nullable(),
+  repeatContactCount: z.int().nonnegative(),
 });
 export type InboxTicketHead = z.infer<typeof inboxTicketHeadSchema>;
 

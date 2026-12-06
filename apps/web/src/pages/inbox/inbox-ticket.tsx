@@ -1,21 +1,21 @@
 import {
   messageSourceLabels,
-  ticketPriorityLabels,
   type InboxTicket,
   type MessageTranslation,
   type SlaTone,
   type TicketMessage,
-  type TicketPriority,
 } from '@forcome/contracts';
 import { Check, ChevronDown, ChevronUp, Factory, History, Send, Truck } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { SystemTagChips } from '@/components/system-tag';
 import {
   TicketChannelStore,
+  TicketPriorityBadge,
   TicketSourceLabel,
   TicketStatusBadge,
 } from '@/components/ticket-badges';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge, type BadgeTone } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { avatarText } from '@/lib/avatar';
 import { cn } from '@/lib/utils';
 import { LETTER, OUTBOUND } from '@/pages/tickets/p05-copy';
@@ -36,11 +36,14 @@ import {
   type LetterView,
 } from './letter-translation';
 import { HEAD, HISTORY } from './p01-copy';
+import { RiskHandoffBanner } from './risk-banner';
 
 /*
  * 收件箱中栏 · 会话（原型 Main、TicketEmail、TicketEscalated 的中栏；PRD P01「中栏 · 会话与草稿」，待办 06）：
  * - 标题区：主题；元信息「工单号 · 渠道与店铺 | 负责人 | 状态 · 优先级」，右侧 SLA 胶囊（口径 · 剩余 · 进度条）。
- *   右侧的「内部备注」「更多」、负责人为空时的「认领」由待办 14、55 加；第三行的意图与标签由待办 18、55 加（slots.headActions、headTags）。
+ *   右侧的「内部备注」「更多」、负责人为空时的「认领」由待办 14、55 加；第三行的意图与标签由待办 18、55 加（slots.headActions、headTags），
+ *   系统标签「安全事故」由待办 16 加在第三行最前（坐席带锁，客服主管带 ×，components/system-tag.tsx）。
+ * - 会话最前：工单因风险信号转人工时的转人工原因横幅（P03、I29 ①，待办 16，risk-banner.tsx）。
  * - 会话：来信与我方回复按到达先后（卡头「亚马逊买家消息 · 09-10 16:00」「Gmail · support@forcome.com · 09-11 09:12」，
  *   第 2 封起的客户来信末尾「第 n 封来信」）。客户来信不止一封时，最新一封之前的往来折成历史折叠条「本工单 09-02 首次来信」+
  *   「展开历史」，就地展开、最新一封留在原处（PRD P03；协调者 2026-12-05 定三页统一）；折叠条上售后单那半句随待办 29。
@@ -62,12 +65,6 @@ export interface TicketSlots {
   /** 会话下方：回复框（待办 10） */
   readonly composer?: ReactNode;
 }
-
-const PRIORITY_TONE: Record<TicketPriority, BadgeTone> = {
-  urgent: 'danger',
-  high: 'warning',
-  normal: 'muted',
-};
 
 const METER_TEXT: Record<SlaTone, string> = {
   danger: 'text-destructive-text',
@@ -128,12 +125,15 @@ function TicketHead({
   detail,
   now,
   slots,
+  canSupervise,
 }: {
   detail: InboxTicket;
   now: Date;
   slots: TicketSlots;
+  canSupervise: boolean;
 }) {
   const { ticket, head } = detail;
+  const hasTags = detail.systemTags.length > 0 || Boolean(slots.headTags);
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-b border-border-soft bg-card px-4.5 pt-2.75 pb-2.5">
       <div className="flex items-center justify-between gap-3">
@@ -158,12 +158,21 @@ function TicketHead({
           <MetaDivider />
           <span className="flex items-center gap-1">
             <TicketStatusBadge status={ticket.status} quietHandoff />
-            <Badge tone={PRIORITY_TONE[head.priority]}>{ticketPriorityLabels[head.priority]}</Badge>
+            <TicketPriorityBadge priority={head.priority} />
           </span>
         </div>
         {ticket.sla && <SlaMeter sla={ticket.sla} now={now} />}
       </div>
-      {slots.headTags}
+      {hasTags && (
+        <div className="flex flex-wrap items-center gap-1.5" data-testid="inbox-tags">
+          <SystemTagChips
+            number={ticket.number}
+            tags={detail.systemTags}
+            canRemove={canSupervise}
+          />
+          {slots.headTags}
+        </div>
+      )}
     </div>
   );
 }
@@ -374,6 +383,7 @@ export function ThreadView({
       className="flex min-h-0 flex-1 flex-col gap-1.75 overflow-y-auto bg-muted px-5 py-1.5"
       data-testid="inbox-thread"
     >
+      <RiskHandoffBanner head={detail.head} />
       {slots.summary}
       {parts.summary && (
         <HistoryStrip summary={parts.summary} expanded={expanded} onToggle={onToggle} />
@@ -406,10 +416,13 @@ export function InboxTicketPanel({
   detail,
   now,
   slots = {},
+  canSupervise = false,
 }: {
   detail: InboxTicket;
   now: Date;
   slots?: TicketSlots;
+  /** 客服主管（改派、强制接手能力）：能去掉系统标签 */
+  canSupervise?: boolean;
 }) {
   const parts = useMemo(() => threadParts(detail.messages), [detail.messages]);
   const [expanded, setExpanded] = useState(false);
@@ -433,7 +446,7 @@ export function InboxTicketPanel({
   }, [expanded]);
   return (
     <>
-      <TicketHead detail={detail} now={now} slots={slots} />
+      <TicketHead detail={detail} now={now} slots={slots} canSupervise={canSupervise} />
       <ThreadView
         detail={detail}
         parts={parts}

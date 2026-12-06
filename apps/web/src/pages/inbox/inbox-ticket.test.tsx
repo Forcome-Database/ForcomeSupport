@@ -7,6 +7,7 @@ import {
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { threadParts } from './inbox-words';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { InboxTicketPanel, ThreadView } from './inbox-ticket';
 
 /*
@@ -48,6 +49,7 @@ function message(
 function detailWith(
   messages: TicketMessage[],
   translations: MessageTranslation[] = [],
+  extra: { head?: Partial<InboxTicket['head']>; systemTags?: InboxTicket['systemTags'] } = {},
 ): InboxTicket {
   return inboxTicketSchema.parse({
     ticket: {
@@ -74,7 +76,14 @@ function detailWith(
     order: null,
     translations,
     summary: null,
-    head: { owner: null, priority: 'urgent' },
+    systemTags: extra.systemTags ?? [],
+    head: {
+      owner: null,
+      priority: 'urgent',
+      riskHandoff: null,
+      repeatContactCount: 0,
+      ...extra.head,
+    },
     orderAdminUrl: null,
     mailboxProviders: {},
   });
@@ -170,5 +179,61 @@ describe('来信卡的「并排 / 原文 / 译文」切换（待办 07，R-LG-01
   it('原文语言没判出来：标注写「依据原文」', () => {
     const html = panel(detailWith([LATEST], [zh(LATEST, null)]));
     expect(html).toContain('· 11:15 生成 · 依据原文');
+  });
+});
+
+describe('转人工原因横幅与系统标签（合并期待办 16：TicketEscalated、I29 ①、AC-AI-36）', () => {
+  const safety = detailWith([LATEST], [], {
+    systemTags: ['safety_incident'],
+    head: {
+      riskHandoff: {
+        messageId: LATEST.id,
+        at: LATEST.arrivedAt,
+        hits: [
+          {
+            code: 'platform_risk',
+            excerpt: '…dejar una reseña negativa',
+            highlight: [1, 26],
+            source: 'both',
+            topic: '差评威胁',
+          },
+        ],
+      },
+      repeatContactCount: 1,
+    },
+  });
+  const render = (canSupervise: boolean) =>
+    renderToStaticMarkup(
+      <TooltipProvider>
+        <InboxTicketPanel detail={safety} now={new Date(NOW)} canSupervise={canSupervise} />
+      </TooltipProvider>,
+    );
+
+  it('因风险信号转人工：会话最前出横幅，标题与原因行照 P03 画板，命中的词加粗', () => {
+    const html = render(false);
+    expect(html).toContain('data-testid="risk-banner" data-tone="danger"');
+    expect(html).toContain('命中风险信号：平台风险 · 差评威胁 · 已转人工');
+    expect(html).toContain(
+      '原文「…<b class="font-bold">dejar una reseña negativa</b>」· 关键词规则与模型 · 09-10 11:15；另：重复联系 1 次',
+    );
+    expect(html.indexOf('risk-banner')).toBeLessThan(html.indexOf(LATEST.body));
+  });
+
+  it('没有风险命中：不出横幅、不出标签行', () => {
+    const html = panel(detailWith([LATEST]));
+    expect(html).not.toContain('risk-banner');
+    expect(html).not.toContain('data-testid="inbox-tags"');
+  });
+
+  it('系统标签「安全事故」在标题区第三行：坐席看到的带锁、没有去掉的入口；客服主管的带 ×', () => {
+    const agent = render(false);
+    expect(agent).toContain('data-testid="inbox-tags"');
+    expect(agent).toContain('安全事故');
+    expect(agent).toContain('aria-label="系统标签，坐席不能去掉"');
+    expect(agent).not.toContain('去掉系统标签「安全事故」');
+
+    const supervisor = render(true);
+    expect(supervisor).toContain('aria-label="去掉系统标签「安全事故」"');
+    expect(supervisor).not.toContain('系统标签，坐席不能去掉');
   });
 });

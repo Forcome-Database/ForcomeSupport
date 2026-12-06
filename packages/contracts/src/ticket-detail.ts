@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { orderCardSchema } from './order-card';
+import { systemTagCodeSchema } from './risk-signals';
 import {
   ticketCloseReasonSchema,
   ticketEventSchema,
@@ -109,6 +110,8 @@ export const ticketDetailSchema = z.object({
   translations: z.array(messageTranslationSchema),
   /** 对话摘要（合并期第 6 片）；还没生成为空 */
   summary: ticketSummarySchema.nullable(),
+  /** 系统标签（合并期待办 16：命中安全事故时系统打的「安全事故」；不占 5 个名额，坐席不能去掉）：P03、P05 标签行 */
+  systemTags: z.array(systemTagCodeSchema),
 });
 export type TicketDetail = z.infer<typeof ticketDetailSchema>;
 
