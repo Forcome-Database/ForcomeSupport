@@ -44,6 +44,8 @@ async function hoverBar(page: Page, i: number, n: number) {
 test('客服主管：标题下数据来源与「更新于」、两条注，三个指标与每日工单量与接口一致；店铺筛选写进地址栏', async ({
   page,
 }) => {
+  // 单独跑时要等示例来信归并完（worker 启动后约半分钟）
+  test.setTimeout(60_000);
   await loginAs(page, '周敏');
   const data = await apiReport(page);
   await page.goto('/reports');
@@ -60,12 +62,18 @@ test('客服主管：标题下数据来源与「更新于」、两条注，三�
   await expect(page.getByRole('radio', { name: '近 7 天' })).toHaveAttribute('data-state', 'on');
   const kpis = page.getByTestId('report-kpi');
   await expect(kpis).toHaveCount(3);
+  // 接口与画面在同一轮里比：worker 刚启动时（单独跑这一份）示例来信还在陆续归并，先读一次接口、再等画面对上，会被中间归并的来信错开
+  const showsVolumeOf = (query?: string) =>
+    expect(async () => {
+      const { current } = await apiReport(page, query);
+      await expect(kpis.nth(0)).toContainText(String(current.volume), { timeout: 1_000 });
+    }).toPass();
+  await showsVolumeOf();
   await expect(kpis.nth(0)).toContainText('工单量');
   await expect(kpis.nth(0)).toContainText('近 7 天 · 客户来信新建或重开');
   await expect(kpis.nth(1)).toContainText('首响中位数');
   await expect(kpis.nth(2)).toContainText('SLA 达标率（亚马逊）');
   const fresh = await apiReport(page);
-  await expect(kpis.nth(0)).toContainText(String(fresh.current.volume));
   const chart = page.getByTestId('daily-chart');
   await expect(chart).toContainText('每日工单量');
   await expect(chart).toContainText('按渠道堆叠 · 近 7 天 · 点柱下钻');
@@ -82,8 +90,7 @@ test('客服主管：标题下数据来源与「更新于」、两条注，三�
     .click();
   await page.getByRole('option', { name: store.name }).click();
   await expect(page).toHaveURL((url) => url.searchParams.get('store') === store.id);
-  const direct = await apiReport(page, `store=${store.id}`);
-  await expect(kpis.nth(0)).toContainText(String(direct.current.volume));
+  await showsVolumeOf(`store=${store.id}`);
   await expect(
     page.getByTestId('report-filters').getByRole('button', { name: '清除筛选' }),
   ).toBeVisible();

@@ -669,13 +669,13 @@ def s15_claim():
         body = grid(field('索赔对象', input_box(c['carrier'], st='readonly')) + field('索赔状态', select_box('已赔付'), True), 2, 12) + grid(amount + date, 2, 12) + \
             muted('赔付金额记为「索赔回收」，不冲减售后成本；台账与导出单列「索赔回收」。保存后记入审计日志。', 12)
         return dialog('更新索赔结果 · %s' % c['no'], body, btn('取消', 'secondary') + btn('保存', 'primary'), 460, None,
-                      'Priya Raman · 退款或部分补偿 · 物流问题 · 王磊 09-02 提交 USPS 延误索赔')
+                      'Priya Raman · 退款或部分补偿 · 物流问题 · 王磊 09-02 提交 UPS 延误索赔')
     states = col(nowrap('索赔状态（R-AS-08）', 12, T['ink3']) + option_list(['待发起', '索赔中', '已赔付', '已拒赔'], '已赔付', 180), 6)
     after = parallel_bar([('比例协商', state('不适用'), '物流问题 · FSH $12.00 · 工厂 $0.00'), ('内部结算', state('不适用'), ''),
-                          ('索赔', '', row(nowrap('USPS · 已赔付 %s · %s' % (money(c['amount']), c['date'][5:]), 12, T['ink2']) + btn('更新索赔结果', 'secondary', 'sm', 'edit'), 8))])
-    ok = toast('success', '索赔结果已更新', '%s · USPS 已赔付 %s，记入索赔回收；已记入审计日志。' % (c['no'], money(c['amount'])))
+                          ('索赔', '', row(nowrap('UPS · 已赔付 %s · %s' % (money(c['amount']), c['date'][5:]), 12, T['ink2']) + btn('更新索赔结果', 'secondary', 'sm', 'edit'), 8))])
+    ok = toast('success', '索赔结果已更新', '%s · UPS 已赔付 %s，记入索赔回收；已记入审计日志。' % (c['no'], money(c['amount'])))
     left = col(cap('选「已赔付」时赔付金额与赔付日期必填，为空时报错') + claim_dialog(True) + cap('状态四选一；「待发起」「索赔中」「已拒赔」不填金额') + states, 10)
-    right = col(cap('填好后保存') + claim_dialog(False) + cap('保存后：浮层；P11 并行条写「USPS · 已赔付 $12.00 · 09-18」；P13 的「索赔回收」列（默认隐藏）与导出写赔付金额，售后成本不变') + ok + after, 10)
+    right = col(cap('填好后保存') + claim_dialog(False) + cap('保存后：浮层；P11 并行条写「UPS · 已赔付 $12.00 · 09-18」；P13 的「索赔回收」列（默认隐藏）与导出写赔付金额，售后成本不变') + ok + after, 10)
     return frame(cap('S15 补充小样 · 更新索赔结果（P11 并行条「更新索赔结果」，走补登，用户 10-24 确认）') + grid(left + right, 2, 32, extra='align-items: start;'), WIDE, gap=10)
 
 

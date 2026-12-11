@@ -233,16 +233,22 @@ describe('灌示例数据', () => {
 });
 
 describe('开发测试环境（HTTPS）的会话 Cookie', () => {
+  let staging: TestHarness;
+
+  // 起一整套环境不算在用例的时限里：机器忙时单这一步就要十几秒
+  beforeAll(async () => {
+    staging = await startTestHarness({ appEnv: 'staging' });
+  });
+
+  afterAll(async () => {
+    await staging.close();
+  });
+
   it('带 Secure', async () => {
-    const staging = await startTestHarness({ appEnv: 'staging' });
-    try {
-      const res = await staging.api.get('/api/dev/members');
-      const { members } = (await res.json()) as { members: { id: string }[] };
-      const login = await staging.api.post('/api/dev/login', { memberId: members[0]?.id });
-      expect(login.headers.getSetCookie()[0]).toContain('Secure');
-    } finally {
-      await staging.close();
-    }
+    const res = await staging.api.get('/api/dev/members');
+    const { members } = (await res.json()) as { members: { id: string }[] };
+    const login = await staging.api.post('/api/dev/login', { memberId: members[0]?.id });
+    expect(login.headers.getSetCookie()[0]).toContain('Secure');
   });
 });
 

@@ -543,7 +543,8 @@ def p05_p1(no=None):
         if kind == 1:
             tl += p1_event(a, at, b, o['close'][1])
         elif a == 'out':
-            tl += message('我方', '%s · %s' % (out_meta, at[6:]), b, 'out', avatar(icon('send', 13, T['ink2'], 2), 'grey', 28))
+            # 回复正文分段、末尾接店铺签名（P1_REPLIES）：换行照写
+            tl += message('我方', '%s · %s' % (out_meta, at[6:]), b.replace('\n', '<br>'), 'out', avatar(icon('send', 13, T['ink2'], 2), 'grey', 28))
         else:
             if a == 'marked':
                 mark = chip('无需回复 · %s · %s' % (o['marked'][0], o['marked'][1][6:]), 'muted', 11, 'check')
