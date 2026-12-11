@@ -8,6 +8,9 @@ const webAlias = { '@': fileURLToPath(new URL('./apps/web/src', import.meta.url)
 
 export default defineConfig({
   test: {
+    // 本机常有几个工作区同时跑测试，默认不按 CPU 核数开满。要改：--maxWorkers=2 或环境变量 VITEST_MAX_WORKERS=2
+    // （写在这里而不是项目里：项目里的 maxWorkers 会压过命令行的 --maxWorkers）。数值怎么定的见 docs/agents/testing.md
+    maxWorkers: 4,
     projects: [
       {
         resolve: { alias: webAlias },
@@ -31,6 +34,8 @@ export default defineConfig({
           globalSetup: ['apps/server/test/global-setup.ts'],
           testTimeout: 30_000,
           hookTimeout: 60_000,
+          // 各文件用各自的测试库，不必每个文件单独起一份后端：同一个 worker 里的文件共用一次 import（全量约省一半时间）
+          isolate: false,
         },
       },
     ],

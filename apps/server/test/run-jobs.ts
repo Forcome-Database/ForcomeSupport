@@ -48,6 +48,8 @@ export interface RunJobsOptions {
   readonly replay?: boolean;
   /** 只跑这几个队列（按任务名），其余的留在队列里：例如只同步邮箱、先不归并（待办 33 的同步与归并滞后） */
   readonly only?: readonly string[];
+  /** 不跑这几个队列（按任务名），留在队列里：用例不看的后续处理（例如只看归并结果时的 AI 处理）不跑，省时间 */
+  readonly except?: readonly string[];
   /**
    * 这次最多跑几个任务，跑满就返回、其余留在队列里（常驻拉取照常每轮拉一次）：一个一个地推进 worker，在任意两个任务之间插入别的动作
    * （例如每分钟的时限扫描落在两封来信的归并之间，待办 33）。跨队列按创建先后取（像 worker 各队列同时在取），不是一个队列取完再取下一个
@@ -100,7 +102,9 @@ export async function runQueuedJobs(
   const completed: JobRun[] = [];
   const failed: FailedJobRun[] = [];
   const maxRounds = options.maxRounds ?? 50;
-  const queues = [...byName.keys()].filter((name) => !options.only || options.only.includes(name));
+  const queues = [...byName.keys()].filter(
+    (name) => (options.only?.includes(name) ?? true) && !options.except?.includes(name),
+  );
   const ran = () => completed.length + failed.length;
 
   for (let round = 0; ; round += 1) {
@@ -110,7 +114,11 @@ export async function runQueuedJobs(
       pulled += await feed.pull({ runtime, logger, signal, waitSeconds: 0 });
     }
     const batch: JobWithMetadata<unknown>[] = [];
-    for (const name of options.limit === undefined ? queues : await oldestFirst(runtime, queues)) {
+    const pending = await oldestFirst(runtime, queues);
+    // 不限个数时照处理器登记的先后取（同一刻排进来的任务按它定先后）；限个数时跨队列按创建先后取
+    const order =
+      options.limit === undefined ? queues.filter((name) => pending.includes(name)) : pending;
+    for (const name of order) {
       const room = options.limit === undefined ? BATCH_SIZE : options.limit - ran() - batch.length;
       if (room <= 0) break;
       batch.push(

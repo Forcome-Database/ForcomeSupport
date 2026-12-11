@@ -18,7 +18,13 @@ import { installFakeModelDefaults } from '../src/fake-models';
 import type { ServerDeps } from '../src/deps';
 import { fixtureSteps } from '../src/fixture-steps';
 import { runImportAftersalesCommand } from '../src/import-aftersales-command';
-import { createFeeds, createJobHandlers, eventRegistry, mailReplayPipelineJobs } from '../src/jobs';
+import {
+  createFeeds,
+  createJobHandlers,
+  eventRegistry,
+  jobDefinitions,
+  mailReplayPipelineJobs,
+} from '../src/jobs';
 import { runMailReplayCommand } from '../src/mail-replay-command';
 import {
   importAftersalesHistory,
@@ -131,6 +137,9 @@ function sheetOfRows(
 
 /** 测试库里加密动态凭据的主密钥（32 字节；只在测试里，真实环境是 CREDENTIAL_MASTER_KEY） */
 export const TEST_CREDENTIAL_MASTER_KEY = Buffer.alloc(32, 0x5a);
+
+/** 模板库里已有的队列（global-setup 的迁移照 jobDefinitions 建） */
+const templateQueues: ReadonlySet<string> = new Set(jobDefinitions.map((job) => job.name));
 
 /** 测试请求的来源 IP（经 X-Forwarded-For 传给应用，审计里记它） */
 export const TEST_CLIENT_IP = '10.20.3.27';
@@ -381,10 +390,10 @@ export async function startTestHarness(
     });
     handlers = (options.jobHandlers ?? createJobHandlers)(deps);
     feeds = (options.feeds ?? createFeeds)(deps);
-    // 模板库只建了 jobs.ts 登记的队列；测试自己的处理器在这里补建
+    // 模板库已建好 jobs.ts 登记的队列（每个队列建一次要两趟数据库往返，不重复建）；测试自己的处理器在这里补建
     await ensureQueues(
       runtime.boss,
-      handlers.map((h) => h.job),
+      handlers.map((h) => h.job).filter((job) => !templateQueues.has(job.name)),
     );
   } catch (error) {
     await close();
