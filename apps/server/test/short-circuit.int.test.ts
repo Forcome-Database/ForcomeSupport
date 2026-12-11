@@ -22,7 +22,7 @@ import { startTestHarness, type TestHarness } from './harness';
 /*
  * 流水线 ① 短路与已归档来信（合并期待办 15；规格 4.1 ①、1.3、1.6，PRD 7.3 表下「非业务消息与规则短路」、I29、I33）：
  * 7 类各至少一条——生产厂与其他供应商、客户自动回复、退信、平台通知、营销（归档与恢复成工单）、致谢与确认、无法处理的内容
- * （只有附件、乱码、英西以外的语言）。流水线用默认的计算段（① 短路 + 骨架；分诊随第 18 张，没短路的按 pipeline_stub 转人工）。
+ * （只有附件、乱码、英西以外的语言）。流水线用默认的计算段（没短路的照常分诊，按 triage_result 转人工）。
  * 短路一律不进模型：断言没有分诊、起草等用途的模型调用（来信的译文与摘要另有任务，不在流水线里）；语言检测是离线库（eld）。
  * 来信经 Fake Gmail 进示例店铺的邮箱，时钟只往前走：用例按时间先后排，30 天的放最后。
  */
@@ -62,10 +62,14 @@ beforeEach(async () => {
 
 /** 时钟往前走几分钟 */
 /**
- * 没短路的来信接着走 ② 代码风险信号（第 16 张，`withShortCircuit(withRiskSignals(skeleton))`）：这几封都没有命中，
- * 运行记录多一步 `risk_signals`，结果带上 ② 的判定（没有命中、普通）
+ * 没短路的来信接着走 ② 代码风险信号与 ③ 分诊（`withShortCircuit(withRiskSignals(triage))`）：这几封都没有命中，
+ * 结果带上 ② 的判定（没有命中、普通）与分诊结果
  */
 const NO_RISK: unknown = expect.objectContaining({ hits: [], priority: 'normal', bumped: false });
+const TRIAGED_STEPS = ['short_circuit', 'risk_signals', 'triage_context', 'triage'];
+/** 分诊写的转人工说明与分析结果（内容由 triage.int.test.ts 核对，这里只断言有） */
+const TRIAGE_NOTE: unknown = expect.any(String);
+const TRIAGE_ANALYSIS: unknown = expect.any(Object);
 
 function advance(minutes: number): Date {
   const next = new Date(t.clock.now().getTime() + minutes * 60_000);
@@ -205,10 +209,12 @@ async function runsFor(messageId: string) {
   }));
 }
 
-/** 流水线里的模型调用（来信的译文与摘要是另外的任务，不算）：短路一律不进模型 */
-async function pipelineModelCalls(): Promise<string[]> {
+/** 这封来信在流水线里的模型调用（来信的译文与摘要是另外的任务，不算）：短路一律不进模型 */
+async function pipelineModelCalls(messageId: string): Promise<string[]> {
   const { rows } = await t.runtime.db.execute<{ use: string }>(sql`
-    SELECT use FROM integration.model_call WHERE use NOT IN ('translate', 'summarize')`);
+    SELECT use FROM integration.model_call
+     WHERE message_id = ${messageId} AND use NOT IN ('translate', 'summarize')
+     ORDER BY started_at, id`);
   return rows.map((r) => r.use);
 }
 
@@ -286,7 +292,7 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
       title: '生产厂来信 · FQD 品质部',
       detail: '已登记生产厂的邮件，请提醒对方改用工厂工作台；不解析其中的报价与单号',
     });
-    expect(await pipelineModelCalls()).toEqual([]);
+    expect(await pipelineModelCalls(letter.messageId)).toEqual([]);
   });
 
   it('其他供应商来信：按 supplier_source 转人工，原因「其他供应商来信」', async () => {
@@ -322,7 +328,7 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
     expect(shortCircuitBanner(inbox.handoff!)).toMatchObject({
       title: '其他供应商来信 · Parts Supply',
     });
-    expect(await pipelineModelCalls()).toEqual([]);
+    expect(await pipelineModelCalls(letter.messageId)).toEqual([]);
   });
 
   it('无法处理的内容 · 英西以外的语言（AC-AI-42、R-LG-02、E-16）：法语、检测把握高 → 按风险信号转人工，不起草；来信记信号与语言，横幅写「来信为法语」', async () => {
@@ -372,10 +378,10 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
       detail: '来信为法语，只支持英语与西班牙语 · 不起草',
     });
     // 不起草：流水线没调模型
-    expect(await pipelineModelCalls()).toEqual([]);
+    expect(await pipelineModelCalls(letter.messageId)).toEqual([]);
   });
 
-  it('R-LG-02：西班牙语照常往下走；把握低的短句（「Grazie mille」）不在这里拦，交给分诊（骨架按 pipeline_stub 转人工）', async () => {
+  it('R-LG-02：西班牙语照常往下走；把握低的短句（「Grazie mille」）不在这里拦，交给分诊', async () => {
     advance(5);
     await deliver(
       buyerLetter(
@@ -390,13 +396,19 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
       const letter = await letterOf(rfcOf(buyer, 1));
       expect(await ticketRow(letter.ticketId), buyer).toMatchObject({
         status: 'handoff',
-        handoff_reason: 'pipeline_stub',
+        handoff_reason: 'triage_result',
       });
       expect(await runsFor(letter.messageId)).toEqual([
         {
           status: 'done',
-          result: { kind: 'handoff', reason: 'pipeline_stub', risk: NO_RISK },
-          steps: ['short_circuit', 'risk_signals'],
+          result: {
+            kind: 'handoff',
+            reason: 'triage_result',
+            risk: NO_RISK,
+            note: TRIAGE_NOTE,
+            analysis: TRIAGE_ANALYSIS,
+          },
+          steps: TRIAGED_STEPS,
         },
       ]);
       // ② 判过、没有命中：空数组（还没判过的为空）
@@ -418,7 +430,7 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
     expect(shortCircuitBanner(inbox.handoff!)).toMatchObject({
       detail: '正文无法识别（疑似乱码）· 不起草',
     });
-    expect(await pipelineModelCalls()).toEqual([]);
+    expect(await pipelineModelCalls(letter.messageId)).toEqual([]);
   });
 
   it('无法处理的内容 · 只有附件（E-16）：正文为空、带一张照片 → 按风险信号转人工，横幅「只有附件、没有正文」', async () => {
@@ -459,7 +471,7 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
       title: '无法处理的内容 · 已转人工',
       detail: '只有附件、没有正文 · 不起草',
     });
-    expect(await pipelineModelCalls()).toEqual([]);
+    expect(await pipelineModelCalls(letter.messageId)).toEqual([]);
   });
 
   it('致谢与确认（AC-TK-31）：「Thanks, got it!」去掉引用与签名后判致谢 → 系统标记无需回复、工单转已解决，7 天无来信自动关闭；之后的客户自动回复归进去、不重开（AC-TK-29）', async () => {
@@ -504,7 +516,7 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
     });
     expect(marked.no_reply_at).not.toBeNull();
     expect(marked.no_reply_settled_at).toEqual(marked.no_reply_at);
-    expect(await pipelineModelCalls()).toEqual([]);
+    expect(await pipelineModelCalls(second.messageId)).toEqual([]);
 
     // 7 天无来信自动关闭
     t.clock.set(new Date(t.clock.now().getTime() + 7 * DAY_MS + 60_000));
@@ -539,8 +551,14 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
     expect(await runsFor(second.messageId)).toEqual([
       {
         status: 'done',
-        result: { kind: 'handoff', reason: 'pipeline_stub', risk: NO_RISK },
-        steps: ['short_circuit', 'risk_signals'],
+        result: {
+          kind: 'handoff',
+          reason: 'triage_result',
+          risk: NO_RISK,
+          note: TRIAGE_NOTE,
+          analysis: TRIAGE_ANALYSIS,
+        },
+        steps: TRIAGED_STEPS,
       },
     ]);
     expect((await inboundRow(second.messageId)).no_reply_at).toBeNull();
@@ -550,7 +568,7 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
     advance(5);
     await deliver(buyerLetter('Ella Stone', 1, 'Thanks! When will the new one ship?'));
     const letter = await letterOf(rfcOf('Ella Stone', 1));
-    expect(await ticketRow(letter.ticketId)).toMatchObject({ handoff_reason: 'pipeline_stub' });
+    expect(await ticketRow(letter.ticketId)).toMatchObject({ handoff_reason: 'triage_result' });
     expect((await inboundRow(letter.messageId)).no_reply_rule).toBeNull();
   });
 
@@ -661,7 +679,7 @@ describe('入库与归并时归档的：平台通知、营销、对不上的退�
       sla_result: 'not_required',
     });
     expect(await runsFor(auto.messageId)).toEqual([]);
-    expect(await pipelineModelCalls()).toEqual([]);
+    expect(await pipelineModelCalls(auto.messageId)).toEqual([]);
   });
 
   it('找不到原工单的客户自动回复（没见过的客户）：不建工单、不建客户，按原因「自动回复」归档', async () => {
@@ -732,7 +750,7 @@ describe('已归档来信：恢复成工单（AC-TK-32）与 30 天（规-16、A
     expect(restored.restored_at).not.toBeNull();
     const letter = await letterOf('<kevin-1@example.net>');
     expect(await ticketRow(letter.ticketId)).toMatchObject({ source: 'customer' });
-    // 进分诊中、按五步重新处理（分诊随第 18 张，骨架按 pipeline_stub 转人工）
+    // 进分诊中、按五步重新处理（分诊后按 triage_result 转人工）
     expect(await statusChanges(letter.ticketId)).toEqual([
       ['inbound', null, 'triage', letter.messageId],
       ['triage_handoff', 'triage', 'handoff', letter.messageId],

@@ -1,5 +1,6 @@
 import {
   apiErrorSchema,
+  changeIntentRequestSchema,
   DEFAULT_INBOX_SEGMENT,
   editLockHeartbeatSchema,
   editLockStateSchema,
@@ -41,6 +42,7 @@ import {
 } from '../core';
 import type { IntegrationClients } from '../integration';
 import { requireCapability, requireSession, type Access, type AccessVariables } from '../org';
+import { changeIntent, ChangeIntentRefusedError, letterAnalysisOf } from './analysis';
 import { refreshTicketTracking, ticketDetail } from './detail';
 import {
   EditLockRefusedError,
@@ -56,6 +58,8 @@ import {
   inboxOwnerOf,
   inboxQueue,
   inboxTicketDetail,
+  NO_INBOX_AI,
+  type InboxAi,
 } from './inbox';
 import { markNoReply, NoReplyRefusedError, undoNoReply } from './no-reply';
 import { registerTicketOpsRoutes, type OwnedTicketLookup } from './ops-routes';
@@ -241,6 +245,28 @@ const removeSafetyTagRoute = createRoute({
   },
 });
 
+const changeIntentRoute = createRoute({
+  method: 'post',
+  path: '/api/inbox/tickets/{number}/intent',
+  summary:
+    '改意图（P01「改」、I26 ③，合并期待办 18）：改最近一封客户来信的意图，队列、标题区、筛选与报表立即按新值，模型给的留着；记审计「改意图」。返回最新的工单（同中栏）',
+  request: {
+    ...numberParam,
+    body: { content: { 'application/json': { schema: changeIntentRequestSchema } } },
+  },
+  responses: {
+    200: json(inboxTicketSchema, '改后的工单详情与工单头'),
+    400: json(apiErrorSchema, '请求参数不对（意图不在 12 个里）'),
+    401: unauthenticated,
+    403: json(
+      outOfScopeErrorSchema.partial({ store: true }),
+      '没有处理工单的能力；或工单不在店铺范围内（E-24，记审计），这时另带工单所属店铺的名字（G7）',
+    ),
+    404: json(apiErrorSchema, '没有这张工单'),
+    409: json(apiErrorSchema, '客户又来信了（改的不是最近一封），或这封来信还没有分析结果'),
+  },
+});
+
 const lockState = json(editLockStateSchema, '此刻的编辑锁与服务端时刻');
 const lockRefused = json(
   apiErrorSchema.extend({ editLock: editLockStateSchema.shape.editLock }),
@@ -362,8 +388,10 @@ export function createTicketRoutes(deps: {
   /** 订单卡打开时即时查轨迹（17TRACK） */
   clients: IntegrationClients;
   logger: Logger;
+  /** 收件箱里由 ai 给的几项（AI 暂不可用、重试时刻、起草失败的明细；组装根注入，合并期待办 18） */
+  inboxAi?: InboxAi;
 }) {
-  const { runtime, appEnv } = deps;
+  const { runtime, appEnv, inboxAi = NO_INBOX_AI } = deps;
   const routes = new OpenAPIHono<{ Variables: AccessVariables }>();
   routes.use('/api/tickets', requireSession(runtime, appEnv), requireCapability('ticket.view'));
   routes.use('/api/tickets/*', requireSession(runtime, appEnv), requireCapability('ticket.view'));
@@ -485,6 +513,7 @@ export function createTicketRoutes(deps: {
       { stores, mineOf: query.mine ? access.member.id : null },
       query.segment ?? DEFAULT_INBOX_SEGMENT,
       runtime.clock.now(),
+      inboxAi,
     );
     return c.json(queue, 200);
   });
@@ -495,7 +524,7 @@ export function createTicketRoutes(deps: {
    */
   /**
    * 中栏工单的返回体：工单详情（含系统标签）+ 工单头（负责人、优先级、重复联系次数）+ 订单后台链接 + 转人工原因横幅（第 15 张起，
-   * 风险信号的写法第 16 张补进）
+   * 风险信号的写法第 16 张补进，意图规则、AI 未处理等第 18 张补进）+ 最近一封客户来信的 AI 分析（第 18 张）
    */
   async function inboxTicketBody(c: Context<{ Variables: AccessVariables }>, found: TicketRow) {
     const stores = c.get('access').stores;
@@ -508,13 +537,31 @@ export function createTicketRoutes(deps: {
         repeatContactCount: await repeatContactCountOf(runtime.db, found.id),
       },
       orderAdminUrl: await inboxOrderAdminUrl(runtime.db, stores, found),
-      handoff: await inboxHandoffOf(runtime.db, found, detail),
+      handoff: await inboxHandoffOf(runtime.db, found, detail, inboxAi),
+      analysis: await letterAnalysisOf(runtime.db, found.id),
     };
   }
 
   routes.openapi(inboxTicketRoute, (c) =>
     ownedTicketResponse(c, c.req.valid('param').number, (found) => inboxTicketBody(c, found)),
   );
+
+  routes.openapi(changeIntentRoute, async (c) => {
+    const access = c.get('access');
+    const { number } = c.req.valid('param');
+    const { messageId, intent } = c.req.valid('json');
+    const found = await findOwnedTicket(access, number);
+    if (!found) return c.json({ error: 'not_found', message: '没有这张工单' }, 404);
+    try {
+      await transaction(runtime, (tx) =>
+        changeIntent(tx, access.actor, { ticketId: found.id, messageId, intent }),
+      );
+    } catch (error) {
+      if (!(error instanceof ChangeIntentRefusedError)) throw error;
+      return c.json({ error: 'conflict', message: error.message }, 409);
+    }
+    return ownedTicketResponse(c, number, (row) => inboxTicketBody(c, row));
+  });
 
   routes.openapi(
     removeSafetyTagRoute,

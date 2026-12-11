@@ -54,7 +54,7 @@ import { translatePromptV1, translateSchemaV1 } from './prompts/translate';
  * - integration.model_drift_detected → 通知管理员「模型实际型号变了」（11.4 v2.60）；triage、draft、check 的暂停、重跑回归与
  *   备用硬规则层随第 45、48 张，不在这里发。
  * - integration.model_availability_changed → 「AI 起草暂不可用」（G10 ⑭，管理员、客服主管，站内 + 钉钉）；「AI 起草已恢复」由
- *   第 18 张的恢复补跑跑完后发（说明带补出的草稿数，协调者 2026-12-05 定），这里只留挂点 onRecovered。
+ *   恢复补跑跑完后发（说明带补出的草稿数；recovery.ts，第 18 张），经挂点 onRecovered 接上。
  */
 
 export const attemptFields = {
@@ -154,7 +154,7 @@ export function throwIfAborted(outcome: ModelOutcome<unknown>): void {
 
 export interface ModelJobDeps {
   readonly clients: IntegrationClients;
-  /** 「AI 起草已恢复」的挂点：第 18 张的恢复补跑接上（补跑完再发通知，说明带补出的草稿数） */
+  /** 「AI 起草」恢复之后：恢复补跑（recovery.ts 的 onModelRecovered）；不给就什么都不做（只测译文、摘要时） */
   readonly onRecovered?: (
     event: ModelAvailabilityChanged,
     context: Pick<JobContext, 'runtime' | 'logger'>,
@@ -345,7 +345,6 @@ export function createModelJobHandlers(deps: ModelJobDeps): AnyJobHandler[] {
         return;
       }
       if (deps.onRecovered) await deps.onRecovered(payload, { runtime, logger });
-      else logger.info({ since: payload.since }, 'AI 起草已恢复（恢复补跑与通知随第 18 张接上）');
     }),
   ];
 }

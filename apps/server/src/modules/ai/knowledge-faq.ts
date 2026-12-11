@@ -377,6 +377,7 @@ export async function proposeFaq(
           reason: 'unavailable',
           retryAfterMs: outcome.ok ? null : outcome.retryAfterMs,
           message: reason,
+          tried: outcome.ok ? [] : outcome.tried,
           callIds: [],
         },
         ({ startAfter, ...next }) =>

@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { letterAnalysisSchema, sentimentSchema } from './analysis';
 import { inboxHandoffSchema } from './handoff-banner';
+import { intentSchema } from './intents';
 import { mailProviderSchema, siteSchema } from './channel';
 import { slaTargetSchema } from './sla';
 import { ticketDetailSchema } from './ticket-detail';
@@ -96,7 +98,7 @@ export type InboxOwner = z.infer<typeof inboxOwnerSchema>;
 
 /**
  * 队列的一行（P01 行内容）：第一行渠道标识（平台 + 站点）、客户名、SLA 胶囊（只写剩余，不带「· 内部」）；第二行主题；第三行意图 ·
- * 状态（意图与「负面」随分诊，待办 18 接上），邮件与 Shopify 工单右侧写「内部目标」。左侧红条只表示风险（转人工）
+ * 状态 ·「AI 未处理」·「负面」，邮件与 Shopify 工单右侧写「内部目标」。左侧红条只表示风险（转人工）
  */
 export const inboxQueueItemSchema = z.object({
   id: z.uuid(),
@@ -119,6 +121,14 @@ export const inboxQueueItemSchema = z.object({
   waitingOn: ticketWaitingOnSchema.nullable(),
   /** 审批通过但动作执行失败（I24 ①：行上加红色「执行失败」标） */
   executionFailed: z.boolean(),
+  /** 意图（最近一封客户来信分析出的主意图，坐席改过的是改后的）；还没分析或 12 个都不适用为空 */
+  intent: intentSchema.nullable(),
+  /** 情绪（同一封来信的）：负面写红字「负面」；还没分析为空 */
+  sentiment: sentimentSchema.nullable(),
+  /** 转人工上标着「AI 未处理」（E-03、I4 ①） */
+  aiUnprocessed: z.boolean(),
+  /** 分诊中、在排队等模型重试：下一次重试的时刻（I4 ①「分诊中 · 16:25 重试」）；不在等重试为空 */
+  aiRetryAt: z.iso.datetime({ offset: true }).nullable(),
 });
 export type InboxQueueItem = z.infer<typeof inboxQueueItemSchema>;
 
@@ -140,6 +150,8 @@ export const inboxQueueSchema = z.object({
   mine: z.boolean(),
   counts: inboxSegmentCountsSchema,
   items: z.array(inboxQueueItemSchema),
+  /** AI 暂不可用（主备模型都不可用连续超过 10 分钟，AC-AI-15）：中栏顶部显示黄色横幅 */
+  aiUnavailable: z.boolean(),
   now: z.iso.datetime({ offset: true }),
 });
 export type InboxQueue = z.infer<typeof inboxQueueSchema>;
@@ -147,7 +159,7 @@ export type InboxQueue = z.infer<typeof inboxQueueSchema>;
 /**
  * 中栏工单头要的、P05 详情里没有的字段（PRD P01「标题区」）：负责人（空时写「未分配 · 认领」，待办 14）、优先级、
  * 重复联系次数（R-TK-03：右栏「重复联系 N 次」与转人工原因横幅「另：重复联系 1 次」，计数随待办 14，横幅随待办 16）。
- * 系统标签在 P05 详情里（systemTags，P03 与 P05 的标签行共用），转人工原因横幅的数据在 handoff。意图随待办 18 接上
+ * 系统标签在 P05 详情里（systemTags，P03 与 P05 的标签行共用），转人工原因横幅的数据在 handoff，意图在 analysis
  */
 export const inboxTicketHeadSchema = z.object({
   owner: inboxOwnerSchema.nullable(),
@@ -169,6 +181,8 @@ export const inboxTicketSchema = ticketDetailSchema.extend({
    * 其余状态为空
    */
   handoff: inboxHandoffSchema.nullable(),
+  /** 最近一封客户来信的 AI 分析（右栏「✦ AI 分析」卡与标题区的意图，R-AI-02，合并期待办 18）；还没分析为空 */
+  analysis: letterAnalysisSchema.nullable(),
   orderAdminUrl: z.url().nullable(),
   mailboxProviders: z.record(z.string(), mailProviderSchema),
 });

@@ -409,6 +409,9 @@ export const ticketSafetyTagAuditSnapshotSchema = z.object({
   reason: z.string().nullable(),
 });
 
+/** 改意图（P01「改」、I26 ③，合并期待办 18）：对象是工单，前后值为意图（12 个都不适用为空） */
+export const ticketIntentAuditSnapshotSchema = z.object({ intent: intentSchema.nullable() });
+
 /**
  * P19「风险信号」页签（K15，合并期待办 16）：吸底保存一次记一条，对象为「设置」，对象名「处理规则 · 风险信号」。
  * 前后值为可改的几项：重复联系、高价值的开关，高价值阈值（美元），四类「命中后预先起草」
@@ -480,6 +483,7 @@ export const auditSnapshotSchemas = {
   ticketStatus: ticketStatusAuditSnapshotSchema,
   ticketRiskHit: ticketRiskHitAuditSnapshotSchema,
   ticketSafetyTag: ticketSafetyTagAuditSnapshotSchema,
+  ticketIntent: ticketIntentAuditSnapshotSchema,
   riskSignalSettings: riskSignalSettingsAuditSnapshotSchema,
   knowledgeEntry: knowledgeEntryAuditSnapshotSchema,
   knowledgeAsset: knowledgeAssetAuditSnapshotSchema,
@@ -650,6 +654,8 @@ export const auditActions = {
     objectType: 'ticket',
     snapshot: 'ticketSafetyTag',
   },
+  // 改意图（合并期待办 18，I26 ③）：坐席改 AI 判的意图
+  'ticket.change_intent': { label: '改意图', objectType: 'ticket', snapshot: 'ticketIntent' },
   'setting.risk_signals': {
     label: '修改风险信号',
     objectType: 'setting',

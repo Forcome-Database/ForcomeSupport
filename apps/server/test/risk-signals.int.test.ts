@@ -21,7 +21,6 @@ import {
   pipelineBackfillJob,
   pipelineJob,
   RISK_NOTICES,
-  skeletonCompute,
   withRiskSignals,
   type PipelineCompute,
 } from '../src/modules/ai';
@@ -100,8 +99,10 @@ let gmail: FakeGmail;
 let shopify: FakeShopify;
 let supervisor: ApiClient;
 let agent: ApiClient;
-/** 本用例的计算段；默认同生产（代码风险信号 + 骨架） */
-let compute: PipelineCompute = withRiskSignals(skeletonCompute);
+/** 只测代码风险信号：不分诊，没命中的一律转人工（真实的分诊在 triage.int.test.ts） */
+const handOff = () => Promise.resolve({ kind: 'handoff', reason: 'triage_result' } as const);
+/** 本用例的计算段；默认代码风险信号 + 一律转人工 */
+let compute: PipelineCompute = withRiskSignals(handOff);
 
 const PIPELINE_QUEUES: readonly string[] = [
   onInboundReady.name,
@@ -131,7 +132,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  compute = withRiskSignals(skeletonCompute);
+  compute = withRiskSignals(handOff);
 });
 
 /** 到达一封来信并把 worker 跑到空闲（流水线跑完） */
@@ -473,13 +474,13 @@ describe('平台风险与要求真人、优先级只升不降（7.4「优先级�
     const third = await letterOf(rfcOf('Pat Review', 3));
     expect(third.ticketId).toBe(ticket.ticketId);
     expect(await ticketRow(ticket.ticketId)).toMatchObject({
-      handoff_reason: 'pipeline_stub',
+      handoff_reason: 'triage_result',
       priority: 'normal',
     });
     expect(await hitsOf(third.messageId)).toEqual([]);
     // 不是因风险信号转人工：横幅数据是这封（没有命中），风险信号的横幅不出
     expect((await inboxTicket(supervisor, ticket.number)).handoff).toMatchObject({
-      reason: 'pipeline_stub',
+      reason: 'triage_result',
       signals: [],
     });
   });
@@ -517,13 +518,13 @@ describe('重复联系（R-TK-03、AC-TK-05、E-11；结论性回复 → 客户�
       amazonLetter('Ray Repeat', 1, '2026-10-13T19:00:00+08:00', 'Does the V2 fit my car?'),
     );
     const first = await letterOf(rfcOf('Ray Repeat', 1));
-    // 第一封：骨架转人工（pipeline_stub），普通
+    // 第一封：转人工（triage_result），普通
     expect(await ticketRow(first.ticketId)).toMatchObject({
-      handoff_reason: 'pipeline_stub',
+      handoff_reason: 'triage_result',
       priority: 'normal',
     });
 
-    // 第一遍：结论性回复 → 客户再来信，重复联系 1 次：普通升到高，不拦截，照常往下（骨架转人工），不通知
+    // 第一遍：结论性回复 → 客户再来信，重复联系 1 次：普通升到高，不拦截，照常往下（转人工），不通知
     await conclusiveReply(first.number);
     await deliver(
       amazonLetter('Ray Repeat', 2, '2026-10-13T19:30:00+08:00', 'It still does not work.'),
@@ -531,13 +532,13 @@ describe('重复联系（R-TK-03、AC-TK-05、E-11；结论性回复 → 客户�
     const second = await letterOf(rfcOf('Ray Repeat', 2));
     expect(second.ticketId).toBe(first.ticketId);
     expect(await ticketRow(first.ticketId)).toMatchObject({
-      handoff_reason: 'pipeline_stub',
+      handoff_reason: 'triage_result',
       priority: 'high',
     });
     expect(await hitsOf(second.messageId)).toEqual([]);
     expect((await lastRunOf(second.messageId)).result).toMatchObject({
       kind: 'handoff',
-      reason: 'pipeline_stub',
+      reason: 'triage_result',
       risk: { hits: [], priority: 'high', bumped: true, repeatContactCount: 1 },
     });
     expect(await inAppNotices('repeat_contact_urgent', first.ticketId)).toEqual([]);
@@ -737,7 +738,7 @@ describe('K15 风险信号页签（P19；PRD 7.4、规格 3.8 ai.risk_signal_con
     );
     const second = await letterOf(rfcOf('Vera Value', 2));
     expect(await hitsOf(second.messageId)).toEqual([]);
-    expect(await ticketRow(second.ticketId)).toMatchObject({ handoff_reason: 'pipeline_stub' });
+    expect(await ticketRow(second.ticketId)).toMatchObject({ handoff_reason: 'triage_result' });
 
     const current = await settings();
     const res = await supervisor.put(PATH, { ...updateOf(current), highValueEnabled: false });

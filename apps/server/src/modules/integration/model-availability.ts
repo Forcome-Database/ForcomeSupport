@@ -1,7 +1,14 @@
 import { modelUses, type ModelUse } from '@forcome/contracts';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { defineEvent, defineScan, transaction, type DbExecutor, type Runtime } from '../core';
+import {
+  announceChange,
+  defineEvent,
+  defineScan,
+  transaction,
+  type DbExecutor,
+  type Runtime,
+} from '../core';
 import { breakerKey, breakerStates } from './model-breaker';
 import { fallbackConfigured } from './model-gateway';
 import { modelAvailability, modelUse } from './schema';
@@ -64,6 +71,18 @@ export async function unavailableModelUses(
     .map((c) => c.use);
 }
 
+/**
+ * AI 起草暂不可用的起始时刻（收件箱黄色横幅，AC-AI-15）：主备都不可用满 10 分钟、已经通知过，到恢复为止；没有为 null。
+ * 与「AI 起草暂不可用」的通知同一个判断（watchModelAvailability 每分钟写）
+ */
+export async function aiUnavailableSince(db: DbExecutor): Promise<Date | null> {
+  const [row] = await db
+    .select({ since: modelAvailability.unavailableSince })
+    .from(modelAvailability)
+    .where(and(eq(modelAvailability.id, ROW_ID), isNotNull(modelAvailability.announcedAt)));
+  return row?.since ?? null;
+}
+
 /** 一轮扫描：记起始时刻；满 10 分钟发「不可用」，恢复时发「已恢复」 */
 export async function watchModelAvailability(
   runtime: Runtime,
@@ -94,6 +113,8 @@ export async function watchModelAvailability(
         })
         .where(eq(modelAvailability.id, ROW_ID));
       if (!due) return null;
+      // 收件箱的「AI 暂不可用」横幅随之出现
+      await announceChange(tx, { topic: 'tickets' });
       await tx.publish(modelAvailabilityChangedEvent, {
         available: false,
         since: since.toISOString(),
@@ -108,6 +129,7 @@ export async function watchModelAvailability(
       .set({ unavailableSince: null, announcedAt: null, uses: [], updatedAt: tx.now })
       .where(eq(modelAvailability.id, ROW_ID));
     if (!row.announcedAt) return null;
+    await announceChange(tx, { topic: 'tickets' });
     await tx.publish(modelAvailabilityChangedEvent, {
       available: true,
       since: row.unavailableSince.toISOString(),

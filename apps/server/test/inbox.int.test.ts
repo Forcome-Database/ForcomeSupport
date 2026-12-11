@@ -84,7 +84,7 @@ describe('收件箱队列：分段、计数、排序与角标（R-SL-04）', () 
   /** 客户名 → 工单 id 与工单号 */
   const tickets = new Map<string, { id: string; number: string }>();
 
-  /** 一位客户在 AUTO 店铺的一封亚马逊来信（流水线桩随即转人工 · 流水线未接入） */
+  /** 一位客户在 AUTO 店铺的一封亚马逊来信（流水线分诊后转人工） */
   async function letter(buyer: string, at: string, store = AUTO) {
     gmail.deliver({
       to: store.mailbox,

@@ -67,10 +67,15 @@ export async function conversationForAi(
 ): Promise<{
   readonly ticketId: string;
   readonly messages: readonly AiMessage[];
+  readonly summary: string | null;
   readonly summaryMessageId: string | null;
 } | null> {
   const [row] = await db
-    .select({ id: ticket.id, summaryMessageId: ticket.summaryMessageId })
+    .select({
+      id: ticket.id,
+      summary: ticket.summary,
+      summaryMessageId: ticket.summaryMessageId,
+    })
     .from(ticket)
     .where(eq(ticket.id, ticketId));
   if (!row) return null;
@@ -100,7 +105,7 @@ export async function conversationForAi(
         ]
       : [];
   });
-  return { ticketId, messages, summaryMessageId: row.summaryMessageId };
+  return { ticketId, messages, summary: row.summary, summaryMessageId: row.summaryMessageId };
 }
 
 /** 写一封来信的中文译文（清掉之前放弃的标记）；已有译文的不覆盖，返回是否写了 */

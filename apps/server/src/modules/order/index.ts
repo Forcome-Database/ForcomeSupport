@@ -48,6 +48,7 @@ export {
 export { type OrderStore, type OrderStoreSource } from './incremental-sync';
 export { findMirroredOrder, findOrder, normalizeShopifyOrderName } from './lookup';
 export {
+  businessDaysBetween,
   factsOf,
   getOrderFacts,
   resolvePlatformOrderId,

@@ -8,7 +8,8 @@
     "summarize@v1": "d6b954a174bde5719428c243729978af27c850f63ee78d0da1b8288cdbf5ac9f",
     "translate.back@v1": "7dff6995f8dd1bb3d5ef9b73cca2bfcc68f2cc976e86763a77b65a55f44530f9",
     "translate.reply@v1": "44c0765fd330b12a26f62c77b4e687b0dcbe8cb0ad51daec84ecf8ae058d67fd",
-    "translate@v1": "69e0fe504a4f803a745187d643cb9e346d53874a67097b76d388fb7745b5851f"
+    "translate@v1": "69e0fe504a4f803a745187d643cb9e346d53874a67097b76d388fb7745b5851f",
+    "triage@v1": "cbc94945cfb2f5569b7137d57abec917b32ec149409454023254fe90b77cce01"
   },
   "schemas": {
     "check@v1": "b713751c1a0d3742207f73eef231fb051ef25e71f6d8454bf05b384dcafd1a01",
@@ -19,6 +20,7 @@
     "summarize@v1": "deaf86b8522f0d997b841f3b16a97e157e2dabbe0fb6b00a08a1954e8b159eba",
     "translate.back@v1": "ec11e70d33cb272d9322d26e59b701dd30add734b8a7e22c284316afd599a402",
     "translate.reply@v1": "6c36c0377ea89b1b87f8cafc05bbc91e3e67ee6152606c79e9ef131c54f80d66",
-    "translate@v1": "40895120b91b01c7ef82994f5a8107de1a20a3621cade7694debc1c19ef452b4"
+    "translate@v1": "40895120b91b01c7ef82994f5a8107de1a20a3621cade7694debc1c19ef452b4",
+    "triage@v1": "9f912ed76b6836e400f5194e6359b0c6b501fd8b54a4fd0b0f5bd8acffaa2aaa"
   }
 }

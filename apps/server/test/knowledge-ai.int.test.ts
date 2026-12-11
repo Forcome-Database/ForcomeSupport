@@ -39,7 +39,7 @@ import { startTestHarness, type TestHarness } from './harness';
  *   按周幂等、回看 4 周补做；起草失败按 E-03 重试、用尽记「没生成出来」；知识库负责人点「✦ AI 起草条目」「重新起草」；
  * - FAQ 候选：坐席在已解决工单 ✦ 起草、改后提交（AC-AI-38）；系统提议的条件与撤下；问答里不许有客户的个人信息；
  * - 客户能控制的文字只进提示词的 untrusted_json 段，进了知识库也要审核人通过才参与检索。
- * 来信经 Fake Gmail 进示例店铺的邮箱、流水线用默认的计算段（没短路的按 pipeline_stub 转人工），坐席手写回复经检查与发送接口发出。
+ * 来信经 Fake Gmail 进示例店铺的邮箱、流水线用默认的计算段（Fake 分诊完、没有别的转人工原因的按过渡用的 triage_result 转人工，第 18 张），坐席手写回复经检查与发送接口发出。
  * 模型一律是 Fake：knowledge 用途按请求里的内容给出照真实写法的应答（respondWith），其余用途用默认应答。时钟只往前走。
  */
 
@@ -72,7 +72,7 @@ const litingActor: Actor = {
 
 const slug = (name: string) => name.toLowerCase().replace(/\W+/g, '.');
 
-/** 一封客户来信归并成工单（流水线按 pipeline_stub 转人工），返回工单号与 id */
+/** 一封客户来信归并成工单（流水线分诊后转人工），返回工单号与 id */
 async function letter(
   store: { mailbox: string },
   customer: string,

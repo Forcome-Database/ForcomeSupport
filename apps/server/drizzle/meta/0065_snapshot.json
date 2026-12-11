@@ -1,5 +1,5 @@
 {
-  "id": "8983575b-5afd-411a-b651-f8422c4aa740",
+  "id": "19070e91-358b-4931-9427-c36f634d2dc5",
   "prevId": "5bb1f6c6-8c66-4b08-a78b-ecd9b86fee28",
   "version": "7",
   "dialect": "postgresql",
@@ -5301,18 +5301,36 @@
           "primaryKey": false,
           "notNull": true
         },
-        "steps": {
-          "name": "steps",
-          "type": "jsonb",
+        "content_hash": {
+          "name": "content_hash",
+          "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
+          "notNull": false
+        },
+        "content_type": {
+          "name": "content_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "size": {
+          "name": "size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "url": {
           "name": "url",
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "text_steps": {
+          "name": "text_steps",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
         },
         "topic": {
           "name": "topic",
@@ -5359,12 +5377,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "updated_by_name": {
-          "name": "updated_by_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "version": {
           "name": "version",
           "type": "integer",
@@ -5397,744 +5409,9 @@
       "checkConstraints": {
         "asset_kind_check": {
           "name": "asset_kind_check",
-          "value": "(\"knowledge\".\"asset\".\"kind\" = 'image' AND \"knowledge\".\"asset\".\"url\" IS NULL AND jsonb_array_length(\"knowledge\".\"asset\".\"steps\") >= 1\n          AND jsonb_array_length(jsonb_path_query_array(\"knowledge\".\"asset\".\"steps\", '$[*] ? (@.contentHash like_regex \"^[0-9a-f]{64}$\" && @.contentType like_regex \"^image/\" && @.size > 0 && @.text like_regex \"[^ ]\")')) = jsonb_array_length(\"knowledge\".\"asset\".\"steps\"))\n        OR (\"knowledge\".\"asset\".\"kind\" = 'link' AND \"knowledge\".\"asset\".\"url\" IS NOT NULL AND \"knowledge\".\"asset\".\"steps\" = '[]'::jsonb)"
+          "value": "(\"knowledge\".\"asset\".\"kind\" = 'image' AND \"knowledge\".\"asset\".\"content_hash\" IS NOT NULL AND \"knowledge\".\"asset\".\"content_type\" IS NOT NULL AND \"knowledge\".\"asset\".\"size\" IS NOT NULL AND \"knowledge\".\"asset\".\"url\" IS NULL)\n        OR (\"knowledge\".\"asset\".\"kind\" = 'link' AND \"knowledge\".\"asset\".\"url\" IS NOT NULL AND \"knowledge\".\"asset\".\"content_hash\" IS NULL)"
         }
       },
-      "isRLSEnabled": false
-    },
-    "knowledge.asset_image": {
-      "name": "asset_image",
-      "schema": "knowledge",
-      "columns": {
-        "content_hash": {
-          "name": "content_hash",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "content_type": {
-          "name": "content_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "size": {
-          "name": "size",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "uploaded_at": {
-          "name": "uploaded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "uploaded_by_name": {
-          "name": "uploaded_by_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "knowledge.entry": {
-      "name": "entry",
-      "schema": "knowledge",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "layer": {
-          "name": "layer",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "body": {
-          "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "store_ids": {
-          "name": "store_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::uuid[]"
-        },
-        "languages": {
-          "name": "languages",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "channels": {
-          "name": "channels",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "intents": {
-          "name": "intents",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "valid_until": {
-          "name": "valid_until",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "embedding": {
-          "name": "embedding",
-          "type": "vector(1536)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "embedding_model": {
-          "name": "embedding_model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "embedding_hash": {
-          "name": "embedding_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expiry_reminded_for": {
-          "name": "expiry_reminded_for",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        }
-      },
-      "indexes": {
-        "entry_status_layer_idx": {
-          "name": "entry_status_layer_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "layer",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "entry_policy_valid_until_check": {
-          "name": "entry_policy_valid_until_check",
-          "value": "\"knowledge\".\"entry\".\"layer\" <> 'policy' OR \"knowledge\".\"entry\".\"valid_until\" IS NOT NULL OR \"knowledge\".\"entry\".\"status\" IN ('pending_review', 'returned')"
-        },
-        "entry_active_owner_check": {
-          "name": "entry_active_owner_check",
-          "value": "\"knowledge\".\"entry\".\"status\" IN ('pending_review', 'returned') OR \"knowledge\".\"entry\".\"owner_id\" IS NOT NULL"
-        },
-        "entry_embedding_check": {
-          "name": "entry_embedding_check",
-          "value": "(\"knowledge\".\"entry\".\"embedding\" IS NULL) = (\"knowledge\".\"entry\".\"embedding_model\" IS NULL) AND (\"knowledge\".\"entry\".\"embedding\" IS NULL) = (\"knowledge\".\"entry\".\"embedding_hash\" IS NULL)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "knowledge.entry_citation": {
-      "name": "entry_citation",
-      "schema": "knowledge",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "entry_id": {
-          "name": "entry_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "entry_version": {
-          "name": "entry_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ticket_number": {
-          "name": "ticket_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "draft_ref": {
-          "name": "draft_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "cited_at": {
-          "name": "cited_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "entry_citation_draft_key": {
-          "name": "entry_citation_draft_key",
-          "columns": [
-            {
-              "expression": "entry_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "draft_ref",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "entry_citation_cited_idx": {
-          "name": "entry_citation_cited_idx",
-          "columns": [
-            {
-              "expression": "cited_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "entry_citation_entry_id_entry_id_fk": {
-          "name": "entry_citation_entry_id_entry_id_fk",
-          "tableFrom": "entry_citation",
-          "tableTo": "entry",
-          "schemaTo": "knowledge",
-          "columnsFrom": [
-            "entry_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "knowledge.entry_version": {
-      "name": "entry_version",
-      "schema": "knowledge",
-      "columns": {
-        "entry_id": {
-          "name": "entry_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content": {
-          "name": "content",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "changed_at": {
-          "name": "changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "changed_by_name": {
-          "name": "changed_by_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "entry_version_entry_id_entry_id_fk": {
-          "name": "entry_version_entry_id_entry_id_fk",
-          "tableFrom": "entry_version",
-          "tableTo": "entry",
-          "schemaTo": "knowledge",
-          "columnsFrom": [
-            "entry_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "entry_version_entry_id_version_pk": {
-          "name": "entry_version_entry_id_version_pk",
-          "columns": [
-            "entry_id",
-            "version"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "knowledge.gap": {
-      "name": "gap",
-      "schema": "knowledge",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_ref": {
-          "name": "source_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ticket_id": {
-          "name": "ticket_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ticket_number": {
-          "name": "ticket_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "store_id": {
-          "name": "store_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "site": {
-          "name": "site",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "language": {
-          "name": "language",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "excerpt": {
-          "name": "excerpt",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "occurred_at": {
-          "name": "occurred_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "cluster_id": {
-          "name": "cluster_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "withdrawn_at": {
-          "name": "withdrawn_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "gap_source_key": {
-          "name": "gap_source_key",
-          "columns": [
-            {
-              "expression": "reason",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source_ref",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "gap_cluster_idx": {
-          "name": "gap_cluster_idx",
-          "columns": [
-            {
-              "expression": "cluster_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "gap_occurred_idx": {
-          "name": "gap_occurred_idx",
-          "columns": [
-            {
-              "expression": "occurred_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "gap_cluster_id_gap_cluster_id_fk": {
-          "name": "gap_cluster_id_gap_cluster_id_fk",
-          "tableFrom": "gap",
-          "tableTo": "gap_cluster",
-          "schemaTo": "knowledge",
-          "columnsFrom": [
-            "cluster_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "knowledge.gap_cluster": {
-      "name": "gap_cluster",
-      "schema": "knowledge",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "site": {
-          "name": "site",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "language": {
-          "name": "language",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "week": {
-          "name": "week",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'open'"
-        },
-        "linked_entry_ids": {
-          "name": "linked_entry_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::uuid[]"
-        },
-        "draft_status": {
-          "name": "draft_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'none'"
-        },
-        "draft_round": {
-          "name": "draft_round",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "draft_started_at": {
-          "name": "draft_started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "resolved_at": {
-          "name": "resolved_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "resolved_by_name": {
-          "name": "resolved_by_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        }
-      },
-      "indexes": {
-        "gap_cluster_status_idx": {
-          "name": "gap_cluster_status_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "site",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "language",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "gap_cluster_linked_check": {
-          "name": "gap_cluster_linked_check",
-          "value": "\"knowledge\".\"gap_cluster\".\"status\" <> 'linked' OR cardinality(\"knowledge\".\"gap_cluster\".\"linked_entry_ids\") > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "knowledge.gap_week": {
-      "name": "gap_week",
-      "schema": "knowledge",
-      "columns": {
-        "week": {
-          "name": "week",
-          "type": "date",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "gaps": {
-          "name": "gaps",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "clusters": {
-          "name": "clusters",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "drafted": {
-          "name": "drafted",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "clustered_at": {
-          "name": "clustered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "notified_at": {
-          "name": "notified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "knowledge.link_whitelist": {
@@ -6214,247 +5491,6 @@
         "link_whitelist_domain_check": {
           "name": "link_whitelist_domain_check",
           "value": "\"knowledge\".\"link_whitelist\".\"domain\" = lower(\"knowledge\".\"link_whitelist\".\"domain\")"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "knowledge.review": {
-      "name": "review",
-      "schema": "knowledge",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "entry_id": {
-          "name": "entry_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "base_version": {
-          "name": "base_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "system_proposed": {
-          "name": "system_proposed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "layer": {
-          "name": "layer",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "draft": {
-          "name": "draft",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ai": {
-          "name": "ai",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ticket_id": {
-          "name": "ticket_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ticket_number": {
-          "name": "ticket_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cluster_id": {
-          "name": "cluster_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_note": {
-          "name": "source_note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_ref": {
-          "name": "source_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "submitter_id": {
-          "name": "submitter_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "submitter_name": {
-          "name": "submitter_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "submitted_at": {
-          "name": "submitted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reviewer_id": {
-          "name": "reviewer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reviewer_name": {
-          "name": "reviewer_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reviewed_at": {
-          "name": "reviewed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        }
-      },
-      "indexes": {
-        "review_status_layer_idx": {
-          "name": "review_status_layer_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "layer",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "submitted_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "review_ticket_idx": {
-          "name": "review_ticket_idx",
-          "columns": [
-            {
-              "expression": "ticket_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "review_cluster_idx": {
-          "name": "review_cluster_idx",
-          "columns": [
-            {
-              "expression": "cluster_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "review_source_ref_key": {
-          "name": "review_source_ref_key",
-          "columns": [
-            {
-              "expression": "source_ref",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "review_entry_id_entry_id_fk": {
-          "name": "review_entry_id_entry_id_fk",
-          "tableFrom": "review",
-          "tableTo": "entry",
-          "schemaTo": "knowledge",
-          "columnsFrom": [
-            "entry_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "review_returned_check": {
-          "name": "review_returned_check",
-          "value": "\"knowledge\".\"review\".\"status\" <> 'returned' OR \"knowledge\".\"review\".\"reason\" IS NOT NULL"
         }
       },
       "isRLSEnabled": false
@@ -9237,6 +8273,36 @@
           "primaryKey": false,
           "notNull": false
         },
+        "model_intent": {
+          "name": "model_intent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "intent_corrected_at": {
+          "name": "intent_corrected_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "intent_corrected_by_name": {
+          "name": "intent_corrected_by_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "analyzed_at": {
+          "name": "analyzed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "analysis_detail": {
+          "name": "analysis_detail",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sentiment": {
           "name": "sentiment",
           "type": "text",
@@ -9452,6 +8518,10 @@
         "ticket_message_sla_pair": {
           "name": "ticket_message_sla_pair",
           "value": "(\"ticket\".\"ticket_message\".\"sla_due_at\" IS NULL) = (\"ticket\".\"ticket_message\".\"sla_result\" IS NULL)"
+        },
+        "ticket_message_analysis": {
+          "name": "ticket_message_analysis",
+          "value": "(\"ticket\".\"ticket_message\".\"analyzed_at\" IS NULL) = (\"ticket\".\"ticket_message\".\"analysis_detail\" IS NULL)\n        AND (\"ticket\".\"ticket_message\".\"analyzed_at\" IS NULL OR (\"ticket\".\"ticket_message\".\"direction\" = 'inbound' AND \"ticket\".\"ticket_message\".\"sentiment\" IS NOT NULL AND \"ticket\".\"ticket_message\".\"urgency\" IS NOT NULL))\n        AND (\"ticket\".\"ticket_message\".\"intent_corrected_at\" IS NULL OR \"ticket\".\"ticket_message\".\"analyzed_at\" IS NOT NULL)\n        AND (\"ticket\".\"ticket_message\".\"intent_corrected_at\" IS NULL) = (\"ticket\".\"ticket_message\".\"intent_corrected_by_name\" IS NULL)"
         },
         "ticket_message_no_reply": {
           "name": "ticket_message_no_reply",

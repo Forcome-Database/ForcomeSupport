@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { channelLabel } from '@/components/ticket-badges';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
+import { AiBadge, Badge } from '@/components/ui/badge';
 import { api } from '@/lib/api';
 import { inboxTicketQuery } from '@/lib/inbox';
 import { cn } from '@/lib/utils';
@@ -32,7 +32,7 @@ import { REPEAT } from './ops-copy';
  *   即时查一次轨迹（协调者 Q1 ②：没注册的注册，15 分钟内查过的不再查），查到了重新取工单。
  * - 工单信息：默认折叠，标题行摘要「SLA 口径 · 负责人」；展开为店铺、渠道、负责人、进线邮箱。客户重复联系过（R-TK-03，待办 14）时
  *   标题行摘要换成警示色「重复联系 1 次 · 陈晨」（原型 TicketEscalated），展开多一行「重复联系 N 次」。
- * 「关联售后 / 审批」（待办 24、29）与「✦ AI 分析」（待办 18）只留位置、不画空卡（slots）。标题右侧的面板图标行为未定义，
+ * 「关联售后 / 审批」（待办 24、29）只留位置、不画空卡（slots）；「✦ AI 分析」（待办 18）由 analysis-card.tsx 经 slots.analysis 接上。标题右侧的面板图标行为未定义，
  * 不画（prototype.md「原型画了、行为未定义」）。
  */
 
@@ -44,9 +44,10 @@ export interface ContextSlots {
   readonly analysis?: ReactNode;
 }
 
-/** 右栏的一张卡（原型 ui.ctx_card()）：标题 + 右侧补充 + 折叠箭头（展开向下、折叠向右） */
-function ContextCard({
+/** 右栏的一张卡（原型 ui.ctx_card()）：标题 + 右侧补充 + 折叠箭头（展开向下、折叠向右）；ai 时标题前加 ✦ 标识（原型 rsec(ai=True)） */
+export function ContextCard({
   title,
+  ai = false,
   extra,
   collapsedExtra,
   defaultOpen = true,
@@ -54,6 +55,7 @@ function ContextCard({
   children,
 }: {
   title: string;
+  ai?: boolean;
   /** 展开时标题右侧（外链） */
   extra?: ReactNode;
   /** 折叠时标题右侧（摘要） */
@@ -67,7 +69,10 @@ function ContextCard({
   return (
     <div className="shrink-0 rounded-lg border bg-card" data-testid={testId}>
       <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-        <h3 className="text-13 leading-normal font-semibold text-foreground">{title}</h3>
+        <h3 className="flex shrink-0 items-center gap-1.5 text-13 leading-normal font-semibold text-foreground">
+          {ai && <AiBadge />}
+          {title}
+        </h3>
         <div className="flex min-w-0 items-center gap-2">
           {open ? extra : collapsedExtra}
           <button

@@ -11,7 +11,6 @@ import {
   pipelineBackfillJob,
   pipelineJob,
   reassessSendMode,
-  skeletonCompute,
   startPipelineRun,
   triageWatchdogJob,
   type PipelineCompute,
@@ -45,7 +44,7 @@ import { interleave } from './tx-barrier';
 
 /*
  * AI 流水线骨架（合并期待办 13；规格 4.0、4.1 ⓪、5.3 两行、1.8 前两行，PRD AC-AI-52）：
- * - 第 02 张流水线桩的订阅由 ai.on_inbound_ready 接手：写运行记录、排进 ai.pipeline，骨架的计算段一律按 pipeline_stub 转人工；
+ * - 第 02 张流水线桩的订阅由 ai.on_inbound_ready 接手：写运行记录、排进 ai.pipeline，提交段转人工（计算段由测试注入，一律转人工）；
  * - 提交段三条前提逐条（计算期间转人工、又来信、我方回复发出），与无关改动并存；提交时重判发送方式的挂点；
  * - ai.triage_watchdog ①：补排一次再转人工；运行记录判死只看它自己（running 15 分钟没有活动、waiting_model 过下次重试时刻 2 分钟）；
  *   自动发送在 E-04 重试期间不补排（S-2）；
@@ -130,8 +129,11 @@ let t: TestHarness;
 let gmail: FakeGmail;
 let pipelineHandlers: AnyJobHandler[] = [];
 let allQueues: string[] = [];
-/** 本用例的计算段与「写回复」的提交（第 21 张给）；每个用例开始时复位为骨架 */
-let compute: PipelineCompute = skeletonCompute;
+/** 只测流水线的骨架：不分诊，一律转人工（真实的分诊在 triage.int.test.ts） */
+const handOff: PipelineCompute = () =>
+  Promise.resolve({ kind: 'handoff', reason: 'triage_result' });
+/** 本用例的计算段与「写回复」的提交（第 21 张给）；每个用例开始时复位为一律转人工 */
+let compute: PipelineCompute = handOff;
 let commitReply: NonNullable<PipelineDeps['commitReply']> = () =>
   Promise.reject(new Error('本用例没有给 commitReply'));
 
@@ -169,7 +171,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  compute = skeletonCompute;
+  compute = handOff;
   commitReply = () => Promise.reject(new Error('本用例没有给 commitReply'));
 });
 
@@ -323,10 +325,10 @@ async function stuckAlertOf(ticketId: string) {
   return findings.find((f) => f.key === `pipeline_stuck:${ticketId}`) ?? null;
 }
 
-const STUB_HANDOFF = { kind: 'handoff', reason: 'pipeline_stub' };
+const STUB_HANDOFF = { kind: 'handoff', reason: 'triage_result' };
 
 describe('流水线骨架接手桩的订阅（review-05 S3）', () => {
-  it('新来信：ai.on_inbound_ready 写运行记录、排进 ai.pipeline，提交段按 pipeline_stub 转人工（与桩同一结果）；译文与摘要照排', async () => {
+  it('新来信：ai.on_inbound_ready 写运行记录、排进 ai.pipeline，提交段转人工；译文与摘要照排', async () => {
     const T = '2026-10-12T10:05:00+08:00';
     t.clock.set(T);
     gmail.deliver(letter('Ana Pipe', 1, '2026-10-12T10:00:00+08:00'));
@@ -334,7 +336,7 @@ describe('流水线骨架接手桩的订阅（review-05 S3）', () => {
     const l1 = await letterOf(rfcOf('Ana Pipe', 1));
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'pipeline_stub',
+      handoff_reason: 'triage_result',
       ai_unprocessed: false,
     });
     expect(await statusChanges(l1.ticketId)).toEqual([
@@ -391,7 +393,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     const g = gate();
     compute = async () => {
       await g.wait();
-      return { kind: 'handoff', reason: 'pipeline_stub' };
+      return { kind: 'handoff', reason: 'triage_result' };
     };
     const job = runPipeline(l1);
     await g.reached;
@@ -419,7 +421,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     const g = gate();
     compute = async () => {
       await g.wait();
-      return { kind: 'handoff', reason: 'pipeline_stub' };
+      return { kind: 'handoff', reason: 'triage_result' };
     };
     const job = runPipeline(l1);
     await g.reached;
@@ -438,7 +440,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     expect((await ticketRow(l1.ticketId)).status).toBe('triage');
 
     // 新来信那次紧接着跑（同一工单串行）：按新来信出结果
-    compute = skeletonCompute;
+    compute = handOff;
     await t.runJobs();
     runs = await runsOf(l1.ticketId);
     expect(runs.map((r) => r.status)).toEqual(['discarded', 'done']);
@@ -454,7 +456,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     const g = gate();
     compute = async () => {
       await g.wait();
-      return { kind: 'handoff', reason: 'pipeline_stub' };
+      return { kind: 'handoff', reason: 'triage_result' };
     };
     const job = runPipeline(l1);
     await g.reached;
@@ -513,7 +515,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     const g = gate();
     compute = async () => {
       await g.wait();
-      return { kind: 'handoff', reason: 'pipeline_stub' };
+      return { kind: 'handoff', reason: 'triage_result' };
     };
     const job = runPipeline(l2);
     await g.reached;
@@ -534,7 +536,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     });
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'pipeline_stub',
+      handoff_reason: 'triage_result',
     });
     expect((await statusChanges(l1.ticketId)).at(-1)).toEqual([
       'triage_handoff',
@@ -573,7 +575,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     const g = gate();
     compute = async () => {
       await g.wait();
-      return { kind: 'handoff', reason: 'pipeline_stub' };
+      return { kind: 'handoff', reason: 'triage_result' };
     };
     const job = runPipeline(l1);
     await g.reached;
@@ -600,7 +602,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     const g = gate();
     compute = async () => {
       await g.wait();
-      return { kind: 'handoff', reason: 'pipeline_stub' };
+      return { kind: 'handoff', reason: 'triage_result' };
     };
     const job = runPipeline(l1);
     await g.reached;
@@ -612,7 +614,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     await job;
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'pipeline_stub',
+      handoff_reason: 'triage_result',
       owner_id: liTing.id,
       priority: 'high',
     });
@@ -820,7 +822,7 @@ describe('ai.triage_watchdog ①（4.0 兜底；1.8 前两行）', () => {
       reason: expect.stringContaining('waiting_model') as string,
     });
 
-    compute = skeletonCompute;
+    compute = handOff;
     await watchdog(at(T, 15));
     expect((await runsOf(l1.ticketId)).map((r) => r.trigger)).toEqual([
       'inbound',
@@ -854,7 +856,7 @@ describe('ai.triage_watchdog ①（4.0 兜底；1.8 前两行）', () => {
       ['inbound', 'degraded'],
       ['stuck_retrigger', 'running'],
     ]);
-    compute = skeletonCompute;
+    compute = handOff;
     await t.runJobs();
   });
 
@@ -871,7 +873,7 @@ describe('ai.triage_watchdog ①（4.0 兜底；1.8 前两行）', () => {
       await context.step('draft', async () => {
         await g.wait();
       });
-      return { kind: 'handoff', reason: 'pipeline_stub' };
+      return { kind: 'handoff', reason: 'triage_result' };
     };
     const job = runPipeline(l1);
     await g.reached;
@@ -895,12 +897,12 @@ describe('ai.triage_watchdog ①（4.0 兜底；1.8 前两行）', () => {
     expect((await runsOf(l1.ticketId))[0]!.status).toBe('degraded');
     expect((await ticketRow(l1.ticketId)).status).toBe('triage');
 
-    compute = skeletonCompute;
+    compute = handOff;
     await t.runJobs();
     expect((await runsOf(l1.ticketId)).map((r) => r.status)).toEqual(['degraded', 'done']);
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'pipeline_stub',
+      handoff_reason: 'triage_result',
     });
   });
 
@@ -965,7 +967,7 @@ describe('补跑让出实时（4.1 ⓪；N-C1、S-7）', () => {
     let computed = 0;
     compute = (context) => {
       computed += 1;
-      return skeletonCompute(context);
+      return handOff(context);
     };
 
     await runPipeline({ ticketId: l1.ticketId, runId: backfillRunId }, pipelineBackfillJob.name);
@@ -1226,7 +1228,7 @@ describe('5.3 两事务屏障（流水线提交段 vs 来信、vs 回复发出�
     expect(result.second.status).toBe('fulfilled');
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'pipeline_stub',
+      handoff_reason: 'triage_result',
       owner_id: liTing.id,
     });
     expect((await runsOf(l1.ticketId))[0]).toMatchObject({
@@ -1257,7 +1259,7 @@ describe('5.3 两事务屏障（流水线提交段 vs 来信、vs 回复发出�
     expect(result.second.status).toBe('fulfilled');
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'pipeline_stub',
+      handoff_reason: 'triage_result',
       owner_id: chenChen.id,
     });
     expect((await runsOf(l1.ticketId))[0]).toMatchObject({ status: 'done', result: STUB_HANDOFF });
@@ -1283,7 +1285,7 @@ describe('5.3 两事务屏障（流水线提交段 vs 来信、vs 回复发出�
     expect(result.second.status).toBe('fulfilled');
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'pipeline_stub',
+      handoff_reason: 'triage_result',
       owner_id: chenChen.id,
     });
     expect((await runsOf(l1.ticketId))[0]).toMatchObject({ status: 'done', result: STUB_HANDOFF });
