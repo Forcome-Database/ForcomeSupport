@@ -12,10 +12,11 @@ import type { Tx } from './runtime';
 /** NOTIFY 的频道 */
 export const CHANGE_CHANNEL = 'forcome_change';
 
-/** 一次变化：工单、未归属店铺来信队列，或某几位成员的站内通知 */
+/** 一次变化：工单、未归属店铺来信队列、知识库，或某几位成员的站内通知 */
 export type Change =
   | { readonly topic: 'tickets' }
   | { readonly topic: 'unassigned_mail' }
+  | { readonly topic: 'knowledge' }
   | { readonly topic: 'notifications'; readonly memberIds: readonly string[] };
 
 /** 监听送来的：一次变化，或监听断过、重连上了（期间的变化可能漏了） */
@@ -51,7 +52,11 @@ export async function announceChange(tx: Tx, change: Change): Promise<void> {
 function parseChange(payload: string | undefined): Change | null {
   try {
     const value = JSON.parse(payload ?? '') as Partial<Record<string, unknown>>;
-    if (value.topic === 'tickets' || value.topic === 'unassigned_mail')
+    if (
+      value.topic === 'tickets' ||
+      value.topic === 'unassigned_mail' ||
+      value.topic === 'knowledge'
+    )
       return { topic: value.topic };
     if (value.topic === 'notifications' && Array.isArray(value.memberIds)) {
       return {

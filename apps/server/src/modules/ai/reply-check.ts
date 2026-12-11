@@ -13,7 +13,7 @@ import {
 import { producerPatterns, replyStoreOf, storeNamesById } from '../channel';
 import { transaction, type Logger, type Runtime } from '../core';
 import { ModelGateway, type IntegrationClients } from '../integration';
-import { assetsByIds, insertableImage, whitelistDomainsFor } from '../knowledge';
+import { assetBytes, assetsByIds, insertableImage, whitelistDomainsFor } from '../knowledge';
 import { storesOfOrderNumbers } from '../order';
 import { conversationForAi, touchEditLock, type ReplyTicket } from '../ticket';
 import type { CheckTokenSigner } from './check-token';
@@ -73,12 +73,15 @@ async function insertsOf(
   ]);
   const images: { title: string }[] = [];
   let unknownImages = 0;
+  let imageBytes = 0;
   for (const id of assetIds) {
     const found = assets.find((record) => record.id === id);
-    if (store && found && insertableImage(found, store)) images.push({ title: found.title });
-    else unknownImages += 1;
+    if (store && found && insertableImage(found, store)) {
+      images.push({ title: found.title });
+      imageBytes += assetBytes(found);
+    } else unknownImages += 1;
   }
-  return { images, unknownImages, links: content.links, whitelist };
+  return { images, unknownImages, imageBytes, links: content.links, whitelist };
 }
 
 async function ruleItems(

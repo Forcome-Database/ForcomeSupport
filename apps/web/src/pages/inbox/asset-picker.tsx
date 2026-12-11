@@ -1,4 +1,4 @@
-import type { AssetCard } from '@forcome/contracts';
+import { linkMessages, type AssetCard } from '@forcome/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { ImageIcon, ImageOff, Lock, Search } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -17,12 +17,14 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { DisabledReason } from '@/components/disabled-reason';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { imageTooLarge } from './reply-assist-state';
 import { PICKER } from './reply-copy';
 
 /*
  * K14 素材库选择器（原型 StatesAdmin K14，宽 520；PRD R-CC、E-22；合并期待办 12）：邮件工单点「插入图片」弹出。
  * 搜索框（Ctrl K 聚焦这里，不去顶栏的全站搜索）、「按本工单推荐」后写推荐依据（意图、排查主题），下面四列素材卡：图、标题单行
  * 省略（悬停看全名）、编号；只能单选，打开时预选第一张推荐的。下方带锁的一行说明只能插入素材库图片。「插入 IMG-V2-014」插入选中的。
+ * 插进来以后一封信的图片合计会超过 15 MB 的，按钮置灰、悬停写原因（待办 20：每一步的图都会发出去）。
  * 列表只有范围盖得住本工单店铺的图片素材（服务端 GET /api/inbox/tickets/{number}/assets，推荐的排前）。本机文件不能直接插入：
  * 选择器里没有上传入口。
  */
@@ -88,13 +90,14 @@ function AssetTile({
 
 function PickerContent({
   number,
-  excluded,
+  inserted,
   onInsert,
 }: {
   number: string;
-  excluded: readonly string[];
+  inserted: readonly AssetCard[];
   onInsert: (asset: AssetCard) => void;
 }) {
+  const excluded = inserted.map((image) => image.id);
   const picker = useQuery(assetPickerQuery(number));
   const [term, setTerm] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
@@ -106,6 +109,11 @@ function PickerContent({
   const selectedId =
     chosen ?? data?.recommendedIds.find((id) => assets.some((asset) => asset.id === id)) ?? null;
   const selected = assets.find((asset) => asset.id === selectedId) ?? null;
+  const blockedReason = !selected
+    ? PICKER.pickFirst
+    : imageTooLarge(inserted, selected)
+      ? linkMessages.imagesTooLarge
+      : null;
 
   return (
     <div
@@ -173,7 +181,9 @@ function PickerContent({
                 asset={asset}
                 selected={asset.id === selectedId}
                 onSelect={() => setChosen(asset.id)}
-                onConfirm={() => onInsert(asset)}
+                onConfirm={() => {
+                  if (!imageTooLarge(inserted, asset)) onInsert(asset);
+                }}
               />
             ))}
           </div>
@@ -187,9 +197,9 @@ function PickerContent({
         <DialogClose>
           <Button variant="outline">{PICKER.cancel}</Button>
         </DialogClose>
-        <DisabledReason reason={selected ? null : PICKER.pickFirst}>
+        <DisabledReason reason={blockedReason}>
           <Button
-            disabled={!selected}
+            disabled={blockedReason !== null}
             onClick={() => {
               if (selected) onInsert(selected);
             }}
@@ -208,14 +218,14 @@ export function AssetPickerDialog({
   number,
   open,
   onOpenChange,
-  excluded,
+  inserted,
   onInsert,
 }: {
   number: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 已插入的素材（不再列出） */
-  excluded: readonly string[];
+  /** 已插入的素材（不再列出；算图片总大小） */
+  inserted: readonly AssetCard[];
   onInsert: (asset: AssetCard) => void;
 }) {
   return (
@@ -225,7 +235,7 @@ export function AssetPickerDialog({
         {open && (
           <PickerContent
             number={number}
-            excluded={excluded}
+            inserted={inserted}
             onInsert={(asset) => {
               onOpenChange(false);
               onInsert(asset);

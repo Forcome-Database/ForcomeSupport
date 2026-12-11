@@ -70,14 +70,13 @@ export const fixtureStoreSchema = z.object({
   signature: z.string(),
 });
 
-/** 素材库图片（K14，合并期待办 12）：图在 data/assets/<image>，纯文字版步骤、排查主题与匹配词 */
+/** 素材库图片（K11、K14，合并期待办 12、20）：逐步的图（data/assets/<image>）与一句文字、排查主题与匹配词、近 30 天引用次数 */
 export const fixtureAssetSchema = z.object({
   id: uuid,
   code: z.string(),
   kind: z.literal('image'),
   title: z.string(),
-  image: z.string(),
-  textSteps: z.array(z.string()),
+  steps: z.array(z.object({ image: z.string(), text: z.string() })).min(1),
   topic: z.string(),
   keywords: z.array(z.string()),
 });

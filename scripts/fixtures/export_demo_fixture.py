@@ -149,7 +149,8 @@ STORE_NAMES = {s['name']: s['id'] for s in d.STORES}
 
 
 def assets():
-    """素材库图片（K14）：图文版的图在 packages/fixtures/data/assets/<编号>.png，纯文字版步骤成对保存；全部渠道、全部店铺。"""
+    """素材库图片（K11、K14）：每一步一张图加一句文字（成对保存），图在 packages/fixtures/data/assets：第 1 步（封面）<编号>.png，
+    之后的 <编号>-<第几步>.png；全部渠道、全部店铺。"""
     out = []
     for title, code, _refs, steps in d.KB_ASSETS:
         topic, keywords = d.KB_ASSET_TOPICS[code]
@@ -158,8 +159,10 @@ def assets():
             'code': code,
             'kind': 'image',
             'title': title,
-            'image': '%s.png' % code,
-            'textSteps': list(steps),
+            'steps': [{
+                'image': '%s.png' % (code if i == 0 else '%s-%d' % (code, i + 1)),
+                'text': text,
+            } for i, text in enumerate(steps)],
             'topic': topic,
             'keywords': list(keywords),
         })

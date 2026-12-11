@@ -256,7 +256,7 @@ describe('素材库与 K14 选择器', () => {
     expect(image.status).toBe(200);
     expect(image.headers.get('content-type')).toBe('image/png');
     expect(Buffer.from(await image.arrayBuffer())).toEqual(
-      Buffer.from(readDemoAssetImage(FILTER.image)),
+      Buffer.from(readDemoAssetImage(FILTER.steps[0]!.image)),
     );
   });
 
@@ -351,38 +351,89 @@ describe('插入的图片与链接（E-22、AC-AI-06、AC-AI-07）', () => {
     expect(sent.status, JSON.stringify(sent.body)).toBe(200);
     const { outboundId } = replySendResultSchema.parse(sent.body);
     const row = await outboundOf(outboundId);
+    // 素材的每一步都带上、按先后（待办 20，协调者 2026-12-11 定）：英文回复在图下写那一步的文字
+    expect(FILTER.steps).toHaveLength(4);
     expect(row.text_body).toBe(
-      `Hi Eva,\n\nTry this first:\n1. Twist the dust cup off.\n\n[图：${FILTER.title}]\n\n` +
-        `V2 filter care guide: ${GUIDE.url}\n\n${COM.signature}`,
+      `Hi Eva,\n\nTry this first:\n1. Twist the dust cup off.\n\n[图：${FILTER.title}]\n` +
+        FILTER.steps.map((step, i) => `${i + 1}. ${step.text}`).join('\n') +
+        `\n\nV2 filter care guide: ${GUIDE.url}\n\n${COM.signature}`,
     );
     expect(row.content).toEqual(content);
-    expect(row.inline_images).toEqual([
-      {
-        cid: expect.stringMatching(/^img-v2-014\.[0-9a-f]{12}@forcome-support$/) as string,
-        filename: 'IMG-V2-014.png',
+    expect(row.inline_images).toEqual(
+      FILTER.steps.map((_, i) => ({
+        cid: expect.stringMatching(
+          new RegExp(`^img-v2-014\\.${i + 1}\\.[0-9a-f]{12}@forcome-support$`),
+        ) as string,
+        filename: `IMG-V2-014-${i + 1}.png`,
         contentType: 'image/png',
         contentHash: expect.any(String) as string,
-      },
-    ]);
-    const cid = row.inline_images![0]!.cid;
-    expect(row.html_body).toContain(`<img src="cid:${cid}"`);
+      })),
+    );
+    const cids = row.inline_images!.map((image) => image.cid);
+    const positions = cids.map((cid) => row.html_body!.indexOf(`<img src="cid:${cid}"`));
+    expect(positions.every((at, i) => at > (positions[i - 1] ?? -1))).toBe(true);
     expect(row.html_body).toContain(`<a href="${GUIDE.url}">V2 filter care guide</a>`);
 
     await t.runJobs();
     expect(gmail.sentMessages).toHaveLength(sentBefore + 1);
     const mail = await PostalMime.parse(gmail.sentMessages.at(-1)!.raw);
     expect(mail.text?.trim()).toBe(row.text_body);
-    expect(mail.html).toContain(`cid:${cid}`);
-    expect(mail.attachments).toHaveLength(1);
-    expect(mail.attachments[0]).toMatchObject({
-      filename: 'IMG-V2-014.png',
-      mimeType: 'image/png',
-      disposition: 'inline',
-      contentId: `<${cid}>`,
-    });
-    expect(Buffer.from(mail.attachments[0]!.content as ArrayBuffer)).toEqual(
-      Buffer.from(readDemoAssetImage(FILTER.image)),
+    expect(mail.attachments.map((file) => [file.filename, file.contentId])).toEqual(
+      cids.map((cid, i) => [`IMG-V2-014-${i + 1}.png`, `<${cid}>`]),
     );
+    for (const [i, file] of mail.attachments.entries()) {
+      expect(mail.html).toContain(`cid:${cids[i]}`);
+      expect(file).toMatchObject({ mimeType: 'image/png', disposition: 'inline' });
+      expect(Buffer.from(file.content as ArrayBuffer)).toEqual(
+        Buffer.from(readDemoAssetImage(FILTER.steps[i]!.image)),
+      );
+    }
+  });
+
+  it('西班牙语回复：4 步的图按顺序都在，可见正文里没有英文步骤（写在图片的替代文本里）', async () => {
+    const number = await letter(MX, 'Elena Ruiz', 'Hola, mi aspiradora perdió succión.');
+    const content: ReplyContent = {
+      body: 'Hola Elena, lamentamos el problema. Por favor, limpie el filtro como se muestra en las imágenes.',
+      assetIds: [FILTER.id],
+      links: [],
+    };
+    const result = await check(liting, number, content);
+    const sent = await send(liting, number, content, result);
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    const row = await outboundOf(replySendResultSchema.parse(sent.body).outboundId);
+    await t.runJobs();
+    const mail = await PostalMime.parse(gmail.sentMessages.at(-1)!.raw);
+    expect(mail.attachments).toHaveLength(4);
+    expect(row.inline_images).toHaveLength(4);
+    const visible = mail.html!.replace(/<[^>]*>/g, ' ');
+    for (const step of FILTER.steps) {
+      expect(visible).not.toContain(step.text);
+      expect(mail.text).not.toContain(step.text);
+      expect(mail.html).toContain(`alt="${step.text}"`);
+    }
+  });
+
+  it('图片合计超过一封信的上限：检查就报（插入时），发不出去', async () => {
+    const number = await letter(COM, 'Hugo Heavy', 'Hello, my vacuum lost suction.');
+    const heavy = randomUUID();
+    await t.runtime.db.execute(sql`
+      INSERT INTO knowledge.asset (id, code, kind, title, steps, created_at, updated_at)
+      VALUES (${heavy}, 'IMG-HEAVY', 'image', '很大的图', ${JSON.stringify(
+        Array.from({ length: 4 }, (_, i) => ({
+          contentHash: String(i).repeat(64),
+          contentType: 'image/png',
+          size: 4 * 1024 * 1024,
+          fileName: `step${i + 1}.png`,
+          text: `Step ${i + 1}`,
+        })),
+      )}::jsonb, now(), now())`);
+    const content = { body: 'Hi Hugo, please see the pictures below.', assetIds: [heavy] };
+    const result = await check(liting, number, content);
+    expect(channelItem(result)).toMatchObject({
+      status: 'failed',
+      findings: [{ excerpt: '插入的图片', reason: linkMessages.imagesTooLarge }],
+    });
+    await t.runtime.db.execute(sql`DELETE FROM knowledge.asset WHERE id = ${heavy}`);
   });
 });
 
@@ -428,9 +479,9 @@ describe('与发信状态的组合（待办 11 的 I5）', () => {
     await t.runJobs();
     expect(gmail.sentMessages).toHaveLength(sentBefore + 1);
     const mail = await PostalMime.parse(gmail.sentMessages.at(-1)!.raw);
-    expect(mail.attachments).toHaveLength(1);
+    expect(mail.attachments).toHaveLength(FILTER.steps.length);
     expect(mail.attachments[0]).toMatchObject({
-      filename: 'IMG-V2-014.png',
+      filename: 'IMG-V2-014-1.png',
       disposition: 'inline',
       contentId: `<${original.inline_images![0]!.cid}>`,
     });

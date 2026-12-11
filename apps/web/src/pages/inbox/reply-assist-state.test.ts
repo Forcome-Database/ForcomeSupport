@@ -7,6 +7,7 @@ import {
   contentKey,
   failedFor,
   freshTranslation,
+  imageTooLarge,
   replyContentOf,
   translationStatus,
   withImage,
@@ -31,6 +32,7 @@ const IMAGE: AssetCard = {
   imageUrl: '/api/knowledge/assets/00000000-0000-4000-8000-000000000014/image',
   url: null,
   topic: '吸力下降',
+  bytes: 6 * 1024 * 1024,
 };
 
 describe('用中文写：译文对不对得上（AC-AI-09）', () => {
@@ -92,6 +94,16 @@ describe('回复内容与插入（E-22）', () => {
 
   it('同一张图不重复插；同一网址再插换成新的显示文字', () => {
     expect(withImage(withImage([], IMAGE), IMAGE)).toHaveLength(1);
+  });
+
+  it('图片合计超过一封信的上限（15 MB）时插不进来（待办 20）', () => {
+    const second = { ...IMAGE, id: '00000000-0000-4000-8000-000000000009' };
+    const third = { ...IMAGE, id: '00000000-0000-4000-8000-000000000017' };
+    expect(imageTooLarge([], IMAGE)).toBe(false);
+    expect(imageTooLarge([IMAGE], second)).toBe(false);
+    expect(imageTooLarge([IMAGE, second], third)).toBe(true);
+    // 已经插过的那张不重复算
+    expect(imageTooLarge([IMAGE, second], second)).toBe(false);
     const url = 'https://forcome.com/support';
     const links = withLink(withLink([], { url, text: 'a' }), { url, text: 'b' });
     expect(links).toEqual([{ url, text: 'b' }]);

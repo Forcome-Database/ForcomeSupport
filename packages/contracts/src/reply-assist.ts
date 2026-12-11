@@ -162,7 +162,15 @@ export const linkMessages = {
   notInLibrary: '图片不在素材库：只能插入素材库图片；需要新图请联系知识库负责人上传',
   /** 亚马逊站内信（I13、AC-AI-06） */
   amazonUnsupported: '亚马逊站内信不支持图片和链接',
+  /** 插入的图片加起来太大，一封信装不下（待办 20） */
+  imagesTooLarge: '图片太大：一封回复里的图片合计不能超过 15 MB',
 } as const;
+
+/**
+ * 一封回复里插入的图片合计的大小上限（待办 20，协调者 2026-12-11 定「超了在插入时就报」）：Gmail 与网易企业邮箱一封信连附件约
+ * 25 MB，图片按 base64 编码发出约大 37%，另留出正文与信头，原始大小取 15 MB
+ */
+export const REPLY_IMAGES_MAX_BYTES = 15 * 1024 * 1024;
 
 const DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
@@ -237,6 +245,8 @@ export const assetCardSchema = z.object({
   url: z.string().nullable(),
   /** 排查主题（「吸力下降」）；没有为 null */
   topic: z.string().nullable(),
+  /** 各步图片合计的字节数（插入时核对一封信的图片总大小）；链接素材为 0 */
+  bytes: z.int().min(0),
 });
 export type AssetCard = z.infer<typeof assetCardSchema>;
 

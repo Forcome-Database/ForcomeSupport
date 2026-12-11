@@ -4,6 +4,7 @@ import {
   linkHost,
   linkMessages,
   parseLinkUrl,
+  REPLY_IMAGES_MAX_BYTES,
   type ReplyCheckFinding,
   type ReplyLink,
   type Site,
@@ -20,6 +21,7 @@ import { findNumbers, type CountryCode } from 'libphonenumber-js/max';
  * - 插入的图片与链接（合并期待办 12，PRD 7.10 R-CC、E-22）：亚马逊站内信不支持图片和链接，插入了就不通过；邮件渠道图片只能来自
  *   素材库（按 id 查过素材库，查不到、不是图片或范围盖不住店铺的不通过），链接——插入的与正文里写的（含裸域名，邮箱地址里的不算）——
  *   只能是对工单店铺生效的白名单域名（含子域名），不在的报「链接不在白名单：xxx.com。请从素材库选择或联系客服主管加白」。
+ *   图片合计超过一封信的上限（15 MB）也不通过，选择器里插入时先报（待办 20）。
  * - 语言一致：回复的语言（eld 语言检测，见下）与客户来信的语言一致；判不准（太短、检测不可靠）或不知道客户语言时不拦。
  *   西班牙语的 usted 敬语规则判不了（tú / usted 的动词变位与代词要看上下文），手写回复不在规则项里判，交第 21 张的模型检查。
  * - 不泄露内部信息：生产厂的邮箱与发件域（来源规则里来源为生产厂的）、其他店铺的订单号、工单内部备注里的原句（第 55 张建内部备注表，
@@ -30,7 +32,7 @@ import { findNumbers, type CountryCode } from 'libphonenumber-js/max';
  */
 
 /** 规则项的版本（检查凭证里带；规则或清单改了加一） */
-export const REPLY_RULES_VERSION = 'rules-2';
+export const REPLY_RULES_VERSION = 'rules-3';
 
 /** 一条规则命中：在正文里的位置与理由 */
 interface Hit {
@@ -171,6 +173,8 @@ export interface ChannelInserts {
   readonly images: readonly { readonly title: string }[];
   /** 插入了但不在素材库的张数（查不到、不是图片或范围盖不住店铺） */
   readonly unknownImages: number;
+  /** 插入的图片（各步的图）合计的字节数；一封信装不下的不通过（contracts REPLY_IMAGES_MAX_BYTES，待办 20） */
+  readonly imageBytes: number;
   readonly links: readonly ReplyLink[];
   /** 对工单店铺生效的白名单域名（亚马逊工单用不到） */
   readonly whitelist: readonly string[];
@@ -180,6 +184,7 @@ export interface ChannelInserts {
 export const NO_INSERTS: ChannelInserts = {
   images: [],
   unknownImages: 0,
+  imageBytes: 0,
   links: [],
   whitelist: [],
 };
@@ -215,6 +220,9 @@ function insertFindings(channel: TicketChannel, inserts: ChannelInserts): ReplyC
       findings.push({ excerpt: linkDisplay(link.url), reason: linkMessages.amazonUnsupported });
     }
     return findings;
+  }
+  if (inserts.imageBytes > REPLY_IMAGES_MAX_BYTES) {
+    findings.push({ excerpt: '插入的图片', reason: linkMessages.imagesTooLarge });
   }
   for (const link of inserts.links) {
     const url = parseLinkUrl(link.url);

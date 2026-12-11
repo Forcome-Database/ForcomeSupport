@@ -20,7 +20,7 @@ import {
   type ReplyTicket,
 } from '../ticket';
 import type { CheckTokenSigner } from './check-token';
-import { REPLY_RULES_VERSION } from './reply-rules';
+import { detectLanguage, REPLY_RULES_VERSION } from './reply-rules';
 
 /*
  * 坐席发送手写回复（ai.sendReply；规格 3.8、S-15、N-S4；合并期待办 10）。发送没有撤销窗口（PRD D-20 ① 不含「发送」）：
@@ -132,6 +132,7 @@ export async function sendCheckedReply(
         body: input.body,
         assetIds: input.assetIds,
         links: input.links,
+        language: detectLanguage(input.body) ?? ticket.letter.language ?? null,
         replyType: input.replyType,
         waitingOn: input.waitingOn,
         senderId: actor.memberId,

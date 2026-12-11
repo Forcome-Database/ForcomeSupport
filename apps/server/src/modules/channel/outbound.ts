@@ -50,7 +50,7 @@ import {
   composeReply,
   inlineImageCid,
   inlineImageFilename,
-  type ComposeImage,
+  type ComposeAsset,
   type InlineImageRef,
 } from './reply-compose';
 import { message, outbound, store, storeMailbox } from './schema';
@@ -137,6 +137,8 @@ export interface SendReplyInput {
   readonly html?: string | null;
   /** 插入的素材库图片（素材 id，按插入先后；合并期待办 12）：要在素材库、是图片、范围盖得住店铺 */
   readonly assetIds?: readonly string[];
+  /** 正文的语言（ISO 639-1，ai 判好传进来）：英文回复在素材图下写那一步的文字，别的语言（或没给）只放图（reply-compose.ts，待办 20） */
+  readonly language?: string | null;
   /** 插入的链接（白名单内，由回复检查核对过；合并期待办 12） */
   readonly links?: readonly ReplyLink[];
   readonly replyType: ReplyType | null;
@@ -225,24 +227,38 @@ export async function sendReply(tx: Tx, input: SendReplyInput): Promise<SentRepl
   if (!owner) throw new ReplyTargetError(`没有这个店铺：${input.storeId}`);
   const assetIds = [...new Set(input.assetIds ?? [])];
   const assets = await assetsByIds(tx.db, assetIds);
-  const images: ComposeImage[] = assetIds.map((id) => {
+  const inserted: ComposeAsset[] = assetIds.map((id) => {
     const found = assets.find((record) => record.id === id);
     if (!found || !insertableImage(found, { id: input.storeId, platform: owner.platform })) {
       throw new ReplyContentError(`图片不在素材库：${id}`);
     }
     return {
-      cid: inlineImageCid(found.code, found.contentHash!),
-      filename: inlineImageFilename(found.code, found.contentType!),
-      contentType: found.contentType!,
-      contentHash: found.contentHash!,
       title: found.title,
+      steps: found.steps.map((step, index) => ({
+        cid: inlineImageCid(found.code, index + 1, step.contentHash),
+        filename: inlineImageFilename(found.code, index + 1, step.contentType),
+        contentType: step.contentType,
+        contentHash: step.contentHash,
+        text: step.text,
+      })),
     };
   });
   const links = [...(input.links ?? [])];
-  const composed = composeReply({ body: input.body, images, links, signature: owner.signature });
+  const composed = composeReply({
+    body: input.body,
+    assets: inserted,
+    links,
+    signature: owner.signature,
+    language: input.language ?? null,
+  });
   const content: ReplyContent = { body: input.body, assetIds, links };
-  const inlineImages: InlineImageRef[] = images.map(
-    ({ cid, filename, contentType, contentHash }) => ({ cid, filename, contentType, contentHash }),
+  const inlineImages: InlineImageRef[] = inserted.flatMap((one) =>
+    one.steps.map(({ cid, filename, contentType, contentHash }) => ({
+      cid,
+      filename,
+      contentType,
+      contentHash,
+    })),
   );
   const references = [
     ...new Set(

@@ -59,7 +59,11 @@ import {
   type NavBadgeCounters,
   devLoginAvailable,
 } from './modules/org';
-import { createKnowledgeRoutes, whitelistOverrideCounts } from './modules/knowledge';
+import {
+  assetOverrideCounts,
+  createKnowledgeRoutes,
+  whitelistOverrideCounts,
+} from './modules/knowledge';
 import { createReportRoutes } from './modules/report';
 import {
   countInboxNeedsAction,
@@ -72,15 +76,16 @@ import {
 const DATABASE_CHECK_TIMEOUT_MS = 3_000;
 
 /**
- * P18 店铺表「覆盖项」（R-ST-04 只读汇总，合并期待办 12）：模板在 ticket、链接白名单在 knowledge，在这里汇总给 channel
+ * P18 店铺表「覆盖项」（R-ST-04 只读汇总，合并期待办 12、20）：模板在 ticket、链接白名单与素材在 knowledge，在这里汇总给 channel
  * （channel 不依赖 ticket）；按 storeOverrideKinds 的先后，没有的项不列
  */
 const storeOverrides: StoreOverridesSource = async (db: DbExecutor) => {
-  const [templates, whitelist] = await Promise.all([
+  const [template, whitelist, asset] = await Promise.all([
     templateOverrideCounts(db),
     whitelistOverrideCounts(db),
+    assetOverrideCounts(db),
   ]);
-  const counts = { template: templates, whitelist };
+  const counts = { template, whitelist, asset };
   const byStore = new Map<string, StoreOverride[]>();
   for (const kind of storeOverrideKinds) {
     for (const [storeId, count] of counts[kind]) {

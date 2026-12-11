@@ -22,9 +22,10 @@ export const LIVE_RETRY_MS = 5_000;
  * - tickets：工单（新建、追加来信、状态变化、回复识别、SLA 结果、标记无需回复；P04 列表与 P05 详情）
  * - unassigned_mail：未归属店铺来信队列（进队列、指定店铺、自动归位；P04 入口计数与队列）
  * - notifications：当前成员的站内通知（只推给接收人）
+ * - knowledge：知识库（条目、待审核、知识缺口、素材；P16）
  * - resync：推送中断过（api 与数据库的监听重连），期间的变化可能漏了，全部重新拉取
  */
-export const liveTopics = ['tickets', 'unassigned_mail', 'notifications', 'resync'] as const;
+export const liveTopics = ['tickets', 'unassigned_mail', 'notifications', 'knowledge', 'resync'] as const;
 export const liveTopicSchema = z.enum(liveTopics);
 export type LiveTopic = z.infer<typeof liveTopicSchema>;
 

@@ -89,6 +89,7 @@ describe('插入的图片与链接（E-22）', () => {
       checkChannelContent('Hi James, please see below.', AMAZON, {
         images: [FILTER_IMAGE],
         unknownImages: 0,
+        imageBytes: 0,
         links: [GUIDE],
         whitelist: WHITELIST,
       }),
@@ -99,7 +100,12 @@ describe('插入的图片与链接（E-22）', () => {
   });
 
   it('邮件：插入的链接不在白名单不通过（AC-AI-07）；子域名算在白名单里', () => {
-    const inserts = { images: [FILTER_IMAGE], unknownImages: 0, whitelist: WHITELIST };
+    const inserts = {
+      images: [FILTER_IMAGE],
+      unknownImages: 0,
+      imageBytes: 15 * 1024 * 1024,
+      whitelist: WHITELIST,
+    };
     expect(
       checkChannelContent('Hi Olivia,', EMAIL, {
         ...inserts,
