@@ -272,13 +272,32 @@ function chunk(text: string): string[] {
   return parts;
 }
 
+/** Fake 嵌入的维数：与默认模型 text-embedding-3-small 一样（ADR 0014：向量列按它建） */
+const FAKE_EMBEDDING_DIMENSIONS = 1536;
+
+/**
+ * Fake 的嵌入：词袋（字母文字按词、汉字按相邻两字）散列到各维再归一。说同一件事、用词差不多的文字相近（一字不差为 1），
+ * 用词不同的接近 0——相近合并、聚类与召回的测试和演示靠它就能跑，不用真的模型
+ */
 function fakeVector(text: string): number[] {
-  const vector = Array.from(
-    { length: 8 },
-    (_, i) => ((text.charCodeAt(i % Math.max(text.length, 1)) || 0) % 17) / 17,
-  );
-  const norm = Math.hypot(...vector) || 1;
-  return vector.map((v) => v / norm);
+  const vector = new Array<number>(FAKE_EMBEDDING_DIMENSIONS).fill(0);
+  const tokens: string[] = [];
+  for (const run of text.toLowerCase().match(/\p{Script=Han}+|[\p{L}\p{N}]+/gu) ?? []) {
+    if (!/\p{Script=Han}/u.test(run) || run.length === 1) tokens.push(run);
+    else for (let i = 0; i + 1 < run.length; i += 1) tokens.push(run.slice(i, i + 2));
+  }
+  for (const token of tokens) {
+    // FNV-1a
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < token.length; i += 1) {
+      hash = Math.imul(hash ^ token.charCodeAt(i), 0x01000193) >>> 0;
+    }
+    vector[hash % FAKE_EMBEDDING_DIMENSIONS]! += 1;
+  }
+  const norm = Math.hypot(...vector);
+  // 没有词的文字（空、只有标点）给一个固定方向，免得是零向量
+  if (norm === 0) vector[0] = 1;
+  return norm === 0 ? vector : vector.map((v) => v / norm);
 }
 
 /** 按 JSON Schema 造一个最小的合法值（Fake 的默认应答）：枚举取第一个，字符串写「（模拟）」，对象只填必填的键 */

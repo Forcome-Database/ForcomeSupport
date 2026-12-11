@@ -10,6 +10,7 @@ import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react
 import { useEffect } from 'react';
 import { api } from './api';
 import { invalidateInBackground } from './background-fetch';
+import { KNOWLEDGE_QUERY_KEY } from './knowledge';
 import { notificationsKey } from './notifications';
 import { endSessionIfUnauthenticated } from './session';
 import { TICKETS_QUERY_KEY, UNASSIGNED_MAIL_QUERY_KEY } from './tickets';
@@ -26,6 +27,7 @@ const TOPIC_KEYS: Readonly<Record<Exclude<LiveTopic, 'resync'>, QueryKey>> = {
   tickets: TICKETS_QUERY_KEY,
   unassigned_mail: UNASSIGNED_MAIL_QUERY_KEY,
   notifications: notificationsKey,
+  knowledge: KNOWLEDGE_QUERY_KEY,
 };
 
 /**

@@ -74,6 +74,12 @@ import {
   trackingPollJob,
 } from './modules/integration';
 import {
+  createKnowledgeJobHandlers,
+  embedEntriesJob,
+  expiryRemindersJob,
+  reviewDigestJob,
+} from './modules/knowledge';
+import {
   createConnectionNoticeHandlers,
   createOrgFeeds,
   createOrgJobHandlers,
@@ -184,6 +190,9 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   pipelineJob,
   pipelineBackfillJob,
   triageWatchdogJob,
+  expiryRemindersJob,
+  reviewDigestJob,
+  embedEntriesJob,
 ];
 
 /**
@@ -246,6 +255,8 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
     ...createTriageWatchdogHandlers(),
     // 来信的译文与摘要、模型的通知（第 6 片）：模型经 NewAPI 网关这个全局外部客户端调用
     ...createModelJobHandlers({ clients: deps.clients }),
+    // 知识库（待办 20）：到期提醒、待审核汇总、补算嵌入
+    ...createKnowledgeJobHandlers({ clients: deps.clients }),
   ];
 }
 

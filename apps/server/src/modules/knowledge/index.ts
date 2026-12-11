@@ -1,5 +1,5 @@
-// knowledge：知识条目、素材（ADR 0005；第三期）。合并期待办 12 起：素材库（knowledge.asset）的读接口与链接白名单。
-// 其他模块只能经本文件调用本模块，不能引用内部文件或读写本模块的表。
+// knowledge：知识条目、素材（ADR 0005、0012、0014；合并期待办 12 的素材库读接口与链接白名单，待办 20 的条目、待审核、检索、知识缺口与
+// 素材管理）。其他模块只能经本文件调用本模块，不能引用内部文件或读写本模块的表。
 export {
   assetBytes,
   assetImage,
@@ -11,8 +11,58 @@ export {
   type AssetHints,
   type AssetRecord,
 } from './assets';
-export { knowledgeAssetsFixtureStep } from './fixtures';
-export { createKnowledgeRoutes } from './routes';
+export { CITATION_WINDOW_DAYS, recordCitations, ticketHasCitation } from './citations';
+export { cosineSimilarity, embeddingText, embedTexts, type EntryEmbedding } from './embedding';
+export { knowledgeEntryPublishedEvent } from './events';
+export { knowledgeAssetsFixtureStep, knowledgeEntriesFixtureStep } from './fixtures';
+export {
+  beginClusterDraft,
+  clusteringOf,
+  clusterMaterial,
+  draftedClusters,
+  failClusterDraft,
+  finishClusterDraft,
+  gapExcerpt,
+  gapsToCluster,
+  newClusters,
+  openClusters,
+  recordGap,
+  saveClustering,
+  saveWeekDrafted,
+  withdrawGap,
+  type ClusterAssignment,
+  type ClusterMaterial,
+  type GapInput,
+  type OpenCluster,
+  type OpenGap,
+} from './gaps';
+export { embedEntriesJob, expiryRemindersJob, reviewDigestJob } from './job-definitions';
+export { createKnowledgeJobHandlers } from './jobs';
+export {
+  closePendingReviews,
+  submitReview,
+  type ReviewSubmission,
+  type SubmittedReview,
+} from './review-queue';
+export { createKnowledgeRoutes, type KnowledgeRouteDeps } from './routes';
+export type { ReviewAiDraft } from './schema';
+export {
+  KNOWLEDGE_CONTEXT_MAX_CHARS,
+  KNOWLEDGE_RECALL,
+  KNOWLEDGE_TOP_K,
+  knowledgeManifest,
+  searchKnowledge,
+  type KnowledgeHit,
+  type KnowledgeSearchInput,
+  type KnowledgeSearchResult,
+} from './search';
+export {
+  coveringEntry,
+  embedDraft,
+  KNOWLEDGE_MERGE_SIMILARITY,
+  similarEntry,
+  type SimilarEntry,
+} from './similar';
 export {
   linkWhitelistEntries,
   saveLinkWhitelist,

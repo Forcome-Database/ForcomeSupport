@@ -15,9 +15,11 @@ import { aftersalesHandover, createAftersalesRoutes, searchAftersales } from './
 import { createAiRoutes, promptCatalog } from './modules/ai';
 import { createApprovalRoutes, manualTaskBadge } from './modules/approval';
 import {
+  assetUseCounts,
   createChannelRoutes,
   createDevAcceptanceRoutes,
   createDevFakeMailRoutes,
+  listScopeStores,
   listStoreChoices,
   storeNamesById,
   type StoreOverridesSource,
@@ -70,6 +72,7 @@ import {
   createTicketRoutes,
   searchTickets,
   templateOverrideCounts,
+  ticketBriefs,
   ticketNumbersOfMessages,
 } from './modules/ticket';
 
@@ -225,8 +228,18 @@ export function createApp(deps: AppDeps) {
     createChannelRoutes({ runtime, appEnv: config.appEnv, clients, logger, storeOverrides }),
   );
   app.route('/', createTicketRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
-  // 素材库的图（K14 选择器与回复框的图片卡，合并期待办 12）：登录成员都能看
-  app.route('/', createKnowledgeRoutes({ runtime, appEnv: config.appEnv }));
+  // P16 知识库（待办 20；素材库的图登录成员都能看）：适用店铺的选项、工单的客户名与状态、素材的引用次数由这里注入 channel、ticket
+  // 的查询（knowledge 不依赖它们）
+  app.route(
+    '/',
+    createKnowledgeRoutes({
+      runtime,
+      appEnv: config.appEnv,
+      stores: listScopeStores,
+      ticketBriefs,
+      assetUseCounts,
+    }),
+  );
   // 回复框的检查与发送（合并期待办 10）：模型项经网关、发信经 ticket，所以在 ai
   app.route('/', createAiRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
   // 造数用的新建登记与开发登录同一个开关（台账上没有新建登记的入口，ADR 0010 修订：第 1 片落地）

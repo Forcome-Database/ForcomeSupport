@@ -59,6 +59,11 @@ const TABLES_WITHOUT_UUID_ID = new Set([
   'ticket.outbound_follow_up',
   // 工单一侧已处理过的发信结果按（发信记录，结果种类）唯一（待办 11，规格 1.8），是「只标记、通知一次」的幂等登记，不是业务实体
   'ticket.outbound_notice',
+  // 知识库（合并期待办 20，规格 3.7）：素材的步骤图按内容哈希唯一（主键就是哈希），是文件的登记；条目的各版本按（条目，版本）唯一；
+  // 知识缺口每周聚类的结果按周一的日期唯一，是周期任务的登记。都不是业务实体
+  'knowledge.asset_image',
+  'knowledge.entry_version',
+  'knowledge.gap_week',
 ]);
 const NUMERIC_COLUMNS_NOT_MONEY = new Set<string>([
   // 汇率 numeric(12,6)：1 USD = 汇率 原币（R-FL-06），不是金额

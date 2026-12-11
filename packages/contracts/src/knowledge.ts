@@ -458,6 +458,8 @@ export type KnowledgeReviews = z.infer<typeof knowledgeReviewsSchema>;
 /** 通过或改后通过：带抽屉里此刻的内容（正文与待审的不同即改后通过） */
 export const knowledgeApproveSchema = knowledgeEntryInputSchema.extend({
   version: z.int().positive(),
+  /** 改已有条目的：抽屉里看到的现有版本（期间有人改过 409）；新条目为 null */
+  existingVersion: z.int().positive().nullable(),
 });
 /** 退回：原因必填（R-KB-03） */
 export const knowledgeReturnSchema = z.object({
@@ -701,7 +703,14 @@ export type LibraryAssets = z.infer<typeof libraryAssetsSchema>;
 export const assetInputSchema = z.object({
   title: z.string().max(ASSET_TITLE_MAX * 2),
   steps: z
-    .array(z.object({ imageHash: z.string().nullable(), text: z.string().max(500) }))
+    .array(
+      z.object({
+        imageHash: z.string().nullable(),
+        /** 上传时的文件名（「已上传 step1.jpg」） */
+        fileName: z.string().max(200).optional(),
+        text: z.string().max(500),
+      }),
+    )
     .max(ASSET_STEPS_MAX),
   scope: configScopeSchema,
 });
@@ -714,8 +723,7 @@ export const assetMessages = {
   titleTooLong: `名称最多 ${ASSET_TITLE_MAX} 字`,
   noSteps: '请至少添加一步',
   /** K29 ⑥ */
-  missingImage: (step: number) =>
-    `第 ${step} 步还没有图片：图文版每一步都要有图，保存时报错`,
+  missingImage: (step: number) => `第 ${step} 步还没有图片：图文版每一步都要有图，保存时报错`,
   missingText: (step: number) => `第 ${step} 步还没有文字：纯文字版每一步都要有一句`,
   badImage: '只能上传 PNG、JPG、GIF 或 WebP 图片',
   imageTooLarge: '图片不能超过 5 MB',

@@ -1,6 +1,7 @@
+import type { Intent, KnowledgeDraft } from '@forcome/contracts';
 import { readDemoAssetImage } from '@forcome/fixtures/assets';
 import { defineFixtureStep, storeContent } from '../core';
-import { asset, assetImage, linkWhitelist, type AssetStep } from './schema';
+import { asset, assetImage, entry, entryVersion, linkWhitelist, type AssetStep } from './schema';
 
 /*
  * 回复辅助的示例数据（合并期待办 12；原型 data.py 的 KB_ASSETS、KB_ASSET_TOPICS、LINK_WHITELIST）：
@@ -60,6 +61,59 @@ export const knowledgeAssetsFixtureStep = defineFixtureStep({
           createdByName: null,
         })
         .onConflictDoNothing();
+    }
+  },
+});
+
+/**
+ * 知识条目的示例数据（合并期待办 20；原型 data.py 的 KB、KB_BODIES、KB_INTENTS）：9 条有效条目，版本照示例、只存当前这一版。
+ * 按确定性 id 写入，已有的跳过。待审核与知识缺口不在这里灌：它们由来信、转人工、每周聚类与坐席的操作产生。
+ */
+export const knowledgeEntriesFixtureStep = defineFixtureStep({
+  name: 'knowledge.entries',
+  after: ['org.members', 'channel.stores'],
+  async load(tx, fixture) {
+    for (const item of fixture.knowledge) {
+      const owner = fixture.members.find((m) => m.key === item.owner);
+      if (!owner) throw new Error(`知识条目示例数据里的负责人不存在：${item.owner}`);
+      const content: KnowledgeDraft = {
+        layer: item.layer,
+        title: item.title,
+        body: item.body,
+        storeIds: item.stores.map((key) => {
+          const store = fixture.stores.find((s) => s.key === key);
+          if (!store) throw new Error(`知识条目示例数据里的店铺不存在：${key}`);
+          return store.id;
+        }),
+        languages: item.languages,
+        channels: item.channels,
+        intents: item.intents as Intent[],
+        ownerId: owner.id,
+        validUntil: item.validUntil,
+      };
+      const at = new Date(item.updatedAt);
+      const rows = await tx.db
+        .insert(entry)
+        .values({
+          id: item.id,
+          ...content,
+          status: 'active',
+          source: 'manual',
+          createdAt: at,
+          updatedAt: at,
+          version: item.version,
+        })
+        .onConflictDoNothing()
+        .returning({ id: entry.id });
+      if (rows.length === 0) continue;
+      await tx.db.insert(entryVersion).values({
+        entryId: item.id,
+        version: item.version,
+        content,
+        status: 'active',
+        changedAt: at,
+        changedByName: owner.name,
+      });
     }
   },
 });

@@ -1,5 +1,5 @@
 import type { ReplyContent, ReplyLink, ReplyType } from '@forcome/contracts';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   toMilliseconds,
   transaction,
@@ -159,6 +159,23 @@ export interface SentReply {
   readonly outboundId: string;
   /** 这次新建的（同一个幂等键第二次调用为 false，返回原来那条） */
   readonly created: boolean;
+}
+
+/** 这些素材从 since 起在发出的回复里各插过几封（P16 素材库「近 30 天引用 N 次」，待办 20）；没有的不在结果里 */
+export async function assetUseCounts(
+  db: DbExecutor,
+  assetIds: readonly string[],
+  since: Date,
+): Promise<Map<string, number>> {
+  if (assetIds.length === 0) return new Map();
+  const { rows } = await db.execute<{ asset_id: string; n: number }>(sql`
+    SELECT asset_id, count(DISTINCT ${outbound.id})::int AS n
+      FROM ${outbound}, jsonb_array_elements_text(${outbound.content} -> 'assetIds') AS asset_id
+     WHERE ${outbound.status} = 'sent' AND ${outbound.sentAt} >= ${since.toISOString()}::timestamptz
+     GROUP BY asset_id`);
+  return new Map(
+    rows.filter((row) => assetIds.includes(row.asset_id)).map((row) => [row.asset_id, row.n]),
+  );
 }
 
 /** 一段时长的秒数（pg-boss 的 startAfter 按秒、相对数据库的此刻，不受起始时刻 CLOCK_START 影响） */

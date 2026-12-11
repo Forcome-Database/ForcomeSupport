@@ -20,6 +20,7 @@
   （SHIPPED 等），履约方写 MFN / AFN；收件地址只有非受限角色能读到的城市、州、邮编（美国站为 null）、国家；买家姓名不进夹具。
 - 物流轨迹取 TRACKING_P2（待办 17，Fake 17TRACK 回放）：事件时间按北京时间、从旧到新，阶段写 17TRACK 的事件阶段（PickedUp、Delivered 等）；
   承运商预计送达写起止时刻，没有为 null。
+- 知识条目取 KB、KB_BODIES、KB_INTENTS（P16，合并期待办 20）：更新时刻一律写成那天 10:00；30 天命中与状态不转换（由引用记录与有效期算出）。
 - 模型取 MODEL_USES、MODEL_BREAKER_DEMO、MODEL_DRIFT_DEMO、MODEL_BACKUP_CHECK、AI_BACKLOG_DEMO（P25、P26 模型熔断卡，合并期待办 07）：
   思考写枚举（模型默认 default、关 off）、时限写秒数、失败率写 0–1 的小数、成本写两位小数的美元；备用「未配置」与嵌入、重排的「—」都为 null，
   提示词「—」为 null；熔断、实际型号与排队的时:分落在演示当天，硬规则层只有日期。
@@ -165,6 +166,41 @@ def assets():
             } for i, text in enumerate(steps)],
             'topic': topic,
             'keywords': list(keywords),
+        })
+    return out
+
+
+KNOWLEDGE_LAYERS = {'产品事实表': 'product_facts', '政策规则': 'policy', '故障排查树': 'troubleshooting', '模板与素材': 'template',
+                    '沉淀问答': 'faq'}
+KNOWLEDGE_CHANNELS = {'全部': [], '亚马逊': ['amazon'], '邮件': ['email']}
+KNOWLEDGE_INTENTS = {'未收到与异常': 'not_received', '到货问题': 'arrival_issue', '产品故障与使用问题': 'product_issue'}
+
+
+def knowledge_entries():
+    """知识条目（P16，合并期待办 20）：层、标题、正文、适用店铺（店铺 key，空为全部）、语言、渠道、意图、负责人、有效期、更新日与版本。"""
+    out = []
+    for title, layer, store, langs, channel, owner, expires, _hits, _state in d.KB:
+        body, updated, version = d.KB_BODIES[title]
+        name = store.replace('（覆盖）', '')
+        if name == '全部店铺':
+            keys = []
+        elif name == '亚马逊店铺':
+            keys = [s['id'] for s in d.STORES if s['platform'] == '亚马逊']
+        else:
+            keys = [store_key(name)]
+        out.append({
+            'id': entity_id('knowledge', title),
+            'layer': KNOWLEDGE_LAYERS[layer],
+            'title': title,
+            'body': body,
+            'stores': keys,
+            'languages': [{'英': 'en', '西': 'es'}[x] for x in langs.split(' · ')],
+            'channels': KNOWLEDGE_CHANNELS[channel],
+            'intents': [KNOWLEDGE_INTENTS[x] for x in d.KB_INTENTS.get(title, [])],
+            'owner': member_key(owner),
+            'validUntil': expires,
+            'updatedAt': at(updated + ' 10:00'),
+            'version': version,
         })
     return out
 
@@ -652,6 +688,7 @@ def build():
         'reportAcceptance': report_acceptance(),
         'models': models(),
         'assets': assets(),
+        'knowledge': knowledge_entries(),
         'linkWhitelist': link_whitelist(),
         'templates': templates(),
     }

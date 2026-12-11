@@ -93,7 +93,6 @@ const SUBSCRIPTIONS_NOT_YET_WIRED: readonly string[] = [
   'ticket.reply_sent → approval',
   'ticket.reply_sent → ai',
   'ticket.no_reply_marked → ai',
-  'ticket.status_changed → ai',
   'ticket.sla_two_hours_left → ai',
   'ticket.progress_template_changed → ai',
   'knowledge.entry_published → ai',
@@ -154,6 +153,15 @@ const SPEC_QUEUES: Readonly<Record<string, SpecQueue>> = {
     businessDate: { unit: 'week', offset: 0, lookback: 4 },
   },
   'knowledge.expiry_reminders': { kind: 'periodic', cron: '0 8 * * *' },
+  // 3.7（待办 20）：待审核汇总按天、补算嵌入
+  'knowledge.review_digest': {
+    kind: 'periodic',
+    cron: '30 9 * * *',
+    businessDate: { unit: 'day', offset: 0, lookback: 0 },
+  },
+  'knowledge.embed_entries': { kind: 'scan', cron: '*/5 * * * *' },
+  'ai.knowledge_draft': { kind: 'object' },
+  'ai.faq_proposal': { kind: 'object' },
   'aftersales.month_end_batches': {
     kind: 'periodic',
     cron: '30 0 1 * *',
@@ -186,8 +194,6 @@ const QUEUES_NOT_YET_DEFINED: readonly string[] = [
   'ai.pick_samples',
   'ai.release_check',
   'ai.nightly_regression',
-  'ai.knowledge_weekly',
-  'knowledge.expiry_reminders',
   'aftersales.month_end_batches',
   'approval.execute',
 ];

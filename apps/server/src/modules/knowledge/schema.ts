@@ -233,6 +233,8 @@ export interface ReviewAiDraft {
   readonly basis: string;
   /** FAQ 候选：坐席改之前的 ✦ 问答 */
   readonly faq?: FaqDraft;
+  /** 缺口起草：每周一系统自动起草的为 true，知识库负责人点的为 false */
+  readonly automatic?: boolean;
 }
 
 /**

@@ -168,6 +168,18 @@ export async function listAftersalesOwners(db: DbExecutor): Promise<OwnerOption[
     }));
 }
 
+/** 有这几种角色之一的在职成员（知识条目的负责人选项、待审核汇总的接收人，待办 20），按角色再按姓名排序 */
+export async function listMembersWithRoles(
+  db: DbExecutor,
+  wanted: readonly Role[],
+): Promise<{ readonly id: string; readonly name: string; readonly roles: readonly Role[] }[]> {
+  const rows = await db
+    .select()
+    .from(member)
+    .where(and(eq(member.status, 'active'), arrayOverlaps(member.roles, [...wanted])));
+  return byRoleThenName(rows).map(({ id, name, roles }) => ({ id, name, roles }));
+}
+
 /** 能接手工单的人（改派、转客服主管的候选）：成员 id、姓名与角色 */
 export interface TicketAssignee {
   readonly id: string;

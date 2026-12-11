@@ -123,6 +123,19 @@ export async function listStoreChoices(db: DbExecutor): Promise<{ id: string; na
     .orderBy(asc(store.createdAt), asc(store.id));
 }
 
+/**
+ * 全部店铺的 ID、店铺名与平台（知识条目、素材的「适用店铺」选项，待办 20）：知识不属于某个店铺的数据，适用店铺是配置，不按操作人自己的
+ * 数据范围过滤，同 listStoreChoices；经 app.ts 注入 knowledge
+ */
+export async function listScopeStores(
+  db: DbExecutor,
+): Promise<{ id: string; name: string; platform: Platform }[]> {
+  return db
+    .select({ id: store.id, name: store.name, platform: store.platform })
+    .from(store)
+    .orderBy(asc(store.createdAt), asc(store.id));
+}
+
 /** 各平台的「立即同步一次订单」（加了平台而这里没跟上时编译报错） */
 const QUEUE_ORDER_SYNC: Record<Platform, (tx: Tx, storeId: string) => Promise<void>> = {
   shopify: queueShopifySync,

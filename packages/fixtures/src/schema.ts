@@ -81,6 +81,22 @@ export const fixtureAssetSchema = z.object({
   keywords: z.array(z.string()),
 });
 
+/** 知识条目（P16，合并期待办 20）：适用店铺为店铺 key（空为全部），渠道、意图空为全部，负责人为成员 key */
+export const fixtureKnowledgeEntrySchema = z.object({
+  id: uuid,
+  layer: z.enum(['product_facts', 'policy', 'troubleshooting', 'template', 'faq']),
+  title: z.string(),
+  body: z.string(),
+  stores: z.array(z.string()),
+  languages: z.array(z.enum(['en', 'es'])),
+  channels: z.array(z.enum(['email', 'amazon'])),
+  intents: z.array(z.string()),
+  owner: z.string(),
+  validUntil: day,
+  updatedAt: instant,
+  version: z.int().positive(),
+});
+
 /** 模板（K24，合并期待办 12）：渠道为平台（null 为全部），适用店铺为店铺 key（空为全部） */
 export const fixtureTemplateSchema = z.object({
   id: uuid,
@@ -420,6 +436,8 @@ export const demoFixtureSchema = z.object({
   models: fixtureModelsSchema,
   /** 回复辅助（合并期待办 12）：素材库图片、链接白名单（域名与适用店铺 key）、模板 */
   assets: z.array(fixtureAssetSchema),
+  /** 知识条目（P16，合并期待办 20） */
+  knowledge: z.array(fixtureKnowledgeEntrySchema),
   linkWhitelist: z.array(z.object({ domain: z.string(), stores: z.array(z.string()) })),
   templates: z.array(fixtureTemplateSchema),
 });
@@ -428,6 +446,7 @@ export type DemoFixture = z.infer<typeof demoFixtureSchema>;
 export type FixtureMember = z.infer<typeof fixtureMemberSchema>;
 export type FixtureStore = z.infer<typeof fixtureStoreSchema>;
 export type FixtureAsset = z.infer<typeof fixtureAssetSchema>;
+export type FixtureKnowledgeEntry = z.infer<typeof fixtureKnowledgeEntrySchema>;
 export type FixtureTemplate = z.infer<typeof fixtureTemplateSchema>;
 export type FixtureTicket = z.infer<typeof fixtureTicketSchema>;
 export type FixtureLedgerRow = z.infer<typeof fixtureLedgerRowSchema>;

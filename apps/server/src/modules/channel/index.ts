@@ -45,6 +45,7 @@ export {
   type ReplyTarget,
 } from './messages';
 export {
+  assetUseCounts,
   confirmOutboundSent,
   CrossStoreReplyError,
   OutboundStateError,
@@ -137,6 +138,7 @@ export {
   findOrderStore,
   findActionStore,
   listOrderStores,
+  listScopeStores,
   listStoreChoices,
   listStoreOptions,
   mailProvidersByAddress,
