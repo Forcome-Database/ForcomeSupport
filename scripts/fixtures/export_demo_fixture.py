@@ -217,6 +217,14 @@ def responsibility_ratios():
 
 
 # ---------------------------------------------------------------- 工单（P04；状态照 6.1，待办 02）
+def p1_reply_of(t):
+    """示例工单里我方回复的正文：回放判为「已回复」的（等客户，或因客户未回复关闭）每张都要有，其余不能有。"""
+    replied = t['status'] == '等客户' or t.get('close_reason') == '客户未回复'
+    if replied != (t['no'] in d.P1_REPLIES):
+        raise ValueError('P1_REPLIES 要正好是已回复的示例工单：%s' % t['no'])
+    return d.P1_REPLIES.get(t['no'])
+
+
 def tickets():
     out = []
     for t in d.launch_tickets():
@@ -236,6 +244,8 @@ def tickets():
             'from': t.get('from'),
             # 来信的正文（直邮的两张，待办 17）；没有的回放时正文即主题
             'body': d.P1_LETTER_BODIES.get(t['no']),
+            # 我方回复的正文（不含签名，回放时接店铺签名）：等客户的与因「客户未回复」关闭的才有，与回放的判断一致
+            'reply': p1_reply_of(t),
             # 原型画面在演示时刻显示的 SLA（剩余或结果）与色调；系统按来信重新计算，这里只作核对用
             'slaDisplay': {'text': t['sla_left'], 'level': t['sla_level'], 'internalTarget': t.get('sla_kind') == '内部目标'},
         })

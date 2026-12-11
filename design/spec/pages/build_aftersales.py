@@ -266,7 +266,7 @@ def reg_groups_for(kind):
     # P11：9 项不适用折叠
     return [('处理', [('处理方式', '退款或部分补偿', 1), ('责任类型', '物流问题', 1), ('执行', 'Shopify 部分退款', 1)]),
             ('费用', [('产品成本', '$0.00', 1), ('运费', '$0.00', 1), ('额外赔偿', '$12.00', 1), ('其他', '$0.00', 1)]),
-            ('结算与索赔', [('报备', '额外赔偿 · 已批准', 1), ('承担比例', ratio_words(R_FSH), 1), ('索赔对象', 'USPS', 1), ('索赔状态', chip('索赔中', 'warning'), 1)])]
+            ('结算与索赔', [('报备', '额外赔偿 · 已批准', 1), ('承担比例', ratio_words(R_FSH), 1), ('索赔对象', 'UPS', 1), ('索赔状态', chip('索赔中', 'warning'), 1)])]
 
 
 def fac_card(body):
@@ -326,9 +326,9 @@ def p11():
     a = AS['S-20260902-0011']
     meta = meta_line(['售后单 S-20260902-0011', '退款或部分补偿', '物流问题', ch(a), '原工单 T-20260901-0059', '订单 #1049', '陈晨发起', '负责人 王磊'])
     actions = btn('查看原工单', 'secondary', 'md', 'external') + btn('查看审批单', 'secondary', 'md', 'external')
-    claim = row(nowrap('USPS · 索赔中 · 王磊 09-02 提交', 12, T['ink2']) + btn('更新索赔结果', 'secondary', 'sm', 'edit') + nowrap('走补登，记入审计日志', 11, T['ink4']), 8)
+    claim = row(nowrap('UPS · 索赔中 · 王磊 09-02 提交', 12, T['ink2']) + btn('更新索赔结果', 'secondary', 'sm', 'edit') + nowrap('走补登，记入审计日志', 11, T['ink4']), 8)
     par = [('比例协商', state('不适用'), '物流问题 · FSH $12.00 · 工厂 $0.00'), ('内部结算', state('不适用'), ''), ('索赔', '', claim)]
-    blk = blocker('USPS 延误索赔结果（王磊 09-02 提交）', since='9 天', why_not='售后单已完成，索赔结果回来后在并行条「更新索赔结果」')
+    blk = blocker('UPS 延误索赔结果（王磊 09-02 提交）', since='9 天', why_not='售后单已完成，索赔结果回来后在并行条「更新索赔结果」')
     manual = card(
         between(row(label('执行付款') + nowrap('Shopify 部分退款 $12.00', 13, T['ink'], 600), 8), row(state('已执行') + nowrap(HISTORY_APPROVALS['S-20260902-0011'], 12, T['ink3']), 8)) +
         '<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; background: %s; border: 1px solid %s; border-radius: 8px; padding: 8px 12px;">%s%s%s%s</div>' % (
@@ -339,7 +339,7 @@ def p11():
         ('09-02 09:05', '系统', '金额提案 $12.00（延误超 7 天补偿运费全额），报备 AP-20260902-004 · 额外赔偿 $12.00。'),
         ('09-02 10:10', '周敏', '批准报备，视为退款动作已批准。'),
         ('09-02 10:11', '系统', 'Shopify Admin API 部分退款 $12.00 成功，外部单号 RF-1049-01；绑定回复经 Gmail 发出，售后单完成。'),
-        ('09-02 14:00', '王磊', '向 USPS 提交延误索赔，进行中。'),
+        ('09-02 14:00', '王磊', '向 UPS 提交延误索赔，进行中。'),
     ], extra=link('查看审计日志', 12, 'chev_r'))
     reg = reg_groups(reg_groups_for('P11'), cols=3, folded=(9, '分支、配件、数量、发货方、承运方式、寄出日期、快递单号、比例协商、结算批次 · 不计入进度'))
     policy = card(between(row(label('政策依据') + nowrap('延误补偿规则', 13, T['ink'], 700) + nowrap('forcome.com', 12, T['ink3']), 8), link('知识库', 12, 'chev_r')) +
