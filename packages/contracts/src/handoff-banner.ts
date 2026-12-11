@@ -1,5 +1,6 @@
 import { businessDateTime } from '@forcome/calendar';
 import { z } from 'zod';
+import { modelCallOutcomeSchema, modelFailureWords } from './models';
 import {
   riskHitSourceLabels,
   riskSignalHitSchema,
@@ -11,7 +12,8 @@ import type { HandoffReason } from './ticket';
 
 /*
  * P03 中栏顶部的转人工原因横幅（原型 StatesInboxAI I29 ①「每种系统原因一种写法」，TicketEscalated）：合并期待办 15 做短路的几种
- * （生产厂来信、其他供应商来信、无法处理的内容），第 16 张补风险信号的几种；意图规则等其余系统原因随第 18 张补进 handoffBanner。
+ * （生产厂来信、其他供应商来信、无法处理的内容），第 16 张补风险信号的几种，第 18 张补意图规则、无法识别意图、上线前来信与
+ * AI 未处理（StatesInbox I4）；「检查不通过且置信度极低」「抽检需更正」随后面的张。
  * 写法逐字照原型；原型没画的（乱码、英西以外的语言、其他供应商；按订单金额判的高价值）协调者 2026-12-06 定，登记在
  * docs/agents/prototype.md。来信上的风险信号只有一种写法（risk-signals.ts 的 riskSignalHitSchema，两张合并时统一）。
  */
@@ -19,6 +21,19 @@ import type { HandoffReason } from './ticket';
 /** 横幅的色调（I29：危险红、警示橙、信息蓝） */
 export const bannerTones = ['danger', 'warning', 'info'] as const;
 export type BannerTone = (typeof bannerTones)[number];
+
+/**
+ * 后台起草失败的一次（I4 明细「16:02 超时；16:03 重试主模型、改用备用 gemini-3.5-flash 也失败」）：第几次、失败的时刻与这一次
+ * 实际打过的模型（按先后；都没打到——主模型熔断打开、备用不可用——为空）
+ */
+export const aiAttemptSchema = z.object({
+  attempt: z.int().positive(),
+  at: z.iso.datetime({ offset: true }),
+  tried: z.array(
+    z.object({ model: z.string(), fallback: z.boolean(), outcome: modelCallOutcomeSchema }),
+  ),
+});
+export type AiAttempt = z.infer<typeof aiAttemptSchema>;
 
 /**
  * P03 横幅要的数据（GET /api/inbox/tickets/{number} 的 handoff）：工单的转人工原因，引起转人工的那封来信的发件人显示名
@@ -36,6 +51,12 @@ export const inboxHandoffSchema = z.object({
    * 没命中重复联系不给
    */
   lastConclusiveReplyAt: z.iso.datetime({ offset: true }).optional(),
+  /** 转人工的说明（ticket.handoff_note）：意图规则转人工写是哪个意图（「评价与反馈（亚马逊）」）；没有不给 */
+  note: z.string().optional(),
+  /** AI 未处理（E-03、I4）：后台起草失败的每一次与转人工的时刻；别的原因不给 */
+  ai: z
+    .object({ attempts: z.array(aiAttemptSchema), since: z.iso.datetime({ offset: true }) })
+    .optional(),
 });
 export type InboxHandoff = z.infer<typeof inboxHandoffSchema>;
 
@@ -101,7 +122,7 @@ function unprocessableDetail(signal: RiskSignalHit | undefined): string {
 }
 
 /**
- * 短路转人工的横幅（I29 ①）；不是本张负责的原因返回 null（风险信号的其余信号与别的系统原因随第 16、18 张）
+ * 短路转人工的横幅（I29 ①）；别的原因返回 null
  */
 export function shortCircuitBanner(handoff: InboxHandoff): HandoffBanner | null {
   const reason = handoff.reason as HandoffReason;
@@ -159,9 +180,14 @@ class DetailLine {
 
 /**
  * 「原文「…」· 来源 · 其余几项」：命中的词加粗；来源为代码或规则判的不写；片段后面紧跟「· 」，其余之间「 · 」
- * （TicketEscalated「原文「…<b>dejar una reseña negativa</b>」· 关键词规则与模型 · 09-10 11:15」）
+ * （TicketEscalated「原文「…<b>dejar una reseña negativa</b>」· 关键词规则与模型 · 09-10 11:15」）。
+ * 没有片段的（模型给的片段在来信里对不上，不显示编出来的原文，待办 18）从来源写起
  */
 function quotedLine(hit: RiskSignalHit, rest: readonly (string | null)[]): DetailLine {
+  const parts = [riskHitSourceLabels[hit.source], ...rest].filter((part): part is string =>
+    Boolean(part),
+  );
+  if (!hit.excerpt) return new DetailLine().add(parts.join(' · '));
   const line = new DetailLine().add('原文「');
   if (hit.highlight) {
     const [start, end] = hit.highlight;
@@ -173,9 +199,6 @@ function quotedLine(hit: RiskSignalHit, rest: readonly (string | null)[]): Detai
     line.add(hit.excerpt);
   }
   line.add('」');
-  const parts = [riskHitSourceLabels[hit.source], ...rest].filter((part): part is string =>
-    Boolean(part),
-  );
   return parts.length > 0 ? line.add(`· ${parts.join(' · ')}`) : line;
 }
 
@@ -272,14 +295,105 @@ function riskSignalBanner(handoff: InboxHandoff, repeatContactCount: number): Ha
   return { tone: head.tone, title: head.title, ...head.line.done() };
 }
 
+/** 意图规则为转人工、无法识别意图、上线前来信的横幅（I29 ①，第 18 张）；「已记入知识缺口」随第 46 张，接上之前不写 */
+function systemReasonBanner(handoff: InboxHandoff): HandoffBanner | null {
+  switch (handoff.reason as HandoffReason) {
+    case 'intent_rule':
+      return {
+        tone: 'info',
+        title: `意图规则为转人工${handoff.note ? ` · ${handoff.note}` : ''}`,
+        detail: '亚马逊限制此类沟通，按规则转人工；Shopify 与直邮的同类来信为待审草稿',
+      };
+    case 'intent_unknown':
+      return {
+        tone: 'info',
+        title: '无法识别意图 · 已转人工',
+        detail: '12 个意图都不适用，模型给「不确定」',
+      };
+    case 'pre_launch':
+      return {
+        tone: 'info',
+        title: '上线前来信 · 已转人工',
+        detail: '上线前到达、上线后补跑没有覆盖的来信',
+      };
+    default:
+      return null;
+  }
+}
+
+/** 备用与主模型都没打成的那一次的写法（I4 明细） */
+export function aiAttemptWords(attempt: AiAttempt): string {
+  const primary = attempt.tried.find((t) => !t.fallback);
+  const fallback = attempt.tried.find((t) => t.fallback);
+  if (attempt.attempt > 2 || (!primary && !fallback)) return '主备都不可用';
+  const word =
+    primary && Object.hasOwn(modelFailureWords, primary.outcome)
+      ? modelFailureWords[primary.outcome as keyof typeof modelFailureWords]
+      : '报错';
+  const retried = attempt.attempt === 1 ? word : '重试主模型';
+  if (primary && fallback) return `${retried}、改用备用 ${fallback.model} 也失败`;
+  if (fallback) return `改用备用 ${fallback.model} 也失败`;
+  return attempt.attempt === 1 ? word : `${retried}也失败`;
+}
+
+/** 几次失败写成一段：同样写法的连续几次并时刻（「16:07、16:17 主备都不可用」）；与来信不在同一天的带日期 */
+function attemptsText(attempts: readonly AiAttempt[], letterAt: string | null): string {
+  const groups: { times: string[]; words: string }[] = [];
+  for (const attempt of attempts) {
+    const words = aiAttemptWords(attempt);
+    const time = clockOf(attempt.at, letterAt);
+    const last = groups.at(-1);
+    if (last && last.words === words) last.times.push(time);
+    else groups.push({ times: [time], words });
+  }
+  return groups.map(({ times, words }) => `${times.join('、')} ${words}`).join('；');
+}
+
+/** 时刻的写法：与来信同一天的「16:02」，不同天的「09-11 00:05」（北京时间） */
+function clockOf(at: string, letterAt: string | null): string {
+  const text = businessDateTime(new Date(at));
+  const sameDay =
+    letterAt !== null && businessDateTime(new Date(letterAt)).slice(0, 10) === text.slice(0, 10);
+  return sameDay ? text.slice(11, 16) : text.slice(5, 16);
+}
+
+/**
+ * AI 未处理的横幅明细（StatesInbox I4 ①，E-03）：这封来信后台起草的几次失败与转人工的时刻。一次都没跑完的（处理任务一直没成、
+ * SLA 将到由看门狗转人工）写没处理完。不是 AI 未处理的为 null
+ */
+export function aiUnprocessedDetail(handoff: InboxHandoff): string | null {
+  if (handoff.reason !== 'ai_unprocessed' || !handoff.ai) return null;
+  const { attempts, since } = handoff.ai;
+  const letter = `这封${handoff.at ? ` ${dayClock(handoff.at)} ` : ''}来信`;
+  const tail = `${clockOf(since, handoff.at)} 起记为转人工`;
+  const rerun = '你没开始手写时，恢复后系统自动补出草稿。';
+  if (attempts.length === 0) {
+    return `${letter}还没有处理完、SLA 剩余已不足 2 小时，${tail}。${rerun}`;
+  }
+  return `${letter}起草 ${attempts.length} 次都没有成功（${attemptsText(attempts, handoff.at)}），${tail}。风险关键词已在收信时拦截，未命中。${rerun}`;
+}
+
+/** 收件箱黄色横幅（AC-AI-15、I4）：主备模型都不可用连续超过 10 分钟时显示 */
+export const AI_UNAVAILABLE_BANNER =
+  'AI 暂不可用 · 新来信先排队重试，仍不成功的转人工；恢复后自动补出草稿';
+
+/** 模型已恢复、这张工单还标着 AI 未处理时横幅的标题（原型没画，登记在 docs/agents/prototype.md） */
+export const AI_UNPROCESSED_BANNER = 'AI 未处理 · 已转人工';
+
 /**
  * P03 中栏顶部的转人工原因横幅（I29 ①）：每种系统原因一种写法，共用组件 HandoffBanner 只调这一个入口。
- * 短路的几种（第 15 张）先判，其余风险信号（第 16 张）其次；意图规则等其余写法随第 18 张补进这里。不显示横幅的为 null。
+ * 短路的几种（第 15 张）先判，其余风险信号（第 16 张）其次，再是意图规则等系统原因与 AI 未处理（第 18 张）。不显示横幅的为 null。
  * repeatContactCount：工单的重复联系次数（P03 工单头，第 14 张接上真实计数）
  */
 export function handoffBanner(
   handoff: InboxHandoff,
   options: { readonly repeatContactCount?: number } = {},
 ): HandoffBanner | null {
-  return shortCircuitBanner(handoff) ?? riskSignalBanner(handoff, options.repeatContactCount ?? 0);
+  const banner =
+    shortCircuitBanner(handoff) ??
+    riskSignalBanner(handoff, options.repeatContactCount ?? 0) ??
+    systemReasonBanner(handoff);
+  if (banner) return banner;
+  const detail = aiUnprocessedDetail(handoff);
+  return detail ? { tone: 'warning', title: AI_UNPROCESSED_BANNER, detail } : null;
 }

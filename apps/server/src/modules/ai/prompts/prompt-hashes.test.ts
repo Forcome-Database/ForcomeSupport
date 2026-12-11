@@ -122,7 +122,11 @@ describe('prompt-hashes.json：已发布的提示词与输出模式只增不改'
       prompts: [{ version: 'v1', addedAt: '2026-12-05' }],
       schemas: [{ version: 'v1', label: '原文语言与正文译文' }],
     });
-    expect(promptCatalog.versions('triage')).toEqual({ prompts: [], schemas: [] });
+    expect(promptCatalog.versions('triage')).toEqual({
+      prompts: [{ version: 'v1', addedAt: '2026-12-11' }],
+      schemas: [{ version: 'v1', label: '意图、情绪、截止日期、风险信号与缺少的事实' }],
+    });
+    expect(promptCatalog.versions('draft')).toEqual({ prompts: [], schemas: [] });
   });
 });
 

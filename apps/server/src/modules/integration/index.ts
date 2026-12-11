@@ -116,6 +116,7 @@ export {
 export { createIntegrationJobHandlers, purgeCallRecordsJob } from './jobs';
 export {
   AI_DRAFTING_USES,
+  aiUnavailableSince,
   modelAvailabilityChangedEvent,
   modelAvailabilityWatchJob,
   MODEL_UNAVAILABLE_NOTICE_MS,
@@ -151,6 +152,7 @@ export {
   type ModelFailureReason,
   type ModelOutcome,
   type ModelPrompt,
+  type ModelTry,
   type VectorCallOptions,
   type VectorOutcome,
 } from './model-gateway';

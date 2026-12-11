@@ -21,7 +21,12 @@ import {
   riskFactsOf,
   type TicketRiskFacts,
 } from '../ticket';
-import type { PipelineCompute, PipelineOutcome, PipelineRunView } from './pipeline';
+import type {
+  PipelineCompute,
+  PipelineComputeContext,
+  PipelineOutcome,
+  PipelineRunView,
+} from './pipeline';
 import { loadRiskSignalConfig } from './risk-config';
 import { RISK_KEYWORD_LIST_VERSION } from './risk-keywords';
 import {
@@ -35,8 +40,9 @@ import { visibleReply } from './short-circuit';
 /*
  * 代码风险信号接进流水线（规格 4.1 ②、4.0；合并期待办 16）：
  * - 计算 ①（withRiskSignals）：先备好前置快照（本封正文剥掉引用与签名、重复联系次数、订单金额与累计消费、K15 的当前值、关键词清单
- *   版本；只读），再按纯函数 assessRiskSignals 判；有命中直接按 risk_signal 转人工，不调模型；没有命中照常往下（分诊、起草，第 18、
- *   21 张），结果上带着这次的判定（重复联系 1 次升一级也要写回）。
+ *   版本；只读），再按纯函数 assessRiskSignals 判，连同判定往下交给分诊（待办 18）：有没有命中都调一次分诊，记下意图、情绪、语言、
+ *   紧急度与模型判的风险信号（口径 18 附件「规则短路清单」末两行），分诊给的判定已与这里取过并集。有命中的一律按 risk_signal 转人工，
+ *   模型不可用时不等重试（关键词拦截不等模型，E-03、AC-AI-13）；没有命中照常往下，结果上带着这次的判定（重复联系 1 次升一级也要写回）。
  * - 提交段（commitRisk，已锁工单、三条前提都过）：写本封的命中与工单优先级（只升不降、从已关闭重开的按这封重算）、注入嫌疑；
  *   这封新命中的信号才做一次性的事（同一封来信重跑不重复）：安全事故打系统标签、记审计、通知客服主管与售后负责人（站内 + 钉钉，
  *   P20 另加的人）；疑似提示注入记审计「疑似提示注入」，同一发件人 24 小时内第 3 封时站内通知管理员一次；重复联系提醒客服主管。
@@ -79,15 +85,27 @@ export async function loadRiskInputs(
   };
 }
 
-/** 计算 ① 的代码风险信号：包在后面的计算段（分诊、起草）外面 */
-export function withRiskSignals(next: PipelineCompute): PipelineCompute {
+/** ② 之后的计算段（分诊、起草）：拿到代码风险信号的判定；结果上的 risk 是与模型取过并集的，不给即用代码的 */
+export type RiskedCompute = (
+  context: PipelineComputeContext,
+  risk: RiskAssessment,
+) => Promise<PipelineOutcome>;
+
+/** 计算 ① 的代码风险信号：包在后面的计算段（分诊、起草）外面；有命中的不管后面给出什么，都按 risk_signal 转人工 */
+export function withRiskSignals(next: RiskedCompute): PipelineCompute {
   return async (context) => {
-    const risk = await context.step('risk_signals', async () =>
+    const code = await context.step('risk_signals', async () =>
       assessRiskSignals((await loadRiskInputs(context.runtime, context.run)).inputs),
     );
-    if (risk.handoff) return { kind: 'handoff', reason: 'risk_signal', risk };
-    const outcome: PipelineOutcome = await next(context);
-    return { ...outcome, risk };
+    const outcome = await next(context, code);
+    const risk = outcome.risk ?? code;
+    if (!risk.handoff) return { ...outcome, risk };
+    return {
+      kind: 'handoff',
+      reason: 'risk_signal',
+      risk,
+      ...(outcome.analysis ? { analysis: outcome.analysis } : {}),
+    };
   };
 }
 

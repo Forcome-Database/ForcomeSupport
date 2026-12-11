@@ -137,7 +137,7 @@ describe('判死阈值的标定（Fake 模型注入延迟）', () => {
         await resumed;
       });
       await context.step('check', () => worstCase(context, 'check'));
-      return { kind: 'handoff', reason: 'pipeline_stub' };
+      return { kind: 'handoff', reason: 'triage_result' };
     };
     const job = pipelineHandlers
       .find((h) => h.job.name === pipelineJob.name)!

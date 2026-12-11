@@ -227,8 +227,8 @@ export const ticketCloseReasonLabels: Record<TicketCloseReason, string> = {
  * - 系统给的：风险信号（命中的信号码另存）、意图规则为转人工、无法识别意图、检查不通过且置信度极低、AI 未处理、上线前来信、
  *   生产厂来信、其他供应商来信、抽检需更正；
  * - 坐席手动转人工必选其一：AI 知识不足、方案不符政策、客户情况需人工跟进、其他（须写说明，写在 handoff_note）；
- * - 开发用的 pipeline_stub：流水线接上之前的桩直接转人工（界面写「流水线未接入」，只在开发测试环境出现），接上流水线的那一片
- *   删掉（第 12 片，待办 18）。不用 ai_unprocessed：恢复补跑按「AI 未处理」取积压，桩留下的工单会被当成积压整批补跑（S-05）
+ * - 过渡用的 triage_result：分诊接上之后、起草接上之前（N-C4，待办 18 → 21），分诊完的工单一律转人工，原因写分诊结果
+ *   （handoff_note：意图 · 情绪 · 紧急度），第 21 张接上起草后删掉
  */
 export const handoffReasons = [
   'risk_signal',
@@ -244,7 +244,7 @@ export const handoffReasons = [
   'policy_mismatch',
   'needs_follow_up',
   'other',
-  'pipeline_stub',
+  'triage_result',
 ] as const;
 export const handoffReasonSchema = z.enum(handoffReasons);
 export type HandoffReason = z.infer<typeof handoffReasonSchema>;
@@ -262,7 +262,7 @@ export const handoffReasonLabels: Record<HandoffReason, string> = {
   policy_mismatch: '方案不符政策',
   needs_follow_up: '客户情况需人工跟进',
   other: '其他',
-  pipeline_stub: '流水线未接入',
+  triage_result: 'AI 已分诊',
 };
 
 /** 坐席在待审草稿上手动转人工时可选的原因（R-DF-02）；选「其他」须写说明 */

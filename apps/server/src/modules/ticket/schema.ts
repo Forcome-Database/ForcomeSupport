@@ -1,5 +1,6 @@
 import {
   handoffReasons,
+  intents,
   messageDirections,
   noReplyActions,
   ownerChangeKinds,
@@ -8,6 +9,10 @@ import {
   replyLanguages,
   sites,
   systemTagCodes,
+  sentiments,
+  type AnalysisBasis,
+  type CustomerMaterial,
+  type MissingFactType,
   type RiskSignalHit,
   slaResults,
   templatePurposes,
@@ -204,6 +209,32 @@ export const ticket = ticketSchema.table(
 );
 
 /**
+ * 来信分析结果里不单独成列的几项（ticket_message.analysis_detail，合并期待办 18）。原文片段都已由 ai 在来信里核对过，对不上的为空
+ */
+export interface LetterAnalysisDetail {
+  readonly intentExcerpt: string | null;
+  readonly secondaryExcerpt: string | null;
+  readonly dueExcerpt: string | null;
+  /** 分析依据了什么（来信、订单） */
+  readonly basis: readonly AnalysisBasis[];
+  /** 缺少的事实（代码能查的，第 21 张补查用）与要客户补充的材料 */
+  readonly missingFacts: readonly {
+    readonly type: MissingFactType;
+    readonly excerpt: string | null;
+  }[];
+  readonly customerMaterials: readonly CustomerMaterial[];
+  /** 模型给的理由（一句） */
+  readonly reason: string;
+  /** R-SD-05 的一致性系数与是不是意图判断与关键词规则冲突 */
+  readonly consistency: number;
+  readonly conflict: boolean;
+  /** 代码改判了什么（语言、物流停滞等，ai 的 TriageOverride） */
+  readonly overrides: readonly string[];
+  /** 信息不全（物流轨迹取不到，E-33） */
+  readonly incomplete: boolean;
+}
+
+/**
  * 工单里的消息（PRD 11.1 Message 的工单部分）：哪封邮件属于哪张工单；邮件本身（头字段、正文、去重）在 channel。
  * 一封邮件只归并一次（channel_message_id 唯一），归并任务与回复识别重跑不会重复追加。
  * 来信记来源、渠道与首次回复（16）；应回复来信（来源为客户）另记 SLA 截止与结果，其余两列为空——R-SL-08 的统计对象，
@@ -252,12 +283,19 @@ export const ticketMessage = ticketSchema.table(
      */
     noReplySettledAt: timestamptz('no_reply_settled_at'),
     /*
-     * 来信的分析结果（规格 3.6，五步处理的 analyze 写入；我方回复与还没分析的来信为空）：主意图与次意图（意图代码由 ai 定义）、情绪、
-     * 语言、紧急度与截止日期、风险信号（逐项带原文片段）、分析是否确定、哪一次流水线运行。工单上的意图是派生值，取最近一封客户来信的
+     * 来信的分析结果（规格 3.6，五步处理的 analyze 写入；我方回复与还没分析的来信为空）：主意图与次意图（意图代码在 contracts）、情绪、
+     * 语言、紧急度与截止日期、风险信号（逐项带原文片段）、分析是否确定、哪一次流水线运行。工单上的意图是派生值，取最近一封客户来信的。
+     * 合并期待办 18 由流水线提交段经 ticket.recordAnalysis 写：analyzed_at 有值即分析过（没有意图的是「无法识别意图」）；intent 是界面、
+     * 筛选与报表用的值，坐席改过意图的是改后的，model_intent 留着模型给的（I26 ③「模型判定」），再分析不覆盖坐席改的；其余写在
+     * analysis_detail（原文片段、缺少的事实、依据、一致性、代码改判等）
      */
-    intent: text('intent'),
-    secondaryIntent: text('secondary_intent'),
-    sentiment: text('sentiment'),
+    intent: text('intent', { enum: intents }),
+    secondaryIntent: text('secondary_intent', { enum: intents }),
+    modelIntent: text('model_intent', { enum: intents }),
+    intentCorrectedAt: timestamptz('intent_corrected_at'),
+    analyzedAt: timestamptz('analyzed_at'),
+    analysisDetail: jsonb('analysis_detail').$type<LetterAnalysisDetail>(),
+    sentiment: text('sentiment', { enum: sentiments }),
     language: text('language'),
     urgency: text('urgency', { enum: ticketUrgencies }),
     dueDate: date('due_date', { mode: 'string' }),
@@ -310,6 +348,13 @@ export const ticketMessage = ticketSchema.table(
       .on(t.slaDueAt)
       .where(sql`${t.slaResult} = 'pending'`),
     check('ticket_message_sla_pair', sql`(${t.slaDueAt} IS NULL) = (${t.slaResult} IS NULL)`),
+    // 分析过的来信才有分析明细、改过的意图；情绪、紧急度必有
+    check(
+      'ticket_message_analysis',
+      sql`(${t.analyzedAt} IS NULL) = (${t.analysisDetail} IS NULL)
+        AND (${t.analyzedAt} IS NULL OR (${t.direction} = 'inbound' AND ${t.sentiment} IS NOT NULL AND ${t.urgency} IS NOT NULL))
+        AND (${t.intentCorrectedAt} IS NULL OR ${t.analyzedAt} IS NOT NULL)`,
+    ),
     // 标记的几列同时有或同时没有，只有来信能被标记；标记人 id 为空 ⇔ 系统按规则标记（规则一列有值，合并期待办 15）
     check(
       'ticket_message_no_reply',

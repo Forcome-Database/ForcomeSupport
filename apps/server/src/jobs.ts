@@ -16,12 +16,15 @@ import {
   aiSelfCheckProbe,
   createModelJobHandlers,
   createPipelineHandlers,
+  createRecoveryHandlers,
   createTriageWatchdogHandlers,
   onInboundReady,
   onModelAvailabilityChanged,
   onModelDriftDetected,
+  onModelRecovered,
   pipelineBackfillJob,
   pipelineJob,
+  recoveryRerunJob,
   summarizeTicketJob,
   translateMessageJob,
   triageWatchdogJob,
@@ -184,6 +187,7 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   pipelineJob,
   pipelineBackfillJob,
   triageWatchdogJob,
+  recoveryRerunJob,
 ];
 
 /**
@@ -237,15 +241,17 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
     ...createOrderJobHandlers({ clients: deps.clients, stores: listOrderStores }),
     // 按订单归并：镜像没有时经 order 去平台补拉，用同一组外部客户端；非生产环境的示例回放另按示例数据标记无需回复（待办 17）
     ...createTicketJobHandlers({ appEnv: deps.config.appEnv, clients: deps.clients, fixtureMarks }),
-    // 来信已归并到工单 → AI 流水线（第 13 张：骨架，分诊与起草接上之前一律按 pipeline_stub 转人工）；处理完再按示例数据标记无需回复
+    // 来信已归并到工单 → AI 流水线（短路、风险信号、分诊；起草接上之前分诊完的一律转人工，N-C4）；处理完再按示例数据标记无需回复
     ...createPipelineHandlers({
       clients: deps.clients,
       afterTriage: (messageId, context) => applyFixtureMark(fixtureMarks, messageId, context),
     }),
-    // 分诊中的兜底：判死、补排一次、再卡住或 SLA 将到转人工「AI 未处理」（第 13 张；③ 恢复补跑兜底随第 18 张）
+    // 分诊中的兜底：判死、补排一次、再卡住或 SLA 将到转人工「AI 未处理」（第 13 张），恢复补跑的兜底（第 18 张）
     ...createTriageWatchdogHandlers(),
+    // 模型恢复后补跑「AI 未处理」的来信，跑完发「AI 起草已恢复」（第 18 张）
+    ...createRecoveryHandlers(),
     // 来信的译文与摘要、模型的通知（第 6 片）：模型经 NewAPI 网关这个全局外部客户端调用
-    ...createModelJobHandlers({ clients: deps.clients }),
+    ...createModelJobHandlers({ clients: deps.clients, onRecovered: onModelRecovered }),
   ];
 }
 

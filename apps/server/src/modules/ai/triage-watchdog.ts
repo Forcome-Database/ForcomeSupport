@@ -27,16 +27,21 @@ import {
   type TriageTicket,
 } from '../ticket';
 import { PIPELINE_STALE_AFTER, SLA_HANDOFF_WITHIN, startPipelineRun } from './pipeline';
+import { rerunRecoverable } from './recovery';
 import { pipelineRun, type PipelineDegradation, type PipelineRunStatus } from './schema';
 
 /*
- * 分诊中的兜底 ai.triage_watchdog（规格 4.0「兜底」、1.4、1.8 前两行；合并期待办 13 做 ① ②，③ 恢复补跑兜底随第 18 张）。每 5 分钟：
+ * 分诊中的兜底 ai.triage_watchdog（规格 4.0「兜底」、1.4、1.8；合并期待办 13 做 ① ②，③ 随第 18 张）。每 5 分钟：
  * 0. 判死（只看运行记录自己，S-1、S-7）：running 最近一次活动超过 15 分钟、waiting_model 过了下次重试时刻 2 分钟 → degraded
  *    （条件更新抢占，带读到的值）。判死的不再算「还在处理」。
+ * ③ 模型可用时，「转人工 · AI 未处理」里满足恢复补跑三个条件、还没补跑过的来信排进补跑队列（recovery.ts）：恢复事件丢了也补得上。
+ *    排在 ① ② 之前，这一轮刚转人工的留到下一轮。
  * 然后经 ticket.listInTriageSince 取分诊中满 15 分钟、或 SLA 剩余不足 2 小时的工单，逐张一个事务、先锁工单再判：
  * ② 分诊中、SLA 剩余不足 2 小时（工单里未回复的应回复来信中最早的截止，收件箱 R-SL-04 同一口径，D-06）、这封来信还没有草稿也没有
  *    排队中的自动发送 → 直接转人工 ai_unprocessed，不等满 15 分钟（6.1「SLA 剩余不足 2 小时仍未生成」由扫描保证）。分诊中有草稿只会是
- *    自动发送排队中（判为待审草稿的已离开分诊中），所以「没有草稿也没有排队中的自动发送」按「没有排队中或发送中的自动发送」判；
+ *    自动发送排队中（判为待审草稿的已离开分诊中），所以「没有草稿也没有排队中的自动发送」按「没有排队中或发送中的自动发送」判。正在
+ *    恢复补跑的（运行记录没结束、没判死）等它出结果：它多半就是因为 SLA 不足才成了「AI 未处理」，再转一次等于补跑白跑；补跑那次模型
+ *    又不可用时自己会按 SLA 立即转人工；
  * ① 分诊中满 15 分钟、没有未判死的运行记录、也没有排队中或发送中的自动发送（发信 E-04 重试期间同样不补排，S-2）：
  *    本封（按归入顺序最后一封来信）还没补排过 → 补排一次（stuck_retrigger，进实时队列），写工单日志并告警运维（自检项 aiSelfCheckProbe）；
  *    补排过、补排满 15 分钟仍在分诊中 → 转人工 ai_unprocessed（「AI 未处理」），由负责人或团队处理。
@@ -59,6 +64,8 @@ const LIVE_STATUSES: readonly PipelineRunStatus[] = ['running', 'waiting_model']
 export interface TriageWatchdogReport {
   /** 判死置 degraded 的运行记录 */
   readonly degraded: number;
+  /** 恢复补跑的来信（③） */
+  readonly rerun: number;
   /** 兜底补排的来信 */
   readonly retriggered: number;
   /** 转人工 ai_unprocessed 的工单（① 补排后仍卡住、② SLA 将到） */
@@ -138,20 +145,8 @@ async function watchTicket(
       cause: { messageId },
     });
 
-  // ② SLA 剩余不足 2 小时，还没有草稿、也没有排队中的自动发送
-  if (
-    candidate.slaDueAt !== null &&
-    candidate.slaDueAt <= after(tx.now, SLA_HANDOFF_WITHIN) &&
-    !autoSend
-  ) {
-    await handOff();
-    return 'sla_handoff';
-  }
-
-  // ① 分诊中满 15 分钟，没有未判死的运行记录、没有排队中或发送中的自动发送
-  if (candidate.enteredAt > before(tx.now, TRIAGE_STUCK_AFTER) || autoSend) return 'none';
   const [live] = await tx.db
-    .select({ id: pipelineRun.id })
+    .select({ trigger: pipelineRun.trigger })
     .from(pipelineRun)
     .where(
       and(
@@ -161,7 +156,20 @@ async function watchTicket(
       ),
     )
     .limit(1);
-  if (live) return 'none';
+
+  // ② SLA 剩余不足 2 小时，还没有草稿、也没有排队中的自动发送
+  if (
+    candidate.slaDueAt !== null &&
+    candidate.slaDueAt <= after(tx.now, SLA_HANDOFF_WITHIN) &&
+    !autoSend &&
+    live?.trigger !== 'recovery_rerun'
+  ) {
+    await handOff();
+    return 'sla_handoff';
+  }
+
+  // ① 分诊中满 15 分钟，没有未判死的运行记录、没有排队中或发送中的自动发送
+  if (candidate.enteredAt > before(tx.now, TRIAGE_STUCK_AFTER) || autoSend || live) return 'none';
   const [retrigger] = await tx.db
     .select({ createdAt: pipelineRun.createdAt })
     .from(pipelineRun)
@@ -187,6 +195,7 @@ async function watchTicket(
 export async function scanTriage(runtime: Runtime, logger: Logger): Promise<TriageWatchdogReport> {
   const now = runtime.clock.now();
   const degraded = await degradeStaleRuns(runtime, now);
+  const rerun = await rerunRecoverable(runtime);
   const tickets = await listInTriageSince(runtime.db, {
     enteredBy: before(now, TRIAGE_STUCK_AFTER),
     slaDueBy: after(now, SLA_HANDOFF_WITHIN),
@@ -225,14 +234,14 @@ export async function scanTriage(runtime: Runtime, logger: Logger): Promise<Tria
   if (errors.length > 0) {
     throw new AggregateError(errors, `分诊中兜底出错 ${errors.length} 张`);
   }
-  return { degraded, retriggered, handedOff };
+  return { degraded, rerun, retriggered, handedOff };
 }
 
 export function createTriageWatchdogHandlers(): AnyJobHandler[] {
   return [
     handleJob(triageWatchdogJob, async (_payload, { runtime, logger }) => {
       const report = await scanTriage(runtime, logger);
-      if (report.degraded + report.retriggered + report.handedOff > 0) {
+      if (report.degraded + report.rerun + report.retriggered + report.handedOff > 0) {
         logger.info(report, '分诊中兜底扫描');
       }
     }),

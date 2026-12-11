@@ -7,6 +7,21 @@ export {
   ticketStatusChangedEvent,
 } from './events';
 export {
+  changeIntent,
+  ChangeIntentRefusedError,
+  earliestLetterAt,
+  letterAnalysisOf,
+  recordAnalysis,
+  triageFactsOf,
+  type LetterAnalysisInput,
+  type TicketTriageFacts,
+} from './analysis';
+export {
+  isRecoverable,
+  listRecoverableTickets,
+  type RecoverableTicket,
+} from './ai-recovery';
+export {
   conversationForAi,
   messageForAi,
   recordSummary,
@@ -77,6 +92,7 @@ export { clearTickets } from './reset';
 export { searchTickets, type TicketSearchGroups } from './search';
 export { countInboxNeedsAction } from './inbox';
 export { createTicketRoutes } from './routes';
+export type { InboxAi } from './inbox';
 export {
   templateOverrideCounts,
   templatesForTicket,

@@ -164,7 +164,7 @@ describe('P03 转人工原因横幅的风险信号几种（TicketEscalated、I29
   });
 
   it('不是因风险信号转人工、或没有命中：风险信号的横幅不出', () => {
-    expect(handoffBanner({ ...handoff(platform), reason: 'pipeline_stub' })).toBeNull();
+    expect(handoffBanner({ ...handoff(platform), reason: 'triage_result' })).toBeNull();
     expect(handoffBanner(handoff())).toBeNull();
   });
 

@@ -19,14 +19,23 @@ import {
   type StaleAfter,
   type Tx,
 } from '../core';
-import { ModelGateway, nextModelAttemptAt, type IntegrationClients } from '../integration';
+import {
+  markModelCalls,
+  ModelGateway,
+  nextModelAttemptAt,
+  type IntegrationClients,
+  type ModelTry,
+} from '../integration';
 import {
   applyTransition,
+  isRecoverable,
   lockTicketForPipeline,
   pendingSlaDueAt,
+  recordAnalysis,
   recordLetterSignals,
   resolveThanks,
   ticketInboundReadyEvent,
+  type LetterAnalysisInput,
   type PipelineTicketState,
 } from '../ticket';
 import { enqueueTranslateAndSummarize } from './model-jobs';
@@ -42,20 +51,23 @@ import {
 } from './schema';
 import { reassessSendMode, type SendMode } from './send-mode';
 import { withShortCircuit } from './short-circuit-step';
+import { triage } from './triage-step';
 
 /*
  * AI 流水线的骨架（规格 4.0、4.1 ⓪，ADR 0014 第四批修订与第 10 片修订；合并期待办 13）：
  * - 触发（⓪）：ai.on_inbound_ready（接手第 02 张流水线桩的订阅）在一个事务里排译文与摘要（第 6 片）、写一条运行记录（「来信 + 触发
  *   原因 + trigger_ref」唯一）并排进实时队列 ai.pipeline；恢复补跑、上线补跑（第 18、61 张）经 startPipelineRun 排进补跑队列
  *   ai.pipeline_backfill。两个队列 singleton、singletonKey = 工单 id：同一队列内同一工单串行，不同工单并行。
+ * - 恢复补跑（recovery_rerun，E-03，待办 18）开始时再核一次三个条件（ticket.isRecoverable：仍是转人工 · AI 未处理、仍有未回复来信、
+ *   没人持编辑锁），满足的在同一事务里带回分诊中（去掉「AI 未处理」）；不满足的丢弃，工单留在转人工、保留标记。
  * - 补跑让出实时（N-C1、S-7）：补跑任务开始时同一工单有实时来源、未判死的运行记录（running、waiting_model）就延后 1 分钟重排，
  *   不算重试次数。
  * - 开始计算：锁工单，先核一次「工单仍在分诊中」「本封之后没有别的来信归入」，不过就记 discarded、省掉这次计算；过了记下计算开始
  *   时刻与两个水位（已归入的来信、已发出的回复，ticket 的 lockTicketForPipeline）。
  * - 计算段（compute，由组装根注入；第 18 张接分诊、第 21 张接起草）：不写业务表、不碰外部适配器，模型经网关；每一步经 step 记开始
  *   结束、更新最近一次活动。第一步是 ① 短路（short-circuit-step.ts，第 15 张）：生产厂与其他供应商、致谢与确认、无法处理的内容由代码
- *   判、不进模型；没命中的交给 ② 代码风险信号（risk-step.ts，待办 16：关键词、重复联系、高价值，命中即按 risk_signal 转人工、不进模型）；
- *   再没命中的交给后面的步骤——骨架一律给出「按 pipeline_stub 转人工」（与桩同一结果、同一文案）。
+ *   判、不进模型；没命中的依次过 ② 代码风险信号（risk-step.ts，待办 16：关键词、重复联系、高价值）与 ③ 分诊（triage-step.ts，待办 18：
+ *   triage 与 ③b 代码判定）。起草接上之前（第 21 张），分诊完的一律转人工（N-C4 过渡，原因 triage_result，说明写分诊结果）。
  * - 模型主备都不可用（model_unavailable）：按 E-03 时间线（integration.nextModelAttemptAt）置 waiting_model、模型尝试次数加 1、
  *   写下次重试时刻，同一事务里排一条 startAfter = 下次重试时刻的任务；用尽或 SLA 剩余不足 2 小时 → 按 ai_unprocessed 转人工（走提交段）。
  * - 提交段：一个事务里锁工单，核对三条前提（4.0）——① 仍在分诊中；② 计算开始之后没有新来信归入（水位多了，或本封已不是最后一封）；
@@ -89,7 +101,7 @@ export const SLA_HANDOFF_WITHIN: Duration = { hours: 2 };
 
 /** 走补跑队列的触发原因；其余（含看门狗补排）走实时队列 */
 const BACKFILL_TRIGGERS: ReadonlySet<PipelineTrigger> = new Set(['recovery_rerun', 'launch_rerun']);
-const LIVE_STATUSES: readonly PipelineRunStatus[] = ['running', 'waiting_model'];
+export const LIVE_STATUSES: readonly PipelineRunStatus[] = ['running', 'waiting_model'];
 
 export type PipelineLane = 'realtime' | 'backfill';
 
@@ -180,24 +192,37 @@ export interface PipelineComputeContext {
   readonly logger: Logger;
   readonly signal: AbortSignal;
   readonly gateway: ModelGateway;
+  /** 取订单事实要的外部客户端（17TRACK 配没配置） */
+  readonly clients: IntegrationClients;
   /** 记一步的开始与结束（运行记录的 steps 与最近一次活动）；运行记录已被判死时抛 PipelineRunAbandonedError，计算就此停下 */
   step<T>(name: string, run: () => Promise<T>): Promise<T>;
 }
 
+/** 分诊的结果（待办 18）：提交段写在来信上；代码改判过的，把这几次模型调用标「代码改判」 */
+export interface PipelineAnalysis {
+  readonly letter: LetterAnalysisInput;
+  readonly callIds: readonly string[];
+  readonly overridden: boolean;
+}
+
 /**
  * 计算段的结果：
- * - handoff：转人工（骨架一律 pipeline_stub；ai_unprocessed 走「AI 未处理」那一行；① 短路的生产厂、其他供应商走 supplier_source
- *   那一行；① 短路的无法处理的内容带 signals，先在来信上记信号与判出的语言，第 15 张起；② 代码风险信号命中为 risk_signal，待办 16）；
+ * - handoff：转人工，原因与说明（ticket.handoff_note）；ai_unprocessed 走「AI 未处理」那一行；① 短路的生产厂、其他供应商走
+ *   supplier_source 那一行；① 短路的无法处理的内容带 signals，先在来信上记信号与判出的语言，第 15 张起；② 代码风险信号或模型判的风险
+ *   信号命中为 risk_signal（待办 16、18）；分诊给的 intent_rule、intent_unknown 与过渡用的 triage_result（待办 18）；
  * - no_reply：① 短路的致谢与确认——标记无需回复、转已解决（第 15 张）；
  * - reply：带回复（草稿、自动发送；第 21 张起）：提交段先重判发送方式，再交给 commitReply 写；
- * - model_unavailable：主备都不可用，按 E-03 等下次重试。
- * 过了 ① 短路的结果都可带 ② 的代码风险信号（risk，待办 16）：提交段先写它（命中、优先级、注入嫌疑、安全事故标签与通知），再迁移或写回复。
+ * - model_unavailable：主备都不可用，按 E-03 等下次重试；tried 为这一次实际打过的模型（AI 未处理的横幅明细）。
+ * 过了 ① 短路的结果都可带风险信号的判定（risk，待办 16；有分诊的已与模型取并集）与分诊结果（analysis，待办 18）：提交段先写它们
+ * （命中、优先级、注入嫌疑、安全事故标签与通知；意图、情绪、紧急度等），再迁移或写回复。
  * 来信上的风险信号只有一种写法（契约 riskSignalHitSchema）：① 短路的 signals 与 ② 的命中不会同时出现。
  */
 export type PipelineOutcome = (
   | {
       readonly kind: 'handoff';
       readonly reason: HandoffReason;
+      /** 转人工的说明（意图规则是哪个意图、分诊结果） */
+      readonly note?: string | null;
       readonly signals?: readonly RiskSignalHit[];
       readonly language?: string | null;
     }
@@ -213,20 +238,17 @@ export type PipelineOutcome = (
       readonly step: string;
       readonly message: string;
       readonly retryAfterMs: number | null;
+      readonly tried?: readonly ModelTry[];
     }
-) & { readonly risk?: RiskAssessment };
+) & { readonly risk?: RiskAssessment; readonly analysis?: PipelineAnalysis };
 
 export type PipelineCompute = (context: PipelineComputeContext) => Promise<PipelineOutcome>;
 
-/** 骨架的计算段（待办 13）：分诊与起草接上之前一律按 pipeline_stub 转人工；第 18 张接上分诊时换成 N-C4 过渡规则 */
-export const skeletonCompute: PipelineCompute = () =>
-  Promise.resolve({ kind: 'handoff', reason: 'pipeline_stub' });
-
 /**
- * 不注入计算段时用的（规格 4.1 的顺序）：① 短路（第 15 张）在最前，② 代码风险信号（待办 16，命中即按 risk_signal 转人工）其次，
- * 都包在骨架外面；第 18、21 张接上分诊与起草后换掉里面的骨架
+ * 不注入计算段时用的（规格 4.1 的顺序）：① 短路（第 15 张）在最前，② 代码风险信号（待办 16）其次，③ 分诊（待办 18）在里面；
+ * 第 21 张接上起草后接在分诊之后
  */
-export const defaultCompute: PipelineCompute = withShortCircuit(withRiskSignals(skeletonCompute));
+export const defaultCompute: PipelineCompute = withShortCircuit(withRiskSignals(triage));
 
 /** 运行记录已被判死（degraded）或已结束：计算段停下，不再提交 */
 export class PipelineRunAbandonedError extends Error {
@@ -238,7 +260,7 @@ export class PipelineRunAbandonedError extends Error {
 
 export interface PipelineDeps {
   readonly clients: IntegrationClients;
-  /** 计算段；不给用 defaultCompute（① 短路 + ② 代码风险信号 + 骨架） */
+  /** 计算段；不给用 defaultCompute（① 短路 + ② 代码风险信号 + ③ 分诊） */
   readonly compute?: PipelineCompute;
   /** 写带回复的结果（草稿、自动发送排队与工单迁移，第 21、49 张给）；sendMode 是提交段重判后的 */
   readonly commitReply?: (
@@ -319,6 +341,7 @@ async function finishRun(
     readonly status: Extract<PipelineRunStatus, 'done' | 'discarded'>;
     readonly discardedPremise?: PipelinePremise;
     readonly result?: Record<string, unknown>;
+    readonly degradation?: PipelineDegradation;
   },
 ): Promise<boolean> {
   const rows = await tx.db
@@ -327,6 +350,9 @@ async function finishRun(
       status: set.status,
       discardedPremise: set.discardedPremise ?? null,
       ...(set.result ? { result: set.result } : {}),
+      ...(set.degradation
+        ? { degradation: appendJson(pipelineRun.degradation, set.degradation) }
+        : {}),
       nextAttemptAt: null,
       lastActivityAt: tx.now,
       finishedAt: tx.now,
@@ -385,6 +411,7 @@ async function commit(
   run: PipelineRunView,
   seen: Seen,
   outcome: Exclude<PipelineOutcome, { kind: 'model_unavailable' }>,
+  degradation?: PipelineDegradation,
 ): Promise<Committed> {
   return transaction(runtime, async (tx): Promise<Committed> => {
     const state = await lockTicketForPipeline(tx, {
@@ -412,15 +439,32 @@ async function commit(
         ? {
             kind: 'handoff',
             reason: outcome.reason,
+            ...(outcome.note ? { note: outcome.note } : {}),
             ...(outcome.signals?.length ? { signals: outcome.signals } : {}),
           }
         : outcome.kind === 'no_reply'
           ? { kind: 'no_reply', rule: outcome.rule }
           : { kind: 'reply', flow: outcome.flow, sendMode, computedSendMode: outcome.sendMode }),
       ...(outcome.risk ? { risk: riskResultOf(outcome.risk) } : {}),
+      ...(outcome.analysis ? { analysis: outcome.analysis.letter } : {}),
     };
-    if (!(await finishRun(tx, run.id, { status: 'done', result }))) return { kind: 'lost' };
+    const finished = await finishRun(tx, run.id, {
+      status: 'done',
+      result,
+      ...(degradation ? { degradation } : {}),
+    });
+    if (!finished) return { kind: 'lost' };
     if (outcome.risk) await commitRisk(tx, run, outcome.risk);
+    if (outcome.analysis) {
+      const { letter, callIds, overridden } = outcome.analysis;
+      await recordAnalysis(tx, {
+        ticketId: run.ticketId,
+        messageId: run.messageId,
+        runId: run.id,
+        analysis: letter,
+      });
+      if (overridden) await markModelCalls(tx, callIds, ['code_override']);
+    }
     if (outcome.kind === 'handoff') {
       if (outcome.signals?.length) {
         await recordLetterSignals(tx, {
@@ -432,7 +476,11 @@ async function commit(
       }
       await applyTransition(tx, run.ticketId, handoffEventOf(outcome.reason), {
         actor: systemActor,
-        cause: { messageId: run.messageId, handoffReason: outcome.reason },
+        cause: {
+          messageId: run.messageId,
+          handoffReason: outcome.reason,
+          handoffNote: outcome.note ?? null,
+        },
       });
     } else if (outcome.kind === 'no_reply') {
       await resolveThanks(tx, { ticketId: run.ticketId, messageId: run.messageId });
@@ -444,6 +492,21 @@ async function commit(
     }
     return { kind: 'done' };
   });
+}
+
+/** 主备都不可用的这一次记在降级路径上（第几次、打过哪些模型） */
+function unavailableDegradation(
+  run: Pick<PipelineRunView, 'modelAttempt'>,
+  outcome: Extract<PipelineOutcome, { kind: 'model_unavailable' }>,
+  at: Date,
+): PipelineDegradation {
+  return {
+    step: outcome.step,
+    reason: `model_unavailable：${outcome.message}`,
+    at: at.toISOString(),
+    attempt: run.modelAttempt,
+    tried: outcome.tried ?? [],
+  };
 }
 
 /** 主备都不可用：等下次重试（E-03），或用尽、SLA 将到时改为按 AI 未处理转人工；返回 null 表示已进 waiting_model */
@@ -466,11 +529,7 @@ async function waitForModel(
     slaDue !== null && slaDue.getTime() <= now.getTime() + toMilliseconds(SLA_HANDOFF_WITHIN);
   if (next === null || slaShort) return 'give_up';
   return transaction(runtime, async (tx) => {
-    const degradation: PipelineDegradation = {
-      step: outcome.step,
-      reason: `model_unavailable：${outcome.message}`,
-      at: tx.now.toISOString(),
-    };
+    const degradation = unavailableDegradation(run, outcome, tx.now);
     const rows = await tx.db
       .update(pipelineRun)
       .set({
@@ -521,10 +580,22 @@ async function runPipeline(
 
   // 开始计算：锁工单、先核前提 ① 与「本封之后没有别的来信」，记计算开始时刻与水位
   const started = await transaction(runtime, async (tx) => {
-    const state = await lockTicketForPipeline(tx, {
-      ticketId: row.ticketId,
-      messageId: row.messageId,
-    });
+    const lock = { ticketId: row.ticketId, messageId: row.messageId };
+    let state = await lockTicketForPipeline(tx, lock);
+    // 恢复补跑第一次开始：三个条件仍满足的把工单带回分诊中、去掉「AI 未处理」（E-03）；不满足的由下面的前提 ① 丢弃，标记留着
+    if (
+      row.trigger === 'recovery_rerun' &&
+      row.computeStartedAt === null &&
+      state &&
+      !state.newerInbound &&
+      (await isRecoverable(tx.db, row.ticketId, tx.now))
+    ) {
+      await applyTransition(tx, row.ticketId, 'recovery_rerun', {
+        actor: systemActor,
+        cause: { messageId: row.messageId },
+      });
+      state = await lockTicketForPipeline(tx, lock);
+    }
     const premise = failedPremise(state);
     if (premise) {
       const changed = await finishRun(tx, runId, {
@@ -574,6 +645,7 @@ async function runPipeline(
   };
   const compute = deps.compute ?? defaultCompute;
   let outcome: PipelineOutcome;
+  let degradation: PipelineDegradation | undefined;
   try {
     outcome = await compute({
       run,
@@ -581,6 +653,7 @@ async function runPipeline(
       logger,
       signal,
       gateway: new ModelGateway({ runtime, clients: deps.clients, logger }),
+      clients: deps.clients,
       async step(name, fn) {
         await touchStep(runtime, runId, name, 'start');
         const value = await fn();
@@ -612,10 +685,16 @@ async function runPipeline(
       return;
     }
     // 用尽或 SLA 剩余不足 2 小时：按 AI 未处理转人工（同样经提交段核对三条前提）；计算 ① 的代码风险信号照写
-    outcome = { kind: 'handoff', reason: 'ai_unprocessed', risk: outcome.risk };
+    degradation = unavailableDegradation(run, outcome, runtime.clock.now());
+    outcome = {
+      kind: 'handoff',
+      reason: 'ai_unprocessed',
+      risk: outcome.risk,
+      analysis: outcome.analysis,
+    };
   }
 
-  const committed = await commit(runtime, deps, run, started.seen, outcome);
+  const committed = await commit(runtime, deps, run, started.seen, outcome, degradation);
   if (committed.kind === 'lost') {
     logger.warn({ runId, ticketId: row.ticketId }, '流水线：提交时运行记录已被判死，不提交');
     return;
@@ -627,10 +706,13 @@ async function runPipeline(
     );
   } else {
     logger.info(
-      { runId, ticketId: row.ticketId, outcome: outcome.kind },
-      outcome.kind === 'handoff' && outcome.reason === 'pipeline_stub'
-        ? '流水线骨架：工单转人工（流水线未接入）'
-        : '流水线：已提交',
+      {
+        runId,
+        ticketId: row.ticketId,
+        outcome: outcome.kind,
+        ...(outcome.kind === 'handoff' ? { reason: outcome.reason } : {}),
+      },
+      '流水线：已提交',
     );
   }
   await deps.afterTriage?.(row.messageId, context);

@@ -313,7 +313,7 @@ describe('守卫不满足时拒绝', () => {
   it('恢复补跑只对标着 AI 未处理的转人工；上线补跑与回放中的回复只对上线前来信', () => {
     expect(findTransition('handoff', 'recovery_rerun', 'system')).toBeNull();
     expect(
-      findTransition('handoff', 'launch_rerun', 'system', { handoffReason: 'pipeline_stub' }),
+      findTransition('handoff', 'launch_rerun', 'system', { handoffReason: 'triage_result' }),
     ).toBeNull();
     expect(findTransition('handoff', 'replay_reply_detected', 'system')).toBeNull();
   });

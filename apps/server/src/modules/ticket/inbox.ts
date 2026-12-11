@@ -7,6 +7,7 @@ import {
   slaTargetOf,
   ticketPriorities,
   ticketUrgencies,
+  type AiAttempt,
   type InboxHandoff,
   type InboxOwner,
   type InboxQueue,
@@ -32,16 +33,40 @@ import { findOrderStore, mailProvidersByAddress, storeNamesById } from '../chann
 import { storeScopeCondition, type DbExecutor, type StoreScope } from '../core';
 import { findMirroredOrder } from '../order';
 import { memberNamesById } from '../org';
+import { ANALYZED_LETTER } from './analysis';
 import { ticketDetail } from './detail';
 import { earliestPendingLetters, type TicketRow } from './queries';
 import { lastConclusiveReplyBefore } from './repeat-contact';
 import { customer, ticket, ticketMessage } from './schema';
+import { enteredCurrentStatusAt } from './ticket-status';
 
 /*
  * 收件箱 P01–P03 的左栏队列（合并期规格第 5 片、3.6「ticket 的队列查询」，待办 06；PRD P01「左栏 · 工单队列」、R-SL-04、4.1 角标表）。
  * 分段的取法只写在这里一遍（segmentCondition），列表、各分段计数与导航角标的收件箱数都用它，保证同一口径（规格 2.6）。
  * 一律带店铺范围（ADR 0010）；顶栏收窄与「只看我的」由调用方给范围与成员。
  */
+
+/**
+ * 收件箱里由 ai 给的几项（合并期待办 18；ticket 不依赖 ai，由组装根 app.ts 注入 ai 的实现）：
+ * - unavailable：AI 暂不可用（主备都不可用连续超过 10 分钟，AC-AI-15 的黄色横幅）；
+ * - retryAt：这些工单里在等模型重试的，下一次重试的时刻（I4 ①「分诊中 · 16:25 重试」）；
+ * - attempts：这封来信后台起草失败的每一次（I4 ① 横幅明细）。
+ */
+export interface InboxAi {
+  unavailable(db: DbExecutor): Promise<boolean>;
+  retryAt(db: DbExecutor, ticketIds: readonly string[]): Promise<ReadonlyMap<string, Date>>;
+  attempts(
+    db: DbExecutor,
+    letter: { readonly ticketId: string; readonly messageId: string },
+  ): Promise<AiAttempt[]>;
+}
+
+/** 没有注入时（只测 ticket 的地方）：AI 一侧什么都没有 */
+export const NO_INBOX_AI: InboxAi = {
+  unavailable: () => Promise.resolve(false),
+  retryAt: () => Promise.resolve(new Map()),
+  attempts: () => Promise.resolve([]),
+};
 
 /** 谁在看：店铺范围（已按顶栏收窄）与「只看我的」时的成员 */
 export interface InboxViewer {
@@ -130,18 +155,18 @@ function rankOf(column: AnyColumn, values: readonly string[]): SQL<number> {
 /**
  * 队列的排序（R-SL-04、7.4「优先级与紧急度」）：
  * ① 有 SLA 计时的（最早一封未回复的应回复来信，与 P04、P05 同一口径）在前，按截止升序（即剩余升序，已超时的在最前）；
- *    截止在同一分钟（界面上剩余写得一样）时依次按优先级（紧急 → 高 → 普通）、紧急度（高 → 中 → 低 → 没分析过）。
- *    7.4 的第三项「负面情绪在前」等分诊写入情绪（待办 18）时接上；
+ *    截止在同一分钟（界面上剩余写得一样）时依次按优先级（紧急 → 高 → 普通）、紧急度（高 → 中 → 低 → 没分析过）、负面情绪在前；
  * ② 没有 SLA 计时的排在其后，按 转人工 → 待审草稿 → 待审批 → 分诊中 → 等内部 → 等外部 → 等客户 分组（PRD v2.59），
  * 组内（以及 ① 里以上都相同的）按最近来信倒序，最后按 id 保证稳定
  */
-function queueOrder(dueAt: SQL) {
+function queueOrder(dueAt: SQL, sentiment: SQL) {
   const hasSla = sql`${dueAt} IS NOT NULL`;
   return [
     sql`(${dueAt} IS NULL)`,
     sql`date_trunc('minute', ${dueAt}) ASC NULLS LAST`,
     sql`CASE WHEN ${hasSla} THEN ${rankOf(ticket.priority, ticketPriorities)} END`,
     sql`CASE WHEN ${hasSla} THEN ${rankOf(ticket.urgency, ticketUrgencies)} END`,
+    sql`CASE WHEN ${hasSla} AND ${sentiment} = 'negative' THEN 0 ELSE 1 END`,
     sql`${dueAt} ASC NULLS LAST`,
     sql`CASE WHEN NOT ${hasSla} THEN ${rankOf(ticket.status, inboxNoSlaStatusOrder)} END`,
     desc(ticket.lastInboundAt),
@@ -215,12 +240,13 @@ export async function inboxTicketDetail(
  * 显示名，没有时为地址）、到达时刻与命中的风险信号。引起它的来信：转人工时工单最后归入的一封（流水线只为最后一封提交，之后再来信工单
  * 就回到分诊中）；因风险信号转人工的取最后一封有命中的来信——晚到、状态不变的来信（R-SL-08）归在它后面时横幅照样引判它转人工的那封。
  * 那封命中重复联系时另给它之前我方最近一封结论性回复的发出时刻（原因行括注「（上次结论性回复 09-08）」，判断同计数，合并期待办 14）。
- * 其余状态为空
+ * 转人工的说明（意图规则是哪个意图）、AI 未处理的每一次失败与转人工的时刻（I4 ①，合并期待办 18）。其余状态为空
  */
 export async function inboxHandoffOf(
   db: DbExecutor,
   row: TicketRow,
   detail: Pick<TicketDetail, 'messages'>,
+  ai: InboxAi,
 ): Promise<InboxHandoff | null> {
   if (row.status !== 'handoff' || !row.handoffReason) return null;
   const [latest] = await db
@@ -247,12 +273,27 @@ export async function inboxHandoffOf(
     latest && signals.some((hit) => hit.code === 'repeat_contact')
       ? await lastConclusiveReplyBefore(db, row.id, latest.receivedAt)
       : null;
+  const since =
+    row.handoffReason === 'ai_unprocessed'
+      ? (await enteredCurrentStatusAt(db, [row.id])).get(row.id)
+      : undefined;
   return {
     reason: row.handoffReason,
     sender: letter ? letter.from.name || letter.from.address : '',
     at: latest ? latest.receivedAt.toISOString() : null,
     signals,
     ...(lastConclusive ? { lastConclusiveReplyAt: lastConclusive.toISOString() } : {}),
+    ...(row.handoffNote ? { note: row.handoffNote } : {}),
+    ...(since
+      ? {
+          ai: {
+            attempts: latest
+              ? await ai.attempts(db, { ticketId: row.id, messageId: latest.messageId })
+              : [],
+            since: since.toISOString(),
+          },
+        }
+      : {}),
   };
 }
 
@@ -262,9 +303,22 @@ export async function inboxQueue(
   viewer: InboxViewer,
   segment: InboxSegment,
   now: Date,
+  ai: InboxAi,
 ): Promise<InboxQueue> {
   const pending = earliestPendingLetters(db);
   const dueAt = sql`${pending.dueAt}`;
+  // 意图与情绪取最近一封客户来信的分析（合并期待办 18）
+  const analyzed = db
+    .select({ intent: ticketMessage.intent, sentiment: ticketMessage.sentiment })
+    .from(ticketMessage)
+    .where(and(eq(ticketMessage.ticketId, ticket.id), ANALYZED_LETTER))
+    .orderBy(
+      desc(ticketMessage.attachedAt),
+      desc(ticketMessage.receivedAt),
+      desc(ticketMessage.id),
+    )
+    .limit(1)
+    .as('analyzed_letter');
   const [rows, counts] = await Promise.all([
     db
       .select({
@@ -280,22 +334,31 @@ export async function inboxQueue(
         lastInboundAt: ticket.lastInboundAt,
         waitingOn: ticket.waitingOn,
         executionFailed: ticket.executionFailed,
+        aiUnprocessed: ticket.aiUnprocessed,
+        intent: analyzed.intent,
+        sentiment: analyzed.sentiment,
         dueAt: pending.dueAt,
         letterChannel: pending.channel,
       })
       .from(ticket)
       .innerJoin(customer, eq(customer.id, ticket.customerId))
       .leftJoin(pending, eq(pending.ticketId, ticket.id))
+      .leftJoinLateral(analyzed, sql`true`)
       .where(and(viewerCondition(viewer), segmentCondition(segment)))
-      .orderBy(...queueOrder(dueAt)),
+      .orderBy(...queueOrder(dueAt, sql`${analyzed.sentiment}`)),
     inboxSegmentCounts(db, viewer),
   ]);
-  const [storeNames, ownerOf] = await Promise.all([
+  const [storeNames, ownerOf, retryAt, aiUnavailable] = await Promise.all([
     storeNamesById(db, [...new Set(rows.map((row) => row.storeId))]),
     ownersOf(
       db,
       rows.map((row) => row.ownerId),
     ),
+    ai.retryAt(
+      db,
+      rows.filter((row) => row.status === 'triage').map((row) => row.id),
+    ),
+    ai.unavailable(db),
   ]);
   const items: InboxQueueItem[] = rows.map((row) => ({
     id: row.id,
@@ -314,6 +377,17 @@ export async function inboxQueue(
         : null,
     waitingOn: row.status === 'awaiting_external' ? row.waitingOn : null,
     executionFailed: row.executionFailed,
+    intent: row.intent,
+    sentiment: row.sentiment,
+    aiUnprocessed: row.status === 'handoff' && row.aiUnprocessed,
+    aiRetryAt: retryAt.get(row.id)?.toISOString() ?? null,
   }));
-  return { segment, mine: viewer.mineOf !== null, counts, items, now: now.toISOString() };
+  return {
+    segment,
+    mine: viewer.mineOf !== null,
+    counts,
+    items,
+    aiUnavailable,
+    now: now.toISOString(),
+  };
 }
