@@ -191,7 +191,7 @@ AFTERSALES = [
     {'no': 'S-20260902-0011', 'factory': None, 'customer': 'Priya Raman', 'store': 'forcome.com', 'site': 'US', 'ticket': 'T-20260901-0059',
      'method': '退款或部分补偿', 'branch': '—', 'resp': '物流问题', 'part': None, 'qty': 0, 'tracking': None,
      'product': 0.0, 'freight': 0.0, 'comp': 12.00, 'other': 0.0, 'filing': ('额外赔偿', '已批准'), 'ratios': R_FSH, 'ratio_state': '不适用',
-     'nego': '不适用', 'settle': '不适用', 'status': '已完成', 'claim': '向 USPS 索赔', 'claim_state': '索赔中', 'step': '已完成 · 向 USPS 索赔中', 'waiting': '—', 'owner': '王磊', 'initiator': '陈晨', 'reg': '自动'},
+     'nego': '不适用', 'settle': '不适用', 'status': '已完成', 'claim': '向 UPS 索赔', 'claim_state': '索赔中', 'step': '已完成 · 向 UPS 索赔中', 'waiting': '—', 'owner': '王磊', 'initiator': '陈晨', 'reg': '自动'},
     {'no': 'S-20260903-0012', 'factory': 'FQD', 'customer': 'Mateo Rivas', 'store': 'Forcome Direct', 'site': 'MX', 'ticket': 'T-20260902-0071',
      'method': '寄配件', 'branch': '易仓无货', 'resp': '产品质量问题', 'part': 'FC-V2-BT01', 'qty': 1, 'tracking': 'YT2625100012340921',
      'product': 9.80, 'freight': 13.60, 'comp': 0.0, 'other': 0.0, 'filing': ('快递费用', '已批准'), 'ratios': R_FAC, 'ratio_state': '建议',
@@ -405,7 +405,7 @@ SHOPIFY_ORDERS_P1 = {
     '#0991': {'store': 'forcome.com', 'customer': 'Emily Chen', 'email': 'emily.c@example.com', 'placed': '08-14 16:05', 'updated': '08-18 11:20',
               'items': [('V2 车载吸尘器 白色', 1)], 'total': 48.99, 'paid': 'PAID', 'fulfilled': 'FULFILLED',
               'ship_to': ('418 SE Morrison St', None, 'Portland', 'OR', '97214', 'US'), 'tracking': ('UPS', '1Z9X4E770312345678')},
-    '#1049': {'store': 'forcome.com', 'customer': 'Priya Raman', 'placed': '08-22 20:15', 'updated': '09-02 10:11',
+    '#1049': {'store': 'forcome.com', 'customer': 'Priya Raman', 'placed': '08-22 20:15', 'updated': '09-02 16:40',
               'items': [('V2 车载吸尘器 黑色', 1)], 'total': 54.99, 'paid': 'PARTIALLY_REFUNDED', 'fulfilled': 'FULFILLED',
               'ship_to': ('2210 Mission St', 'Apt 3', 'San Francisco', 'CA', '94110', 'US'), 'tracking': ('UPS', '1Z9X4E770398765432')},
     '#1052': {'store': 'forcome.com', 'customer': 'David Park', 'placed': '08-26 09:40', 'updated': '08-30 15:02',
@@ -1244,11 +1244,48 @@ P1_EXTRA_MARKS = {'T-20260909-0131': ('09-09 08:40', '李婷', '09-09 08:45')}
 # 亚马逊为 SP-API 的 fulfillmentStatus，Shopify 为 displayFulfillmentStatus（取消的单另由 cancelledAt 写「已取消」）
 P1_ORDER_STATUS = {'PENDING': '待付款', 'UNSHIPPED': '未发货', 'PARTIALLY_SHIPPED': '部分发货', 'SHIPPED': '已发货', 'CANCELLED': '已取消',
                    'UNFULFILLABLE': '无法履约', 'UNFULFILLED': '未发货', 'PARTIALLY_FULFILLED': '部分发货', 'FULFILLED': '已发货'}
+# 示例工单里我方的回复：等客户的，与因「客户未回复」关闭的（P04 写「已回复」）各一封，Fake 回放把它放进店铺邮箱「已发送」，
+# 在最后一封来信 10 分钟后（integration/fixture-mails.ts）。工单号 → 正文，不含签名：发出时正文之后空一行接店铺自己的签名
+# （STORES 的 signature，同 contracts 的 withSignature）。用客户的语言、回应这封来信；亚马逊的不写链接、邮箱、电话，也不提评价
+# （渠道内容能力，ai/reply-rules.ts）。等客户的是在等客户回话（排查、索要信息）或给了结论
+P1_REPLIES = {
+    'T-20260911-0035': "Hi Ethan,\n\nSorry to hear the cable isn't charging your vacuum. Could you tell us whether the indicator light on the "
+                       "vacuum comes on at all when the cable is plugged in, and whether the car was running at the time? If the light "
+                       "stays off with the engine on, we'll send you a replacement charging cable right away at no cost.",
+    'T-20260910-0201': "Hi Laura,\n\nThanks for letting us know. A yellowed filter restricts airflow, which explains the drop in suction. "
+                       "We're sending you a new HEPA filter free of charge. It ships separately and usually arrives within 7 to 12 days, "
+                       "and we'll message you here with the tracking number once it's on its way.\n\nUntil then, you can take the filter "
+                       "out, tap the dust off and rinse it in cold water, then let it dry for a full day before putting it back.",
+    'T-20260910-0188': 'Hola Diego:\n\nLamentamos que la manguera de su aspiradora se haya roto. Le enviaremos una manguera nueva sin costo. '
+                       'Para confirmar la pieza correcta, ¿nos podría indicar si la rotura está en el tramo flexible o en la conexión con '
+                       'el cuerpo de la aspiradora? En cuanto la pieza salga, le compartiremos aquí el número de seguimiento.',
+    'T-20260910-0170': "Hi Priya,\n\nYes, we can still change it. Your order #1057 hasn't shipped yet, so please reply with the full new "
+                       "address (street, apartment or unit, city, state and ZIP code) and we'll update the order before it goes out.",
+    'T-20260909-0128': 'Hola Sofía:\n\nGracias por escribirnos. Ya recibimos la aspiradora que nos devolvió y emitimos el reembolso completo '
+                       'de su pedido. Amazon lo abonará a su método de pago original; según su banco, puede tardar de 3 a 5 días hábiles '
+                       'en reflejarse.',
+    'T-20260909-0142': "Hi Ana,\n\nThanks for your interest in carrying the V2 in your shop. I've passed your request for 200 units to our "
+                       "sales team, and they'll email you a quote with the wholesale price and lead time within one business day. If "
+                       "you'd like the units in retail packaging or with your own branding, just mention it in your reply so the quote "
+                       "covers it.",
+    'T-20260901-0059': "Hi Priya,\n\nI'm sorry your order #1049 is running so late. The carrier's tracking shows it is still in transit, "
+                       "and we've opened an investigation with them. For the delay, we're refunding $12.00 to your original payment "
+                       "method; you should see it within 3 to 5 business days. If the package hasn't arrived by the end of this week, "
+                       "reply here and we'll send a replacement.",
+}
+
+
+def p1_reply(no):
+    """示例工单里我方回复的全文：正文之后空一行接店铺签名（同 contracts 的 withSignature）。"""
+    t = [r for r in TICKETS + P1_EXTRA_TICKETS if r['no'] == no][0]
+    signature = [s for s in STORES if s['name'] == t['store']][0]['signature']
+    return P1_REPLIES[no] + '\n\n' + signature
+
+
 # P05 第一阶段补充小样（待办 17，协调者 2026-10-07 决定 Q1、Q2、Q6）：待回复、等客户、已关闭三种状态的工单详情，取已有的示例工单
-# （与 Fake 回放一致：正文即主题，我方回复在最后一封来信 10 分钟后，回复正文同 integration/gmail-replay.ts）。
-# timeline 同 P1_OLIVER；flow 为 (状态, 时间, 触发方 · 事件)；close 为 (时刻, 关闭原因, 是否已关闭)；sla 同 P1_OLIVER；
-# order_synced 为订单卡「最近同步」（演示时刻 10:20，取 CHANNEL_SYNC['Shopify']）
-P1_REPLY_BODY = 'Hi %s, thanks for reaching out. We have looked into this — please see the steps below and let us know if anything is still not right.'
+# （与 Fake 回放一致：正文即主题，我方回复在最后一封来信 10 分钟后，正文取 P1_REPLIES）。
+# timeline 同 P1_OLIVER；flow 为 (状态, 时间, 触发方 · 事件)；close 为 (时刻, 关闭原因, 是否已关闭)，7 天从进入等客户（我方回复）起算
+# （R-TK-05）；sla 同 P1_OLIVER；order_synced 为订单卡「最近同步」（演示时刻 10:20，取 CHANNEL_SYNC['Shopify']）
 P1_DETAIL_CASES = {
     # 待回复 · Shopify 联系表单 · 内部目标：来信卡右上「标记无需回复」，SLA 未到期
     'T-20260911-0031': {
@@ -1261,19 +1298,19 @@ P1_DETAIL_CASES = {
     # 等客户 · Shopify：我方回复卡不写「经亚马逊买家消息」，订单未发货、没有单号
     'T-20260910-0170': {
         'timeline': [('09-10 周四', '10:05', 'in', 'Can I change my shipping address?'),
-                     ('09-10 周四', '10:15', 'out', P1_REPLY_BODY % 'Priya')],
+                     ('09-10 周四', '10:15', 'out', p1_reply('T-20260910-0170'))],
         'flow': [('待回复', '09-10 10:05', '系统 · 新建'), ('等客户', '09-10 10:15', '系统 · 识别到我方回复')],
-        'close': ('09-17 10:05', '客户未回复', False),
+        'close': ('09-17 10:15', '客户未回复', False),
         'sla': [('09-10 10:05', '首次回复 10m', 'success', '达标')],
         'order_synced': CHANNEL_SYNC['Shopify'],
     },
     # 已关闭（客户未回复）：没有「标记无需回复」，状态流转最后一步是实际关闭
     'T-20260901-0059': {
         'timeline': [('09-02 周三', '10:30', 'in', 'My package is 9 days late'),
-                     ('09-02 周三', '10:40', 'out', P1_REPLY_BODY % 'Priya')],
+                     ('09-02 周三', '10:40', 'out', p1_reply('T-20260901-0059'))],
         'flow': [('待回复', '09-02 10:30', '系统 · 新建'), ('等客户', '09-02 10:40', '系统 · 识别到我方回复'),
-                 ('已关闭', '09-09 10:30', '系统 · 7 天无来信')],
-        'close': ('09-09 10:30', '客户未回复', True),
+                 ('已关闭', '09-09 10:40', '系统 · 7 天无来信')],
+        'close': ('09-09 10:40', '客户未回复', True),
         'sla': [('09-02 10:30', '首次回复 10m', 'success', '达标')],
         'order_synced': CHANNEL_SYNC['Shopify'],
     },
@@ -1846,8 +1883,8 @@ DISPUTE_DEMO = {'batch': '2026-09-FQD-B', 'by': '陈工', 'at': '10-02 15:20', '
 REVERSAL_DEMO = {'batch': '2026-10-FQD-A', 'no': 'S-20260908-0015', 'from': '2026-09-FQD-B', 'old': 11.05, 'new': 4.90,
                  'reason': '复检为运输受潮，运费改由 FSH 承担（王磊与陈工 10-03 商定）'}
 
-# 更新索赔结果（票 08-2，R-AS-08）：USPS 延误索赔赔付（未来画面）；赔付金额记「索赔回收」，不冲减售后成本
-CLAIM_DEMO = {'no': 'S-20260902-0011', 'carrier': 'USPS', 'amount': 12.00, 'cur': 'USD', 'date': '2026-09-18'}
+# 更新索赔结果（票 08-2，R-AS-08）：UPS 延误索赔赔付（未来画面）；赔付金额记「索赔回收」，不冲减售后成本
+CLAIM_DEMO = {'no': 'S-20260902-0011', 'carrier': 'UPS', 'amount': 12.00, 'cur': 'USD', 'date': '2026-09-18'}
 
 # 批量催办（票 08-9）：勾 3 张等审批 + 1 张等生产厂；假设 S-20260911-0020 在 09:50 已催过（1 小时内不再催）
 # 手工新建的单在 P08 右栏（票 08-6）：示例假设李婷没有转售后确认，王磊 16:05 在 P07 手工新建，来源工单 T-20260911-0031；客户原话取 Olivia 15:46 的来信（P2_OLIVIA_FOLLOWUP）

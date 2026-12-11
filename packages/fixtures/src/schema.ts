@@ -139,6 +139,11 @@ export const fixtureTicketSchema = z.object({
   from: z.string().nullable(),
   /** 来信的正文（直邮的两张，P05 直邮来信卡写粗体主题 + 正文，待办 17）；没有的回放时正文即主题 */
   body: z.string().nullable(),
+  /**
+   * 我方回复的正文，不含签名（回放时在最后一封来信 10 分钟后放进店铺邮箱「已发送」，正文之后接店铺签名）：
+   * 等客户的与因「客户未回复」关闭的才有，其余为空
+   */
+  reply: z.string().nullable(),
   /** 原型画面在演示时刻显示的 SLA（剩余或结果）；系统按来信重新计算，这里只作核对用 */
   slaDisplay: z.object({
     text: z.string(),

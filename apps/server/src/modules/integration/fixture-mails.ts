@@ -2,6 +2,7 @@ import {
   amazonDomains,
   roleByLabel,
   SHOPIFY_CONTACT_FORM_SENDER,
+  withSignature,
   type MailProvider,
   type Role,
 } from '@forcome/contracts';
@@ -80,6 +81,12 @@ const messageIdOf = (ticket: string, part: string) => `<${ticket}.${part}@demo.f
 /** 示例工单里我方回复了客户（P04 写「已回复」）：等客户，与因「客户未回复」关闭的 */
 function repliedOf(ticket: FixtureTicket): boolean {
   return ticket.status === '等客户' || ticket.closeReason === '客户未回复';
+}
+
+/** 已回复的示例工单的回复正文（夹具的 reply，生成时已核对过每张都有） */
+function replyOf(ticket: FixtureTicket): string {
+  if (!ticket.reply) throw new Error(`示例工单 ${ticket.no} 已回复，夹具里却没有回复正文`);
+  return ticket.reply;
 }
 
 /** 未归属店铺来信：落在 mailbox 里，收件地址 to 没登记；识别依据是 Delivered-To 时这个头写 to，是 To 时信里没有 Delivered-To */
@@ -247,7 +254,8 @@ function ticketMails(fixture: DemoFixture): ReplayMail[] {
                   {
                     at: new Date(new Date(ticket.lastInboundAt).getTime() + REPLY_AFTER_MS),
                     direction: 'outbound' as const,
-                    body: `Hi ${ticket.customer.split(' ')[0]}, thanks for reaching out. We have looked into this — please see the steps below and let us know if anything is still not right.`,
+                    // 示例数据里这张工单的回复（用客户的语言、回应来信），正文之后接店铺签名，同真的发出
+                    body: withSignature(replyOf(ticket), store.signature),
                   },
                 ]
               : []),

@@ -365,3 +365,13 @@ status: accepted
 - **发信看门狗 `channel.outbound_watchdog`**（`defineScan`，每分钟；判死只看发信记录，抢占是条件更新、同一事务重排，`claimEach`）：① 排队过了下次尝试时刻 1 分钟、发送中最近一次活动超过 10 分钟（`OUTBOUND_STALE`）→ 重排 `channel.send_outbound`，任务看到 `submitting` 先对账；② `accepted` 的意图记录最近一次活动超过 5 分钟（`ACCEPTED_STALE`，经 integration 的 `staleAcceptedAttempts` 找）→ 重排它的发信记录补写 APPEND；③ 待发队列：邮箱已恢复、恢复后第一轮收信同步已完成、进队列（或上次排冲刷）后 1 分钟仍有信 → 排 `channel.flush_outbox`。每类每轮最多 200 条。
 - **工单一侧的兜底**：`ticket.time_limits` 每分钟按发信记录对账（`reconcileOutboundOutcomes`）：状态已是失败、结果不明、未发出（坐席手动发送的客户又来信）且状态变化满 2 分钟（7 天内、每轮 200 条）而工单这一侧没处理的，补标记与通知。「只处理一次」靠 `ticket.outbound_notice`（主键 `(outbound_id, kind)`，登记为「主键是 UUIDv7 的 id 列」的例外）：订阅处理者与对账都先插这一行，冲突即已处理过；「立即重试」把失败的那封重新排上时删掉 `failed` 那行。结果不明的处理者先锁工单、再核发信记录仍是结果不明且没重发过，人已经选了「已发出」或「重新发送」的不再标、不再通知。
 - **起点数值**：1 分钟、10 分钟、5 分钟、5 秒 / 0.5 秒、结果不明的 2 分钟与 10 分钟、对账的 2 分钟都是起点值，本机只有 Fake 测不出真实耗时；校准的环境、数据、判定与回写位置见规格 1.8 表后「起点数值的校准（第 8 片 ②）」，实测随第 09 张的真实邮箱。
+
+## 修订（2026-12-11，测试稳定性：后台任务测试工具与集成测试的并发）
+
+依据：本机几个工作区同时跑测试时的偶发失败与全量用时（`docs/agents/testing.md`）。
+
+- **`runJobs` 每轮只取有任务的队列**：先查出有待跑任务的队列（`oldestFirst`），只对这些队列 `fetch`；不限个数时仍按处理器登记的先后取。原来每轮对一百多个队列逐个 `fetch`，测试库经 Docker 的端口代理每次往返约 3.6 毫秒，没有任务的队列每轮也要空问一遍。
+- **`runJobs({ except })`**：不跑这几个队列，任务留在队列里（与 `only` 相对）。用例只看一部分结果时，不看的后续处理不跑：报表只数归并出来的工单与来信，跳过 `onInboundReady` 起的译文、摘要与流水线，73 封来信的任务从 371 个降到约 150 个（`apps/server/test/report-tickets.int.test.ts`）。`t.scanTimeLimits(选项)` 也跑一遍队列，要给同样的选项，不然留在队列里的任务在扫描里又全跑一遍（这个文件的准备钩子原来因此多花 30 多秒）。
+- **测试库不重复建队列**：模板库迁移时已照 `jobDefinitions` 建好队列，复制出的测试库里都有；`startTestHarness` 只给测试自己另登记的处理器补建（每个队列建一次要两趟往返）。
+- **测试库提交不等落盘**：测试库的连接带 `options=-c synchronous_commit=off`（`apps/server/test/database-url.ts`）。可见性、约束与回滚照常，只省掉每次提交的一次刷盘；几个测试进程同时跑时磁盘排队比查询本身还慢。生产与开发库不受影响。
+- **集成测试的并发**：vitest 根配置默认 `maxWorkers: 4`，可用 `--maxWorkers=N` 或环境变量 `VITEST_MAX_WORKERS=N` 覆盖（写在根级：项目里的 `maxWorkers` 会压过命令行）；集成项目 `isolate: false`——各文件仍用各自复制出的库，同一个 worker 里的文件共用一次 import，不再每个文件重新加载整个后端。数值与实测见 `docs/agents/testing.md`。

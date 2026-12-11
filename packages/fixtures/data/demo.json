@@ -324,6 +324,7 @@
       "order": "113-5566112-7788990",
       "from": null,
       "body": null,
+      "reply": null,
       "slaDisplay": {
         "text": "已超时 2h 05m",
         "level": "danger",
@@ -345,6 +346,7 @@
       "order": "302-8811234-9901122",
       "from": null,
       "body": null,
+      "reply": null,
       "slaDisplay": {
         "text": "0h 55m",
         "level": "danger",
@@ -366,6 +368,7 @@
       "order": null,
       "from": null,
       "body": null,
+      "reply": null,
       "slaDisplay": {
         "text": "1h 28m",
         "level": "danger",
@@ -387,6 +390,7 @@
       "order": "113-4567890-1234567",
       "from": null,
       "body": null,
+      "reply": null,
       "slaDisplay": {
         "text": "5h 40m",
         "level": "warning",
@@ -408,6 +412,7 @@
       "order": "113-9988776-5544332",
       "from": null,
       "body": null,
+      "reply": null,
       "slaDisplay": {
         "text": "11h 10m",
         "level": "normal",
@@ -429,6 +434,7 @@
       "order": "#1063",
       "from": null,
       "body": null,
+      "reply": null,
       "slaDisplay": {
         "text": "22h 52m",
         "level": "normal",
@@ -450,6 +456,7 @@
       "order": "114-7788990-2233441",
       "from": null,
       "body": null,
+      "reply": "Hi Ethan,\n\nSorry to hear the cable isn't charging your vacuum. Could you tell us whether the indicator light on the vacuum comes on at all when the cable is plugged in, and whether the car was running at the time? If the light stays off with the engine on, we'll send you a replacement charging cable right away at no cost.",
       "slaDisplay": {
         "text": "已回复",
         "level": "none",
@@ -471,6 +478,7 @@
       "order": null,
       "from": "qc@fqd-forcome.com",
       "body": "附件为 9 月电池批次抽检报告，请查收。若有客诉涉及该批次，请回复本邮件告知订单号，我们安排追溯。",
+      "reply": null,
       "slaDisplay": {
         "text": "—",
         "level": "none",
@@ -492,6 +500,7 @@
       "order": "111-2233445-5566778",
       "from": null,
       "body": null,
+      "reply": "Hi Laura,\n\nThanks for letting us know. A yellowed filter restricts airflow, which explains the drop in suction. We're sending you a new HEPA filter free of charge. It ships separately and usually arrives within 7 to 12 days, and we'll message you here with the tracking number once it's on its way.\n\nUntil then, you can take the filter out, tap the dust off and rinse it in cold water, then let it dry for a full day before putting it back.",
       "slaDisplay": {
         "text": "已回复",
         "level": "none",
@@ -513,6 +522,7 @@
       "order": "305-1122334-4455667",
       "from": null,
       "body": null,
+      "reply": "Hola Diego:\n\nLamentamos que la manguera de su aspiradora se haya roto. Le enviaremos una manguera nueva sin costo. Para confirmar la pieza correcta, ¿nos podría indicar si la rotura está en el tramo flexible o en la conexión con el cuerpo de la aspiradora? En cuanto la pieza salga, le compartiremos aquí el número de seguimiento.",
       "slaDisplay": {
         "text": "已回复",
         "level": "none",
@@ -534,6 +544,7 @@
       "order": "#1057",
       "from": null,
       "body": null,
+      "reply": "Hi Priya,\n\nYes, we can still change it. Your order #1057 hasn't shipped yet, so please reply with the full new address (street, apartment or unit, city, state and ZIP code) and we'll update the order before it goes out.",
       "slaDisplay": {
         "text": "已回复",
         "level": "none",
@@ -555,6 +566,7 @@
       "order": "302-4455667-1122334",
       "from": null,
       "body": null,
+      "reply": "Hola Sofía:\n\nGracias por escribirnos. Ya recibimos la aspiradora que nos devolvió y emitimos el reembolso completo de su pedido. Amazon lo abonará a su método de pago original; según su banco, puede tardar de 3 a 5 días hábiles en reflejarse.",
       "slaDisplay": {
         "text": "已回复",
         "level": "none",
@@ -576,6 +588,7 @@
       "order": null,
       "from": null,
       "body": "Hi, we run a car accessories shop in Austin and would like a quote for 200 units of the V2 vacuum. Could you share the wholesale price and lead time?",
+      "reply": "Hi Ana,\n\nThanks for your interest in carrying the V2 in your shop. I've passed your request for 200 units to our sales team, and they'll email you a quote with the wholesale price and lead time within one business day. If you'd like the units in retail packaging or with your own branding, just mention it in your reply so the quote covers it.",
       "slaDisplay": {
         "text": "已回复",
         "level": "none",
@@ -597,6 +610,7 @@
       "order": "204-5566778-9900112",
       "from": null,
       "body": null,
+      "reply": null,
       "slaDisplay": {
         "text": "—",
         "level": "none",
@@ -618,6 +632,7 @@
       "order": null,
       "from": null,
       "body": null,
+      "reply": null,
       "slaDisplay": {
         "text": "—",
         "level": "none",
@@ -639,6 +654,7 @@
       "order": "#1049",
       "from": null,
       "body": null,
+      "reply": "Hi Priya,\n\nI'm sorry your order #1049 is running so late. The carrier's tracking shows it is still in transit, and we've opened an investigation with them. For the delay, we're refunding $12.00 to your original payment method; you should see it within 3 to 5 business days. If the package hasn't arrived by the end of this week, reply here and we'll send a replacement.",
       "slaDisplay": {
         "text": "—",
         "level": "none",
@@ -1602,7 +1618,7 @@
       "customer": "Priya Raman",
       "email": null,
       "placedAt": "2026-08-22T20:15:00+08:00",
-      "updatedAt": "2026-09-02T10:11:00+08:00",
+      "updatedAt": "2026-09-02T16:40:00+08:00",
       "lineItems": [
         {
           "title": "V2 车载吸尘器 黑色",

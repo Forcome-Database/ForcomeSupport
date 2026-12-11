@@ -40,6 +40,8 @@ export type FakeModelStep =
       readonly error: ModelErrorKind;
       readonly status?: number;
       readonly retryAfterMs?: number;
+      /** 等它兑现了才报这个失败（期间被停止的照停止报）：测「还没返回时别的调用怎么办」，由测试放行、不靠时限掐时间。只用于 chat */
+      readonly until?: Promise<void>;
     }
   /** 一直不返回，直到请求被停止（网关的时限到了或调用方停止）：测网关自己的计时 */
   | { readonly hang: true };
@@ -174,6 +176,10 @@ export class FakeModels implements FakeClient<ModelClient> {
     this.calls.push(request);
     const step = this.#next(request);
     if ('hang' in step) return hangUntilAborted(request.signal);
+    if ('error' in step && step.until) {
+      const released = step.until.then(() => this.#respond(request, step));
+      return Promise.race([released, hangUntilAborted(request.signal)]);
+    }
     try {
       return Promise.resolve(this.#respond(request, step));
     } catch (error) {

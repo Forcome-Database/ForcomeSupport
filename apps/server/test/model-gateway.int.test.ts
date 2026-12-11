@@ -8,7 +8,7 @@ import {
 } from '@forcome/contracts';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onModelAvailabilityChanged, onModelDriftDetected } from '../src/modules/ai';
 import { silentLogger } from '../src/modules/core';
 import {
@@ -303,11 +303,16 @@ describe('熔断按「用途 × 模型」（规格 4.6，口径 #19）', () => {
     for (let i = 0; i < 5; i += 1) await failMain();
     t.clock.advance({ minutes: 30 });
     fake.calls.length = 0;
-    fake.script(MAIN, { hang: true });
-    const probing = call(1, { timeoutMs: 1000 });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // 试探由测试放行才失败：原来让它挂到 1 秒的时限、睡 100 毫秒再看半开，机器慢时 100 毫秒里还没抢到半开，
+    // 或下面几次查询还没做完试探就已超时
+    let fail = () => {};
+    const failed = new Promise<void>((resolve) => (fail = resolve));
+    fake.script(MAIN, { until: failed, error: 'timeout' });
+    const probing = call(1);
+    await vi.waitFor(() => expect(fake.calls).toHaveLength(1), { timeout: 10_000 });
     expect((await breakerOf('summarize')).state).toBe('half_open');
     expect(await call(1)).toMatchObject({ ok: true, model: BACKUP });
+    fail();
     expect(await probing).toMatchObject({ ok: false, reason: 'timeout' });
     expect(fake.calls.map((c) => c.model)).toEqual([MAIN, BACKUP]);
     expect((await breakerOf('summarize')).state).toBe('open');
