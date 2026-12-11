@@ -547,6 +547,15 @@ PRD 里有两类「5 秒撤销」：
 - **pgvector**（S-19）：`deploy/postgres/Dockerfile` 的 `FROM postgres:18`、`docker-compose.dev.yml` 与 CI 服务镜像都没有 pgvector。在知识库那一片之前单独一片：三处都换成带 pgvector 的同版本镜像（如 `pgvector/pgvector:pg18`），迁移里 `CREATE EXTENSION vector`，真实环境验收加「带向量列与附件卷的整库备份与恢复」。
 - **任务**：`knowledge.expiry_reminders`（每天 08:00，到期前 7 天提醒负责人，过期置 `expired`）。
 - **事件**：`knowledge.entry_published`（`ai` 订阅：记录知识版本供调用记录的上下文清单）。
+- **落地（第 14 片，合并期待办 20，2026-12-11；与 ADR 0012、0014「第 14 片落地」修订一起读）**：
+  - 表（迁移 0065）：`knowledge.entry`（`status` 照上文；新建进待审核的条目以 `pending_review` 占一行、不参与检索，改已有条目的那一版只记在 `knowledge.review` 上，审核前旧版继续生效）、`entry_version`、`review`（统一的待审核队列：来源 `faq_candidate`（系统提议另有标记，K12 写「FAQ 候选 · 系统提议」）、`gap_draft`、`seed_draft`、`suggestion`、`manual`，状态 `pending` 以外都是终态（`approved`、`approved_edited`、`returned`、`withdrawn` 客户又来信撤下、`superseded` 被新草稿或坐席提交取代），按层分派审核人，带 ✦ 原稿与依据）、`entry_citation`（近 30 天命中与「引用它的最近工单」）、`gap`、`gap_cluster`、`gap_week`（周任务按周幂等）、`asset`（素材每步一张图加一句文字，`steps`；适用平台与店铺，空 = 全部；`updated_by_name` 供 G7 写「谁改的」）、`asset_image`（按内容哈希存图）。
+  - 接口：`/api/knowledge/overview`（分类与有效期计数、7 天内到期的横幅、分给我的待审核数、开着的缺口数、店铺与负责人选项，负责人带角色）、`entries`（列表、详情、新建、编辑、`renew`、`archive`、`restore`）、`reviews`（列表、`approve`、`return`）、`gaps`（列表、`link`、`dismiss`）、`assets` 与 `asset-images`；`ai` 的 `/api/ai/tickets/{number}/faq-draft`、`faq-candidates`（P05「标记为 FAQ 候选」）与 `/api/ai/knowledge/gaps/{id}/draft`（K13「✦ AI 起草条目」「重新起草」）。权限按 10.1 在服务端挡，客服主管的口径见 PRD P16 v2.65。
+  - 契约补的字段：缺口簇的草稿带 `basis`（「2 条缺口来信与「FBM 补发标准」」，K13 原样显示）；素材带 `updatedBy`、`updatedAt`；总览的 `owners` 带 `roles`（P05 抽屉写「分给知识库负责人赵倩」）；条目带 `updatedBy`（姓名快照）。
+  - 检索与相近：`search.ts` 的 `KNOWLEDGE_RECALL = 50`、`KNOWLEDGE_TOP_K = 8`、上下文 12,000 字；`similar.ts` 的 `KNOWLEDGE_MERGE_SIMILARITY = 0.88`（同店铺范围、同语言）；缺口候选组 `GAP_CANDIDATE_SIMILARITY = 0.8`、每批 30 组。都是起点值，校准位置与判定见 ADR 0012「第 14 片落地」修订与待办 20「起点数值的校准」；没有回放样本前不改。
+  - 任务：`knowledge.expiry_reminders`（每天 08:00）、`knowledge.review_digest`（每天 09:30，1.8「知识条目 · 待审核」的兜底：分给自己的待审核汇总）、`knowledge.embed_entries`（补算嵌入，保存时排一次、每 5 分钟扫描）、`ai.knowledge_weekly`（每周一 09:30，按周幂等、回看 4 周补做）、`ai.knowledge_draft`（按簇起草与 E-03 重试）、`ai.faq_proposal`（系统提议，订阅 `ticket.status_changed`）。
+  - 事件：`ticket.status_changed` 的载荷加 `handoffReason`（转人工以外为 null），`ai` 据此用 contracts `gapReasonOfHandoff` 记转人工三种缺口；`knowledge.entry_published` 照上文。
+  - 知识缺口的来源接口 `recordGap` / `withdrawGap`（`knowledge/gaps.ts`）：置信度低于 60% 第 21 张、拒绝原因与改事实第 22 张、抽检第 50 张调用；FAQ「大改后发送」的挂点 `FaqDeps.heavilyEdited` 由第 22 张接（ADR 0014 同一修订）。
+  - `import-knowledge`：部署子命令（`deploy/deploy.mjs <环境> import-knowledge <表格> [--dry-run]`，本机 `pnpm --filter @forcome/server import:knowledge`），`.xlsx` 与 UTF-8 的 `.csv`；`--dry-run` 只出逐行报告；正式导入条目直接生效（第 1 版、审计「批量导入」），同一层、同一标题（不分大小写、去首尾空白）、同样的适用店铺、语言有重合的已在库里（退回的除外）就跳过，重跑幂等；`--candidates`（种子起草进待审核）留第 46 片。写法见 `docs/部署说明.md`。
 
 #### 3.8 `ai`
 
