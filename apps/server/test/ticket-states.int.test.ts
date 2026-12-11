@@ -847,7 +847,7 @@ describe('第一期数据迁移映射（迁移 0042–0044，验收附映射表�
     await admin.end();
   });
 
-  it('工单：待回复 → 转人工（流水线未接入）；14 天关闭 → 客户未回复；等客户、已解决补上 7 天到期时刻；其余不变', async () => {
+  it('工单：待回复 → 转人工（0043 记流水线桩，0065 删桩时改成过渡的 triage_result）；14 天关闭 → 客户未回复；等客户、已解决补上 7 天到期时刻；其余不变', async () => {
     const tickets = await query<{
       number: string;
       status: string;

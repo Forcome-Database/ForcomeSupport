@@ -2,7 +2,7 @@
  * 收件箱右栏「✦ AI 分析」卡、I26 ③ 改意图下拉、队列行与 I4 的文案（PRD P01–P03 右栏、R-AI-02；原型 Main、TicketEmail、
  * TicketEscalated、StatesInbox I4、StatesInboxAI I26；合并期待办 18）。逐字取自画面本身，analysis-copy.test.ts 读同名 .dc.html 核对。
  * 原型没画、本张定的几句（「不确定」、发送方式为转人工时的几种原因、风险信号由代码判的不写来源）登记在
- * docs/agents/prototype.md「原型没画的写法」。
+ * docs/agents/prototype.md「当期没有原型的界面（首次上线）」。
  */
 
 export const ANALYSIS = {

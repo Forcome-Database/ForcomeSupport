@@ -336,7 +336,7 @@ PRD 里有两类「5 秒撤销」：
 |---|---|---|
 | 工单 `TicketStatus` | `triage` 分诊中、`draft_review` 待审草稿、`approval` 待审批、`handoff` 转人工、`awaiting_customer` 等客户、`awaiting_internal` 等内部、`awaiting_external` 等外部、`resolved` 已解决、`closed` 已关闭、`merged` 已合并；终态集合 = `closed`、`merged`，`packages/contracts` 导出 `isOpenStatus`（不在终态集合即开着，M-08） | 6.1 |
 | 工单关闭原因 `TicketCloseReason` | `customer_no_reply` 客户未回复（等客户 7 天）、`resolved_no_inbound` 已解决后无来信（已解决 7 天）、`manual` 手动关闭（原因写在关闭说明里）；删第一期的 `reply_not_detected`（14 天规则） | 6.1、R-TK-05 |
-| 转人工原因 `HandoffReason` | R-AI-03 的清单逐项一码（风险信号另存命中的信号码），其中 `pre_launch` 上线前来信、`ai_unprocessed` AI 未处理、`sample_correction` 抽检需更正；坐席手动转人工的原因照 R-DF-02。另有开发用的 `pipeline_stub`（流水线桩，2.5），接上流水线的那一片删掉 | R-AI-03、6.1、E-03 |
+| 转人工原因 `HandoffReason` | R-AI-03 的清单逐项一码（风险信号另存命中的信号码），其中 `pre_launch` 上线前来信、`ai_unprocessed` AI 未处理、`sample_correction` 抽检需更正；坐席手动转人工的原因照 R-DF-02。另有开发用的 `pipeline_stub`（流水线桩，2.5），接上流水线的那一片删掉〔第 12 片落地（待办 18）：已删，换成过渡用的 `triage_result`（界面写「AI 已分诊」）——分诊接上之后、起草接上之前，分诊完、没有别的转人工原因的一律转人工，`handoff_note` 写分诊结果（N-C4），第 15 片接上起草后删；迁移 0065 把开发测试库里剩下的 `pipeline_stub` 改成它〕 | R-AI-03、6.1、E-03 |
 | 草稿 `DraftStatus` | `generating`、`pending_review`、`submitted`、`adopted`、`not_adopted`、`rejected`、`invalidated` | 6.2 |
 | 草稿来源 `DraftSource` | `pipeline`、`tracking_return` 单号回传、`progress_fallback` 进展回复 · 兜底起草、`progress_with_approval` 进展回复 · 随审批发出、`agent_requested` 坐席发起、`recovery_rerun` 恢复补跑、`launch_rerun` 上线补跑、`risk_ticket` 风险工单、`fallback_model` 备用模型 | 6.2 |
 | 审批单 `ApprovalStatus` | `pending` 待审批、`pending_execution` 待执行、`executing` 执行中、`executed` 已执行、`execution_failed` 执行失败、`rejected` 已驳回、`withdrawn` 已撤回、`cancelled` 已撤销；标记 `overdue`；子状态 `paused_for_confirmation`，暂停原因 `PauseReason`：`new_inbound` 客户又来信、`new_risk` 新风险信号、`mailbox_unsynced` 邮箱 15 分钟仍未同步、`send_failed` 发送失败重试用尽（第四轮，N-M5） | 6.3 |
@@ -356,7 +356,7 @@ PRD 里有两类「5 秒撤销」：
 - 转人工原因 `handoff_reason` 可空：等客户、等内部、等外部、已解决 · 坐席提交审批（I20）→ 转人工不是系统转出，原因为空，P17「拒绝与转人工原因」不计（第 2 片协调者定）。能撤销的操作（全部标记无需回复、标记解决、关闭工单）离开原状态时转人工原因与说明、等外部、AI 未处理留着，撤销回去原样有效（ADR 0008「修订（第 2 片落地）」）。
 - 删「待回复」状态与 14 天「未识别到回复」规则，改为 7 天自动关闭（R-TK-05）。起算点是进入等客户或已解决的时刻，不沿用第一期 `time-limits.ts` 从客户最后来信（`lastInboundAt`）起算的写法（S-04，协调者定；PRD R-TK-05 v2.52 已澄清）：这 7 天是留给客户回应我方回复的，按最后来信算，坐席回得晚就把客户的时间吃掉了；6.1「撤销标记解决 → 7 天自动关闭计时取消」也是按进入状态算。工单加 `status_change_due_at` 一列（第一期只有状态变更记录上的 `due_at`，旧稿写「沿用第一期」不对，第 2 片订正）：迁入这两个状态时写「进入时刻 + 7 天」，离开时清空，撤销标记解决随之清空；撤销回到等客户、已解决时恢复被撤销那次操作之前的到期时刻，不重新起算。进入时刻取业务时刻：识别到我方回复取那封回复的时间，其余取操作时刻（ADR 0008「修订（第 2 片落地）」）。迁移 0036 的检查约束去掉 `idle_14_days`。回复识别的乱序缓冲 `ticket.pending_reply`（回复先于来信入库时等 24 小时）与「待回复」状态无关，保留。
 - 「已合并」是终态（M-08）。第一期把「状态 ≠ 已关闭」当成「开着」，加了已合并之后一律改用 `isOpenStatus`：按订单归并（`merge.ts` 找开着的工单）、按身份归并（`ne(status, 'closed')`）、部分索引 `ticket_open_without_order_idx`、`ticket_open_last_inbound_idx`（迁移 0006、0027 建的，条件 `status <> 'closed'`，迁移里重建）。来信按订单或身份命中已合并的工单时改投它的合并目标（沿 `merged_into_id` 找到第一张没合并的，链超过 10 层记错误日志、当作没找到；目标已关闭时照 R-TK-01 的关闭规则重开或新建）。
-- 新来信与重开进 `triage`。流水线接上之前，`ai` 先放一个桩：直接转 `handoff`，原因记 `pipeline_stub`（界面写「流水线未接入」，只在开发测试环境出现），让收件箱与发信可以先做。第 2 片的落法：进分诊中的同一事务里 `tx.publish` 领域事件 `ticket.inbound_ready`（工单、引起这次进分诊中的来信），桩是 `ai` 的订阅队列 `ai.on_inbound_ready`（1.2 事件扇出，组装根注册表登记），只处理工单最近一条状态变更是「由这封来信进分诊中」的（`triageTrigger`），排着的旧任务不做事；转人工这一步的业务时刻取那封来信；处理完调组装根给的 `afterTriage`（非生产环境按示例数据补做「标记无需回复」）。第 13 张接手这个订阅时保留 `afterTriage` 与「过时的任务不做事」。不用 `ai_unprocessed`：恢复补跑按「AI 未处理」取积压，桩留下的工单会被当成积压整批补跑（S-05）。接上流水线的那一片删掉桩与这个原因码，开发测试库里剩下的这类工单用 `reset-inbound` 重建。第 13 张已接手（`ai.pipeline` 骨架）：「过时的任务不做事」改由开始计算前与提交段的前提 ①② 保证（工单不在分诊中、本封之后有来信归入 → 记 `discarded`，不迁移，4.0），`triageTrigger` 随桩一起删掉；`afterTriage` 保留，流水线结束（提交或丢弃）后调用。
+- 新来信与重开进 `triage`。流水线接上之前，`ai` 先放一个桩：直接转 `handoff`，原因记 `pipeline_stub`（界面写「流水线未接入」，只在开发测试环境出现），让收件箱与发信可以先做。第 2 片的落法：进分诊中的同一事务里 `tx.publish` 领域事件 `ticket.inbound_ready`（工单、引起这次进分诊中的来信），桩是 `ai` 的订阅队列 `ai.on_inbound_ready`（1.2 事件扇出，组装根注册表登记），只处理工单最近一条状态变更是「由这封来信进分诊中」的（`triageTrigger`），排着的旧任务不做事；转人工这一步的业务时刻取那封来信；处理完调组装根给的 `afterTriage`（非生产环境按示例数据补做「标记无需回复」）。第 13 张接手这个订阅时保留 `afterTriage` 与「过时的任务不做事」。不用 `ai_unprocessed`：恢复补跑按「AI 未处理」取积压，桩留下的工单会被当成积压整批补跑（S-05）。接上流水线的那一片删掉桩与这个原因码，开发测试库里剩下的这类工单用 `reset-inbound` 重建。第 13 张已接手（`ai.pipeline` 骨架）：「过时的任务不做事」改由开始计算前与提交段的前提 ①② 保证（工单不在分诊中、本封之后有来信归入 → 记 `discarded`，不迁移，4.0），`triageTrigger` 随桩一起删掉；`afterTriage` 保留，流水线结束（提交或丢弃）后调用。第 12 片（待办 18）已删 `pipeline_stub`：迁移 0065 把剩下的这类工单的原因改成过渡用的 `triage_result`，不用重建（见 2.4 `HandoffReason` 一行）。
 - `mail-replay` 的落点改为 `handoff`（`pre_launch`），见「首次上线」。迁移表要有回放用的显式行——无工单、已关闭、开着的工单遇到回放来信，以及回放中识别到我方回复时从「转人工 · 上线前来信」怎么走——否则回放会撞上非法迁移（S-05）。第 2 片落成事件 `replay_inbound`、`replay_reopen`、`replay_reply_detected`：回放不走致谢短路（协调者定），未回复的落转人工 · 上线前来信，已回复的转等客户、过了 7 天的按时关闭，所以生产环境的回放不会产生已解决（只有非生产环境按示例数据补做的「标记无需回复」会）；回放的新建与重开计入工单量（视图 `ticket.customer_trigger_event`）。
 - **一并要改的**（独立审阅 S-05 逐项核过，第 2 片验收附「第一期数据迁移后的状态与关闭原因映射表」，见下）：
   - 示例数据：`packages/fixtures/src/schema.ts` 的状态枚举（`z.enum(['待回复','等客户','已解决','已关闭'])`）、`scripts/fixtures/export_demo_fixture.py`（只导第一期的 `p1_tickets`，台账来源恒为「手工登记」）、`design/spec/data.py` 的第一期状态覆盖。
@@ -367,7 +367,7 @@ PRD 里有两类「5 秒撤销」：
 
 | 第一期 | 迁移后（只有开发测试库有数据，迁移后跑 `reset-inbound` 重建来信） |
 |---|---|
-| 状态 待回复 `awaiting_reply` | 转人工 `handoff`，原因 `pipeline_stub` |
+| 状态 待回复 `awaiting_reply` | 转人工 `handoff`，原因 `pipeline_stub`（第 12 片删桩时由迁移 0065 改成 `triage_result`） |
 | 状态 等客户、已解决、已关闭 | 不变；等客户、已解决的 `status_change_due_at` 按迁移时刻 + 7 天写（第一期没有这一列） |
 | 关闭原因 `customer_no_reply`、`resolved_no_inbound` | 不变 |
 | 关闭原因 `reply_not_detected` | `customer_no_reply`（第一期这条规则关的单，客户都没再来信） |
@@ -734,6 +734,12 @@ PRD 里有两类「5 秒撤销」：
 - **队列与并发**（M-07；起点值，上线演练时实测调整，结果回写本文）：`defineJob` 不传 `concurrency` 时每个 worker 只并发 1，上线补跑 7 天积压排在队首，实时来信会等几小时。实时队列 `ai.pipeline` 每个 worker 并发 4，补跑队列 `ai.pipeline_backfill` 并发 2，两者合计不超过数据库连接池（起点 20）的一半；实时来信不排在补跑后面。上线演练加一项：补跑进行中投一封实时来信，测草稿就绪时长（P95 ≤ 3 分钟，12 节）。
 - **队列参数与判死阈值的标定**（第 13 张落地；并发终值随第 61 张上线演练）：两个队列都是 `singleton`、`singletonKey` = 工单 id，起点并发实时 4、补跑 2，worker 连接池 20（`WORKER_POOL_MAX`，两队列合计不超过一半由 `test/jobs.test.ts` 核对）；处理者抛非模型错误重试 3 次、30 秒起退避，用尽后运行记录停在 `running`，由看门狗判死；单次过期 20 分钟（软上限 5 分钟加最后一步）、心跳 60 秒（worker 崩溃约 1 分钟转重试）；`waiting_model` 的重试在置状态的同一事务里排、`startAfter` 按相对秒数。判死阈值用 Fake 模型注入延迟实测（`test/pipeline-calibration.int.test.ts`）：每一步开始、结束各记一次活动，最长的空档是最慢的一步——第 2 次尝试起的起草，主模型校验不过、按校验错误重试仍不过 → 当场改备用、备用同样重试一次，4 次调用各卡满时限 120 秒，共 8 分钟；分诊 4 × 30 秒 = 2 分钟、检查 4 × 45 秒 = 3 分钟。`running` 15 分钟没有活动判死留出约一倍余量，`waiting_model` 过下次重试时刻 2 分钟判死不变。后续各片的约束：一步里只做一次按用途的调用（三版草稿等要多次调用的，每次记一步），否则一步可能超过 15 分钟被误判。实时队列积压超过 15 分钟时排着的运行记录也会被判死、补排（只是推迟，不丢）：第 61 张演练时一并量排队时长。
 - **注入防护**（S-12）：疑似提示注入由关键词与 `triage` 一起识别（并集），命中的整封转人工、不起草、来信里的指令不执行（AC-AI-37）；工单标注入嫌疑，有标记的工单不自动发送（3.6）；同一发件人 24 小时内第 3 次命中通知管理员。
+- **第 12 片落地（待办 18，协调者 2026-12-06、12-11 定；技术细节见 ADR 0014「修订（第 12 片落地）」）**：
+  - ③a 的输出一律封闭枚举，自由文本只有原文片段与一句理由。模型给的每一处原文片段（意图、截止日期、风险信号、缺少的事实）由代码在来信主题与正文里核对（规范化空白、大小写与重音后匹配）：对不上的风险信号仍按命中处理（宁可多转一封人工），界面不显示这段原文；截止日期对不上的不作紧急度依据。
+  - 截止日期由代码换算：模型只给写法与数，相对日期（「下周二」「3 天内」）按来信到达时刻在工单站点时区的日期起算，不按处理时刻（站点时区：美国、加拿大取东部，墨西哥取墨西哥城）。
+  - ③b 写成吃「分诊输出 + 代码信号 + 事实」的纯函数（`ai/triage-decide.ts` 的 `decideTriage`、`applyLogistics`），第 44 张回归直接调。转人工原因的顺序：风险信号 > 无法识别意图 > 意图规则；物流改判在取到订单事实之后（`asOf` = 来信到达时刻），轨迹取不到的不改判、记「信息不全」（E-33）。
+  - 7 段上下文只在一处组装（`ai/context.ts` 备值、`ai/prompts/context.ts` 排段），第 15 片的 `draft`、`check` 在同一处加段。
+  - 分析结果写在来信上（`ticket_message` 加 `model_intent`、`intent_corrected_at`、`intent_corrected_by_name`、`analyzed_at`、`analysis_detail`），收件箱与 P03 取工单最近一封客户来信的；坐席改意图只改那封来信，模型原值保留，恢复补跑不覆盖。
 
 **界面一档**（坐席在等，一律关思考、流式，超时不进重试队列；ADR 0012 修订 2026-12-04）
 
