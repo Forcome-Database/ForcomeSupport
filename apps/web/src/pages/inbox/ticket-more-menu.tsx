@@ -6,7 +6,7 @@ import {
   type TicketStatus,
 } from '@forcome/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, CircleCheck, Ellipsis, Lock, User, Users } from 'lucide-react';
+import { BookOpen, ChevronRight, CircleCheck, Ellipsis, Lock, User, Users } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { DisabledReason } from '@/components/disabled-reason';
 import { BlockedItem } from '@/components/row-menu';
@@ -23,6 +23,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useCurrentMember } from '@/lib/current-member';
 import { ownerCandidatesQuery, replyComposerQuery } from '@/lib/inbox';
+import { FaqCandidateDrawer } from '@/pages/knowledge/faq-candidate-drawer';
+import { FAQ_DRAWER } from '@/pages/knowledge/p16-copy';
 import { MORE } from './ops-copy';
 import type { useTicketOps } from './ticket-ops';
 
@@ -34,6 +36,8 @@ import type { useTicketOps } from './ticket-ops';
  * - 改派：展开子菜单，每人一行「姓名（角色）」，右侧未结工单数，底部范围说明（I22 ③）；点了即改派，不弹确认；
  * - 不能用的项置灰，悬停写原因：标记解决（状态不对）、强制接手「没有其他人在编辑这张工单」、没有可选的人、工单已关闭。
  * 候选在打开菜单（或指针移到按钮上）时取。没有处理工单能力（ticket.handle）的成员不出菜单。
+ * 已解决、已关闭的工单在最后（分隔线后）另有「标记为 FAQ 候选」（合并期待办 20，K29 ⑤），点了打开 FaqCandidateDrawer。
+ * P05 工单详情页头最右的「⋯」也是这个菜单（PRD P05「「更多」菜单同 P01」）。
  * 转人工工单（P03）的回复框底栏另有「转客服主管」按钮（原型 TicketEscalated 底栏、PRD P03 操作表「转客服主管 · 改派给周敏 · 浮层提示」）：
  * 做法同菜单里的这一项——只有一位客服主管时点了直接转，不止一位时按钮下拉列客服主管，没有时置灰、悬停写原因（ToSupervisorButton）。
  */
@@ -48,6 +52,9 @@ const RESOLVABLE: ReadonlySet<TicketStatus> = new Set([
 
 /** 已关闭、已合并的工单不改负责人 */
 const TERMINAL: ReadonlySet<TicketStatus> = new Set(['closed', 'merged']);
+
+/** 能标记为 FAQ 候选的状态（PRD P05：已解决、已关闭；服务端以 faqMessages.notResolved 拒绝其余状态） */
+const FAQ_MARKABLE: ReadonlySet<TicketStatus> = new Set(['resolved', 'closed']);
 
 type Ops = ReturnType<typeof useTicketOps>;
 
@@ -154,6 +161,7 @@ export function TicketMoreMenu({
   const member = useCurrentMember();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [faqOpen, setFaqOpen] = useState(false);
   const handles = can(member.roles, 'ticket.handle');
   const supervises = can(member.roles, 'ticket.supervise');
   const candidates = useQuery({ ...ownerCandidatesQuery(number), enabled: open && handles });
@@ -227,49 +235,61 @@ export function TicketMoreMenu({
   }
 
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label={MORE.trigger}
-          className="w-7 px-0 data-[state=open]:border-primary-line data-[state=open]:bg-primary-soft data-[state=open]:text-primary-text"
-          onPointerEnter={() => void queryClient.prefetchQuery(ownerCandidatesQuery(number))}
-          data-testid="ticket-more"
-        >
-          <Ellipsis />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-52" data-testid="ticket-more-menu">
-        {toSupervisor}
-        {RESOLVABLE.has(status) ? (
-          <DropdownMenuItem onSelect={() => void ops.markResolved()} data-testid="mark-resolved">
-            <CircleCheck />
-            {MORE.markResolved}
-          </DropdownMenuItem>
-        ) : (
-          <BlockedItem
-            icon={<CircleCheck />}
-            label={MORE.markResolved}
-            reason={markResolvedMessages.notAllowed(status)}
-          />
-        )}
-        {supervises && (
-          <>
-            <DropdownMenuSeparator />
-            {reassign}
-            {someoneEditing ? (
-              <DropdownMenuItem onSelect={() => void ops.takeOver()} data-testid="take-over">
-                <Lock />
-                {MORE.takeOver}
+    <>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={MORE.trigger}
+            className="w-7 px-0 data-[state=open]:border-primary-line data-[state=open]:bg-primary-soft data-[state=open]:text-primary-text"
+            onPointerEnter={() => void queryClient.prefetchQuery(ownerCandidatesQuery(number))}
+            data-testid="ticket-more"
+          >
+            <Ellipsis />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="w-52" data-testid="ticket-more-menu">
+          {toSupervisor}
+          {RESOLVABLE.has(status) ? (
+            <DropdownMenuItem onSelect={() => void ops.markResolved()} data-testid="mark-resolved">
+              <CircleCheck />
+              {MORE.markResolved}
+            </DropdownMenuItem>
+          ) : (
+            <BlockedItem
+              icon={<CircleCheck />}
+              label={MORE.markResolved}
+              reason={markResolvedMessages.notAllowed(status)}
+            />
+          )}
+          {supervises && (
+            <>
+              <DropdownMenuSeparator />
+              {reassign}
+              {someoneEditing ? (
+                <DropdownMenuItem onSelect={() => void ops.takeOver()} data-testid="take-over">
+                  <Lock />
+                  {MORE.takeOver}
+                </DropdownMenuItem>
+              ) : (
+                <BlockedItem icon={<Lock />} label={MORE.takeOver} reason={MORE.takeOverNone} />
+              )}
+            </>
+          )}
+          {FAQ_MARKABLE.has(status) && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => setFaqOpen(true)} data-testid="mark-faq">
+                <BookOpen />
+                {FAQ_DRAWER.menu}
               </DropdownMenuItem>
-            ) : (
-              <BlockedItem icon={<Lock />} label={MORE.takeOver} reason={MORE.takeOverNone} />
-            )}
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <FaqCandidateDrawer number={number} open={faqOpen} onClose={() => setFaqOpen(false)} />
+    </>
   );
 }
 

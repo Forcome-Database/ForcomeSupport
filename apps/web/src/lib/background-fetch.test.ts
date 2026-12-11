@@ -66,12 +66,13 @@ describe('一阵推送合成一次', () => {
         ['tickets'],
         ['unassigned-mail'],
         ['notifications'],
+        ['knowledge'],
       ]);
       // 停掉后还没到点的不再失效
       invalidator.apply('tickets');
       invalidator.stop();
       await vi.advanceTimersByTimeAsync(LIVE_COALESCE_MS);
-      expect(spy).toHaveBeenCalledTimes(4);
+      expect(spy).toHaveBeenCalledTimes(5);
     } finally {
       vi.useRealTimers();
     }

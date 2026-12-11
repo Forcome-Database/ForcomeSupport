@@ -17,6 +17,8 @@ import { ApiRequestError, OutOfScopeError } from '@/lib/api';
 import { useCurrentMember } from '@/lib/current-member';
 import { pages } from '@/lib/pages';
 import { ReplyComposer } from '@/pages/inbox/reply-composer';
+import { TicketMoreMenu } from '@/pages/inbox/ticket-more-menu';
+import { useTicketOps } from '@/pages/inbox/ticket-ops';
 import { adminContactsQuery } from '@/lib/session';
 import { ticketDetailQuery } from '@/lib/tickets';
 import { useMarkNoReply } from './no-reply';
@@ -33,10 +35,20 @@ import { TicketTimeline } from './ticket-timeline';
  * 打开下一张。布局：标题区（主题 · 状态 · 渠道与店铺；元信息「编号 · 客户 · 订单 · 自动关闭」）+ 左边全程记录（卡片内滚动）、
  * 右边 380 的四张卡（页头与右栏不随全程记录滚动）。加载骨架；其他店铺的工单 G7 数据范围横幅（合并期待办 05 起，原为 G2），
  * 不存在的 G3（只有「返回工单列表」）。
+ * 标题区最右的「⋯」是收件箱同一个「更多」菜单（合并期待办 20 加，为了已解决工单的「标记为 FAQ 候选」，K29 ⑤）；它左边的
+ * 重新打开、内部备注、导出记录由各自的待办加。
  */
 
-/** 标题区（原型 ui.detail_head()）：20 / 600 主题 + 状态与渠道徽标；下一行 12 号元信息，用「·」隔开 */
-function DetailHead({ detail, canSupervise }: { detail: TicketDetail; canSupervise: boolean }) {
+/** 标题区（原型 ui.detail_head()）：20 / 600 主题 + 状态与渠道徽标；下一行 12 号元信息，用「·」隔开；右侧操作按钮靠下对齐 */
+function DetailHead({
+  detail,
+  canSupervise,
+  actions,
+}: {
+  detail: TicketDetail;
+  canSupervise: boolean;
+  actions?: ReactNode;
+}) {
   const { ticket } = detail;
   const meta = [
     ticket.number,
@@ -45,26 +57,37 @@ function DetailHead({ detail, canSupervise }: { detail: TicketDetail; canSupervi
     autoCloseWords(detail),
   ].filter((part): part is string => Boolean(part));
   return (
-    <div className="flex shrink-0 flex-col gap-1 px-6 pt-3.5 pb-1">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <h1 className="text-20 leading-[1.2] font-semibold tracking-[-0.015em] text-foreground">
-          {ticket.subject}
-        </h1>
-        <TicketStatusBadge status={ticket.status} />
-        <TicketChannelStore channel={ticket.channel} site={ticket.site} store={ticket.store.name} />
-        <SystemTagChips number={ticket.number} tags={detail.systemTags} canRemove={canSupervise} />
+    <div className="flex shrink-0 items-end justify-between gap-4 px-6 pt-3.5 pb-1">
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-20 leading-[1.2] font-semibold tracking-[-0.015em] text-foreground">
+            {ticket.subject}
+          </h1>
+          <TicketStatusBadge status={ticket.status} />
+          <TicketChannelStore
+            channel={ticket.channel}
+            site={ticket.site}
+            store={ticket.store.name}
+          />
+          <SystemTagChips
+            number={ticket.number}
+            tags={detail.systemTags}
+            canRemove={canSupervise}
+          />
+        </div>
+        <div
+          className="flex flex-wrap items-center gap-3 text-12 text-muted-foreground"
+          data-testid="ticket-meta"
+        >
+          {meta.map((part, i) => (
+            <Fragment key={part}>
+              {i > 0 && <span className="text-subtle-foreground">·</span>}
+              <span className="whitespace-nowrap">{part}</span>
+            </Fragment>
+          ))}
+        </div>
       </div>
-      <div
-        className="flex flex-wrap items-center gap-3 text-12 text-muted-foreground"
-        data-testid="ticket-meta"
-      >
-        {meta.map((part, i) => (
-          <Fragment key={part}>
-            {i > 0 && <span className="text-subtle-foreground">·</span>}
-            <span className="whitespace-nowrap">{part}</span>
-          </Fragment>
-        ))}
-      </div>
+      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
     </div>
   );
 }
@@ -168,9 +191,23 @@ function TicketNotFound({ number }: { number: string }) {
 function TicketDetailView({ detail }: { detail: TicketDetail }) {
   const member = useCurrentMember();
   const { mark, pending } = useMarkNoReply(detail.ticket.number);
+  const ops = useTicketOps(detail.ticket.number);
   return (
     <DetailLayout
-      head={<DetailHead detail={detail} canSupervise={can(member.roles, 'ticket.supervise')} />}
+      head={
+        <DetailHead
+          detail={detail}
+          canSupervise={can(member.roles, 'ticket.supervise')}
+          actions={
+            <TicketMoreMenu
+              number={detail.ticket.number}
+              status={detail.ticket.status}
+              storeName={detail.ticket.store.name}
+              ops={ops}
+            />
+          }
+        />
+      }
       left={
         <>
           <TicketTimeline

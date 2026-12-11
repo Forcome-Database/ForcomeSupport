@@ -64,7 +64,7 @@ test('坐席从链接打开设置页显示无权限，只能返回首页（AC-ST
   await expect(page.getByText('没有访问权限')).toHaveCount(0);
 });
 
-test('收件箱入口进 P01（待办 06）；知识库入口先落到开发占位页，页面里只有一行「本页由待办 NN 实现」；审批进 P15（待办 23）', async ({
+test('收件箱入口进 P01（待办 06）；知识库入口进 P16（待办 20）；审批进 P15（待办 23）', async ({
   page,
 }) => {
   await loginAs(page, '李婷');
@@ -73,17 +73,15 @@ test('收件箱入口进 P01（待办 06）；知识库入口先落到开发占�
   await expect(page).toHaveURL((url) => url.pathname === '/inbox');
   await expect(page.getByRole('heading', { name: '待处理', exact: true })).toBeVisible();
   await expect(nav.getByRole('link', { name: '收件箱' })).toHaveAttribute('aria-current', 'page');
-  for (const [entry, path, text] of [['知识库', '/knowledge', '本页由待办 20 实现']] as const) {
-    await nav.getByRole('link', { name: entry }).click();
-    await expect(page).toHaveURL((url) => url.pathname === path);
-    await expect(page.getByRole('main')).toHaveText(text);
-    await expect(nav.getByRole('link', { name: entry })).toHaveAttribute('aria-current', 'page');
-  }
+  await nav.getByRole('link', { name: '知识库' }).click();
+  await expect(page).toHaveURL((url) => url.pathname === '/knowledge');
+  await expect(page.getByRole('heading', { level: 1, name: '知识库' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: '知识库' })).toHaveAttribute('aria-current', 'page');
   await nav.getByRole('link', { name: '审批' }).click();
   await expect(page).toHaveURL((url) => url.pathname === '/approvals');
   await expect(page.getByRole('heading', { level: 1, name: '审批' })).toBeVisible();
   await expect(nav.getByRole('link', { name: '审批' })).toHaveAttribute('aria-current', 'page');
-  // 没有权限的占位页同样显示 G2：管理员没有审批
+  // 没有权限的页面显示 G2：管理员没有审批
   await logout(page);
   await loginAs(page, '刘洋');
   await page.goto('/approvals');
