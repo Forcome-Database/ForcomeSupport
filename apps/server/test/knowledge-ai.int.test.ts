@@ -478,7 +478,7 @@ async function siteOf(ticketId: string): Promise<string> {
 }
 
 describe('知识缺口的记录（AC-AI-39）', () => {
-  it('转人工只计三种：无法识别意图、检查不通过且置信度极低、坐席选「AI 知识不足」；风险信号、意图规则、需人工跟进、流水线未接的转人工都不计', async () => {
+  it('转人工只计三种：无法识别意图、检查不通过且置信度极低、坐席选「AI 知识不足」；风险信号、意图规则、需人工跟进、分诊后的过渡转人工（triage_result）都不计', async () => {
     // 风险信号走真实流水线（第 16 张的关键词）
     const risky = await letter(
       COM,
