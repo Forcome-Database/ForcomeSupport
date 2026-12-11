@@ -1,4 +1,11 @@
 import type { ChatRequest, FakeModelStep } from '../integration';
+import {
+  knowledgeClusterSchemaV1,
+  knowledgeDraftSchemaV1,
+  knowledgeFaqSchemaV1,
+  knowledgeMergeSchemaV1,
+} from './prompts/knowledge';
+import { PERSONAL_INFO_RETRY } from './personal-info';
 import { translateSchemaV1 } from './prompts/translate';
 import { detectLanguage } from './reply-rules';
 
@@ -20,6 +27,8 @@ const FALLBACK_LANGUAGE = 'en';
 const CUSTOMER_MESSAGE = /<customer_message>\n([\s\S]*)\n<\/customer_message>/;
 
 export function fakeModelDefaults(request: ChatRequest): FakeModelStep | undefined {
+  const knowledge = knowledgeDefaults(request);
+  if (knowledge) return knowledge;
   if (request.tool?.name !== translateSchemaV1.name) return undefined;
   const user = [...request.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
   const body = CUSTOMER_MESSAGE.exec(user)?.[1] ?? '';
@@ -29,4 +38,145 @@ export function fakeModelDefaults(request: ChatRequest): FakeModelStep | undefin
       translation: FAKE_TRANSLATION,
     },
   };
+}
+
+/*
+ * knowledge 用途四个工具的默认应答（合并期待办 20）：按 JSON Schema 造的值对不上请求（聚类的候选组编号只给一个 1、并进不存在的
+ * 已有类，周任务校验不过要重试到用尽），开发环境与 e2e 里每周一的聚类与起草、工单转已解决时的系统提议就都走不通。这里按请求
+ * 里的内容照着写：聚类每个候选组自成一类（来信片段与已有类一样的并进那一类），名字取第一条片段；起草取类名作标题、来信与我方
+ * 回复作正文；FAQ 取客户第一封来信作问题、我方最后一封回复作答案，网关带回「问答里有客户的个人信息」时去掉理由里列出的词再交
+ * （真实模型收到理由会改成通用的写法；不去掉的话示例工单的来信带着姓名、订单号，坐席点「标记为 FAQ 候选」永远是 503）；合并在
+ * 已有条目正文后接上新内容。真实网关由模型写。
+ */
+
+/** 不可信段的原值：第一条 user 消息里同名标签定界、JSON 编码（registry.ts 的 encodeUntrusted）；传进来的就是 JSON 文本的再解一层 */
+function untrusted(request: ChatRequest, tag: string): unknown {
+  const user = request.messages.find((m) => m.role === 'user')?.content ?? '';
+  const found = new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(user);
+  if (!found) return null;
+  try {
+    const value = JSON.parse(found[1]!) as unknown;
+    if (typeof value !== 'string') return value;
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      return value;
+    }
+  } catch {
+    return null;
+  }
+}
+
+function clip(text: string, max: number): string {
+  const flat = text.trim();
+  return flat.length > max ? flat.slice(0, max) : flat;
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+}
+
+function records(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value)
+    ? value.filter((v): v is Record<string, unknown> => typeof v === 'object' && v !== null)
+    : [];
+}
+
+/** 对话文字（model-jobs.ts 的 conversationText）拆回每一封：【客户 · 时刻】或【我方 · 时刻】开头，下一行是主题 */
+function lettersOf(conversation: string): { who: string; body: string }[] {
+  return conversation
+    .split(/\n\n(?=【)/)
+    .map((part) => /^【(客户|我方) · [^】]*】\n(?:主题：[^\n]*\n)?([\s\S]*)$/.exec(part))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .map((m) => ({ who: m[1]!, body: m[2]!.trim() }));
+}
+
+/** 网关带回的理由里列出的个人信息（「姓名「Oliver Grant」、订单号「…」」），长的在前，免得先去掉名字留下姓 */
+function personalInfoToRemove(request: ChatRequest): string[] {
+  const words = request.messages
+    .filter((m) => m.role === 'user' && m.content.includes(PERSONAL_INFO_RETRY))
+    .flatMap((m) => [...m.content.matchAll(/「([^」]+)」/g)].map((found) => found[1]!));
+  return [...new Set(words)].sort((a, b) => b.length - a.length);
+}
+
+function withoutWords(text: string, words: readonly string[]): string {
+  const removed = words.reduce((rest, word) => rest.replaceAll(word, ''), text);
+  return removed.replace(/[ \t]{2,}/g, ' ').trim();
+}
+
+function knowledgeDefaults(request: ChatRequest): FakeModelStep | undefined {
+  switch (request.tool?.name) {
+    case knowledgeClusterSchemaV1.name: {
+      const existing = records(untrusted(request, 'existing'));
+      const groups = records(untrusted(request, 'candidates')).map((candidate) => {
+        const excerpts = strings(candidate.excerpts);
+        const known = existing.find((group) =>
+          strings(group.excerpts).some((excerpt) => excerpts.includes(excerpt)),
+        );
+        return {
+          name: clip(
+            typeof known?.name === 'string' ? known.name : (excerpts[0] ?? '（模拟）'),
+            20,
+          ),
+          candidates: [Number(candidate.no)],
+          existing: known ? Number(known.no) : null,
+        };
+      });
+      return { output: { groups } };
+    }
+    case knowledgeDraftSchemaV1.name: {
+      const name = untrusted(request, 'cluster_name');
+      const questions = strings(untrusted(request, 'questions'));
+      const replies = records(untrusted(request, 'replies'))
+        .map((r) => r.reply)
+        .filter((r): r is string => typeof r === 'string');
+      const lines = [
+        ...questions.slice(0, 3).map((q) => `客户问：${q}`),
+        ...replies.slice(0, 1).map((r) => `我方回复过：${r}`),
+      ];
+      return {
+        output: {
+          layer: 'faq',
+          title: clip(typeof name === 'string' && name ? name : '（模拟）', 120),
+          body: clip(
+            lines.length > 0 ? lines.map((line, i) => `${i + 1}. ${line}`).join('\n') : '（模拟）',
+            6000,
+          ),
+          intents: [],
+          usedEntries: [],
+        },
+      };
+    }
+    case knowledgeFaqSchemaV1.name: {
+      const conversation = untrusted(request, 'conversation');
+      const letters = lettersOf(typeof conversation === 'string' ? conversation : '');
+      const remove = personalInfoToRemove(request);
+      const question = withoutWords(letters.find((l) => l.who === '客户')?.body ?? '', remove);
+      const answer = withoutWords(letters.findLast((l) => l.who === '我方')?.body ?? '', remove);
+      return {
+        output: {
+          generalizable: true,
+          reason: '（模拟）',
+          question: clip(question || '（模拟）', 200),
+          answer: clip(answer || '（模拟）', 2000),
+          intents: [],
+        },
+      };
+    }
+    case knowledgeMergeSchemaV1.name: {
+      const existing = untrusted(request, 'existing') as { title?: unknown; body?: unknown } | null;
+      const draft = untrusted(request, 'draft') as { title?: unknown; body?: unknown } | null;
+      const title = typeof existing?.title === 'string' ? existing.title : '（模拟）';
+      const body = typeof existing?.body === 'string' ? existing.body : '';
+      const added = typeof draft?.body === 'string' ? draft.body : '';
+      return {
+        output: {
+          title: clip(title, 120),
+          body: clip([body, added].filter(Boolean).join('\n\n') || '（模拟）', 6000),
+        },
+      };
+    }
+    default:
+      return undefined;
+  }
 }

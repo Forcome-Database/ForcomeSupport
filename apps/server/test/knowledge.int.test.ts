@@ -29,7 +29,8 @@ import {
   submitReview,
   type KnowledgeSearchInput,
 } from '../src/modules/knowledge';
-import { entry, review } from '../src/modules/knowledge/schema';
+import { listLibrary } from '../src/modules/knowledge/library';
+import { asset, entry, review } from '../src/modules/knowledge/schema';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
 
@@ -935,6 +936,30 @@ describe('素材管理（R-CC、K11、K29 ⑥）', () => {
     expect(anonymous.status).toBe(401);
   });
 
+  it('素材库按近 30 天引用次数从多到少排（K11），次数一样的最近改的在前', async () => {
+    const assets = await library(agent);
+    const id = (code: string) => assets.find((a) => a.code === code)!.id;
+    const counts = new Map([
+      [id('IMG-V2-014'), 15],
+      [id('IMG-V2-009'), 11],
+      [id('IMG-V2-017'), 8],
+      [id('IMG-V2-021'), 6],
+    ]);
+    const used = await listLibrary(t.runtime.db, () => Promise.resolve(counts));
+    expect(used.map((a) => [a.code, a.uses])).toEqual([
+      ['IMG-V2-014', 15],
+      ['IMG-V2-009', 11],
+      ['IMG-V2-017', 8],
+      ['IMG-V2-021', 6],
+    ]);
+    await t.runtime.db
+      .update(asset)
+      .set({ updatedAt: sql`now() + interval '1 minute'` })
+      .where(eq(asset.code, 'IMG-V2-021'));
+    const unused = await listLibrary(t.runtime.db, () => Promise.resolve(new Map()));
+    expect(unused[0]!.code).toBe('IMG-V2-021');
+  });
+
   it('上传素材：每一步一张图加一句文字，缺图报错；编号自动取；适用店铺限定后计入 P18 覆盖项', async () => {
     const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>');
     const badType = await upload(owner, svg, 'x.svg');
@@ -971,7 +996,7 @@ describe('素材管理（R-CC、K11、K29 ⑥）', () => {
       steps: [step('a'.repeat(64), 'Empty the cup.')],
     });
     expect(await forged.json()).toMatchObject({
-      fields: { steps: expect.stringContaining('第 1 步还没有图片') },
+      fields: { steps: expect.stringContaining('第 1 步还没有图片') as string },
     });
 
     const before = await overrides();

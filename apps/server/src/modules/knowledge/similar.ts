@@ -109,3 +109,20 @@ export async function coveringEntry(
   );
   return found && found.similarity >= KNOWLEDGE_MERGE_SIMILARITY ? found : null;
 }
+
+/**
+ * 待审核里最相近的一条候选（系统提议 FAQ 先和它们比，免得同一个问题一周冒出好几条，协调者 2026-12-11）：不看店铺范围，语言有重合
+ * 就比；达不到阈值为 null
+ */
+export async function similarPending(
+  db: DbExecutor,
+  embedding: EntryEmbedding,
+  languages: readonly ('en' | 'es')[],
+): Promise<SimilarEntry | null> {
+  const found = await nearest(
+    db,
+    embedding,
+    and(eq(entry.status, 'pending_review'), arrayOverlaps(entry.languages, [...languages])),
+  );
+  return found && found.similarity >= KNOWLEDGE_MERGE_SIMILARITY ? found : null;
+}

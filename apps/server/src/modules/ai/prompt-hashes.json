@@ -1,6 +1,10 @@
 {
   "prompts": {
     "check@v1": "370e1163d1a2ba9f81b55324b6adf64897ec5e832b6a364628e1208cb6b2c640",
+    "knowledge.cluster@v1": "2071b57aa6c01dec4f7e56c37c6e4b57e104056c640d1e0b9c15f61d8fc149ef",
+    "knowledge.faq@v1": "d6a1e3a8ff79106469d9ccc15886d3fcfb5e4807e6ac78f91a5928cd54e1326b",
+    "knowledge.merge@v1": "c902104944c1f5f9c13994ed3efb90a51e3f323fb87f0e7b74069250b7923dc4",
+    "knowledge@v1": "2c74f800f187a084dc9734839c0d6d16a0ffdd34553fce6ef05676ac50aaf856",
     "summarize@v1": "d6b954a174bde5719428c243729978af27c850f63ee78d0da1b8288cdbf5ac9f",
     "translate.back@v1": "7dff6995f8dd1bb3d5ef9b73cca2bfcc68f2cc976e86763a77b65a55f44530f9",
     "translate.reply@v1": "44c0765fd330b12a26f62c77b4e687b0dcbe8cb0ad51daec84ecf8ae058d67fd",
@@ -8,6 +12,10 @@
   },
   "schemas": {
     "check@v1": "b713751c1a0d3742207f73eef231fb051ef25e71f6d8454bf05b384dcafd1a01",
+    "knowledge.cluster@v1": "ed0c6be3b268848ae65e5d0513099d6c6cbc2597b9763be7cb19d420697762fb",
+    "knowledge.faq@v1": "8c512ff85f98fd4d0970cff13003758ea2c8018790e7f9df2fefc3f7b8da437a",
+    "knowledge.merge@v1": "425b188d09809c05c459b8564a23b1a8196846006a7451a1c28b3c2a91ced0f4",
+    "knowledge@v1": "82a882ad94438671910ef959b04974a691fdc4689f88d8bfbe94da6562343fdd",
     "summarize@v1": "deaf86b8522f0d997b841f3b16a97e157e2dabbe0fb6b00a08a1954e8b159eba",
     "translate.back@v1": "ec11e70d33cb272d9322d26e59b701dd30add734b8a7e22c284316afd599a402",
     "translate.reply@v1": "6c36c0377ea89b1b87f8cafc05bbc91e3e67ee6152606c79e9ef131c54f80d66",

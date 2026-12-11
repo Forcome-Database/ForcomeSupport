@@ -171,6 +171,7 @@ async function recordChange(
       from: result.from,
       to: result.to,
       event,
+      handoffReason: handoffReasonOf(result, cause),
     });
   }
   await ticketsChanged(tx);
@@ -437,6 +438,7 @@ export async function publishStatusChanged(tx: Tx, statusChangeId: string): Prom
     from: row.fromStatus,
     to: row.toStatus,
     event: row.event,
+    handoffReason: null,
   });
   return true;
 }
@@ -492,6 +494,7 @@ export async function settleStatusChanges(tx: Tx, ticketId: string): Promise<num
       from: row.fromStatus,
       to: row.toStatus,
       event: row.event,
+      handoffReason: null,
     });
   }
   return rows.length;

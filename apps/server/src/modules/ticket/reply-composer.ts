@@ -121,7 +121,7 @@ export interface ReplyTicket {
   readonly letter: ReplyLetter | null;
 }
 
-async function replyLetterOf(db: DbExecutor, ticketId: string): Promise<ReplyLetter | null> {
+export async function replyLetterOf(db: DbExecutor, ticketId: string): Promise<ReplyLetter | null> {
   const pick = (customerOnly: boolean) =>
     db
       .select({

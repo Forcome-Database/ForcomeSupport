@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Platform } from './channel';
 import { siteSchema } from './channel';
 import { intentSchema } from './intents';
-import type { Role } from './roles';
+import { roleSchema, type Role } from './roles';
 import {
   ALL_PLATFORMS_LABEL,
   ALL_STORES_LABEL,
@@ -284,6 +284,8 @@ export type KnowledgeCitation = z.infer<typeof knowledgeCitationSchema>;
 export const knowledgeEntrySchema = knowledgeEntryRowSchema.extend({
   body: z.string(),
   updatedAt: z.iso.datetime({ offset: true }),
+  /** 这一版的修改人（姓名快照；示例数据与导入写「系统」「批量导入」）：G7 冲突横幅写「谁改的」 */
+  updatedBy: z.string(),
   /** 引用它的最近工单（在查看者的店铺范围内，最多 3 张） */
   citations: z.array(knowledgeCitationSchema),
   /** 有一版修改在待审核（政策规则人工修改、建议修改）：审核前旧版继续生效 */
@@ -547,6 +549,8 @@ export const knowledgeGapClusterSchema = z.object({
     .object({
       automatic: z.boolean(),
       at: z.iso.datetime({ offset: true }),
+      /** 依据：「2 条缺口来信与「FBM 补发标准」」 */
+      basis: z.string(),
       layer: knowledgeLayerSchema,
       body: z.string(),
       storeIds: z.array(z.uuid()),
@@ -558,12 +562,13 @@ export type KnowledgeGapCluster = z.infer<typeof knowledgeGapClusterSchema>;
 
 /** 知识缺口页签（K13） */
 export const knowledgeGapsSchema = z.object({
-  /** 最近一次聚类：时刻、新增几个缺口聚成几类（新出现的簇）、自动起草了几类；还没聚过为 null */
+  /** 最近一次聚类：时刻、几个缺口聚成几类（含并进已有簇的）、新出现几类、其中自动起草了几类；还没聚过为 null */
   week: z
     .object({
       at: z.iso.datetime({ offset: true }),
       gaps: z.int().min(0),
       clusters: z.int().min(0),
+      newClusters: z.int().min(0),
       drafted: z.int().min(0),
     })
     .nullable(),
@@ -614,8 +619,8 @@ export const knowledgeOverviewSchema = z.object({
   stores: z.array(
     z.object({ id: z.uuid(), name: z.string(), platform: z.enum(['amazon', 'shopify']) }),
   ),
-  /** 可选的负责人：客服主管、售后负责人、知识库负责人里在职的 */
-  owners: z.array(personSchema),
+  /** 可选的负责人：客服主管、售后负责人、知识库负责人里在职的；带角色，P05「标记为 FAQ 候选」据此写审核人（「分给知识库负责人赵倩」） */
+  owners: z.array(personSchema.extend({ roles: z.array(roleSchema) })),
 });
 export type KnowledgeOverview = z.infer<typeof knowledgeOverviewSchema>;
 
@@ -659,7 +664,15 @@ export const faqMessages = {
   /** 起草没有生成出来（503）：抽屉就地提示，带「重试」，也可以自己写 */
   draftFailed: 'AI 暂时没有生成出来',
   notResolved: '只有已解决、已关闭的工单可以标记为 FAQ 候选',
+  /** 问答里带了客户的个人信息（协调者 2026-12-11：问答正文不许带客户姓名、订单号、地址、邮箱） */
+  personalInfo: (field: '问题' | '答案', found: string) =>
+    `${field}里有客户的${found}，沉淀的问答不能带个人信息，请改成通用的写法`,
 } as const;
+/** FAQ 候选的问题、答案字数上限 */
+export const FAQ_QUESTION_MAX = 200;
+export const FAQ_ANSWER_MAX = 2000;
+/** 起草问答是界面一档的一次 knowledge 调用（坐席在等）：30 秒、关思考，同「用中文写」 */
+export const FAQ_DRAFT_TIMEOUT_MS = 30_000;
 
 /** 起草没有生成出来（503） */
 export const faqDraftFailureSchema = z.object({
@@ -693,6 +706,9 @@ export const libraryAssetSchema = z.object({
   scope: configScopeSchema,
   /** 近 30 天引用次数（发出的回复里插了它的封数） */
   uses: z.int().min(0),
+  /** 最后修改人与时刻（G7 冲突横幅）；示例数据为 null */
+  updatedBy: z.string().nullable(),
+  updatedAt: z.iso.datetime({ offset: true }),
   version: z.int().positive(),
 });
 export type LibraryAsset = z.infer<typeof libraryAssetSchema>;

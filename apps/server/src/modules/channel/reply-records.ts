@@ -37,10 +37,12 @@ export async function latestSentReplyBefore(
   return row?.sentAt ? { sentAt: row.sentAt, replyType: row.replyType } : null;
 }
 
-/** 我方回复卡要的发信记录信息：发送人（成员 id；系统替人发的为空）与回复类型 */
+/** 我方回复卡要的发信记录信息：发送人（成员 id；系统替人发的为空）与回复类型；由哪一版草稿、哪一次自动发送来的（都为空即手写） */
 export interface SentReplyInfo {
   readonly senderId: string | null;
   readonly replyType: ReplyType | null;
+  readonly draftId: string | null;
+  readonly autoSendId: string | null;
 }
 
 /** 「已发送」消息（channel.message 的 id）对上的发信记录；对不上的（系统外发出的）不在结果里 */
@@ -50,9 +52,15 @@ export async function sentReplyInfo(
 ): Promise<Map<string, SentReplyInfo>> {
   if (messageIds.length === 0) return new Map();
   const rows = await db
-    .select({ id: message.id, senderId: outbound.senderId, replyType: outbound.replyType })
+    .select({
+      id: message.id,
+      senderId: outbound.senderId,
+      replyType: outbound.replyType,
+      draftId: outbound.draftId,
+      autoSendId: outbound.autoSendId,
+    })
     .from(message)
     .innerJoin(outbound, eq(outbound.messageId, message.rfcMessageId))
     .where(and(inArray(message.id, [...messageIds]), eq(message.direction, 'outbound')));
-  return new Map(rows.map((row) => [row.id, { senderId: row.senderId, replyType: row.replyType }]));
+  return new Map(rows.map(({ id, ...info }) => [id, info]));
 }

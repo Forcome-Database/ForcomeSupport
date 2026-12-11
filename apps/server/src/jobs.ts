@@ -14,12 +14,17 @@ import {
 } from './modules/aftersales';
 import {
   aiSelfCheckProbe,
+  createKnowledgeAiHandlers,
   createModelJobHandlers,
   createPipelineHandlers,
+  faqProposalJob,
+  knowledgeDraftJob,
+  knowledgeWeeklyJob,
   createTriageWatchdogHandlers,
   onInboundReady,
   onModelAvailabilityChanged,
   onModelDriftDetected,
+  onTicketStatusChanged,
   pipelineBackfillJob,
   pipelineJob,
   summarizeTicketJob,
@@ -144,6 +149,8 @@ export const eventRegistry = createEventRegistry([
   onModelAvailabilityChanged,
   // order「物流轨迹更新了」→ 在等承运商查件的工单推送刷新（合并期待办 14）
   onTrackingUpdated,
+  // ticket「工单状态变了」→ ai：转人工记知识缺口、已解决排 FAQ 系统提议、重开撤下（待办 20）；草稿转已失效随第 21、22 张
+  onTicketStatusChanged,
 ]);
 
 export const jobDefinitions: readonly AnyJobDefinition[] = [
@@ -193,6 +200,9 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   expiryRemindersJob,
   reviewDigestJob,
   embedEntriesJob,
+  knowledgeWeeklyJob,
+  knowledgeDraftJob,
+  faqProposalJob,
 ];
 
 /**
@@ -257,6 +267,8 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
     ...createModelJobHandlers({ clients: deps.clients }),
     // 知识库（待办 20）：到期提醒、待审核汇总、补算嵌入
     ...createKnowledgeJobHandlers({ clients: deps.clients }),
+    // 知识缺口的聚类与 ✦ 起草、FAQ 系统提议（待办 20）：「大改后发送」的挂点 heavilyEdited 由第 22 张接上
+    ...createKnowledgeAiHandlers({ clients: deps.clients }),
   ];
 }
 

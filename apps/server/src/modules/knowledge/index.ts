@@ -19,33 +19,44 @@ export {
   beginClusterDraft,
   clusteringOf,
   clusterMaterial,
-  draftedClusters,
   failClusterDraft,
   finishClusterDraft,
   gapExcerpt,
   gapsToCluster,
+  markWeekNotified,
   newClusters,
   openClusters,
   recordGap,
   saveClustering,
-  saveWeekDrafted,
   withdrawGap,
   type ClusterAssignment,
   type ClusterMaterial,
   type GapInput,
+  type NewCluster,
   type OpenCluster,
   type OpenGap,
 } from './gaps';
+export { submitByMember } from './entries';
+export {
+  formatKnowledgeImportReport,
+  importKnowledge,
+  KNOWLEDGE_IMPORT_COLUMNS,
+  KnowledgeImportError,
+  type KnowledgeImportReferences,
+  type KnowledgeImportReport,
+  type KnowledgeImportSheet,
+} from './import';
 export { embedEntriesJob, expiryRemindersJob, reviewDigestJob } from './job-definitions';
 export { createKnowledgeJobHandlers } from './jobs';
 export {
   closePendingReviews,
+  hasPendingReviewOf,
   submitReview,
   type ReviewSubmission,
   type SubmittedReview,
 } from './review-queue';
 export { createKnowledgeRoutes, type KnowledgeRouteDeps } from './routes';
-export type { ReviewAiDraft } from './schema';
+export type { ReviewAiDraft } from './review-ai';
 export {
   KNOWLEDGE_CONTEXT_MAX_CHARS,
   KNOWLEDGE_RECALL,
@@ -61,6 +72,7 @@ export {
   embedDraft,
   KNOWLEDGE_MERGE_SIMILARITY,
   similarEntry,
+  similarPending,
   type SimilarEntry,
 } from './similar';
 export {

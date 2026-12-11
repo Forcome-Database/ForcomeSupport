@@ -5,6 +5,7 @@ import {
   KNOWLEDGE_PAGE_SIZE,
   knowledgeLayers,
   knowledgeStateOf,
+  SYSTEM_ACTOR_NAME,
   type Intent,
   type KnowledgeAccess,
   type KnowledgeCitation,
@@ -16,6 +17,7 @@ import {
   type KnowledgeOverview,
   type KnowledgeState,
   type KnowledgeStoreOption,
+  type Role,
 } from '@forcome/contracts';
 import {
   and,
@@ -40,7 +42,7 @@ import { citationCounts, citedTickets, RECENT_CITATIONS } from './citations';
 import { findEntry } from './entries';
 import { linkedByGap, openGapCount } from './gaps';
 import { pendingReviewCount } from './reviews';
-import { entry, review } from './schema';
+import { entry, entryVersion, review } from './schema';
 
 /*
  * P16 的查询：条目表（分类、有效期、搜索与五个筛选，分页）、一条条目的预览与全文、总览（计数、横幅、摘要卡的数、筛选与抽屉的选项）。
@@ -194,7 +196,7 @@ export async function knowledgeEntryDetail(
 ): Promise<KnowledgeEntry | null> {
   const row = await findEntry(db, id);
   if (!row || row.status === 'pending_review' || row.status === 'returned') return null;
-  const [owners, hits, numbers, pending, byGap] = await Promise.all([
+  const [owners, hits, numbers, pending, byGap, versions] = await Promise.all([
     memberNamesById(db, row.ownerId ? [row.ownerId] : []),
     citationCounts(db, [id], now),
     citedTickets(db, id),
@@ -203,12 +205,17 @@ export async function knowledgeEntryDetail(
       and(eq(review.entryId, id), eq(review.status, 'pending'), isNotNull(review.baseVersion)),
     ),
     linkedByGap(db, id),
+    db
+      .select({ name: entryVersion.changedByName })
+      .from(entryVersion)
+      .where(and(eq(entryVersion.entryId, id), eq(entryVersion.version, row.version))),
   ]);
   const citations = await citedTicketsInScope(numbers);
   return {
     ...toRow(row, owners, hits, businessDate(now)),
     body: row.body,
     updatedAt: row.updatedAt.toISOString(),
+    updatedBy: versions[0]?.name ?? SYSTEM_ACTOR_NAME,
     citations: citations.slice(0, RECENT_CITATIONS),
     pendingReview: pending > 0,
     linkedByGap: byGap,
@@ -222,7 +229,11 @@ export async function knowledgeOverview(
   now: Date,
   options: {
     readonly stores: readonly KnowledgeStoreOption[];
-    readonly owners: readonly { readonly id: string; readonly name: string }[];
+    readonly owners: readonly {
+      readonly id: string;
+      readonly name: string;
+      readonly roles: readonly Role[];
+    }[];
   },
 ): Promise<KnowledgeOverview> {
   const today = businessDate(now);
@@ -282,6 +293,6 @@ export async function knowledgeOverview(
     reviews,
     gaps,
     stores: [...options.stores],
-    owners: options.owners.map(({ id, name }) => ({ id, name })),
+    owners: options.owners.map(({ id, name, roles }) => ({ id, name, roles: [...roles] })),
   };
 }

@@ -104,6 +104,11 @@ function phoneHits(body: string, site: Site): Hit[] {
   return [...hits.values()];
 }
 
+/** 正文里的有效电话号码（知识沉淀的问答里不许有，待办 20） */
+export function phoneNumbersIn(body: string, site: Site): string[] {
+  return phoneHits(body, site).map((hit) => body.slice(hit.start, hit.end));
+}
+
 const URL_PATTERN =
   /\b(?:https?:\/\/|www\.)[^\s<>()]+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|us|mx|ca|info|shop|store|me|ly|link)\b(?:\/[^\s<>()]*)?/gi;
 const EMAIL_PATTERN = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;

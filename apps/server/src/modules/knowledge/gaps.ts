@@ -19,7 +19,8 @@ import {
 import type { EntryEmbedding } from './embedding';
 import { findEntry } from './entries';
 import { closePendingReviews, submitReview } from './review-queue';
-import { gap, gapCluster, gapWeek, review, type ReviewAiDraft } from './schema';
+import type { ReviewAiDraft } from './review-ai';
+import { gap, gapCluster, gapWeek, review } from './schema';
 
 /*
  * 知识缺口（R-KB-04、K13；规格 3.7；待办 20）：
@@ -177,14 +178,14 @@ export interface ClusterAssignment {
   readonly clusterId: string | null;
 }
 
-/** 写一周的聚类结果（一个事务，重来时已经聚进簇的不再动） */
+/** 写一周的聚类结果（一个事务，重来时已经聚进簇的不再动）；gap_week.clusters 是这周的缺口聚成几类，并进已有簇的也算 */
 export async function saveClustering(
   tx: Tx,
   week: string,
   assignments: readonly ClusterAssignment[],
 ): Promise<void> {
   let gaps = 0;
-  let clusters = 0;
+  const touched = new Set<string>();
   for (const assignment of assignments) {
     let clusterId = assignment.clusterId;
     if (clusterId === null) {
@@ -200,7 +201,6 @@ export async function saveClustering(
         })
         .returning({ id: gapCluster.id });
       clusterId = row!.id;
-      clusters += 1;
     }
     const assigned = await tx.db
       .update(gap)
@@ -208,10 +208,11 @@ export async function saveClustering(
       .where(and(inArray(gap.id, [...assignment.gapIds]), isNull(gap.clusterId)))
       .returning({ id: gap.id });
     gaps += assigned.length;
+    if (assigned.length > 0) touched.add(clusterId);
   }
   await tx.db
     .insert(gapWeek)
-    .values({ week, gaps, clusters, drafted: 0, clusteredAt: tx.now })
+    .values({ week, gaps, clusters: touched.size, drafted: 0, clusteredAt: tx.now })
     .onConflictDoNothing();
   await announceChange(tx, { topic: 'knowledge' });
 }
@@ -225,42 +226,51 @@ export async function clusteringOf(
   return row ?? null;
 }
 
-/** 这一周新出现、还开着的簇，按簇内来信数从多到少；drafted 为已经自动起草过（含起草中、没成的） */
-export async function newClusters(
-  db: DbExecutor,
-  week: string,
-): Promise<{ readonly id: string; readonly gaps: number; readonly draftRound: number }[]> {
-  const gaps = count(gap.id);
-  return db
-    .select({ id: gapCluster.id, gaps, draftRound: gapCluster.draftRound })
+export interface NewCluster {
+  readonly id: string;
+  /** 已经起草过几次（0 为还没起草过） */
+  readonly draftRound: number;
+  /** 正在起草（worker 中途停过的，这一次续跑接着做） */
+  readonly drafting: boolean;
+}
+
+/** 这一周新出现、还开着的簇，按簇内来信数从多到少 */
+export async function newClusters(db: DbExecutor, week: string): Promise<NewCluster[]> {
+  const rows = await db
+    .select({
+      id: gapCluster.id,
+      draftRound: gapCluster.draftRound,
+      draftStatus: gapCluster.draftStatus,
+    })
     .from(gapCluster)
     .leftJoin(gap, and(eq(gap.clusterId, gapCluster.id), isNull(gap.withdrawnAt)))
     .where(and(eq(gapCluster.week, week), eq(gapCluster.status, 'open')))
     .groupBy(gapCluster.id)
-    .orderBy(desc(gaps), asc(gapCluster.createdAt), asc(gapCluster.id));
+    .orderBy(desc(count(gap.id)), asc(gapCluster.createdAt), asc(gapCluster.id));
+  return rows.map(({ draftStatus, ...row }) => ({ ...row, drafting: draftStatus === 'drafting' }));
 }
 
-/** 记这一周自动起草好了几条；markNotified 为周汇总已发 */
-export async function saveWeekDrafted(
-  tx: Tx,
-  week: string,
-  input: { readonly drafted: number; readonly markNotified: boolean },
-): Promise<void> {
-  await tx.db
+/** 周汇总发过了（没有新增的不发，也记）：抢到的返回 true，同一周只发一次 */
+export async function markWeekNotified(tx: Tx, week: string): Promise<boolean> {
+  const rows = await tx.db
     .update(gapWeek)
-    .set({ drafted: input.drafted, ...(input.markNotified ? { notifiedAt: tx.now } : {}) })
-    .where(eq(gapWeek.week, week));
-  await announceChange(tx, { topic: 'knowledge' });
+    .set({ notifiedAt: tx.now })
+    .where(and(eq(gapWeek.week, week), isNull(gapWeek.notifiedAt)))
+    .returning({ week: gapWeek.week });
+  return rows.length > 0;
 }
 
-/** 这一周的簇里，自动起草的草稿进了待审核的有几簇（含已经审过的） */
-export async function draftedClusters(db: DbExecutor, week: string): Promise<number> {
-  const [row] = await db
+/** 重数这一周自动起草好了几簇：草稿进过待审核的（含已经审过的） */
+async function countWeekDrafted(tx: Tx, week: string): Promise<void> {
+  const [row] = await tx.db
     .select({ n: sql<number>`count(DISTINCT ${gapCluster.id})::int` })
     .from(gapCluster)
     .innerJoin(review, eq(review.clusterId, gapCluster.id))
     .where(and(eq(gapCluster.week, week), sql`${review.ai} ->> 'automatic' = 'true'`));
-  return row?.n ?? 0;
+  await tx.db
+    .update(gapWeek)
+    .set({ drafted: row?.n ?? 0 })
+    .where(eq(gapWeek.week, week));
 }
 
 // ---------------------------------------------------------------- 起草
@@ -358,9 +368,10 @@ export async function finishClusterDraft(
         eq(gapCluster.id, clusterId),
         eq(gapCluster.status, 'open'),
         eq(gapCluster.draftRound, round),
+        eq(gapCluster.draftStatus, 'drafting'),
       ),
     )
-    .returning({ id: gapCluster.id });
+    .returning({ week: gapCluster.week });
   if (!cluster) return false;
   await closePendingReviews(tx, { clusterId }, { status: 'superseded', reason: '重新起草' });
   await submitReview(tx, {
@@ -372,6 +383,7 @@ export async function finishClusterDraft(
     sourceRef: `gap_cluster:${clusterId}:${round}`,
     embedding: result.embedding,
   });
+  if (result.ai.automatic) await countWeekDrafted(tx, cluster.week);
   return true;
 }
 
@@ -380,7 +392,13 @@ export async function failClusterDraft(tx: Tx, clusterId: string, round: number)
   await tx.db
     .update(gapCluster)
     .set({ draftStatus: 'failed', updatedAt: tx.now })
-    .where(and(eq(gapCluster.id, clusterId), eq(gapCluster.draftRound, round)));
+    .where(
+      and(
+        eq(gapCluster.id, clusterId),
+        eq(gapCluster.draftRound, round),
+        eq(gapCluster.draftStatus, 'drafting'),
+      ),
+    );
   await announceChange(tx, { topic: 'knowledge' });
 }
 
@@ -418,6 +436,7 @@ export async function knowledgeGaps(db: DbExecutor): Promise<KnowledgeGaps> {
             .where(and(inArray(review.clusterId, ids), eq(review.status, 'pending'))),
         ]);
   const week = weeks[0];
+  const fresh = week ? await db.$count(gapCluster, eq(gapCluster.week, week.week)) : 0;
   const listed = clusters
     .map((cluster): KnowledgeGapCluster => {
       const draft = drafts.find((row) => row.clusterId === cluster.id);
@@ -443,6 +462,7 @@ export async function knowledgeGaps(db: DbExecutor): Promise<KnowledgeGaps> {
           ? {
               automatic: draft.ai?.automatic ?? false,
               at: draft.ai?.at ?? draft.submittedAt.toISOString(),
+              basis: draft.ai?.basis ?? '',
               layer: draft.draft.layer,
               body: draft.draft.body,
               storeIds: draft.draft.storeIds,
@@ -460,6 +480,7 @@ export async function knowledgeGaps(db: DbExecutor): Promise<KnowledgeGaps> {
           at: week.clusteredAt.toISOString(),
           gaps: week.gaps,
           clusters: week.clusters,
+          newClusters: fresh,
           drafted: week.drafted,
         }
       : null,

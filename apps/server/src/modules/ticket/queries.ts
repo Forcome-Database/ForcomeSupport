@@ -348,9 +348,7 @@ export async function ticketBriefs(
     })
     .from(ticket)
     .innerJoin(customer, eq(customer.id, ticket.customerId))
-    .where(
-      and(inArray(ticket.number, [...numbers]), storeScopeCondition(scope, ticket.storeId)),
-    );
+    .where(and(inArray(ticket.number, [...numbers]), storeScopeCondition(scope, ticket.storeId)));
   const byNumber = new Map(rows.map((row) => [row.ticketNumber, row]));
   return numbers.flatMap((number) => byNumber.get(number) ?? []);
 }

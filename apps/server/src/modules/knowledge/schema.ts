@@ -10,11 +10,11 @@ import {
   platforms,
   replyLanguages,
   sites,
-  type FaqDraft,
   type Intent,
   type KnowledgeDraft,
 } from '@forcome/contracts';
 import { sql } from 'drizzle-orm';
+import type { ReviewAiDraft } from './review-ai';
 import {
   boolean,
   check,
@@ -86,6 +86,8 @@ export const asset = knowledgeSchema.table(
       .default(sql`'{}'::uuid[]`),
     createdAt: timestamptz('created_at').notNull(),
     updatedAt: timestamptz('updated_at').notNull(),
+    /** 最后修改人（G7 冲突横幅「谁改的」）；示例数据与迁移前的为空 */
+    updatedByName: text('updated_by_name'),
     version: version(),
   },
   (t) => [
@@ -223,19 +225,6 @@ export const entryVersion = knowledgeSchema.table(
   },
   (t) => [primaryKey({ columns: [t.entryId, t.version] })],
 );
-
-/** 待审核里 ✦ 起草的原稿（R-AI-01：生成时间与依据；改后通过也留着，K12「保留 AI 原稿」） */
-export interface ReviewAiDraft {
-  readonly title: string;
-  readonly body: string;
-  readonly at: string;
-  /** 「依据 李婷发出的回复」的依据：来源工单、回信或缺口簇 */
-  readonly basis: string;
-  /** FAQ 候选：坐席改之前的 ✦ 问答 */
-  readonly faq?: FaqDraft;
-  /** 缺口起草：每周一系统自动起草的为 true，知识库负责人点的为 false */
-  readonly automatic?: boolean;
-}
 
 /**
  * 待审核（R-KB-03、K12）：FAQ 候选、✦ 缺口起草、✦ 种子起草、人工修改的政策规则，与相近合并成的「建议修改」。

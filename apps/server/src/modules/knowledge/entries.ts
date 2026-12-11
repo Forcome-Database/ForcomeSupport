@@ -24,7 +24,7 @@ import {
 import { memberNamesById } from '../org';
 import { knowledgeEntryPublishedEvent } from './events';
 import { embedEntriesJob } from './job-definitions';
-import { submitReview } from './review-queue';
+import { submitReview, type ReviewSubmission, type SubmittedReview } from './review-queue';
 import { entry, entryVersion } from './schema';
 
 /*
@@ -441,4 +441,29 @@ export async function toggleEntry(
     after: await knowledgeSnapshot(tx.db, content, status),
   });
   return { id, outcome: 'saved' };
+}
+
+/**
+ * 成员提交进待审核（P05「标记为 FAQ 候选」，合并期待办 20）：经 submitReview 入队，记审计「提交知识审核」（对象是待审的条目；改已有条目
+ * 的建议修改记那一条）
+ */
+export async function submitByMember(
+  tx: Tx,
+  actor: Extract<Actor, { kind: 'member' }>,
+  submission: Omit<ReviewSubmission, 'submitter'>,
+): Promise<SubmittedReview> {
+  const submitted = await submitReview(tx, {
+    ...submission,
+    submitter: { id: actor.memberId, name: actor.name },
+  });
+  if (submitted.created) {
+    await recordAudit(tx, actor, {
+      action: 'setting.knowledge_submit',
+      objectType: 'setting',
+      objectId: submitted.entryId,
+      objectLabel: entryLabel(submission.draft.title),
+      after: await knowledgeSnapshot(tx.db, submission.draft, 'pending_review'),
+    });
+  }
+  return submitted;
 }

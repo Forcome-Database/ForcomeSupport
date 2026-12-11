@@ -1,9 +1,10 @@
 import type { KnowledgeDraft, KnowledgeLayer, KnowledgeReviewSource } from '@forcome/contracts';
 import { and, eq, inArray } from 'drizzle-orm';
-import { announceChange, type Tx } from '../core';
+import { announceChange, type DbExecutor, type Tx } from '../core';
 import { saveEmbedding, type EntryEmbedding } from './embedding';
 import { embedEntriesJob } from './job-definitions';
-import { entry, entryVersion, review, type ReviewAiDraft } from './schema';
+import type { ReviewAiDraft } from './review-ai';
+import { entry, entryVersion, review } from './schema';
 
 /*
  * 进「待审核」的唯一入口（R-KB-03，规格 3.7 createCandidate；待办 20）：FAQ 候选、✦ 缺口起草、✦ 种子起草、人工修改的政策规则，
@@ -115,7 +116,11 @@ export async function submitReview(tx: Tx, input: ReviewSubmission): Promise<Sub
 /** 不用再审的：撤下（客户又来信）或被新草稿替换（重新起草）。已经审过的不动；返回撤了几条 */
 export async function closePendingReviews(
   tx: Tx,
-  where: { readonly sourceRef: string } | { readonly clusterId: string },
+  where:
+    | { readonly sourceRef: string }
+    | { readonly clusterId: string }
+    /** 系统按这张工单提议的 FAQ 候选 */
+    | { readonly proposedFrom: string },
   closing: { readonly status: 'withdrawn' | 'superseded'; readonly reason: string },
 ): Promise<number> {
   const rows = await tx.db
@@ -126,7 +131,9 @@ export async function closePendingReviews(
         eq(review.status, 'pending'),
         'sourceRef' in where
           ? eq(review.sourceRef, where.sourceRef)
-          : eq(review.clusterId, where.clusterId),
+          : 'clusterId' in where
+            ? eq(review.clusterId, where.clusterId)
+            : and(eq(review.ticketId, where.proposedFrom), review.systemProposed),
       ),
     )
     .returning({ entryId: review.entryId, baseVersion: review.baseVersion });
@@ -140,4 +147,11 @@ export async function closePendingReviews(
   }
   if (rows.length > 0) await announceChange(tx, { topic: 'knowledge' });
   return rows.length;
+}
+
+/** 这张工单有没有还没审的候选（系统提议：已经有一条在等审的不再提议） */
+export async function hasPendingReviewOf(db: DbExecutor, ticketId: string): Promise<boolean> {
+  return (
+    (await db.$count(review, and(eq(review.ticketId, ticketId), eq(review.status, 'pending')))) > 0
+  );
 }

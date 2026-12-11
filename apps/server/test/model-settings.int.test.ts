@@ -87,7 +87,8 @@ describe('GET /api/settings/models（P25）', () => {
       ['draft', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'off', 120, null],
       // check@v1 随合并期待办 10（手写回复的模型项检查）登记
       ['check', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'default', 45, 'v1'],
-      ['knowledge', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'default', 60, null],
+      // knowledge@v1 随合并期待办 20（知识缺口起草与聚类、FAQ 候选、相近合并）登记
+      ['knowledge', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'default', 60, 'v1'],
       ['judge', 'gemini-3.5-flash', null, 'default', 120, null],
       ['embed', 'text-embedding-3-small', null, null, 10, null],
       ['rerank', 'Qwen/Qwen3-Reranker-8B', null, null, 10, null],

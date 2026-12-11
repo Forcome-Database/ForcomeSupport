@@ -224,6 +224,7 @@ describe('灌示例数据', () => {
       'factory.parts',
       'aftersales.ledger',
       'knowledge.assets',
+      'knowledge.entries',
       'ticket.templates',
       'core.notifications',
     ];

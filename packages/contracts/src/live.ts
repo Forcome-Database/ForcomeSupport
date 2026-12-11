@@ -25,7 +25,13 @@ export const LIVE_RETRY_MS = 5_000;
  * - knowledge：知识库（条目、待审核、知识缺口、素材；P16）
  * - resync：推送中断过（api 与数据库的监听重连），期间的变化可能漏了，全部重新拉取
  */
-export const liveTopics = ['tickets', 'unassigned_mail', 'notifications', 'knowledge', 'resync'] as const;
+export const liveTopics = [
+  'tickets',
+  'unassigned_mail',
+  'notifications',
+  'knowledge',
+  'resync',
+] as const;
 export const liveTopicSchema = z.enum(liveTopics);
 export type LiveTopic = z.infer<typeof liveTopicSchema>;
 

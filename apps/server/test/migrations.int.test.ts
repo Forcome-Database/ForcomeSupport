@@ -65,6 +65,10 @@ const TABLES_WITHOUT_UUID_ID = new Set([
   'knowledge.entry_version',
   'knowledge.gap_week',
 ]);
+const VERSION_COLUMNS_NOT_LOCK = new Set<string>([
+  // 知识条目的历史版本（合并期待办 20，规格 3.7）：version 是这一版的版本号、与 entry_id 一起做主键，不是乐观锁
+  'knowledge.entry_version.version',
+]);
 const NUMERIC_COLUMNS_NOT_MONEY = new Set<string>([
   // 汇率 numeric(12,6)：1 USD = 汇率 原币（R-FL-06），不是金额
   'core.exchange_rate.rate',
@@ -424,6 +428,7 @@ describe('数据约定（规格「数据约定」、ADR 0006）', () => {
   it('乐观锁的 version 列是非空整数、从 1 开始', async () => {
     const offenders = (await moduleColumns())
       .filter((c) => c.column === 'version')
+      .filter((c) => !VERSION_COLUMNS_NOT_LOCK.has(`${c.schema}.${c.table}.${c.column}`))
       .filter((c) => c.type !== 'integer' || c.nullable !== 'NO' || c.default !== '1');
     expect(offenders.map((c) => `${c.schema}.${c.table}.version`)).toEqual([]);
   });

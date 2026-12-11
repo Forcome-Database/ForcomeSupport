@@ -1,0 +1,67 @@
+import {
+  handleByBusinessDate,
+  handleJob,
+  subscribe,
+  transaction,
+  type AnyJobHandler,
+} from '../core';
+import { ticketStatusChangedEvent } from '../ticket';
+import { faqProposalJob, proposeFaq, withdrawProposals, type FaqDeps } from './knowledge-faq';
+import {
+  draftCluster,
+  knowledgeDraftJob,
+  knowledgeWeeklyJob,
+  recordHandoffGap,
+  runKnowledgeWeek,
+} from './knowledge-gaps';
+
+/*
+ * ai 在知识库上的任务与订阅（合并期待办 20）：
+ * - 订阅 ticket.status_changed（队列 ai.on_ticket_status_changed）：迁入转人工记知识缺口（只计三种）；迁入已解决排 FAQ 系统提议；
+ *   已解决后客户又来信（已解决 → 分诊中，事件 inbound）撤下还没人审的系统提议。草稿转已失效随第 21、22 张接在同一个订阅里。
+ * - ai.knowledge_weekly、ai.knowledge_draft、ai.faq_proposal，见 knowledge-gaps.ts、knowledge-faq.ts。
+ */
+
+/** 订阅 ticket「工单状态变了」（队列 ai.on_ticket_status_changed） */
+export const onTicketStatusChanged = subscribe(ticketStatusChangedEvent, 'ai');
+
+export function createKnowledgeAiHandlers(deps: FaqDeps): AnyJobHandler[] {
+  return [
+    handleJob(onTicketStatusChanged, async (event, { runtime, logger }) => {
+      if (event.to === 'handoff' && (await recordHandoffGap(runtime, event))) {
+        logger.info(
+          { ticketId: event.ticketId, reason: event.handoffReason },
+          '转人工记了知识缺口',
+        );
+      }
+      if (event.to === 'resolved') {
+        await transaction(runtime, (tx) =>
+          tx.enqueue(faqProposalJob, {
+            ticketId: event.ticketId,
+            statusChangeId: event.statusChangeId,
+            attempt: 1,
+            firstFailureAt: null,
+          }),
+        );
+      }
+      if (event.from === 'resolved' && event.event === 'inbound') {
+        const withdrawn = await withdrawProposals(runtime, event.ticketId);
+        if (withdrawn > 0) {
+          logger.info(
+            { ticketId: event.ticketId, withdrawn },
+            '客户又来信，撤下还没审的 FAQ 系统提议',
+          );
+        }
+      }
+    }),
+    handleByBusinessDate(knowledgeWeeklyJob, (week, context) =>
+      runKnowledgeWeek(deps, week, context),
+    ),
+    handleJob(knowledgeDraftJob, async (payload, context) => {
+      await draftCluster(deps, payload, context);
+    }),
+    handleJob(faqProposalJob, async (payload, context) => {
+      await proposeFaq(deps, payload, context);
+    }),
+  ];
+}

@@ -74,7 +74,7 @@ export async function uploadAssetImage(
   return contentHash;
 }
 
-/** 素材库（K11）：最近改的在前；uses 为近 30 天引用次数（发出的回复里插了它的封数，由接口从 channel 取） */
+/** 素材库（K11）：近 30 天引用次数多的在前，一样的最近改的在前；uses 为发出的回复里插了它的封数（由接口从 channel 取） */
 export async function listLibrary(
   db: DbExecutor,
   uses: (ids: readonly string[]) => Promise<ReadonlyMap<string, number>>,
@@ -85,19 +85,25 @@ export async function listLibrary(
     .where(eq(asset.kind, 'image'))
     .orderBy(desc(asset.updatedAt), asset.code);
   const counts = await uses(rows.map((row) => row.id));
-  return rows.map((row) => ({
-    id: row.id,
-    code: row.code,
-    title: row.title,
-    steps: row.steps.map((step) => ({
-      imageHash: step.contentHash,
-      fileName: step.fileName,
-      text: step.text,
-    })),
-    scope: { platform: row.platform, storeIds: [...row.storeIds] },
-    uses: counts.get(row.id) ?? 0,
-    version: row.version,
-  }));
+  const usesOf = (id: string) => counts.get(id) ?? 0;
+  // 排序是稳定的：引用次数一样的保持查询里「最近改的在前」
+  return [...rows]
+    .sort((a, b) => usesOf(b.id) - usesOf(a.id))
+    .map((row) => ({
+      id: row.id,
+      code: row.code,
+      title: row.title,
+      steps: row.steps.map((step) => ({
+        imageHash: step.contentHash,
+        fileName: step.fileName,
+        text: step.text,
+      })),
+      scope: { platform: row.platform, storeIds: [...row.storeIds] },
+      uses: usesOf(row.id),
+      updatedBy: row.updatedByName,
+      updatedAt: row.updatedAt.toISOString(),
+      version: row.version,
+    }));
 }
 
 function normalized(input: AssetInput): AssetInput {
@@ -190,6 +196,7 @@ export async function createAsset(
       storeIds: input.scope.storeIds,
       createdAt: tx.now,
       updatedAt: tx.now,
+      updatedByName: actor.name,
     })
     .returning();
   await announceChange(tx, { topic: 'knowledge' });
@@ -231,6 +238,7 @@ export async function updateAsset(
       platform: input.scope.platform,
       storeIds: input.scope.storeIds,
       updatedAt: tx.now,
+      updatedByName: actor.name,
     },
   );
   await announceChange(tx, { topic: 'knowledge' });

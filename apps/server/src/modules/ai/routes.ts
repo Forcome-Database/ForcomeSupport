@@ -41,6 +41,7 @@ import { EditLockRefusedError, findReplyTicket } from '../ticket';
 import { CheckTokenSigner } from './check-token';
 import { checkReply } from './reply-check';
 import { ReplySendRefusedError, resendUnknownReply, sendCheckedReply } from './reply-send';
+import { addKnowledgeAiRoutes } from './knowledge-routes';
 import { ReplyTranslateFailedError, translateReply } from './reply-translate';
 import {
   RiskSignalConfigConflictError,
@@ -239,6 +240,7 @@ export function createAiRoutes(deps: {
   for (const path of [
     '/api/ai/tickets/:number/replies',
     '/api/ai/tickets/:number/outbounds/:outboundId/resend',
+    '/api/ai/tickets/:number/faq-candidates',
   ]) {
     routes.use(path, async (c, next) => {
       const { actor } = c.get('access');
@@ -391,6 +393,9 @@ export function createAiRoutes(deps: {
       throw error;
     }
   });
+
+  // 标记为 FAQ 候选与知识缺口的 ✦ 起草（待办 20）
+  addKnowledgeAiRoutes(routes, { runtime, appEnv, clients, logger, findOwnedTicket });
 
   routes.openapi(channelContentRoute, async (c) =>
     c.json({ whitelist: await linkWhitelistEntries(runtime.db) }, 200),

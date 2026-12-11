@@ -5359,6 +5359,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "updated_by_name": {
+          "name": "updated_by_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "version": {
           "name": "version",
           "type": "integer",

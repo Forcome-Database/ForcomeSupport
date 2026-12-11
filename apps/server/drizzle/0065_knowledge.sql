@@ -149,4 +149,5 @@ ALTER TABLE "knowledge"."asset" ADD CONSTRAINT "asset_kind_check" CHECK (("knowl
           AND jsonb_array_length(jsonb_path_query_array("knowledge"."asset"."steps", '$[*] ? (@.contentHash like_regex "^[0-9a-f]{64}$" && @.contentType like_regex "^image/" && @.size > 0 && @.text like_regex "[^ ]")')) = jsonb_array_length("knowledge"."asset"."steps"))
         OR ("knowledge"."asset"."kind" = 'link' AND "knowledge"."asset"."url" IS NOT NULL AND "knowledge"."asset"."steps" = '[]'::jsonb));--> statement-breakpoint
 UPDATE "integration"."model_use" SET "prompt_version" = 'v1', "schema_version" = 'v1', "updated_at" = now()
-WHERE "use" = 'knowledge' AND "prompt_version" IS NULL;
+WHERE "use" = 'knowledge' AND "prompt_version" IS NULL;--> statement-breakpoint
+ALTER TABLE "knowledge"."asset" ADD COLUMN "updated_by_name" text;

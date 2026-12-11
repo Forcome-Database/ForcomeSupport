@@ -38,8 +38,12 @@ describe('composeReply', () => {
   });
 
   it('签名留空不接', () => {
-    expect(composeReply({ body: 'Hi', assets: [], links: [], signature: null, language: null }).text).toBe('Hi');
-    expect(composeReply({ body: 'Hi', assets: [], links: [], signature: ' ', language: null }).text).toBe('Hi');
+    expect(
+      composeReply({ body: 'Hi', assets: [], links: [], signature: null, language: null }).text,
+    ).toBe('Hi');
+    expect(
+      composeReply({ body: 'Hi', assets: [], links: [], signature: ' ', language: null }).text,
+    ).toBe('Hi');
   });
 
   it('有插入：按 正文 → 图片 → 链接 → 签名 拼纯文本与 HTML，图片引用 CID', () => {
@@ -75,9 +79,7 @@ describe('composeReply', () => {
         signature: null,
         language,
       });
-      expect(composed.text).toBe(
-        'Hola Ana, por favor pruebe esto.\n\n[图：拆下并清洗 HEPA 滤芯]',
-      );
+      expect(composed.text).toBe('Hola Ana, por favor pruebe esto.\n\n[图：拆下并清洗 HEPA 滤芯]');
       expect(composed.html).toBe(
         '<div>\n<p>Hola Ana, por favor pruebe esto.</p>\n' +
           '<p><img src="cid:img-v2-014.1.abc@forcome-support" alt="Twist the dust cup counterclockwise and lift it off." style="max-width:100%;height:auto"></p>\n' +

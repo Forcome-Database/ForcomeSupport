@@ -63,6 +63,11 @@ export {
   ticketNumbersOfMessages,
   type TicketReference,
 } from './queries';
+export {
+  ticketForKnowledge,
+  type KnowledgeTicket,
+  type KnowledgeTicketMessage,
+} from './knowledge-source';
 export { excludeFromRepeatContact, getRepeatContactCount } from './repeat-contact';
 export { hasOtherUnrepliedInbound, recordLetterSignals, resolveThanks } from './short-circuit';
 export { findReplyTicket, type ReplyLetter, type ReplyTicket } from './reply-composer';

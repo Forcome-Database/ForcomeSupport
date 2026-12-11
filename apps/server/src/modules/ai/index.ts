@@ -66,5 +66,28 @@ export {
   type ModelJobDeps,
 } from './model-jobs';
 export { fakeModelDefaults } from './fake-model';
+export {
+  draftFaqForTicket,
+  FaqDraftFailedError,
+  faqProposalJob,
+  FaqNotResolvedError,
+  proposeFaq,
+  submitFaqCandidate,
+  withdrawProposals,
+  type HeavilyEditedDraft,
+} from './knowledge-faq';
+export {
+  draftCluster,
+  GAP_CANDIDATE_SIMILARITY,
+  GAP_WEEKLY_NOTICE,
+  groupBySimilarity,
+  knowledgeDraftJob,
+  knowledgeWeeklyJob,
+  recordHandoffGap,
+  requestClusterDraft,
+  runKnowledgeWeek,
+} from './knowledge-gaps';
+export { createKnowledgeAiHandlers, onTicketStatusChanged } from './knowledge-jobs';
+export { personalInfoIn, type KnownPersonalInfo } from './personal-info';
 export { promptCatalog } from './prompts';
 export { createAiRoutes } from './routes';
