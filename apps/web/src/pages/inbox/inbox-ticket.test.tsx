@@ -2,6 +2,7 @@ import {
   inboxTicketSchema,
   type InboxHandoff,
   type InboxTicket,
+  type LetterAnalysis,
   type MessageTranslation,
   type TicketMessage,
 } from '@forcome/contracts';
@@ -56,6 +57,7 @@ function detailWith(
     head?: Partial<InboxTicket['head']>;
     systemTags?: InboxTicket['systemTags'];
     handoff?: InboxHandoff | null;
+    analysis?: LetterAnalysis | null;
   } = {},
 ): InboxTicket {
   return inboxTicketSchema.parse({
@@ -95,6 +97,7 @@ function detailWith(
     orderAdminUrl: null,
     mailboxProviders: {},
     handoff: extra.handoff ?? null,
+    analysis: extra.analysis ?? null,
   });
 }
 
@@ -369,14 +372,109 @@ describe('转人工原因横幅（I29 ①、TicketEscalated，待办 15）', () 
     expect(banner).toBeLessThan(html.indexOf(LATEST.body));
   });
 
-  it('不转人工、或原因还没有写法（pipeline_stub，随第 18 张）：不出横幅', () => {
+  it('不转人工、或原因没有横幅（AI 已分诊的过渡原因 triage_result，待办 18）：不出横幅', () => {
     expect(panel(detailWith([LATEST]))).not.toContain('handoff-banner');
     expect(
       panel(
         detailWith([LATEST], [], {
-          handoff: { reason: 'pipeline_stub', sender: 'Mateo Rivas', at: null, signals: [] },
+          handoff: { reason: 'triage_result', sender: 'Mateo Rivas', at: null, signals: [] },
         }),
       ),
     ).not.toContain('handoff-banner');
+  });
+});
+
+describe('标题区的意图与 AI 暂不可用横幅（合并期待办 18：Main、StatesInbox I4 ①、AC-AI-15）', () => {
+  const analysis: LetterAnalysis = {
+    messageId: LATEST.id,
+    at: LATEST.arrivedAt,
+    basis: ['letter'],
+    intent: 'return_refund',
+    modelIntent: 'return_refund',
+    correction: null,
+    intentExcerpt: 'Quiero que me devuelvan mi dinero',
+    secondaryIntent: null,
+    secondaryExcerpt: null,
+    sentiment: 'negative',
+    language: 'es',
+    riskSignals: [],
+    urgency: 'low',
+    dueDate: null,
+    dueExcerpt: null,
+  };
+  const unprocessed: InboxHandoff = {
+    reason: 'ai_unprocessed',
+    sender: 'Mateo Rivas',
+    at: LATEST.arrivedAt,
+    signals: [],
+    ai: {
+      attempts: [
+        { attempt: 1, at: '2026-09-10T11:17:00+08:00', tried: [] },
+        { attempt: 2, at: '2026-09-10T11:18:00+08:00', tried: [] },
+      ],
+      since: '2026-09-10T11:18:00+08:00',
+    },
+  };
+
+  it('第三行最前是意图（中性徽标），有标签时后面一条竖分隔线；没分析的不出第三行', () => {
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <InboxTicketPanel
+          detail={detailWith([LATEST], [], { analysis, systemTags: ['safety_incident'] })}
+          now={new Date(NOW)}
+        />
+      </TooltipProvider>,
+    );
+    expect(html).toContain('data-testid="inbox-intent"');
+    expect(html).toContain('>退货与退款<');
+    const tagsOf = (markup: string) =>
+      markup.slice(
+        markup.indexOf('data-testid="inbox-tags"'),
+        markup.indexOf('data-testid="inbox-thread"'),
+      );
+    expect(tagsOf(html).indexOf('inbox-intent')).toBeLessThan(tagsOf(html).indexOf('h-3 w-px'));
+    expect(tagsOf(html).indexOf('h-3 w-px')).toBeLessThan(
+      tagsOf(html).indexOf('data-testid="system-tag"'),
+    );
+    const alone = panel(detailWith([LATEST], [], { analysis }));
+    expect(tagsOf(alone)).toContain('>退货与退款<');
+    expect(tagsOf(alone)).not.toContain('h-3 w-px');
+    expect(panel(detailWith([LATEST]))).not.toContain('data-testid="inbox-tags"');
+  });
+
+  it('AI 暂不可用：会话最前出黄色横幅；当前工单是 AI 未处理的，明细接在下面，不再另出「AI 未处理 · 已转人工」', () => {
+    const html = renderToStaticMarkup(
+      <InboxTicketPanel
+        detail={detailWith([LATEST], [], { handoff: unprocessed })}
+        now={new Date(NOW)}
+        aiUnavailable
+      />,
+    );
+    expect(html).toContain('data-testid="ai-unavailable-banner"');
+    expect(html).toContain('AI 暂不可用 · 新来信先排队重试，仍不成功的转人工；恢复后自动补出草稿');
+    expect(html).toContain('这封 09-10 11:15 来信起草 2 次都没有成功');
+    expect(html).not.toContain('data-testid="handoff-banner"');
+  });
+
+  it('模型已恢复、工单仍是 AI 未处理：没有 AI 暂不可用横幅，转人工原因横幅写「AI 未处理 · 已转人工」与明细（警示色）', () => {
+    const html = panel(detailWith([LATEST], [], { handoff: unprocessed }));
+    expect(html).not.toContain('ai-unavailable-banner');
+    expect(html).toContain('data-testid="handoff-banner" data-tone="warning"');
+    expect(html).toContain('>AI 未处理 · 已转人工<');
+  });
+
+  it('AI 暂不可用、别的原因转人工的工单：只有标题一行的黄色横幅，转人工原因横幅照常', () => {
+    const html = renderToStaticMarkup(
+      <InboxTicketPanel
+        detail={detailWith([LATEST], [], {
+          handoff: { reason: 'producer', sender: 'FQD 品质部', at: null, signals: [] },
+        })}
+        now={new Date(NOW)}
+        aiUnavailable
+      />,
+    );
+    expect(html).toContain('data-testid="ai-unavailable-banner"');
+    expect(html).toContain('>生产厂来信 · FQD 品质部<');
+    expect(html.indexOf('ai-unavailable-banner')).toBeLessThan(html.indexOf('handoff-banner'));
   });
 });

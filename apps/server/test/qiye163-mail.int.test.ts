@@ -273,7 +273,7 @@ describe('163 企业邮箱收信（Fake IMAP）', () => {
         channel: 'amazon',
         site: 'US',
         source: 'customer',
-        // 新来信进分诊中，流水线桩随即转人工 · 流水线未接入（待办 02）
+        // 新来信进分诊中，流水线分诊后转人工
         status: 'handoff',
         lastInboundAt: iso(at),
       });

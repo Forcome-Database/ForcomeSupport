@@ -22,7 +22,7 @@ import { startTestHarness, type TestHarness } from './harness';
 /*
  * 曳光弹：来信到工单（待办 08；规格「收取与归并」、R-TK-02、R-TK-07、E-15，PRD 6.1）。
  * Fake Gmail 里放一封客户来信 → 跑完任务（Pub/Sub 拉取、history.list 同步、入库去重、「来信已接收」→ 归并进分诊中 →
- * 流水线桩转人工 · 流水线未接入，待办 02）→ 以坐席身份调 P04 接口，看到「转人工」工单。
+ * 分诊后转人工，合并期待办 18）→ 以坐席身份调 P04 接口，看到「转人工」工单。
  */
 
 const stores = getDemoFixture().stores;

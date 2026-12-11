@@ -71,8 +71,7 @@ import { applyTransition, closedTimes, createTicket } from './ticket-status';
  *    P04「已归档来信」可恢复；协调者 2026-12-06 定），也不为它建客户。回放不走这条（回放来信一律按显式行处理）；从「已归档来信」
  *    恢复过的照普通来信归并。放在归并而不是流水线：流水线在来信进了分诊中之后才跑，那时已经迁移过、重开过了（ADR 0014 第 10 片修订）。
  * 6. 历史回放（tx.replay，D-36、14 节）：新建、追加与重开都按回放的显式行进「转人工 · 上线前来信」（replay_inbound、replay_reopen），
- *    回放期间不跑 AI、不发 ticket.inbound_ready。实时归并进分诊中后在同一事务里发 ticket.inbound_ready（ai 订阅启动流水线；
- *    流水线接上之前由 ai 的流水线桩直接转人工，原因 pipeline_stub）。
+ *    回放期间不跑 AI、不发 ticket.inbound_ready。实时归并进分诊中后在同一事务里发 ticket.inbound_ready（ai 订阅启动流水线）。
  * 在事务内先取客户身份锁（建客户），再按「店铺 + 订单号」或「店铺 + 客户渠道身份」取 pg_advisory_xact_lock，再取回复识别的
  * 咨询锁（这封信的 Message-ID 与线程，与回复识别互斥），最后锁工单行，加锁后再查再写；顺序固定、不会互相等死；
  * 同一订单或同一客户的几封信同时归并只建一张工单。

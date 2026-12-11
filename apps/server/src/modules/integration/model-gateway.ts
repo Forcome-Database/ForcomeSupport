@@ -348,6 +348,13 @@ export interface CallModelOptions<T> {
 
 export type ModelFailureReason = Exclude<ModelCallOutcome, 'ok'> | 'unavailable';
 
+/** 这一次调用里实际打过的一个模型与结果（先主后备；熔断打开的没打，不在其中） */
+export interface ModelTry {
+  readonly model: string;
+  readonly fallback: boolean;
+  readonly outcome: ModelCallOutcome;
+}
+
 export type ModelOutcome<T> =
   | {
       readonly ok: true;
@@ -364,6 +371,8 @@ export type ModelOutcome<T> =
       /** 429 带的 Retry-After */
       readonly retryAfterMs: number | null;
       readonly message: string;
+      /** 打过哪些模型、各是什么结果（AI 未处理的横幅明细，第 18 张）；一个都没打成为空 */
+      readonly tried: readonly ModelTry[];
       readonly callIds: readonly string[];
     };
 
@@ -446,6 +455,7 @@ export class ModelGateway {
       schemaVersion: config.schemaVersion,
     });
     const callIds: string[] = [];
+    const tried: ModelTry[] = [];
     const fallback = fallbackConfigured(config);
     let last: { candidate: Candidate; result: ModelStepResult<T> } | null = null;
 
@@ -460,6 +470,11 @@ export class ModelGateway {
         stream: options.stream ?? null,
       });
       callIds.push(...result.callIds);
+      tried.push({
+        model: candidate.model,
+        fallback: candidate.fallback,
+        outcome: result.outcome,
+      });
       last = { candidate, result };
       return result;
     };
@@ -500,6 +515,7 @@ export class ModelGateway {
       reason: result.outcome as ModelFailureReason,
       retryAfterMs: result.retryAfterMs,
       message: result.message,
+      tried,
       callIds,
     };
   }
@@ -660,6 +676,7 @@ export class ModelGateway {
       reason: outcome as ModelFailureReason,
       retryAfterMs: failure?.retryAfterMs ?? null,
       message: failure?.message ?? '',
+      tried: [{ model, fallback: false, outcome }],
       callIds: [id],
     };
   }
@@ -687,6 +704,7 @@ export class ModelGateway {
       reason: 'unavailable',
       retryAfterMs: null,
       message: `${use} 的主模型熔断中、没有可用的备用模型`,
+      tried: [],
       callIds,
     };
   }

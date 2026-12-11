@@ -11,6 +11,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { primaryId, timestamptz, version } from '../core';
+import type { ModelTry } from '../integration';
 
 /** ai 模块的数据库 schema（一个模块一个 schema，ADR 0006）；表随各期待办加入 */
 export const aiSchema = pgSchema('ai');
@@ -55,11 +56,16 @@ export interface PipelineStepRecord {
   readonly endedAt: string | null;
 }
 
-/** 降级路径的一项（4.6）：哪一步、什么原因、何时 */
+/**
+ * 降级路径的一项（4.6）：哪一步、什么原因、何时。模型主备都不可用的另带本封第几次尝试与这一次实际打过的模型（AI 未处理的横幅明细，
+ * 合并期待办 18）
+ */
 export interface PipelineDegradation {
   readonly step: string;
   readonly reason: string;
   readonly at: string;
+  readonly attempt?: number;
+  readonly tried?: readonly ModelTry[];
 }
 
 function oneOf(values: readonly string[]) {

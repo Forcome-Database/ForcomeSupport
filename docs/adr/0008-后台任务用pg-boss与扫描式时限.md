@@ -375,3 +375,11 @@ status: accepted
 - **测试库不重复建队列**：模板库迁移时已照 `jobDefinitions` 建好队列，复制出的测试库里都有；`startTestHarness` 只给测试自己另登记的处理器补建（每个队列建一次要两趟往返）。
 - **测试库提交不等落盘**：测试库的连接带 `options=-c synchronous_commit=off`（`apps/server/test/database-url.ts`）。可见性、约束与回滚照常，只省掉每次提交的一次刷盘；几个测试进程同时跑时磁盘排队比查询本身还慢。生产与开发库不受影响。
 - **集成测试的并发**：vitest 根配置默认 `maxWorkers: 4`，可用 `--maxWorkers=N` 或环境变量 `VITEST_MAX_WORKERS=N` 覆盖（写在根级：项目里的 `maxWorkers` 会压过命令行）；集成项目 `isolate: false`——各文件仍用各自复制出的库，同一个 worker 里的文件共用一次 import，不再每个文件重新加载整个后端。数值与实测见 `docs/agents/testing.md`。
+
+## 修订（第 12 片落地，2026-12-11，合并期待办 18：分诊）
+
+依据：合并期规格 3.8 `ai.recovery_rerun`、4.0「兜底」、1.8「分诊中（SLA 将到）」「转人工 · AI 未处理」两行；PRD E-03、AC-AI-16；协调者 2026-12-11 的决定。实现在 `apps/server/src/modules/ai/recovery.ts`、`triage-watchdog.ts`。
+
+- **`ai.recovery_rerun`**（`defineObjectJob`，`singletonKey` = 这次故障的起始时刻）：由 `integration.model_availability_changed { available: true }` 的订阅排入。第一次执行把满足条件、没补跑过的来信排进补跑队列（`startPipelineRun`，触发原因 `recovery_rerun`），同一事务里用 `startAfter` 60 秒给自己再排一次「只等跑完」；之后每分钟看一次这批（故障起始之后建的 `recovery_rerun` 运行记录）有没有还在 `running` 或 `waiting_model` 的，都结束了才发「AI 起草已恢复」，满 1 小时没跑完的照当时的数发。期间 AI 起草又不可用就停下，不再排自己（下次恢复再补跑、再通知）。补出的草稿数按 `result.kind = 'reply'` 数，起草接上之前（第 15 片）为 0。
+- **看门狗 ③**：`ai.triage_watchdog` 每轮先判死、再做 ③（模型可用时把「AI 未处理」里满足条件、没补跑过的排进补跑队列，与上一条同一个函数），最后做 ① ②；这一轮刚转人工的留到下一轮。两处排撞上由运行记录「来信 + 触发原因 + `trigger_ref`」唯一挡掉。
+- **看门狗 ② 不抢正在算的流水线**（协调者 2026-12-11 定，改本 ADR「修订（第 10 片落地）」那一条的判法，细节见 ADR 0014「修订（第 12 片落地）」）：有 `running` 且没判死的运行记录时 ② 不转，`waiting_model` 的照转；判死在同一轮 ② 之前，判死的同一轮就照转。

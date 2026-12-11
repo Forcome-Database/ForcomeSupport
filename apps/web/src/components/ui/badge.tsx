@@ -75,4 +75,19 @@ function ChannelBadge({
   );
 }
 
-export { Badge, ChannelBadge };
+/** AI 标识（原型 ai_badge()）：靛蓝 → 青色渐变底、白字「✦ AI」，全站 AI 产出统一用它；children 为 ✦ 后面的字，不给只有 ✦ */
+function AiBadge({ className, children }: { className?: string; children?: React.ReactNode }) {
+  return (
+    <span
+      data-slot="ai-badge"
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 rounded-sm bg-brand-gradient px-1.75 text-11 leading-4.5 font-semibold tracking-[0.02em] whitespace-nowrap text-white',
+        className,
+      )}
+    >
+      ✦{children !== undefined && <> {children}</>}
+    </span>
+  );
+}
+
+export { AiBadge, Badge, ChannelBadge };

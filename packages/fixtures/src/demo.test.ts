@@ -11,11 +11,11 @@ describe('示例数据夹具（design/spec/data.py → JSON）', () => {
     expect(new Set(demo.tickets.map((t) => t.status))).toEqual(
       new Set(['转人工', '等客户', '已解决', '已关闭']),
     );
-    // 第一期的待回复 → 转人工 · 流水线未接入；其余状态没有转人工原因
+    // 第一期的待回复 → 转人工 · AI 已分诊（N-C4 过渡，待办 18）；其余状态没有转人工原因
     for (const ticket of demo.tickets) {
       expect([ticket.no, ticket.handoffReason]).toEqual([
         ticket.no,
-        ticket.status === '转人工' ? '流水线未接入' : null,
+        ticket.status === '转人工' ? 'AI 已分诊' : null,
       ]);
     }
   });

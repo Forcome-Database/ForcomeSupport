@@ -51,6 +51,7 @@ import { connectionStatusLabels, mailProviderLabels, platformLabels } from './ch
 import { formatRate, formatRateDate } from './exchange-rate';
 import { FINANCE_HIDDEN, maskFinanceFields } from './finance';
 import { adapterModeLabels } from './integration';
+import { intentLabels } from './intents';
 import { modelThinkingLabels } from './models';
 import { formatMoney } from './money';
 import { apiGroupOfPath, PORTAL_GROUPS } from './portal';
@@ -305,6 +306,8 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
     field('tagged', '系统标签「安全事故」', 'boolean'),
     field('reason', '去掉的原因'),
   ],
+  // 改意图（待办 18）
+  ticketIntent: [field('intent', '意图', 'text', intentLabels)],
   // P19「风险信号」页签（待办 16，K15）：按页签自上而下
   riskSignalSettings: [
     field('predraft.platform_risk', '平台风险 · 命中后预先起草', 'boolean'),

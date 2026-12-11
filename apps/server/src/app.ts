@@ -12,7 +12,7 @@ import { sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import type { ServerDeps } from './deps';
 import { aftersalesHandover, createAftersalesRoutes, searchAftersales } from './modules/aftersales';
-import { createAiRoutes, promptCatalog } from './modules/ai';
+import { createAiRoutes, inboxAi, pipelineBacklog, promptCatalog } from './modules/ai';
 import { createApprovalRoutes, manualTaskBadge } from './modules/approval';
 import {
   createChannelRoutes,
@@ -219,7 +219,8 @@ export function createApp(deps: AppDeps) {
     '/',
     createChannelRoutes({ runtime, appEnv: config.appEnv, clients, logger, storeOverrides }),
   );
-  app.route('/', createTicketRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
+  // 收件箱的 AI 状态（横幅、重试时刻、失败明细）由 ai 的运行记录给（ticket 不依赖 ai，合并期待办 18）
+  app.route('/', createTicketRoutes({ runtime, appEnv: config.appEnv, clients, logger, inboxAi }));
   // 素材库的图（K14 选择器与回复框的图片卡，合并期待办 12）：登录成员都能看
   app.route('/', createKnowledgeRoutes({ runtime, appEnv: config.appEnv }));
   // 回复框的检查与发送（合并期待办 10）：模型项经网关、发信经 ticket，所以在 ai
@@ -271,7 +272,7 @@ export function createApp(deps: AppDeps) {
     );
   }
   system.route('/', createSystemRoutes({ runtime }));
-  system.route('/', createModelBreakerRoutes({ runtime }));
+  system.route('/', createModelBreakerRoutes({ runtime, backlog: pipelineBacklog }));
   system.route('/', createModelSettingsRoutes({ runtime, catalog: promptCatalog }));
   app.route('/', system);
   // P22 动作映射（待办 23）在 integration；会话与「动作映射」权限（settings.admin_system，只有管理员）在这里加上

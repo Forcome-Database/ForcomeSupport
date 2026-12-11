@@ -284,7 +284,7 @@ describe('流水线桩与 7 天自动关闭（R-TK-05，手动时钟）', () => 
     await t.scanTimeLimits();
   }
 
-  it('流水线桩：新来信进分诊中后转人工，原因「流水线未接入」（pipeline_stub）；两步的时刻都取来信的时间', async () => {
+  it('流水线：新来信进分诊中，分诊完转人工，原因「AI 已分诊」（triage_result）；两步的时刻都取来信的时间', async () => {
     await travel('2026-09-01T10:05:00+08:00');
     gmail.deliver(letter('Wes Holt', 1, '2026-09-01T10:00:00+08:00'));
     await t.runJobs();
@@ -292,7 +292,7 @@ describe('流水线桩与 7 天自动关闭（R-TK-05，手动时钟）', () => 
     expect(detail.ticket.status).toBe('handoff');
     expect(await ticketRow(t, detail.ticket.number)).toMatchObject({
       status: 'handoff',
-      handoffReason: 'pipeline_stub',
+      handoffReason: 'triage_result',
       dueAt: null,
     });
     expect(detail.statusFlow.map((s) => [s.event, s.from, s.to, s.at, s.actorName])).toEqual([
@@ -373,7 +373,7 @@ describe('流水线桩与 7 天自动关闭（R-TK-05，手动时钟）', () => 
     await apply(t, ticket.id, 'undo_mark_resolved');
     expect(await ticketRow(t, ticket.number)).toEqual({
       status: 'handoff',
-      handoffReason: 'pipeline_stub',
+      handoffReason: 'triage_result',
       dueAt: null,
       mergedIntoId: null,
     });
@@ -847,7 +847,7 @@ describe('第一期数据迁移映射（迁移 0042–0044，验收附映射表�
     await admin.end();
   });
 
-  it('工单：待回复 → 转人工（流水线未接入）；14 天关闭 → 客户未回复；等客户、已解决补上 7 天到期时刻；其余不变', async () => {
+  it('工单：待回复 → 转人工（0043 记流水线桩，0065 删桩时改成过渡的 triage_result）；14 天关闭 → 客户未回复；等客户、已解决补上 7 天到期时刻；其余不变', async () => {
     const tickets = await query<{
       number: string;
       status: string;
@@ -861,7 +861,7 @@ describe('第一期数据迁移映射（迁移 0042–0044，验收附映射表�
         number: 'T-20260801-0001',
         status: 'handoff',
         close_reason: null,
-        handoff_reason: 'pipeline_stub',
+        handoff_reason: 'triage_result',
         has_due: false,
       },
       {

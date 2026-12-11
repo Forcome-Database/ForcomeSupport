@@ -10,7 +10,6 @@ export {
   pipelineBackfillJob,
   pipelineJob,
   PipelineRunAbandonedError,
-  skeletonCompute,
   SLA_HANDOFF_WITHIN,
   startPipelineRun,
   type PipelineCompute,
@@ -54,6 +53,26 @@ export {
   triageWatchdogJob,
   type TriageWatchdogReport,
 } from './triage-watchdog';
+// 恢复补跑（合并期待办 18）：onModelRecovered 接 createModelJobHandlers 的 onRecovered
+export {
+  createRecoveryHandlers,
+  onModelRecovered,
+  RECOVERED_NOTICE,
+  recoveryRerunJob,
+  rerunRecoverable,
+} from './recovery';
+// 分诊（合并期待办 18）：③b 的纯函数给上线补跑、回归（第 44 张）用；起草与检查（第 21 张）从 context.ts 加段
+export {
+  applyLogistics,
+  decideTriage,
+  needsOrderFacts,
+  triageNote,
+  type TriageCodeSignals,
+  type TriageDecision,
+  type TriageLetter,
+} from './triage-decide';
+export { triage } from './triage-step';
+export { inboxAi, pipelineBacklog } from './inbox-ai';
 export {
   conversationText,
   createModelJobHandlers,
