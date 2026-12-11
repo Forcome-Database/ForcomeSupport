@@ -1,3 +1,5 @@
+import { withSignature } from '@forcome/contracts';
+import { getDemoFixture } from '@forcome/fixtures';
 import { describe, expect, it } from 'vitest';
 import {
   checkChannelContent,
@@ -228,4 +230,34 @@ describe('标出的句子', () => {
     expect(sentenceAt(body, at, at + 3)).toBe('Call 555 now!');
     expect(sentenceAt(body, 0, 2)).toBe('Hi James,');
   });
+});
+
+describe('示例数据里我方的回复（design/spec/data.py 的 P1_REPLIES，回放进店铺邮箱「已发送」）', () => {
+  const fixture = getDemoFixture();
+  const CHANNEL = { 亚马逊: 'amazon', Shopify: 'shopify', 邮件: 'email' } as const;
+  const replied = fixture.tickets.filter((ticket) => ticket.reply !== null);
+
+  it('等客户的与因客户未回复关闭的都有回复正文', () => {
+    expect(replied.map((ticket) => ticket.no)).toEqual(
+      fixture.tickets
+        .filter((ticket) => ticket.status === '等客户' || ticket.closeReason === '客户未回复')
+        .map((ticket) => ticket.no),
+    );
+  });
+
+  it.each(replied.map((ticket) => [ticket.no, ticket] as const))(
+    '%s：接上店铺签名后过渠道内容能力，用客户的语言，只提自己的订单，亚马逊的不提评价',
+    (_, ticket) => {
+      const store = fixture.stores.find((s) => s.key === ticket.storeKey)!;
+      const body = withSignature(ticket.reply!, store.signature);
+      const channel = CHANNEL[ticket.channel];
+      expect(checkChannelContent(body, { channel, site: ticket.site })).toEqual([]);
+      expect(detectLanguage(ticket.reply!)).toBe(ticket.site === 'MX' ? 'es' : 'en');
+      expect(orderNumbersIn(body).filter((n) => n !== ticket.order)).toEqual([]);
+      if (channel === 'amazon') {
+        expect(body).not.toMatch(/review|feedback|rating|star|reseña|opini[oó]n|calificaci[oó]n/i);
+      }
+      expect(body.endsWith(`\n\n${store.signature}`)).toBe(true);
+    },
+  );
 });

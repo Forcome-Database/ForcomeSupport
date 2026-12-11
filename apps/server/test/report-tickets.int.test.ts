@@ -13,6 +13,7 @@ import {
 } from '@forcome/contracts';
 import { getDemoFixture } from '@forcome/fixtures';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { onInboundReady } from '../src/modules/ai';
 import { gmailPollJob, listOrderStores, reportAcceptanceJob } from '../src/modules/channel';
 import {
   amazonOrdersClient,
@@ -51,6 +52,12 @@ const LI_TING: Actor = {
   ip: null,
   source: 'intranet',
 };
+
+/**
+ * 一次投 73 封来信的用例不跑 AI 处理（译文、摘要、流水线，每封三个任务）：报表只数归并出来的工单与来信，结果一样，任务少六成。
+ * 全跑的话机器忙时要一两分钟
+ */
+const WITHOUT_AI = { except: [onInboundReady.name] };
 
 const RELAY_US = amazonDomains.US.relay;
 const slug = (name: string) => name.toLowerCase().replace(/\W+/g, '.');
@@ -286,8 +293,6 @@ describe('P17 与 P04 一致、店铺范围与权限（AC-P1-14 验收夹具，�
   let gmail: FakeGmail;
   let supervisor: ApiClient;
 
-  // 投 73 封验收来信并跑完任务：合并期待办 07 起每封来信另排译文与摘要（各调一次 Fake 模型），单独跑约 60 秒，超过默认的
-  // hookTimeout（60 秒），放宽到 120 秒；断言不变
   beforeAll(async () => {
     t = await startTestHarness({ now: '2026-09-11T10:20:00+08:00' });
     await t.loadFixtures();
@@ -306,10 +311,11 @@ describe('P17 与 P04 一致、店铺范围与权限（AC-P1-14 验收夹具，�
       text: 'Tracking says delivered.',
       at: '2026-09-09T11:00:00+08:00',
     });
-    await t.runJobs();
-    await t.scanTimeLimits();
+    await t.runJobs(WITHOUT_AI);
+    // 扫描也是跑一遍队列：同样不跑 AI 处理，不然上面留在队列里的又在这里全跑一遍
+    await t.scanTimeLimits(WITHOUT_AI);
     supervisor = await t.loginAs('客服主管');
-  }, 120_000);
+  });
 
   afterAll(async () => {
     await t.close();
@@ -505,9 +511,7 @@ describe('AC-P1-14 的验收夹具经开发任务投递（开发测试环境长�
     await t.close();
   });
 
-  // 120 秒是全量集成测试并发时的时限，不是性能要求：投两遍 73 封、各跑完一轮任务，单独跑约 18–19 秒，全量并发时在本机超过默认的 30 秒
-  // （主线 claude02 上同样，合并期待办 05 查明）。合并期待办 07 起每封来信另排译文与摘要两个任务（各调一次 Fake 模型），单独跑约 45 秒，
-  // 全量并发时超过 60 秒，放宽到 120 秒；断言不变
+  // 真的要投两遍 73 封、归并一遍（AC-P1-14 的数，第二遍验去重）：单独跑约 13 秒，4 份同时跑、CPU 占满时 12–19 秒，机器再忙就逼近默认的 30 秒，时限放到 60 秒
   it('worker 重启过（Fake 的历史号从头数、库里记着更大的游标）：任务照样把 73 封投进来、同步并归并，验收日的柱为 73', async () => {
     // 先让四个邮箱的游标往前走，再把 Fake 重置成刚启动的样子（历史号从头数、没有 watch）
     const gmail = t.clients.fake(gmailClient);
@@ -520,10 +524,10 @@ describe('AC-P1-14 的验收夹具经开发任务投递（开发测试环境长�
         at: '2026-09-01T10:00:00+08:00',
       });
     }
-    await t.runJobs();
+    await t.runJobs(WITHOUT_AI);
     t.resetFakes();
     await t.enqueue(reportAcceptanceJob, {});
-    await t.runJobs();
+    await t.runJobs(WITHOUT_AI);
     const data = await report(await t.loginAs('客服主管'), {
       period: 'custom',
       from: '2026-09-04',
@@ -532,12 +536,12 @@ describe('AC-P1-14 的验收夹具经开发任务投递（开发测试环境长�
     expect(data.daily.at(-1)).toEqual({ date: '2026-09-10', amazon: 52, shopify_email: 21 });
     // 再投一次：按 Gmail 消息 ID 去重，不多出工单
     await t.enqueue(reportAcceptanceJob, {});
-    await t.runJobs();
+    await t.runJobs(WITHOUT_AI);
     const again = await report(await t.loginAs('客服主管'), {
       period: 'custom',
       from: '2026-09-04',
       to: '2026-09-10',
     });
     expect(again.daily.at(-1)).toEqual({ date: '2026-09-10', amazon: 52, shopify_email: 21 });
-  }, 120_000);
+  }, 60_000);
 });

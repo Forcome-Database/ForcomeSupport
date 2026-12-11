@@ -1,4 +1,12 @@
-import { apiErrorSchema, teamCandidatesSchema, teamSchema } from '@forcome/contracts';
+import {
+  apiErrorSchema,
+  devMembersResponseSchema,
+  teamCandidatesSchema,
+  teamSchema,
+  type DevLoginRequest,
+  type TeamRole,
+  type TeamSave,
+} from '@forcome/contracts';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
 /*
@@ -465,27 +473,40 @@ test('有未保存的修改时退出登录（G8，验收返工）：先弹 G8 �
   await expect(saveBar(page)).toContainText('没有未保存的修改');
 });
 
-async function adminPage(browser: Browser, baseURL: string | undefined): Promise<Page> {
-  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } });
-  const other = await context.newPage();
-  await loginAs(other, '刘洋');
-  return other;
-}
-
-/** 另一位管理员（另一个浏览器）把吴桐的角色改成这些并保存 */
-async function otherAdminSetsRoles(
+/**
+ * 另一位管理员（另一个会话）把吴桐的角色加上或去掉这一个并保存。他的操作只是制造冲突的前提、不是本用例要测的，所以经接口做：
+ * 走界面的话每次要另开浏览器上下文、整站加载三遍，机器忙时单这一步就要十几秒，整条超过 30 秒的时限
+ */
+async function otherAdminTogglesRole(
   browser: Browser,
   baseURL: string | undefined,
-  toggle: string,
+  role: TeamRole,
 ): Promise<void> {
-  const other = await adminPage(browser, baseURL);
-  await openTeam(other);
-  await other.getByRole('button', { name: `修改${NEWCOMER}的角色` }).click();
-  await other.getByRole('menuitemcheckbox', { name: toggle }).click();
-  await other.keyboard.press('Escape');
-  await saveBar(other).getByRole('button', { name: '保存' }).click();
-  await expect(other.getByText('设置已保存')).toBeVisible();
-  await other.context().close();
+  const context = await browser.newContext({ baseURL });
+  const { request } = context;
+  const { members } = devMembersResponseSchema.parse(
+    await (await request.get('/api/dev/members')).json(),
+  );
+  const login = await request.post('/api/dev/login', {
+    data: { memberId: members.find((m) => m.name === '刘洋')!.id } satisfies DevLoginRequest,
+  });
+  expect(login.ok()).toBe(true);
+  const team = teamSchema.parse(await (await request.get('/api/org/team')).json());
+  const { id, version, roles, stores } = team.members.find((m) => m.name === NEWCOMER)!;
+  const saved = await request.put('/api/org/team', {
+    data: {
+      changes: [
+        {
+          id,
+          version,
+          roles: roles.includes(role) ? roles.filter((r) => r !== role) : [...roles, role],
+          stores,
+        },
+      ],
+    } satisfies TeamSave,
+  });
+  expect(saved.ok()).toBe(true);
+  await context.close();
 }
 
 async function editScope(page: Page, option: '全部店铺（含以后新增的）' | 'Forcome Direct') {
@@ -508,7 +529,7 @@ test('并发（G7）：别人先保存了，整批不保存并给横幅；覆盖
   await addNewcomerByApi(page);
   await openTeam(page);
   await editScope(page, '全部店铺（含以后新增的）');
-  await otherAdminSetsRoles(browser, baseURL, '客服主管');
+  await otherAdminTogglesRole(browser, baseURL, 'supervisor');
 
   await saveBar(page).getByRole('button', { name: '保存' }).click();
   const alert = page.getByRole('alert').filter({ hasText: '刚被' });
@@ -531,7 +552,7 @@ test('并发（G7）：别人先保存了，整批不保存并给横幅；覆盖
 
   // 再冲突一次，这回「查看最新」：放弃这个人的修改，表格换成最新的
   await editScope(page, 'Forcome Direct');
-  await otherAdminSetsRoles(browser, baseURL, '售后负责人');
+  await otherAdminTogglesRole(browser, baseURL, 'aftersales_owner');
   await saveBar(page).getByRole('button', { name: '保存' }).click();
   await alert.getByRole('button', { name: '查看最新' }).click();
   await expect(alert).toHaveCount(0);

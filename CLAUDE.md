@@ -18,6 +18,10 @@
 
 单一上下文：仓库根目录一个 `CONTEXT.md`，决策记录放 `docs/adr/`。见 `docs/agents/domain.md`。
 
+### 本机测试（Testing）
+
+几个工作区共用一台机器和 127.0.0.1:4520 的 PostgreSQL：e2e 一律 `pnpm test:e2e`（全机一次一个，自动排队），集成测试默认 4 个 worker。并行跑测试的规矩、默认并发、写测试时怎么避免偶发失败，见 `docs/agents/testing.md`。
+
 ## 实现依据
 
 - **冲突时**：

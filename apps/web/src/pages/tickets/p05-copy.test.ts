@@ -127,7 +127,7 @@ describe('P05 补充小样：等客户、已关闭（I18 ③–⑤）', () => {
   });
 
   it('已关闭：元信息写实际关闭时刻，没有「标记无需回复」', () => {
-    expectText(CLOSED, AUTO_CLOSE.closed('09-09 10:30', '客户未回复'));
+    expectText(CLOSED, AUTO_CLOSE.closed('09-09 10:40', '客户未回复'));
     expectText(CLOSED, EVENT.idle7('客户未回复'));
     expectText(CLOSED, '09-02 周三');
     expect(CLOSED).not.toContain(`>${LETTER.mark}<`);

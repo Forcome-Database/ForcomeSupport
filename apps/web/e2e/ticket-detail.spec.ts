@@ -1,4 +1,5 @@
 import {
+  BACKGROUND_REQUEST_HEADER,
   noReplyMessages,
   ticketDetailSchema,
   ticketListSchema,
@@ -412,6 +413,60 @@ test('G7「联系管理员」：取不到管理员时置灰，悬停写原因（
     page.getByRole('tooltip', { name: '暂时取不到管理员，请稍后刷新页面再试' }),
   ).toBeVisible();
 });
+
+for (const { admins, name } of [
+  { admins: true, name: '点开的浮层' },
+  { admins: false, name: '置灰按钮的悬停提示' },
+]) {
+  test(`G7「联系管理员」：实时推送到了不闪回骨架，${name}还在`, async ({ page }) => {
+    // 先扣住实时推送的连接：浮层打开之后才连上（连上就让正在显示的数据全部在后台重取一遍），同机器慢时连得晚、正巧来了新信
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/live', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await loginAs(page, '李婷');
+    const james = await ticketOf(page, 'James Walker');
+    if (!admins) {
+      await page.route('**/api/org/admin-contacts', (route) =>
+        route.fulfill({ json: { admins: [] } }),
+      );
+    }
+    await outOfScope(page, james.number, 'Forcome Direct');
+    await page.goto(`/tickets/${james.number}`);
+    const contact = page
+      .getByTestId('ticket-out-of-scope')
+      .getByRole('button', { name: '联系管理员' });
+    if (admins) await contact.click();
+    else await contact.locator('..').hover();
+    const popup = page.getByRole(admins ? 'dialog' : 'tooltip');
+    await expect(popup).toBeVisible();
+
+    // 之后出现过骨架就记下来（一闪而过的，事后看不到）
+    await page.evaluate(() => {
+      const seen = { skeleton: false };
+      Object.assign(window, { __seen: seen });
+      new MutationObserver(() => {
+        if (document.querySelector('[aria-busy]')) seen.skeleton = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    const refetched = page.waitForRequest(
+      (request) =>
+        new URL(request.url()).pathname.startsWith('/api/notifications') &&
+        BACKGROUND_REQUEST_HEADER.toLowerCase() in request.headers(),
+    );
+    release();
+    // 推送已经处理过：同一次推送让通知也在后台重取了（工单详情的失效排在它前面）
+    await refetched;
+    await expect(page.getByTestId('ticket-out-of-scope')).toBeVisible();
+    await expect(popup).toBeVisible();
+    expect(
+      await page.evaluate(() => (window as unknown as { __seen: object }).__seen),
+      '推送之后页面闪过骨架',
+    ).toEqual({ skeleton: false });
+  });
+}
 
 test('不存在的工单显示 G3，只有「返回工单列表」', async ({ page }) => {
   await loginAs(page, '李婷');

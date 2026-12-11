@@ -10,6 +10,7 @@ import {
 } from '@forcome/contracts';
 import { getDemoFixture } from '@forcome/fixtures';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { onInboundReady } from '../src/modules/ai';
 import { transaction, type Actor } from '../src/modules/core';
 import {
   amazonOrdersClient,
@@ -397,7 +398,8 @@ describe('P04 工单列表：分页与重开的事件数', () => {
         }),
       );
     }
-    await t.runJobs();
+    // 只看分页：归并出 21 张就够，不跑每封来信的 AI 处理（译文、摘要、流水线），任务少六成
+    await t.runJobs({ except: [onInboundReady.name] });
     const first = await list(agent, { inbound: 'custom', from: '2026-09-29', to: '2026-09-29' });
     expect(first).toMatchObject({ total: 21, page: 1, pageSize: 20 });
     expect(first.tickets).toHaveLength(20);
