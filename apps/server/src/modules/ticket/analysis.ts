@@ -150,11 +150,7 @@ async function latestLetter(db: DbExecutor, ticketId: string) {
     .select()
     .from(ticketMessage)
     .where(and(eq(ticketMessage.ticketId, ticketId), ANALYZED_LETTER))
-    .orderBy(
-      desc(ticketMessage.attachedAt),
-      desc(ticketMessage.receivedAt),
-      desc(ticketMessage.id),
-    )
+    .orderBy(desc(ticketMessage.attachedAt), desc(ticketMessage.receivedAt), desc(ticketMessage.id))
     .limit(1);
   return row ?? null;
 }
@@ -174,7 +170,10 @@ export async function letterAnalysisOf(
     basis: [...detail.basis],
     intent: row.intent,
     modelIntent: row.modelIntent,
-    intentCorrected: row.intentCorrectedAt !== null,
+    correction:
+      row.intentCorrectedAt && row.intentCorrectedByName
+        ? { by: row.intentCorrectedByName, at: row.intentCorrectedAt.toISOString() }
+        : null,
     intentExcerpt: detail.intentExcerpt,
     secondaryIntent: secondary,
     secondaryExcerpt: secondary ? detail.secondaryExcerpt : null,
@@ -213,11 +212,13 @@ export async function changeIntent(
   }
   if (!letter.analyzedAt) throw new ChangeIntentRefusedError('notAnalyzed');
   if (letter.intent === input.intent) return;
+  const corrected = input.intent !== letter.modelIntent;
   await tx.db
     .update(ticketMessage)
     .set({
       intent: input.intent,
-      intentCorrectedAt: input.intent === letter.modelIntent ? null : tx.now,
+      intentCorrectedAt: corrected ? tx.now : null,
+      intentCorrectedByName: corrected ? (actor.kind === 'member' ? actor.name : '系统') : null,
     })
     .where(eq(ticketMessage.id, letter.id));
   await recordAudit(tx, actor, {

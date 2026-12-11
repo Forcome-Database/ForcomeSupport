@@ -122,10 +122,7 @@ export function dateInTimeZone(instant: Date, timeZone: string): string {
  * 客户写的期限换成日期，从来信那天（店铺时区）起算：星期几取来信之后的第一个（来信当天写当天的星期几，取下一周）；几天内的从来信那天
  * 往后数。早于来信那天的不是期限。没写日期的（没有、只说急）为 null
  */
-export function dueDateOf(
-  deadline: TriageOutput['deadline'],
-  letterDate: string,
-): string | null {
+export function dueDateOf(deadline: TriageOutput['deadline'], letterDate: string): string | null {
   switch (deadline.kind) {
     case 'date':
       return deadline.date !== null && dayNumber(deadline.date) >= dayNumber(letterDate)

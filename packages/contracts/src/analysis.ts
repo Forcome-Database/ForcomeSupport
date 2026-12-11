@@ -55,8 +55,8 @@ export const letterAnalysisSchema = z.object({
   intent: intentSchema.nullable(),
   /** 模型给的主意图（改意图后保留，下拉里标「模型判定」）；模型没给出为空 */
   modelIntent: intentSchema.nullable(),
-  /** 坐席改过意图 */
-  intentCorrected: z.boolean(),
+  /** 坐席改过意图：谁、何时改的（I26 ③「李婷 09:58 改 · 原判 购买咨询」）；没改过（或改回了模型判的）为空 */
+  correction: z.object({ by: z.string(), at: z.iso.datetime({ offset: true }) }).nullable(),
   /** 主意图依据的原文片段；对不上原文的不给 */
   intentExcerpt: z.string().nullable(),
   secondaryIntent: intentSchema.nullable(),

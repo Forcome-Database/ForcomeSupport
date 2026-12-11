@@ -10,6 +10,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Inbox, Search, User } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DataScopeBanner } from '@/components/data-scope-banner';
+import { AiUnavailableBanner } from '@/components/handoff-banner';
 import { DATA_SCOPE } from '@/components/data-scope-copy';
 import { EmptyState } from '@/components/empty-state';
 import { LoadError } from '@/components/load-error';
@@ -26,6 +27,7 @@ import { useTopbarScope } from '@/lib/topbar-store';
 import { useWaiting } from '@/lib/use-waiting';
 import { useMarkNoReply } from '@/pages/tickets/no-reply';
 import { MISSING } from '@/pages/tickets/p05-copy';
+import { AnalysisCard } from './analysis-card';
 import { InboxContextPanel } from './inbox-context';
 import { InboxQueuePanel } from './inbox-queue';
 import { inboxSearchSchema, nextSelection, queueQueryOf, segmentOf } from './inbox-search';
@@ -108,9 +110,21 @@ function ContextSkeleton() {
 }
 
 /** 中栏居中的一块（未选择、找不到、加载失败） */
-function MiddleMessage({ children }: { children: ReactNode }) {
+function MiddleMessage({
+  children,
+  aiUnavailable = false,
+}: {
+  children: ReactNode;
+  /** AI 暂不可用（AC-AI-15）：没选工单时横幅也在中栏顶部 */
+  aiUnavailable?: boolean;
+}) {
   return (
     <MiddleFrame>
+      {aiUnavailable && (
+        <div className="px-5 pt-3">
+          <AiUnavailableBanner handoff={null} />
+        </div>
+      )}
       <div className="flex flex-1 items-center justify-center">{children}</div>
     </MiddleFrame>
   );
@@ -143,11 +157,13 @@ function SelectedTicket({
   now,
   onSent,
   hold,
+  aiUnavailable,
 }: {
   number: string;
   now: Date;
   onSent: () => void;
   hold: SelectionHold;
+  aiUnavailable: boolean;
 }) {
   const ticket = useQuery(inboxTicketQuery(number));
   const [attempt, setAttempt] = useState(0);
@@ -191,7 +207,15 @@ function SelectedTicket({
       <MiddleFrame>{null}</MiddleFrame>
     );
   }
-  return <LoadedTicket detail={ticket.data} now={now} onSent={onSent} hold={hold} />;
+  return (
+    <LoadedTicket
+      detail={ticket.data}
+      now={now}
+      onSent={onSent}
+      hold={hold}
+      aiUnavailable={aiUnavailable}
+    />
+  );
 }
 
 /**
@@ -203,11 +227,13 @@ function LoadedTicket({
   now,
   onSent,
   hold,
+  aiUnavailable,
 }: {
   detail: InboxTicket;
   now: Date;
   onSent: () => void;
   hold: SelectionHold;
+  aiUnavailable: boolean;
 }) {
   const member = useCurrentMember();
   const number = detail.ticket.number;
@@ -220,6 +246,7 @@ function LoadedTicket({
         <InboxTicketPanel
           detail={detail}
           now={now}
+          aiUnavailable={aiUnavailable}
           noReply={
             can(member.roles, 'ticket.mark_no_reply')
               ? { marking: pending, onMark: (message) => void mark(message, detail.ticket.status) }
@@ -268,7 +295,24 @@ function LoadedTicket({
           }}
         />
       </MiddleFrame>
-      <InboxContextPanel detail={detail} />
+      <InboxContextPanel
+        detail={detail}
+        slots={{
+          analysis: (
+            <AnalysisCard
+              detail={detail}
+              intentControl={
+                handles
+                  ? {
+                      pending: ops.pending === 'intent',
+                      onChange: (messageId, intent) => void ops.changeIntent(messageId, intent),
+                    }
+                  : undefined
+              }
+            />
+          ),
+        }}
+      />
     </>
   );
 }
@@ -344,11 +388,12 @@ export function InboxPage() {
         now={now}
         onSent={openNext}
         hold={hold}
+        aiUnavailable={queue.data?.aiUnavailable ?? false}
       />
     );
   } else if (list) {
     rest = (
-      <MiddleMessage>
+      <MiddleMessage aiUnavailable={list.aiUnavailable}>
         <EmptyState
           compact
           icon={Inbox}

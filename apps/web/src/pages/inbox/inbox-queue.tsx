@@ -1,12 +1,13 @@
 import {
   inboxSegmentLabels,
   inboxSegments,
+  intentLabels,
   slaTargetOf,
   type InboxQueue,
   type InboxQueueItem,
   type InboxSegment,
 } from '@forcome/contracts';
-import { CircleCheck, Inbox, ListFilter } from 'lucide-react';
+import { CircleCheck, Inbox, ListFilter, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { EmptyState } from '@/components/empty-state';
 import { LoadError } from '@/components/load-error';
 import {
@@ -15,10 +16,13 @@ import {
   TicketChannelBadge,
   TicketStatusBadge,
 } from '@/components/ticket-badges';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
+import { clockOf } from '@/pages/tickets/p05-words';
+import { ROW } from './analysis-copy';
 import { clearedExits, queueFooter } from './inbox-words';
 import { A11Y, CLEARED, QUEUE, SEGMENT_EMPTY } from './p01-copy';
 
@@ -26,7 +30,8 @@ import { A11Y, CLEARED, QUEUE, SEGMENT_EMPTY } from './p01-copy';
  * 收件箱左栏 · 工单队列（宽 308；原型 Main 左栏、I1、I2、I9；PRD P01「左栏 · 工单队列」，待办 06）：
  * 标题「待处理」与「只看我的」开关；六个分段（计数随「只看我的」）；分段下方「N 张 · 按 SLA 剩余升序」；行（渠道 · 客户 · SLA 胶囊 /
  * 主题 / 状态 + 内部目标；转人工左侧红条；选中行浅靛蓝底 + 描边）；底部「…已全部列出」。需处理为空时 I2 空状态与出口。
- * 第三行的意图与「负面」随分诊写入（待办 18）接上。
+ * 第三行：意图（最近一封客户来信的）· 状态 ·「AI 未处理」（黄色带警示图标）· 红字「负面」（待办 18，原型 Main、I4 ①）；分诊中、在排队等
+ * 模型重试的，状态的位置写转圈与「分诊中 · 16:25 重试」。
  */
 
 export interface QueueProps {
@@ -161,12 +166,41 @@ function QueueRow({
         {item.subject}
       </div>
       <div className="flex items-center justify-between gap-3">
-        {/* 第三行左侧：意图 · 状态 · 负面；意图与「负面」随分诊写入（待办 18）接上 */}
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="flex min-w-0 items-center gap-1">
-            <TicketStatusBadge status={item.status} quietHandoff waitingOn={item.waitingOn} />
-            {item.executionFailed && <ExecutionFailedBadge />}
-          </span>
+        {/* 第三行左侧：意图 · 状态 ·「AI 未处理」· 负面（待办 18；原型 Main、I4 ①）；在排队等模型重试的写「分诊中 · 16:25 重试」 */}
+        <div className="flex min-w-0 items-center gap-1.5" data-testid="inbox-row-meta">
+          {item.intent && (
+            <span className="truncate text-12 whitespace-nowrap text-muted-foreground">
+              {intentLabels[item.intent]}
+            </span>
+          )}
+          {item.status === 'triage' && item.aiRetryAt ? (
+            <span className="flex shrink-0 items-center gap-1" data-testid="inbox-row-retry">
+              <LoaderCircle
+                aria-hidden
+                className="size-3 animate-spin text-primary"
+                strokeWidth={2.2}
+              />
+              <span className="text-11 whitespace-nowrap text-muted-foreground">
+                {ROW.retrying(clockOf(item.aiRetryAt))}
+              </span>
+            </span>
+          ) : (
+            <span className="flex min-w-0 shrink-0 items-center gap-1">
+              <TicketStatusBadge status={item.status} quietHandoff waitingOn={item.waitingOn} />
+              {item.aiUnprocessed && (
+                <Badge tone="warning" data-testid="inbox-row-ai-unprocessed">
+                  <TriangleAlert aria-hidden className="size-3" strokeWidth={2} />
+                  {ROW.aiUnprocessed}
+                </Badge>
+              )}
+              {item.executionFailed && <ExecutionFailedBadge />}
+            </span>
+          )}
+          {item.sentiment === 'negative' && (
+            <span className="shrink-0 text-11 whitespace-nowrap text-destructive-text">
+              {ROW.negative}
+            </span>
+          )}
         </div>
         {slaTargetOf(item.channel) === 'internal' && (
           <span className="text-11 whitespace-nowrap text-subtle-foreground">

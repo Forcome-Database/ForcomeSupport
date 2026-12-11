@@ -91,6 +91,7 @@ import {
   type InboxQueue,
   type InboxQueueQuery,
   type InboxTicket,
+  type Intent,
   type MarkResolvedResult,
   type OwnerCandidates,
   type OwnerChangeResult,
@@ -502,6 +503,16 @@ export const api = {
   /** P01–P03 中栏与右栏的工单（P05 详情 + 负责人与优先级；店铺范围外 403 带店铺名、没有 404） */
   inboxTicket: (number: string, mode?: FetchMode): Promise<InboxTicket> =>
     call(`/api/inbox/tickets/${encodeURIComponent(number)}`, inboxTicketSchema, modeInit(mode)),
+
+  /**
+   * 改意图（I26 ③，合并期待办 18）：改最近一封客户来信（messageId）的意图，记审计；返回最新的工单。客户又来信了、这封还没分析为 409
+   */
+  changeIntent: (number: string, messageId: string, intent: Intent): Promise<InboxTicket> =>
+    call(
+      `/api/inbox/tickets/${encodeURIComponent(number)}/intent`,
+      inboxTicketSchema,
+      jsonBody('POST', { messageId, intent }),
+    ),
 
   /**
    * 客服主管去掉系统标签「安全事故」（AC-AI-36，合并期待办 16）：原因必填（没填 400「请填写去掉的原因」），记审计；返回最新的工单。

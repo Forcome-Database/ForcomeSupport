@@ -19,10 +19,7 @@ export const inboxAi: InboxAi = {
       .select({ ticketId: pipelineRun.ticketId, at: pipelineRun.nextAttemptAt })
       .from(pipelineRun)
       .where(
-        and(
-          inArray(pipelineRun.ticketId, [...ticketIds]),
-          eq(pipelineRun.status, 'waiting_model'),
-        ),
+        and(inArray(pipelineRun.ticketId, [...ticketIds]), eq(pipelineRun.status, 'waiting_model')),
       )
       .orderBy(pipelineRun.createdAt);
     return new Map(rows.flatMap((row) => (row.at ? [[row.ticketId, row.at] as const] : [])));
@@ -37,7 +34,9 @@ export const inboxAi: InboxAi = {
     // 最近一次有模型失败的运行：补跑又没成的按补跑那一次写
     for (const { degradation } of runs) {
       const attempts = degradation.flatMap((item) =>
-        item.attempt ? [{ attempt: item.attempt, at: item.at, tried: [...(item.tried ?? [])] }] : [],
+        item.attempt
+          ? [{ attempt: item.attempt, at: item.at, tried: [...(item.tried ?? [])] }]
+          : [],
       );
       if (attempts.length > 0) return attempts;
     }

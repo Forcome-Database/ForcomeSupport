@@ -12,7 +12,7 @@ describe('核对原文片段', () => {
     expect(locateExcerpt(LETTER, 'BEFORE my road trip next   tuesday')).toBe(
       'before my road trip next Tuesday',
     );
-    expect(locateExcerpt(LETTER, "I'm Jose - \"please\" help")).toBe('I’m José — “please” help');
+    expect(locateExcerpt(LETTER, 'I\'m Jose - "please" help')).toBe('I’m José — “please” help');
   });
 
   it('首尾加的引号、省略号不算', () => {

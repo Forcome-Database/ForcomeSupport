@@ -220,10 +220,7 @@ export function createApp(deps: AppDeps) {
     createChannelRoutes({ runtime, appEnv: config.appEnv, clients, logger, storeOverrides }),
   );
   // 收件箱的 AI 状态（横幅、重试时刻、失败明细）由 ai 的运行记录给（ticket 不依赖 ai，合并期待办 18）
-  app.route(
-    '/',
-    createTicketRoutes({ runtime, appEnv: config.appEnv, clients, logger, inboxAi }),
-  );
+  app.route('/', createTicketRoutes({ runtime, appEnv: config.appEnv, clients, logger, inboxAi }));
   // 素材库的图（K14 选择器与回复框的图片卡，合并期待办 12）：登录成员都能看
   app.route('/', createKnowledgeRoutes({ runtime, appEnv: config.appEnv }));
   // 回复框的检查与发送（合并期待办 10）：模型项经网关、发信经 ticket，所以在 ai

@@ -14,7 +14,9 @@ import {
   RECOVERED_NOTICE,
   recoveryRerunJob,
   startPipelineRun,
+  type PipelineOutcome,
 } from '../src/modules/ai';
+import { riskSignalConfig } from '../src/modules/ai/schema';
 import { transaction } from '../src/modules/core';
 import { modelAvailabilityWatchJob } from '../src/modules/integration';
 import { modelBreaker } from '../src/modules/integration/schema';
@@ -160,7 +162,10 @@ describe('模型不可用（E-03、AC-AI-13、AC-AI-15）', () => {
       status: 'handoff',
       ai_unprocessed: true,
     });
-    expect((await b.runsOf(letter.ticketId))[0]).toMatchObject({ status: 'done', model_attempt: 1 });
+    expect((await b.runsOf(letter.ticketId))[0]).toMatchObject({
+      status: 'done',
+      model_attempt: 1,
+    });
   });
 
   it('AC-AI-15：主备都不可用满 10 分钟，收件箱挂黄色横幅，管理员与客服主管收到一次通知；恢复后撤下', async () => {
@@ -368,7 +373,125 @@ describe('ai.triage_watchdog ②；1.8「工单 · 分诊中（SLA 将到）」'
       status: 'handoff',
       ai_unprocessed: true,
     });
-    expect((await b.inboxTicket(letter.number)).handoff).toMatchObject({ reason: 'ai_unprocessed' });
+    expect((await b.inboxTicket(letter.number)).handoff).toMatchObject({
+      reason: 'ai_unprocessed',
+    });
+  });
+
+  it('正在算的（running、最近一次活动在 15 分钟内）不抢：流水线自己提交，结果照常写上', async () => {
+    const T = '2026-10-06T10:00:00+08:00';
+    const letter = await b.pending({ buyer: 'Rae Running', text: 'Has it shipped?', at: T });
+    b.t.clock.set(plus(T, 22 * 60 + 1));
+    const seen: string[] = [];
+    b.compute = async (context) => {
+      await b.watchdog(b.t.clock.now());
+      seen.push((await b.ticketRow(letter.ticketId)).status);
+      return REAL_COMPUTE(context);
+    };
+    await b.runPipeline(letter);
+    expect(seen).toEqual(['triage']);
+    expect(await b.ticketRow(letter.ticketId)).toMatchObject({
+      status: 'handoff',
+      handoff_reason: 'triage_result',
+      ai_unprocessed: false,
+    });
+  });
+
+  it('正在算的停住了：满 15 分钟没有活动判死，同一轮 ② 照转；停住的计算之后不再提交', async () => {
+    const T = '2026-10-07T10:00:00+08:00';
+    const letter = await b.pending({ buyer: 'Sid Stuck', text: 'Has it shipped?', at: T });
+    b.t.clock.set(plus(T, 22 * 60 + 1));
+    let reached!: () => void;
+    const started = new Promise<void>((resolve) => (reached = resolve));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    b.compute = async (context) => {
+      reached();
+      await held;
+      return REAL_COMPUTE(context);
+    };
+    const job = b.runPipeline(letter);
+    await started;
+    await b.watchdog(plus(T, 22 * 60 + 10));
+    expect((await b.ticketRow(letter.ticketId)).status).toBe('triage');
+    await b.watchdog(plus(T, 22 * 60 + 17));
+    expect(await b.triggersOf(letter.ticketId)).toEqual([['inbound', 'degraded']]);
+    expect(await b.ticketRow(letter.ticketId)).toMatchObject({
+      status: 'handoff',
+      handoff_reason: 'ai_unprocessed',
+      ai_unprocessed: true,
+    });
+    release();
+    await job;
+    expect(await b.ticketRow(letter.ticketId)).toMatchObject({
+      handoff_reason: 'ai_unprocessed',
+      ai_unprocessed: true,
+    });
+  });
+
+  it('在等模型重试（waiting_model）的照旧直接转：模型那边几时好不知道，SLA 不等', async () => {
+    const T = '2026-10-08T10:00:00+08:00';
+    const letter = await b.pending({ buyer: 'Wyn Waiting', text: 'Has it shipped?', at: T });
+    b.t.clock.set(plus(T, 21 * 60 + 50));
+    b.compute = () =>
+      Promise.resolve<PipelineOutcome>({
+        kind: 'model_unavailable',
+        step: 'triage',
+        message: '模拟：429',
+        retryAfterMs: 20 * 60_000,
+      });
+    await b.runPipeline(letter);
+    expect(await b.triggersOf(letter.ticketId)).toEqual([['inbound', 'waiting_model']]);
+    await b.t.dropJobs(pipelineJob);
+    await b.watchdog(plus(T, 22 * 60 + 1));
+    // 运行记录还没过下次重试时刻，没判死；工单照转
+    expect(await b.triggersOf(letter.ticketId)).toEqual([['inbound', 'waiting_model']]);
+    expect(await b.ticketRow(letter.ticketId)).toMatchObject({
+      status: 'handoff',
+      handoff_reason: 'ai_unprocessed',
+      ai_unprocessed: true,
+    });
+  });
+
+  it('SLA 早已过期的工单客户再来信（risk-banner「高价值 · Marcus Lee」的时序）：流水线算的时候看门狗跑一轮也不抢，高价值信号与优先级照常写上', async () => {
+    // 示例订单 113-9988776-5544332（Marcus Lee，$59.99）；阈值先改到 $50（同 e2e），用完改回
+    const T = '2026-10-09T10:00:00+08:00';
+    const first = await b.deliver({
+      buyer: 'Marcus Lee',
+      text: 'Received the wrong color, I ordered black. Order 113-9988776-5544332.',
+      at: T,
+    });
+    expect((await b.ticketRow(first.ticketId)).status).toBe('handoff');
+    await b.t.runtime.db.update(riskSignalConfig).set({ highValueThresholdUsd: 50 });
+    try {
+      // 第一封没人回、SLA 早过了；客户 26 小时后又来信
+      const second = await b.pending({
+        buyer: 'Marcus Lee',
+        n: 2,
+        text: 'Just checking in: I still have the grey one here. When will the black V2 ship? Order 113-9988776-5544332.',
+        at: plus(T, 26 * 60),
+      });
+      expect(second.ticketId).toBe(first.ticketId);
+      const seen: string[] = [];
+      b.compute = async (context) => {
+        await b.watchdog(plus(T, 26 * 60 + 0.05));
+        seen.push((await b.ticketRow(second.ticketId)).status);
+        return REAL_COMPUTE(context);
+      };
+      await b.runPipeline(second);
+      expect(seen).toEqual(['triage']);
+      expect(await b.ticketRow(second.ticketId)).toMatchObject({
+        status: 'handoff',
+        handoff_reason: 'risk_signal',
+        priority: 'high',
+        ai_unprocessed: false,
+      });
+      expect((await b.inboxTicket(second.number)).handoff?.signals).toEqual([
+        expect.objectContaining({ code: 'high_value' }),
+      ]);
+    } finally {
+      await b.t.runtime.db.update(riskSignalConfig).set({ highValueThresholdUsd: 300 });
+    }
   });
 
   it('正在恢复补跑的（运行记录没结束）等它出结果，不按 SLA 再转一次', async () => {

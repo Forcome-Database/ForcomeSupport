@@ -74,14 +74,21 @@ describe('分诊：上下文、调用与落库（规格 4.1 ③a，R-AI-02）', 
     expect(system!.content).not.toContain('keeps showing Louisville');
     expect(system!.content).not.toContain('2026-09');
     // 来信整个 JSON 编码；引用的旧邮件剥掉；此刻的时间在来信之后
-    expect(user!.content).toContain('主题：Question about my order\\n\\nIt keeps showing Louisville.');
+    expect(user!.content).toContain(
+      '主题：Question about my order\\n\\nIt keeps showing Louisville.',
+    );
     expect(user!.content).not.toContain('old quote');
     expect(user!.content.lastIndexOf('2026-09-10 21:32')).toBeGreaterThan(
       user!.content.indexOf('</letter>'),
     );
     const calls = await b.t.runtime.db.select().from(modelCall);
     expect(calls.filter((c) => c.use === 'triage')).toEqual([
-      expect.objectContaining({ promptVersion: 'v1', schemaVersion: 'v1', outcome: 'ok', flags: [] }),
+      expect.objectContaining({
+        promptVersion: 'v1',
+        schemaVersion: 'v1',
+        outcome: 'ok',
+        flags: [],
+      }),
     ]);
 
     const { analysis, handoff } = await b.inboxTicket(letter.number);
@@ -92,7 +99,7 @@ describe('分诊：上下文、调用与落库（规格 4.1 ③a，R-AI-02）', 
       basis: ['letter'],
       intent: 'not_received',
       modelIntent: 'not_received',
-      intentCorrected: false,
+      correction: null,
       intentExcerpt: 'Is the package lost?',
       secondaryIntent: null,
       secondaryExcerpt: null,
@@ -307,6 +314,10 @@ describe('物流改判（AC-AI-33、E-33）', () => {
   });
 });
 
+/** 改过意图：谁改的、何时改的（坐席的名字随夹具，这里只断言有） */
+const ANY_TEXT: unknown = expect.any(String);
+const CORRECTED: unknown = expect.objectContaining({ by: ANY_TEXT, at: ANY_TEXT });
+
 describe('改意图（I26 ③，R-AI-02）', () => {
   it('改了之后队列与 AI 分析按新值，模型原值保留，记审计；改回模型的值就不算改过', async () => {
     b.answer = () => ({ primaryIntent: 'order_status' });
@@ -320,7 +331,7 @@ describe('改意图（I26 ③，R-AI-02）', () => {
     expect((await b.inboxTicket(letter.number)).analysis).toMatchObject({
       intent: 'not_received',
       modelIntent: 'order_status',
-      intentCorrected: true,
+      correction: CORRECTED,
     });
     expect((await b.queueItem(letter.number))?.intent).toBe('not_received');
     const audits = (await b.t.auditRecords({ action: 'ticket.change_intent' })).filter(
@@ -335,7 +346,7 @@ describe('改意图（I26 ③，R-AI-02）', () => {
     expect((await changeIntent(letter.number, letter.messageId, 'order_status')).status).toBe(200);
     expect((await b.inboxTicket(letter.number)).analysis).toMatchObject({
       intent: 'order_status',
-      intentCorrected: false,
+      correction: null,
     });
   });
 
@@ -382,7 +393,7 @@ describe('改意图（I26 ③，R-AI-02）', () => {
     expect((await b.inboxTicket(letter.number)).analysis).toMatchObject({
       intent: 'not_received',
       modelIntent: 'product_inquiry',
-      intentCorrected: true,
+      correction: CORRECTED,
     });
   });
 });

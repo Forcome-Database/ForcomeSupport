@@ -67,6 +67,9 @@ beforeEach(async () => {
  */
 const NO_RISK: unknown = expect.objectContaining({ hits: [], priority: 'normal', bumped: false });
 const TRIAGED_STEPS = ['short_circuit', 'risk_signals', 'triage_context', 'triage'];
+/** 分诊写的转人工说明与分析结果（内容由 triage.int.test.ts 核对，这里只断言有） */
+const TRIAGE_NOTE: unknown = expect.any(String);
+const TRIAGE_ANALYSIS: unknown = expect.any(Object);
 
 function advance(minutes: number): Date {
   const next = new Date(t.clock.now().getTime() + minutes * 60_000);
@@ -402,8 +405,8 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
             kind: 'handoff',
             reason: 'triage_result',
             risk: NO_RISK,
-            note: expect.any(String),
-            analysis: expect.any(Object),
+            note: TRIAGE_NOTE,
+            analysis: TRIAGE_ANALYSIS,
           },
           steps: TRIAGED_STEPS,
         },
@@ -552,8 +555,8 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
           kind: 'handoff',
           reason: 'triage_result',
           risk: NO_RISK,
-          note: expect.any(String),
-          analysis: expect.any(Object),
+          note: TRIAGE_NOTE,
+          analysis: TRIAGE_ANALYSIS,
         },
         steps: TRIAGED_STEPS,
       },

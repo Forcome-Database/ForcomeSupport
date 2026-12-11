@@ -11,14 +11,32 @@ import { detectLanguage } from './reply-rules';
 
 /** 主意图按这个顺序取第一个对上的，次意图取后面另一句话里对上的 */
 const INTENT_RULES: readonly (readonly [Intent, RegExp])[] = [
-  ['wholesale_partnership', /\b(wholesale|bulk|distributor|reseller|partnership)\b|mayoreo|distribuidor/i],
+  [
+    'wholesale_partnership',
+    /\b(wholesale|bulk|distributor|reseller|partnership)\b|mayoreo|distribuidor/i,
+  ],
   ['invoice_receipt', /\b(invoice|receipt)\b|\bfactura\b|\brecibo de\b/i],
-  ['order_change', /\b(change|update)\b.{0,20}\b(address|order)\b|\bcancel\b.{0,12}\border\b|cambiar.{0,12}direcci|cancelar.{0,12}pedido/i],
+  [
+    'order_change',
+    /\b(change|update)\b.{0,20}\b(address|order)\b|\bcancel\b.{0,12}\border\b|cambiar.{0,12}direcci|cancelar.{0,12}pedido/i,
+  ],
   ['return_refund', /\b(refund|return it|money back)\b|reembolso|devoluci|devuelvan|devolver/i],
-  ['not_received', /\b(package|order|parcel)\b.{0,12}\blost\b|hasn['’]t (updated|arrived|moved)|\b(never|not|didn['’]t) (arrived?|received?)\b|\bdays late\b|no (ha llegado|recib|llega)|sin llegar|lleva más de/i],
-  ['arrival_issue', /\barrived (crushed|broken|damaged)\b|\bwrong (colou?r|item|model)\b|\bmissing (a )?(part|item)|llegó (rot|dañad)|equivocad|\best[áa] rot[ao]\b/i],
-  ['product_issue', /\b(doesn['’]t|does not|won['’]t|not) (work|working|charge|turn on)\b|\bloses suction\b|\bsuction dropped\b|\bsmok(e|ing)\b|dejó de funcionar|no (funciona|carga|enciende)/i],
-  ['warranty_parts', /\b(warranty|spare|replacement (filter|battery|hose|part))\b|garantía|repuesto/i],
+  [
+    'not_received',
+    /\b(package|order|parcel)\b.{0,12}\blost\b|hasn['’]t (updated|arrived|moved)|\b(never|not|didn['’]t) (arrived?|received?)\b|\bdays late\b|no (ha llegado|recib|llega)|sin llegar|lleva más de/i,
+  ],
+  [
+    'arrival_issue',
+    /\barrived (crushed|broken|damaged)\b|\bwrong (colou?r|item|model)\b|\bmissing (a )?(part|item)|llegó (rot|dañad)|equivocad|\best[áa] rot[ao]\b/i,
+  ],
+  [
+    'product_issue',
+    /\b(doesn['’]t|does not|won['’]t|not) (work|working|charge|turn on)\b|\bloses suction\b|\bsuction dropped\b|\bsmok(e|ing)\b|dejó de funcionar|no (funciona|carga|enciende)/i,
+  ],
+  [
+    'warranty_parts',
+    /\b(warranty|spare|replacement (filter|battery|hose|part))\b|garantía|repuesto/i,
+  ],
   ['review_feedback', /\b(review|feedback|rating)\b|reseña|opinión/i],
   ['order_status', /\b(tracking|shipped|when will|where is)\b|rastreo|dónde está|cuándo llega/i],
   ['purchase_inquiry', /\b(price|discount|in stock|do you ship)\b|precio|descuento|disponible/i],
@@ -39,13 +57,20 @@ const NEGATIVE =
 const POSITIVE = /\b(thank you|thanks|love|great|perfect)\b|gracias|encanta/i;
 
 const WEEKDAYS: Readonly<Record<string, TriageOutput['deadline']['weekday']>> = {
-  monday: 'monday', lunes: 'monday',
-  tuesday: 'tuesday', martes: 'tuesday',
-  wednesday: 'wednesday', miércoles: 'wednesday',
-  thursday: 'thursday', jueves: 'thursday',
-  friday: 'friday', viernes: 'friday',
-  saturday: 'saturday', sábado: 'saturday',
-  sunday: 'sunday', domingo: 'sunday',
+  monday: 'monday',
+  lunes: 'monday',
+  tuesday: 'tuesday',
+  martes: 'tuesday',
+  wednesday: 'wednesday',
+  miércoles: 'wednesday',
+  thursday: 'thursday',
+  jueves: 'thursday',
+  friday: 'friday',
+  viernes: 'friday',
+  saturday: 'saturday',
+  sábado: 'saturday',
+  sunday: 'sunday',
+  domingo: 'sunday',
 };
 const WEEKDAY = new RegExp(
   `\\b(?:before|by|next|antes del?|para el)\\b[^.?!\\n]{0,30}?(${Object.keys(WEEKDAYS).join('|')})`,
@@ -87,7 +112,12 @@ function deadlineOf(letter: string): TriageOutput['deadline'] {
   const none = { kind: 'none', excerpt: '', date: null, weekday: null, days: null } as const;
   const weekday = WEEKDAY.exec(letter);
   if (weekday) {
-    return { ...none, kind: 'weekday', excerpt: weekday[0], weekday: WEEKDAYS[weekday[1]!.toLowerCase()]! };
+    return {
+      ...none,
+      kind: 'weekday',
+      excerpt: weekday[0],
+      weekday: WEEKDAYS[weekday[1]!.toLowerCase()]!,
+    };
   }
   const days = IN_DAYS.exec(letter);
   if (days) return { ...none, kind: 'in_days', excerpt: days[0], days: Number(days[1]) };

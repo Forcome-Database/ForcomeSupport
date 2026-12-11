@@ -39,9 +39,11 @@ import { pipelineRun, type PipelineDegradation, type PipelineRunStatus } from '.
  * 然后经 ticket.listInTriageSince 取分诊中满 15 分钟、或 SLA 剩余不足 2 小时的工单，逐张一个事务、先锁工单再判：
  * ② 分诊中、SLA 剩余不足 2 小时（工单里未回复的应回复来信中最早的截止，收件箱 R-SL-04 同一口径，D-06）、这封来信还没有草稿也没有
  *    排队中的自动发送 → 直接转人工 ai_unprocessed，不等满 15 分钟（6.1「SLA 剩余不足 2 小时仍未生成」由扫描保证）。分诊中有草稿只会是
- *    自动发送排队中（判为待审草稿的已离开分诊中），所以「没有草稿也没有排队中的自动发送」按「没有排队中或发送中的自动发送」判。正在
- *    恢复补跑的（运行记录没结束、没判死）等它出结果：它多半就是因为 SLA 不足才成了「AI 未处理」，再转一次等于补跑白跑；补跑那次模型
- *    又不可用时自己会按 SLA 立即转人工；
+ *    自动发送排队中（判为待审草稿的已离开分诊中），所以「没有草稿也没有排队中的自动发送」按「没有排队中或发送中的自动发送」判。
+ *    正在算的不抢（第 12 片落地修订，协调者 2026-12-11 定）：有 running 且最近一次活动在 15 分钟内（与 ① 判活同一口径）的运行记录时
+ *    不转，等它几分钟内自己提交——否则 ② 恰好在流水线算的那几秒里跑，工单先转人工，提交时按 not_in_triage 整次作废，连代码风险信号
+ *    与优先级都没写上，结果取决于时机。模型失败时流水线自己按 SLA 不足 2 小时转人工；真卡住的 15 分钟后判死，判死在同一轮 ② 之前，
+ *    照转（最坏晚约 20 分钟，在 2 小时的余量内）。waiting_model 的照旧直接转（模型几时好不知道）。恢复补跑的运行记录同样适用。
  * ① 分诊中满 15 分钟、没有未判死的运行记录、也没有排队中或发送中的自动发送（发信 E-04 重试期间同样不补排，S-2）：
  *    本封（按归入顺序最后一封来信）还没补排过 → 补排一次（stuck_retrigger，进实时队列），写工单日志并告警运维（自检项 aiSelfCheckProbe）；
  *    补排过、补排满 15 分钟仍在分诊中 → 转人工 ai_unprocessed（「AI 未处理」），由负责人或团队处理。
@@ -146,7 +148,7 @@ async function watchTicket(
     });
 
   const [live] = await tx.db
-    .select({ trigger: pipelineRun.trigger })
+    .select({ status: pipelineRun.status })
     .from(pipelineRun)
     .where(
       and(
@@ -157,12 +159,12 @@ async function watchTicket(
     )
     .limit(1);
 
-  // ② SLA 剩余不足 2 小时，还没有草稿、也没有排队中的自动发送
+  // ② SLA 剩余不足 2 小时，还没有草稿、也没有排队中的自动发送；正在算的（running 且没判死）不抢
   if (
     candidate.slaDueAt !== null &&
     candidate.slaDueAt <= after(tx.now, SLA_HANDOFF_WITHIN) &&
     !autoSend &&
-    live?.trigger !== 'recovery_rerun'
+    live?.status !== 'running'
   ) {
     await handOff();
     return 'sla_handoff';

@@ -16,11 +16,7 @@ export {
   type LetterAnalysisInput,
   type TicketTriageFacts,
 } from './analysis';
-export {
-  isRecoverable,
-  listRecoverableTickets,
-  type RecoverableTicket,
-} from './ai-recovery';
+export { isRecoverable, listRecoverableTickets, type RecoverableTicket } from './ai-recovery';
 export {
   conversationForAi,
   messageForAi,

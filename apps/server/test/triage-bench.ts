@@ -203,7 +203,11 @@ export class TriageBench {
         JOIN ticket.ticket k ON k.id = tm.ticket_id
        WHERE m.rfc_message_id = ${rfcOf(buyer, n)} AND m.direction = 'inbound'`);
     expect(rows, `${buyer} 的第 ${n} 封没有归到工单`).toHaveLength(1);
-    return { messageId: rows[0]!.message_id, ticketId: rows[0]!.ticket_id, number: rows[0]!.number };
+    return {
+      messageId: rows[0]!.message_id,
+      ticketId: rows[0]!.ticket_id,
+      number: rows[0]!.number,
+    };
   }
 
   /** 到达一封来信，2 分钟后把 worker 跑到空闲（流水线跑完） */

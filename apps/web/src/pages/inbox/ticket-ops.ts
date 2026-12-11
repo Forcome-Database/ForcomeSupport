@@ -1,6 +1,7 @@
 import {
   TICKET_OPS_UNDO_SECONDS,
   type InboxTicket,
+  type Intent,
   type OwnerChangeResult,
 } from '@forcome/contracts';
 import { useQueryClient } from '@tanstack/react-query';
@@ -11,6 +12,7 @@ import { inboxTicketQuery, replyComposerQuery } from '@/lib/inbox';
 import { TICKETS_QUERY_KEY } from '@/lib/tickets';
 import { showFailure } from '@/pages/tickets/no-reply';
 import { dayClockOf } from '@/pages/tickets/p05-words';
+import { ANALYSIS } from './analysis-copy';
 import { MORE, OWNER, OWNER_RESULT, RESOLVE_RESULT } from './ops-copy';
 import { HEAD } from './p01-copy';
 import { holding, type SelectionHold } from './selection-hold';
@@ -23,11 +25,12 @@ import { holding, type SelectionHold } from './selection-hold';
  * - 失败同 P05 标记无需回复（no-reply.ts）：被拒的（400、403、404、409）不重试，「已刷新为最新内容。」并重新拉取；断网、服务器出错可重试；
  *   会话失效按会话结束处理。成功后先把服务端确认的结果（新负责人、已解决）写进中栏这张，浮层出现时标题区已是新的（I22 ③、I23 ①），
  *   再重新拉取工单这一组（队列、中栏、右栏、P04）。
+ * - 改意图（I26 ③，合并期待办 18）：选了立即提交，没有浮层（AI 分析卡的意图与标题区立即换成新值即反馈）；失败同上。
  * - 改派、转客服主管与标记解决会让工单离开当前分段：提交前留住中栏这张（hold，见 selection-hold.ts），重新拉取之后才结束，
  *   中栏不跳到第一行（协调者定 B）；认领与强制接手不改分段，不留。
  */
 
-type Pending = 'claim' | 'owner' | 'resolve' | 'take-over';
+type Pending = 'claim' | 'owner' | 'resolve' | 'take-over' | 'intent';
 
 /**
  * 认领、改派、转客服主管、标记解决与强制接手：返回各操作与正在提交的那一项（按钮显示处理中、防重复点击）
@@ -149,6 +152,13 @@ export function useTicketOps(number: string, hold?: SelectionHold) {
     });
   }
 
+  async function changeIntentOnce(messageId: string, intent: Intent) {
+    const detail = await api.changeIntent(number, messageId, intent);
+    dismissToast(`intent-failed-${number}`);
+    queryClient.setQueryData(inboxTicketQuery(number).queryKey, detail);
+    refresh();
+  }
+
   async function takeOverOnce() {
     await api.takeOverEditLock(number);
     dismissToast(`take-over-failed-${number}`);
@@ -185,6 +195,17 @@ export function useTicketOps(number: string, hold?: SelectionHold) {
           await resolveOnce();
         } catch (error) {
           fail(`resolve-failed-${number}`, RESOLVE_RESULT.failedAction, error, () => resolveOnce());
+        }
+      }),
+    /** 改意图（I26 ③）：改最近一封客户来信的意图 */
+    changeIntent: (messageId: string, intent: Intent) =>
+      once('intent', async () => {
+        try {
+          await changeIntentOnce(messageId, intent);
+        } catch (error) {
+          fail(`intent-failed-${number}`, ANALYSIS.failedAction, error, () =>
+            changeIntentOnce(messageId, intent),
+          );
         }
       }),
     /** 强制接手（客服主管，他人编辑中时；I6 ②）：接手后回复框刷新为自己持锁 */

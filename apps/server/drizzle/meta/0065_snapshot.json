@@ -8285,6 +8285,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "intent_corrected_by_name": {
+          "name": "intent_corrected_by_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "analyzed_at": {
           "name": "analyzed_at",
           "type": "timestamp with time zone",
@@ -8515,7 +8521,7 @@
         },
         "ticket_message_analysis": {
           "name": "ticket_message_analysis",
-          "value": "(\"ticket\".\"ticket_message\".\"analyzed_at\" IS NULL) = (\"ticket\".\"ticket_message\".\"analysis_detail\" IS NULL)\n        AND (\"ticket\".\"ticket_message\".\"analyzed_at\" IS NULL OR (\"ticket\".\"ticket_message\".\"direction\" = 'inbound' AND \"ticket\".\"ticket_message\".\"sentiment\" IS NOT NULL AND \"ticket\".\"ticket_message\".\"urgency\" IS NOT NULL))\n        AND (\"ticket\".\"ticket_message\".\"intent_corrected_at\" IS NULL OR \"ticket\".\"ticket_message\".\"analyzed_at\" IS NOT NULL)"
+          "value": "(\"ticket\".\"ticket_message\".\"analyzed_at\" IS NULL) = (\"ticket\".\"ticket_message\".\"analysis_detail\" IS NULL)\n        AND (\"ticket\".\"ticket_message\".\"analyzed_at\" IS NULL OR (\"ticket\".\"ticket_message\".\"direction\" = 'inbound' AND \"ticket\".\"ticket_message\".\"sentiment\" IS NOT NULL AND \"ticket\".\"ticket_message\".\"urgency\" IS NOT NULL))\n        AND (\"ticket\".\"ticket_message\".\"intent_corrected_at\" IS NULL OR \"ticket\".\"ticket_message\".\"analyzed_at\" IS NOT NULL)\n        AND (\"ticket\".\"ticket_message\".\"intent_corrected_at\" IS NULL) = (\"ticket\".\"ticket_message\".\"intent_corrected_by_name\" IS NULL)"
         },
         "ticket_message_no_reply": {
           "name": "ticket_message_no_reply",

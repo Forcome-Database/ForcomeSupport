@@ -312,11 +312,7 @@ export async function inboxQueue(
     .select({ intent: ticketMessage.intent, sentiment: ticketMessage.sentiment })
     .from(ticketMessage)
     .where(and(eq(ticketMessage.ticketId, ticket.id), ANALYZED_LETTER))
-    .orderBy(
-      desc(ticketMessage.attachedAt),
-      desc(ticketMessage.receivedAt),
-      desc(ticketMessage.id),
-    )
+    .orderBy(desc(ticketMessage.attachedAt), desc(ticketMessage.receivedAt), desc(ticketMessage.id))
     .limit(1)
     .as('analyzed_letter');
   const [rows, counts] = await Promise.all([

@@ -109,7 +109,10 @@ async function recoveryRerun(
       { startAfter: RECOVERY_CHECK_SECONDS },
     );
   if (await aiUnavailableSince(runtime.db)) {
-    logger.warn({ since: payload.since }, '恢复补跑期间 AI 起草又不可用：停下，下次恢复再补跑、再通知');
+    logger.warn(
+      { since: payload.since },
+      '恢复补跑期间 AI 起草又不可用：停下，下次恢复再补跑、再通知',
+    );
     return;
   }
   if (!payload.queued) {

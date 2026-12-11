@@ -114,7 +114,10 @@ function attachmentWords(attachments: LetterContext['attachments']): string {
     ['其他文件', (type: string) => !/^(image|video)\//.test(type)],
   ] as const;
   return kinds
-    .map(([label, is]) => [label, attachments.filter((a) => is(a.contentType.toLowerCase())).length] as const)
+    .map(
+      ([label, is]) =>
+        [label, attachments.filter((a) => is(a.contentType.toLowerCase())).length] as const,
+    )
     .filter(([, count]) => count > 0)
     .map(([label, count]) => `${label} ${count} 个`)
     .join('、');

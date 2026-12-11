@@ -293,6 +293,7 @@ export const ticketMessage = ticketSchema.table(
     secondaryIntent: text('secondary_intent', { enum: intents }),
     modelIntent: text('model_intent', { enum: intents }),
     intentCorrectedAt: timestamptz('intent_corrected_at'),
+    intentCorrectedByName: text('intent_corrected_by_name'),
     analyzedAt: timestamptz('analyzed_at'),
     analysisDetail: jsonb('analysis_detail').$type<LetterAnalysisDetail>(),
     sentiment: text('sentiment', { enum: sentiments }),
@@ -353,7 +354,8 @@ export const ticketMessage = ticketSchema.table(
       'ticket_message_analysis',
       sql`(${t.analyzedAt} IS NULL) = (${t.analysisDetail} IS NULL)
         AND (${t.analyzedAt} IS NULL OR (${t.direction} = 'inbound' AND ${t.sentiment} IS NOT NULL AND ${t.urgency} IS NOT NULL))
-        AND (${t.intentCorrectedAt} IS NULL OR ${t.analyzedAt} IS NOT NULL)`,
+        AND (${t.intentCorrectedAt} IS NULL OR ${t.analyzedAt} IS NOT NULL)
+        AND (${t.intentCorrectedAt} IS NULL) = (${t.intentCorrectedByName} IS NULL)`,
     ),
     // 标记的几列同时有或同时没有，只有来信能被标记；标记人 id 为空 ⇔ 系统按规则标记（规则一列有值，合并期待办 15）
     check(

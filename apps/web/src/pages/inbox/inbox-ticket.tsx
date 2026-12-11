@@ -1,5 +1,6 @@
 import {
   canMarkNoReply,
+  intentLabels,
   messageSourceLabels,
   type InboxTicket,
   type MessageTranslation,
@@ -16,7 +17,7 @@ import {
   TicketSourceLabel,
   TicketStatusBadge,
 } from '@/components/ticket-badges';
-import { HandoffBanner } from '@/components/handoff-banner';
+import { AiUnavailableBanner, HandoffBanner } from '@/components/handoff-banner';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -46,13 +47,14 @@ import { HEAD, HISTORY } from './p01-copy';
  * 收件箱中栏 · 会话（原型 Main、TicketEmail、TicketEscalated 的中栏；PRD P01「中栏 · 会话与草稿」，待办 06）：
  * - 标题区：主题；元信息「工单号 · 渠道与店铺 | 负责人 | 状态 · 优先级」，右侧 SLA 胶囊（口径 · 剩余 · 进度条）。
  *   右侧的「更多」与负责人为空时的「未分配 · 认领」由待办 14 接上（slots.headActions、claim），「内部备注」随待办 55；
- *   状态写「等外部 · 在等谁」、执行失败另加红色「执行失败」标（I24 ①，待办 14）；第三行的意图与标签由待办 18、55 加（slots.headTags），
- *   系统标签「安全事故」由待办 16 加在第三行最前（坐席带锁，客服主管带 ×，components/system-tag.tsx）。
+ *   状态写「等外部 · 在等谁」、执行失败另加红色「执行失败」标（I24 ①，待办 14）；第三行：意图（待办 18：最近一封客户来信的主意图，
+ *   中性徽标）、竖分隔线、标签（系统标签「安全事故」待办 16 在最前，坐席带锁、客服主管带 ×，components/system-tag.tsx；手工标签随
+ *   待办 55，slots.headTags）。
  * - 我方回复卡与来信附件条与 P05 共用（message-parts.tsx，待办 14）；未回复来信卡右上「标记无需回复」（待办 14，同 P05）。
  * - 会话：来信与我方回复按到达先后（卡头「亚马逊买家消息 · 09-10 16:00」「Gmail · support@forcome.com · 09-11 09:12」，
  *   第 2 封起的客户来信末尾「第 n 封来信」）。客户来信不止一封时，最新一封之前的往来折成历史折叠条「本工单 09-02 首次来信」+
  *   「展开历史」，就地展开、最新一封留在原处（PRD P03；协调者 2026-12-05 定三页统一）；折叠条上售后单那半句随待办 29。
- *   ✦ 对话摘要卡（待办 18）在消息之前、草稿区（待办 22）在消息之后、回复框（待办 10）在会话下方，各留一个位置（slots）。
+ *   ✦ 对话摘要卡（待办 22）在消息之前、草稿区（待办 22）在消息之后、回复框（待办 10）在会话下方，各留一个位置（slots）。
  *   转人工的工单在会话最前放转人工原因横幅（原型 TicketEscalated、I29 ①；共用组件 HandoffBanner，待办 15，风险信号的写法待办 16）。
  *   来信卡右上的「并排 / 原文 / 译文」切换随来信译文由待办 07 加（协调者 2026-12-05），见 letter-translation.tsx。
  * 打开（含自动选中）只读取，没有副作用，见 inbox-page.tsx。
@@ -64,11 +66,11 @@ export interface TicketSlots {
   readonly headActions?: ReactNode;
   /** 负责人为空时「未分配」后面的「认领」（待办 14） */
   readonly claim?: ReactNode;
-  /** 标题区第三行：意图与标签（待办 18、55） */
+  /** 标题区第三行：手工标签（待办 55；意图由本组件按 detail.analysis 画） */
   readonly headTags?: ReactNode;
-  /** 转人工原因横幅右侧：查看参考草稿（I29 ②，待办 18） */
+  /** 转人工原因横幅右侧：查看参考草稿（I29 ②，待办 21） */
   readonly handoffAction?: ReactNode;
-  /** 会话最前：✦ 对话摘要卡（待办 18） */
+  /** 会话最前：✦ 对话摘要卡（待办 22） */
   readonly summary?: ReactNode;
   /** 会话最后：✦ AI 回复草稿（待办 22） */
   readonly draft?: ReactNode;
@@ -146,7 +148,9 @@ function TicketHead({
   canSupervise: boolean;
 }) {
   const { ticket, head } = detail;
-  const hasTags = detail.systemTags.length > 0 || Boolean(slots.headTags);
+  const intent = detail.analysis?.intent ?? null;
+  const hasLabels = detail.systemTags.length > 0 || Boolean(slots.headTags);
+  const hasTags = intent !== null || hasLabels;
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-b border-border-soft bg-card px-4.5 pt-2.75 pb-2.5">
       <div className="flex items-center justify-between gap-3">
@@ -183,6 +187,13 @@ function TicketHead({
       </div>
       {hasTags && (
         <div className="flex flex-wrap items-center gap-1.5" data-testid="inbox-tags">
+          {/* 意图（最近一封客户来信的，坐席改过的是改后的；待办 18）与标签之间一条竖分隔线（原型 Main） */}
+          {intent && (
+            <Badge tone="neutral" data-testid="inbox-intent">
+              {intentLabels[intent]}
+            </Badge>
+          )}
+          {intent && hasLabels && <MetaDivider />}
           <SystemTagChips
             number={ticket.number}
             tags={detail.systemTags}
@@ -387,7 +398,7 @@ function ThreadMessage({
 }
 
 /**
- * 会话（受控）：转人工原因横幅（I29 ①，转人工时，待办 15）→ ✦ 对话摘要（slot）→ 历史折叠条 → 折起来的往来（展开时）→ 最新一封客户来信与其后的往来 → 草稿（slot）。
+ * 会话（受控）：AI 暂不可用横幅（I4 ①，待办 18）→ 转人工原因横幅（I29 ①，转人工时，待办 15）→ ✦ 对话摘要（slot）→ 历史折叠条 → 折起来的往来（展开时）→ 最新一封客户来信与其后的往来 → 草稿（slot）。
  * 组件测试直接渲染折叠与展开两种样子；展开状态与滚动锚点在 InboxTicketPanel
  */
 export function ThreadView({
@@ -397,6 +408,7 @@ export function ThreadView({
   onToggle,
   slots = {},
   noReply,
+  aiUnavailable = false,
   scrollRef,
   recentRef,
 }: {
@@ -405,6 +417,8 @@ export function ThreadView({
   expanded: boolean;
   onToggle?: () => void;
   slots?: TicketSlots;
+  /** AI 暂不可用（AC-AI-15）：会话最前出黄色横幅 */
+  aiUnavailable?: boolean;
   /** 「标记无需回复」（待办 14）：不给时来信卡不出按钮 */
   noReply?: NoReplyControl;
   scrollRef?: Ref<HTMLDivElement>;
@@ -416,10 +430,12 @@ export function ThreadView({
       className="flex min-h-0 flex-1 flex-col gap-1.75 overflow-y-auto bg-muted px-5 py-1.5"
       data-testid="inbox-thread"
     >
+      {aiUnavailable && <AiUnavailableBanner handoff={detail.handoff} />}
       <HandoffBanner
         handoff={detail.handoff}
         repeatContactCount={detail.head.repeatContactCount}
         action={slots.handoffAction}
+        aiUnavailable={aiUnavailable}
       />
       {slots.summary}
       {parts.summary && (
@@ -457,11 +473,14 @@ export function InboxTicketPanel({
   slots = {},
   noReply,
   canSupervise = false,
+  aiUnavailable = false,
 }: {
   detail: InboxTicket;
   now: Date;
   slots?: TicketSlots;
   noReply?: NoReplyControl;
+  /** AI 暂不可用（AC-AI-15，队列接口给）：会话最前出黄色横幅 */
+  aiUnavailable?: boolean;
   /** 客服主管（改派、强制接手能力）：能去掉系统标签 */
   canSupervise?: boolean;
 }) {
@@ -495,6 +514,7 @@ export function InboxTicketPanel({
         onToggle={toggle}
         slots={slots}
         noReply={noReply}
+        aiUnavailable={aiUnavailable}
         scrollRef={scrollRef}
         recentRef={recentRef}
       />

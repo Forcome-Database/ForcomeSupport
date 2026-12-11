@@ -23,19 +23,21 @@ export interface IntentGuide {
 export const INTENT_GUIDES: Readonly<Record<Intent, IntentGuide>> = {
   product_inquiry: {
     definition: '与具体订单无关，询问产品本身：规格、兼容、用法、材质、包装内含什么。',
-    applies: '问参数、适配车型或接口、能否用于某种场景、两款型号的区别；已买过的客户问另一款的参数也算。',
+    applies:
+      '问参数、适配车型或接口、能否用于某种场景、两款型号的区别；已买过的客户问另一款的参数也算。',
     excludes:
       '已买的产品出了问题归 product_issue；问价格、库存、运费、能否寄到归 purchase_inquiry；问配件归 warranty_parts；批量采购归 wholesale_partnership。',
     examples: [
       'Does the V2 fit a Tesla Model Y 12V socket?',
       '¿La aspiradora funciona con el enchufe de 24 V de un camión?',
     ],
-    counterExample: '「My V2 won\'t turn on in my Model Y.」归 product_issue',
+    counterExample: "「My V2 won't turn on in my Model Y.」归 product_issue",
   },
   purchase_inquiry: {
     definition: '下单前问购买条件：价格、促销、库存、运费、配送时效、能否寄到、付款方式。',
     applies: '还没下单，问有没有货、有没有折扣、寄到某地要多久。',
-    excludes: '已下单问物流归 order_status；问参数归 product_inquiry；达到批量或问经销归 wholesale_partnership。',
+    excludes:
+      '已下单问物流归 order_status；问参数归 product_inquiry；达到批量或问经销归 wholesale_partnership。',
     examples: [
       'Do you ship to Puerto Rico? How long would it take?',
       '¿Tienen el modelo blanco disponible? ¿Cuánto tarda el envío a Monterrey?',
@@ -44,7 +46,8 @@ export const INTENT_GUIDES: Readonly<Record<Intent, IntentGuide>> = {
   },
   wholesale_partnership: {
     definition: '批量采购、经销或代理、渠道合作、样品、网红或媒体合作。',
-    applies: '写明批量（单次 10 台及以上），或提到 wholesale、bulk、distributor、reseller、mayoreo、distribuidor、partnership。',
+    applies:
+      '写明批量（单次 10 台及以上），或提到 wholesale、bulk、distributor、reseller、mayoreo、distribuidor、partnership。',
     excludes: '买两三件问优惠归 purchase_inquiry。',
     examples: [
       'Wholesale pricing for 200 units?',
@@ -57,11 +60,8 @@ export const INTENT_GUIDES: Readonly<Record<Intent, IntentGuide>> = {
     applies: '问发货了吗、到哪了、什么时候到、要运单号。',
     excludes:
       '客户说物流停住不动、超过预计送达、显示签收但没收到的归 not_received；改地址或取消归 order_change；要发票归 invoice_receipt。',
-    examples: [
-      'Has my order shipped yet?',
-      '¿Me pueden dar el número de rastreo de mi pedido?',
-    ],
-    counterExample: '「Tracking hasn\'t updated since Sep 5. It was due yesterday.」归 not_received',
+    examples: ['Has my order shipped yet?', '¿Me pueden dar el número de rastreo de mi pedido?'],
+    counterExample: "「Tracking hasn't updated since Sep 5. It was due yesterday.」归 not_received",
   },
   not_received: {
     definition: '订单在途或显示已送达，但物流出了异常。',
@@ -87,7 +87,10 @@ export const INTENT_GUIDES: Readonly<Record<Intent, IntentGuide>> = {
     definition: '收到了，但与订单不符，或到货时外观、件数就有问题。',
     applies: '错发（颜色、型号）、漏发或少件、外观或包装破损、配件缺失；客户同时要退款的也归这里。',
     excludes: '外观完好、用了一段时间才出问题归 product_issue；没收到归 not_received。',
-    examples: ['Received the wrong color, ordered black.', 'Me llegó sin el cargador, faltan piezas.'],
+    examples: [
+      'Received the wrong color, ordered black.',
+      'Me llegó sin el cargador, faltan piezas.',
+    ],
     counterExample: '「It arrived fine but stopped working after 3 days.」归 product_issue',
   },
   product_issue: {
@@ -134,12 +137,14 @@ export const INTENT_GUIDES: Readonly<Record<Intent, IntentGuide>> = {
   review_feedback: {
     definition: '客户主动谈评价，或反馈使用感受与建议，没有要处理的问题。',
     applies: '说已经或打算写评价、问能否修改评价、提产品改进建议。',
-    excludes: '借评价投诉具体问题的归该问题对应的意图，评价记为次意图；以差评相威胁的另报风险信号 platform_risk。',
+    excludes:
+      '借评价投诉具体问题的归该问题对应的意图，评价记为次意图；以差评相威胁的另报风险信号 platform_risk。',
     examples: [
       'Now that the issue is solved, should I update my review?',
       'Me gustaría sugerir que incluyan una bolsa para guardarla.',
     ],
-    counterExample: '「The vacuum broke and I will say so in my review.」归 product_issue，次意图 review_feedback',
+    counterExample:
+      '「The vacuum broke and I will say so in my review.」归 product_issue，次意图 review_feedback',
   },
 };
 

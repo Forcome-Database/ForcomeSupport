@@ -1,9 +1,4 @@
-import {
-  customerMaterials,
-  intents,
-  missingFactTypes,
-  sentiments,
-} from '@forcome/contracts';
+import { customerMaterials, intents, missingFactTypes, sentiments } from '@forcome/contracts';
 import { z } from 'zod';
 import { keywordSignals, platformRiskTopics } from '../risk-keywords';
 import { contextPrompt, LETTER_SEGMENT, TICKET_SEGMENT } from './context';
@@ -97,12 +92,7 @@ export const triageSchemaV1 = defineOutputSchema({
         excerpt: excerpt.describe('写期限的原文片段；没有填空字符串'),
         date: z.iso.date().nullable().describe('kind 为 date 时填 YYYY-MM-DD，其余填 null'),
         weekday: z.enum(weekdays).nullable().describe('kind 为 weekday 时填，其余填 null'),
-        days: z
-          .int()
-          .min(0)
-          .max(365)
-          .nullable()
-          .describe('kind 为 in_days 时填天数，其余填 null'),
+        days: z.int().min(0).max(365).nullable().describe('kind 为 in_days 时填天数，其余填 null'),
       })
       .describe('客户写明的截止日期'),
     riskSignals: z

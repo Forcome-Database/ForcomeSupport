@@ -57,11 +57,7 @@ export async function listRecoverableTickets(
 }
 
 /** 这张工单此刻还满足补跑条件吗（补跑任务开始时，在锁住工单的事务里核） */
-export async function isRecoverable(
-  db: DbExecutor,
-  ticketId: string,
-  now: Date,
-): Promise<boolean> {
+export async function isRecoverable(db: DbExecutor, ticketId: string, now: Date): Promise<boolean> {
   const [row] = await db
     .select({ id: ticket.id })
     .from(ticket)
