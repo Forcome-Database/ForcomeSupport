@@ -365,3 +365,11 @@ status: accepted
 - **发信看门狗 `channel.outbound_watchdog`**（`defineScan`，每分钟；判死只看发信记录，抢占是条件更新、同一事务重排，`claimEach`）：① 排队过了下次尝试时刻 1 分钟、发送中最近一次活动超过 10 分钟（`OUTBOUND_STALE`）→ 重排 `channel.send_outbound`，任务看到 `submitting` 先对账；② `accepted` 的意图记录最近一次活动超过 5 分钟（`ACCEPTED_STALE`，经 integration 的 `staleAcceptedAttempts` 找）→ 重排它的发信记录补写 APPEND；③ 待发队列：邮箱已恢复、恢复后第一轮收信同步已完成、进队列（或上次排冲刷）后 1 分钟仍有信 → 排 `channel.flush_outbox`。每类每轮最多 200 条。
 - **工单一侧的兜底**：`ticket.time_limits` 每分钟按发信记录对账（`reconcileOutboundOutcomes`）：状态已是失败、结果不明、未发出（坐席手动发送的客户又来信）且状态变化满 2 分钟（7 天内、每轮 200 条）而工单这一侧没处理的，补标记与通知。「只处理一次」靠 `ticket.outbound_notice`（主键 `(outbound_id, kind)`，登记为「主键是 UUIDv7 的 id 列」的例外）：订阅处理者与对账都先插这一行，冲突即已处理过；「立即重试」把失败的那封重新排上时删掉 `failed` 那行。结果不明的处理者先锁工单、再核发信记录仍是结果不明且没重发过，人已经选了「已发出」或「重新发送」的不再标、不再通知。
 - **起点数值**：1 分钟、10 分钟、5 分钟、5 秒 / 0.5 秒、结果不明的 2 分钟与 10 分钟、对账的 2 分钟都是起点值，本机只有 Fake 测不出真实耗时；校准的环境、数据、判定与回写位置见规格 1.8 表后「起点数值的校准（第 8 片 ②）」，实测随第 09 张的真实邮箱。
+
+## 修订（第 12 片落地，2026-12-11，合并期待办 18：分诊）
+
+依据：合并期规格 3.8 `ai.recovery_rerun`、4.0「兜底」、1.8「分诊中（SLA 将到）」「转人工 · AI 未处理」两行；PRD E-03、AC-AI-16；协调者 2026-12-11 的决定。实现在 `apps/server/src/modules/ai/recovery.ts`、`triage-watchdog.ts`。
+
+- **`ai.recovery_rerun`**（`defineObjectJob`，`singletonKey` = 这次故障的起始时刻）：由 `integration.model_availability_changed { available: true }` 的订阅排入。第一次执行把满足条件、没补跑过的来信排进补跑队列（`startPipelineRun`，触发原因 `recovery_rerun`），同一事务里用 `startAfter` 60 秒给自己再排一次「只等跑完」；之后每分钟看一次这批（故障起始之后建的 `recovery_rerun` 运行记录）有没有还在 `running` 或 `waiting_model` 的，都结束了才发「AI 起草已恢复」，满 1 小时没跑完的照当时的数发。期间 AI 起草又不可用就停下，不再排自己（下次恢复再补跑、再通知）。补出的草稿数按 `result.kind = 'reply'` 数，起草接上之前（第 15 片）为 0。
+- **看门狗 ③**：`ai.triage_watchdog` 每轮先判死、再做 ③（模型可用时把「AI 未处理」里满足条件、没补跑过的排进补跑队列，与上一条同一个函数），最后做 ① ②；这一轮刚转人工的留到下一轮。两处排撞上由运行记录「来信 + 触发原因 + `trigger_ref`」唯一挡掉。
+- **看门狗 ② 不抢正在算的流水线**（协调者 2026-12-11 定，改本 ADR「修订（第 10 片落地）」那一条的判法，细节见 ADR 0014「修订（第 12 片落地）」）：有 `running` 且没判死的运行记录时 ② 不转，`waiting_model` 的照转；判死在同一轮 ② 之前，判死的同一轮就照转。
