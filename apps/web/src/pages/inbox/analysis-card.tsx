@@ -6,7 +6,7 @@ import {
   type Intent,
 } from '@forcome/contracts';
 import { Check, Pencil } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -67,21 +67,39 @@ function Value({ value }: { value: AnalysisValue }) {
   );
 }
 
-/** I26 ③ 改意图的下拉：12 个意图各一行，当前的打勾，模型判的写「模型判定」 */
+/** 下拉与上方内容的间距（与 `DropdownMenuContent` 的默认一致） */
+const MENU_GAP = 6;
+
+/**
+ * I26 ③ 改意图的下拉：12 个意图各一行，当前的打勾，模型判的写「模型判定」。
+ * 在「意图」一格（意图、改后的说明、原文片段）下方展开，不压住原文片段（原型画在这几行下面）：打开时量出这一格
+ * 比「改」低多少，加到 sideOffset 上；下方放不下时组件照常翻到上方。
+ */
 function IntentMenu({
   current,
   model,
   pending,
+  below,
   onChange,
 }: {
   current: Intent | null;
   model: Intent | null;
   pending: boolean;
+  below: RefObject<HTMLDivElement | null>;
   onChange: (intent: Intent) => void;
 }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [offset, setOffset] = useState(MENU_GAP);
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        const t = trigger.current?.getBoundingClientRect();
+        const b = below.current?.getBoundingClientRect();
+        if (open && t && b) setOffset(Math.max(MENU_GAP, b.bottom - t.bottom + MENU_GAP));
+      }}
+    >
       <DropdownMenuTrigger
+        ref={trigger}
         disabled={pending}
         data-testid="analysis-change-intent"
         className="ml-1.5 inline-flex items-center gap-1 rounded-sm text-12 font-medium whitespace-nowrap text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
@@ -89,7 +107,12 @@ function IntentMenu({
         {ANALYSIS.change}
         <Pencil aria-hidden className="size-3.5" strokeWidth={1.75} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-55" data-testid="analysis-intent-menu">
+      <DropdownMenuContent
+        align="start"
+        sideOffset={offset}
+        className="w-55"
+        data-testid="analysis-intent-menu"
+      >
         <div className="px-2.5 pt-1 pb-1.5 text-12 font-semibold text-muted-foreground">
           {ANALYSIS.menuTitle}
         </div>
@@ -141,6 +164,7 @@ export function AnalysisCard({
   /** 改意图（有处理工单能力的成员）；不给时不出「改」 */
   intentControl?: IntentControl;
 }) {
+  const intentBlock = useRef<HTMLDivElement>(null);
   const analysis = detail.analysis;
   if (!analysis) return null;
   const intent = intentValue(analysis);
@@ -171,26 +195,29 @@ export function AnalysisCard({
       <div className="flex flex-col gap-1.5">
         <div className="flex flex-col gap-1">
           <Row label={ANALYSIS.rows.intent} testId="analysis-intent">
-            <div className="flex items-center">
-              <span className="whitespace-nowrap">{intent.text}</span>
-              {intentControl && (
-                <IntentMenu
-                  current={analysis.intent}
-                  model={analysis.modelIntent}
-                  pending={intentControl.pending}
-                  onChange={(next) => intentControl.onChange(analysis.messageId, next)}
-                />
-              )}
-            </div>
-            {intent.note && (
-              <div
-                className="text-11 font-normal text-muted-foreground"
-                data-testid="analysis-corrected"
-              >
-                {intent.note}
+            <div ref={intentBlock}>
+              <div className="flex items-center">
+                <span className="whitespace-nowrap">{intent.text}</span>
+                {intentControl && (
+                  <IntentMenu
+                    current={analysis.intent}
+                    model={analysis.modelIntent}
+                    pending={intentControl.pending}
+                    below={intentBlock}
+                    onChange={(next) => intentControl.onChange(analysis.messageId, next)}
+                  />
+                )}
               </div>
-            )}
-            {intent.sub && <Sub>{intent.sub}</Sub>}
+              {intent.note && (
+                <div
+                  className="text-11 font-normal text-muted-foreground"
+                  data-testid="analysis-corrected"
+                >
+                  {intent.note}
+                </div>
+              )}
+              {intent.sub && <Sub>{intent.sub}</Sub>}
+            </div>
           </Row>
           <Row label={ANALYSIS.rows.secondary} testId="analysis-secondary">
             <Value value={secondaryValue(analysis)} />
