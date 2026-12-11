@@ -15,9 +15,11 @@ import { aftersalesHandover, createAftersalesRoutes, searchAftersales } from './
 import { createAiRoutes, inboxAi, pipelineBacklog, promptCatalog } from './modules/ai';
 import { createApprovalRoutes, manualTaskBadge } from './modules/approval';
 import {
+  assetUseCounts,
   createChannelRoutes,
   createDevAcceptanceRoutes,
   createDevFakeMailRoutes,
+  listScopeStores,
   listStoreChoices,
   storeNamesById,
   type StoreOverridesSource,
@@ -59,28 +61,34 @@ import {
   type NavBadgeCounters,
   devLoginAvailable,
 } from './modules/org';
-import { createKnowledgeRoutes, whitelistOverrideCounts } from './modules/knowledge';
+import {
+  assetOverrideCounts,
+  createKnowledgeRoutes,
+  whitelistOverrideCounts,
+} from './modules/knowledge';
 import { createReportRoutes } from './modules/report';
 import {
   countInboxNeedsAction,
   createTicketRoutes,
   searchTickets,
   templateOverrideCounts,
+  ticketBriefs,
   ticketNumbersOfMessages,
 } from './modules/ticket';
 
 const DATABASE_CHECK_TIMEOUT_MS = 3_000;
 
 /**
- * P18 店铺表「覆盖项」（R-ST-04 只读汇总，合并期待办 12）：模板在 ticket、链接白名单在 knowledge，在这里汇总给 channel
+ * P18 店铺表「覆盖项」（R-ST-04 只读汇总，合并期待办 12、20）：模板在 ticket、链接白名单与素材在 knowledge，在这里汇总给 channel
  * （channel 不依赖 ticket）；按 storeOverrideKinds 的先后，没有的项不列
  */
 const storeOverrides: StoreOverridesSource = async (db: DbExecutor) => {
-  const [templates, whitelist] = await Promise.all([
+  const [template, whitelist, asset] = await Promise.all([
     templateOverrideCounts(db),
     whitelistOverrideCounts(db),
+    assetOverrideCounts(db),
   ]);
-  const counts = { template: templates, whitelist };
+  const counts = { template, whitelist, asset };
   const byStore = new Map<string, StoreOverride[]>();
   for (const kind of storeOverrideKinds) {
     for (const [storeId, count] of counts[kind]) {
@@ -221,8 +229,18 @@ export function createApp(deps: AppDeps) {
   );
   // 收件箱的 AI 状态（横幅、重试时刻、失败明细）由 ai 的运行记录给（ticket 不依赖 ai，合并期待办 18）
   app.route('/', createTicketRoutes({ runtime, appEnv: config.appEnv, clients, logger, inboxAi }));
-  // 素材库的图（K14 选择器与回复框的图片卡，合并期待办 12）：登录成员都能看
-  app.route('/', createKnowledgeRoutes({ runtime, appEnv: config.appEnv }));
+  // P16 知识库（待办 20；素材库的图登录成员都能看）：适用店铺的选项、工单的客户名与状态、素材的引用次数由这里注入 channel、ticket
+  // 的查询（knowledge 不依赖它们）
+  app.route(
+    '/',
+    createKnowledgeRoutes({
+      runtime,
+      appEnv: config.appEnv,
+      stores: listScopeStores,
+      ticketBriefs,
+      assetUseCounts,
+    }),
+  );
   // 回复框的检查与发送（合并期待办 10）：模型项经网关、发信经 ticket，所以在 ai
   app.route('/', createAiRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
   // 造数用的新建登记与开发登录同一个开关（台账上没有新建登记的入口，ADR 0010 修订：第 1 片落地）

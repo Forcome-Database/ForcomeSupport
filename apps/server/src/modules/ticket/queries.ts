@@ -11,6 +11,7 @@ import {
   type TicketList,
   type TicketListItem,
   type TicketListQuery,
+  type TicketStatus,
 } from '@forcome/contracts';
 import {
   and,
@@ -326,6 +327,30 @@ export async function findTicketReference(
     customerId: row.customerId,
     customerName: row.customerName,
   };
+}
+
+/**
+ * 一批工单的客户名与状态（P16「引用它的最近工单」与待审核的来源工单，合并期待办 20）：在查看者店铺范围内的，先后照传入的工单号
+ */
+export async function ticketBriefs(
+  db: DbExecutor,
+  scope: StoreScope,
+  numbers: readonly string[],
+): Promise<
+  { readonly ticketNumber: string; readonly customerName: string; readonly status: TicketStatus }[]
+> {
+  if (numbers.length === 0) return [];
+  const rows = await db
+    .select({
+      ticketNumber: ticket.number,
+      customerName: customer.name,
+      status: ticket.status,
+    })
+    .from(ticket)
+    .innerJoin(customer, eq(customer.id, ticket.customerId))
+    .where(and(inArray(ticket.number, [...numbers]), storeScopeCondition(scope, ticket.storeId)));
+  const byNumber = new Map(rows.map((row) => [row.ticketNumber, row]));
+  return numbers.flatMap((number) => byNumber.get(number) ?? []);
 }
 
 /**

@@ -49,8 +49,8 @@ import { auditSearchSchema } from '@/pages/audit/audit-search';
 import { approvalsSearchSchema } from '@/pages/approvals/approvals-search';
 import { DevLoginPage } from '@/pages/dev-login';
 import { ApprovalsPage } from '@/pages/approvals/approvals-page';
-import { DevPlaceholderPage } from '@/pages/dev-placeholder';
 import { InboxPage } from '@/pages/inbox/inbox-page';
+import { KnowledgePage } from '@/pages/knowledge/knowledge-page';
 import { knowledgeSearchSchema } from '@/pages/knowledge/knowledge-search';
 import { inboxSearchSchema } from '@/pages/inbox/inbox-search';
 import { LogoutPage } from '@/pages/logout';
@@ -302,17 +302,14 @@ const approvalsRoute = createRoute({
     </PageGate>
   ),
 });
-/**
- * 知识库的开发占位页（待办 01）：照样按能力把关，没有时显示 G2。地址栏条件先按通知落点要用的定好（第 59 张），
- * 页面做出来时照它读
- */
+/** P16 知识库（合并期待办 20）：按能力把关，没有时显示 G2；地址栏条件见 knowledge-search.ts（通知落点由第 59 张定） */
 const knowledgeRoute = createRoute({
   getParentRoute: () => appRoute,
   path: pages.knowledge.path,
   validateSearch: knowledgeSearchSchema,
   component: () => (
     <PageGate page={pages.knowledge}>
-      <DevPlaceholderPage page="knowledge" />
+      <KnowledgePage />
     </PageGate>
   ),
 });

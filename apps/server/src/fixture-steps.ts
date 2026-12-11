@@ -4,7 +4,7 @@ import { aftersalesLedgerFixtureStep } from './modules/aftersales';
 import { channelSenderRulesFixtureStep, channelStoresFixtureStep } from './modules/channel';
 import { coreNotificationsFixtureStep, type FixtureStep } from './modules/core';
 import { factoryPartsFixtureStep } from './modules/factory';
-import { knowledgeAssetsFixtureStep } from './modules/knowledge';
+import { knowledgeAssetsFixtureStep, knowledgeEntriesFixtureStep } from './modules/knowledge';
 import { orgMembersFixtureStep } from './modules/org';
 import { ticketTemplatesFixtureStep } from './modules/ticket';
 
@@ -14,6 +14,7 @@ export const fixtureSteps: readonly FixtureStep[] = [
   channelStoresFixtureStep,
   channelSenderRulesFixtureStep,
   knowledgeAssetsFixtureStep,
+  knowledgeEntriesFixtureStep,
   ticketTemplatesFixtureStep,
   factoryPartsFixtureStep,
   aftersalesLedgerFixtureStep,

@@ -15,6 +15,9 @@
 //   node deploy/deploy.mjs staging import-aftersales <登记表.xlsx|.csv> [--mapping <映射表.json>] [--dry-run]
 //                                               用当前部署的版本导入售后登记表（待办 27；--dry-run 只报告不写库，
 //                                               docs/部署说明.md「售后登记表导入」）
+//   node deploy/deploy.mjs staging import-knowledge <知识表.xlsx|.csv> [--dry-run]
+//                                               用当前部署的版本批量导入知识条目（合并期待办 20；--dry-run 只出导入报告
+//                                               不写库，知识库负责人签收后正式导入，docs/部署说明.md「知识条目批量导入」）
 //   node deploy/deploy.mjs staging sp-api-token --seller <卖家 ID> < <放刷新令牌的文件>
 //                                               用当前部署的版本录入某卖家的 SP-API 授权（待办 12；令牌从标准输入读、
 //                                               加密存库，docs/部署说明.md 第 14 节）
@@ -94,6 +97,7 @@ import {
 import { httpsGet, verifyCertificate } from './lib/https-check.mjs';
 import { PORTAL_PROBES } from './lib/portal-site.mjs';
 import { IMPORT_AFTERSALES_SYNOPSIS, importAftersalesRun } from './lib/import-aftersales.mjs';
+import { IMPORT_KNOWLEDGE_SYNOPSIS, importKnowledgeRun } from './lib/import-knowledge.mjs';
 import { MAIL_REPLAY_SYNOPSIS, mailReplayRun } from './lib/mail-replay.mjs';
 import { ORDER_BACKFILL_SYNOPSIS, orderBackfillRun } from './lib/order-backfill.mjs';
 import { capture, mustRun, run } from './lib/process.mjs';
@@ -103,7 +107,7 @@ import { formatReport, summarizePlaywright } from './lib/report.mjs';
 const ROOT_CERT_IN_CADDY = '/data/caddy/pki/authorities/local/root.crt';
 const USAGE = `用法：node deploy/deploy.mjs <环境> [deploy [--reset-inbound] | smoke | cert | compose <参数…> | down | reset-inbound
   | ${IMPORT_AFTERSALES_SYNOPSIS} | ${SP_API_TOKEN_SYNOPSIS} | ${ORDER_BACKFILL_SYNOPSIS}
-  | ${MAIL_REPLAY_SYNOPSIS}
+  | ${MAIL_REPLAY_SYNOPSIS} | ${IMPORT_KNOWLEDGE_SYNOPSIS}
   | ${BACKUP_SYNOPSIS} | ${RESTORE_SYNOPSIS} | ${RESTORE_DRILL_SYNOPSIS}
   | host-check [--webhook <地址>] | alert-test [--webhook <地址>]
   | maintenance [--hours <小时>] [--reason <原因>] | maintenance --clear]
@@ -1009,6 +1013,19 @@ async function main() {
     case 'import-aftersales': {
       // 售后登记表导入（待办 27）：用当前部署的镜像起一次性容器，表格与映射表只读挂进 /import/，报告直接打到终端
       const planned = importAftersalesRun(commandArgs, (file) => path.resolve(invokedFrom, file));
+      if ('error' in planned) {
+        console.error(planned.error);
+        return false;
+      }
+      const compose = composeFor(loadDeployEnv(), deployedRelease());
+      const volumes = planned.volumes.flatMap((volume) => ['-v', volume]);
+      return (
+        compose.status('run', '--rm', '--no-deps', ...volumes, 'migrate', ...planned.command) === 0
+      );
+    }
+    case 'import-knowledge': {
+      // 知识条目批量导入（合并期待办 20）：同 import-aftersales，表格只读挂进 /import/，报告直接打到终端
+      const planned = importKnowledgeRun(commandArgs, (file) => path.resolve(invokedFrom, file));
       if ('error' in planned) {
         console.error(planned.error);
         return false;

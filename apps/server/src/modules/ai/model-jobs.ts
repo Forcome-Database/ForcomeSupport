@@ -57,7 +57,7 @@ import { translatePromptV1, translateSchemaV1 } from './prompts/translate';
  *   恢复补跑跑完后发（说明带补出的草稿数；recovery.ts，第 18 张），经挂点 onRecovered 接上。
  */
 
-const attemptFields = {
+export const attemptFields = {
   /** 本封第几次尝试（E-03，1–4） */
   attempt: z.number().int().min(1).max(MODEL_MAX_ATTEMPTS),
   /** 第一次失败的时刻（时间线从它算）；第 1 次为空 */
@@ -123,7 +123,7 @@ export function promptFrom<P extends string, T>(
 /**
  * 失败：按 E-03 的时间线算下一次尝试的时刻，交给 requeue 再排一次（带下一次的尝试序号与第一次失败的时刻）；用尽返回 null
  */
-async function retryLater(
+export async function retryLater(
   tx: Tx,
   payload: { readonly attempt: number; readonly firstFailureAt: string | null },
   outcome: Extract<ModelOutcome<unknown>, { ok: false }>,

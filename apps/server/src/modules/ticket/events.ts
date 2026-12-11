@@ -1,4 +1,4 @@
-import { ticketEventSchema, ticketStatusSchema } from '@forcome/contracts';
+import { handoffReasonSchema, ticketEventSchema, ticketStatusSchema } from '@forcome/contracts';
 import { z } from 'zod';
 import { defineEvent } from '../core';
 
@@ -20,7 +20,8 @@ export const ticketInboundReadyEvent = defineEvent(
  * 领域事件「工单状态变了」（规格 1.2、1.3、3.6「事件」，合并期待办 04）：一次状态变更一条，带变更记录的 id 与这次的前后状态、事件
  * （事后读得回来，但订阅方读不了 ticket 的表，放进载荷）。普通迁移在迁移的同一事务里发；留痕迹的迁移（全部标记无需回复、标记解决、
  * 关闭）等撤销窗口过了、由 ticket.time_limits settle 时才发，撤销了不发；撤回审批单引起的迁移由 approval settle 撤回时经
- * publishStatusChanged 补发。回放期间不发。订阅方 ai（草稿转已失效，规格 3.8）随对应的待办接上
+ * publishStatusChanged 补发。回放期间不发。迁入转人工的另带这次的转人工原因（订阅方处理时工单可能已经离开转人工、原因清掉了）；
+ * 延后发的没有转人工这一种，为 null。订阅方 ai：知识缺口与 FAQ 系统提议（待办 20）；草稿转已失效（规格 3.8）随对应的待办接上
  */
 export const ticketStatusChangedEvent = defineEvent(
   'ticket.status_changed',
@@ -30,6 +31,7 @@ export const ticketStatusChangedEvent = defineEvent(
     from: ticketStatusSchema.nullable(),
     to: ticketStatusSchema,
     event: ticketEventSchema,
+    handoffReason: handoffReasonSchema.nullable(),
   }),
 );
 

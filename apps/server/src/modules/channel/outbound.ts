@@ -1,5 +1,5 @@
 import type { ReplyContent, ReplyLink, ReplyType } from '@forcome/contracts';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   toMilliseconds,
   transaction,
@@ -50,7 +50,7 @@ import {
   composeReply,
   inlineImageCid,
   inlineImageFilename,
-  type ComposeImage,
+  type ComposeAsset,
   type InlineImageRef,
 } from './reply-compose';
 import { message, outbound, store, storeMailbox } from './schema';
@@ -137,6 +137,8 @@ export interface SendReplyInput {
   readonly html?: string | null;
   /** 插入的素材库图片（素材 id，按插入先后；合并期待办 12）：要在素材库、是图片、范围盖得住店铺 */
   readonly assetIds?: readonly string[];
+  /** 正文的语言（ISO 639-1，ai 判好传进来）：英文回复在素材图下写那一步的文字，别的语言（或没给）只放图（reply-compose.ts，待办 20） */
+  readonly language?: string | null;
   /** 插入的链接（白名单内，由回复检查核对过；合并期待办 12） */
   readonly links?: readonly ReplyLink[];
   readonly replyType: ReplyType | null;
@@ -157,6 +159,23 @@ export interface SentReply {
   readonly outboundId: string;
   /** 这次新建的（同一个幂等键第二次调用为 false，返回原来那条） */
   readonly created: boolean;
+}
+
+/** 这些素材从 since 起在发出的回复里各插过几封（P16 素材库「近 30 天引用 N 次」，待办 20）；没有的不在结果里 */
+export async function assetUseCounts(
+  db: DbExecutor,
+  assetIds: readonly string[],
+  since: Date,
+): Promise<Map<string, number>> {
+  if (assetIds.length === 0) return new Map();
+  const { rows } = await db.execute<{ asset_id: string; n: number }>(sql`
+    SELECT asset_id, count(DISTINCT ${outbound.id})::int AS n
+      FROM ${outbound}, jsonb_array_elements_text(${outbound.content} -> 'assetIds') AS asset_id
+     WHERE ${outbound.status} = 'sent' AND ${outbound.sentAt} >= ${since.toISOString()}::timestamptz
+     GROUP BY asset_id`);
+  return new Map(
+    rows.filter((row) => assetIds.includes(row.asset_id)).map((row) => [row.asset_id, row.n]),
+  );
 }
 
 /** 一段时长的秒数（pg-boss 的 startAfter 按秒、相对数据库的此刻，不受起始时刻 CLOCK_START 影响） */
@@ -225,24 +244,38 @@ export async function sendReply(tx: Tx, input: SendReplyInput): Promise<SentRepl
   if (!owner) throw new ReplyTargetError(`没有这个店铺：${input.storeId}`);
   const assetIds = [...new Set(input.assetIds ?? [])];
   const assets = await assetsByIds(tx.db, assetIds);
-  const images: ComposeImage[] = assetIds.map((id) => {
+  const inserted: ComposeAsset[] = assetIds.map((id) => {
     const found = assets.find((record) => record.id === id);
     if (!found || !insertableImage(found, { id: input.storeId, platform: owner.platform })) {
       throw new ReplyContentError(`图片不在素材库：${id}`);
     }
     return {
-      cid: inlineImageCid(found.code, found.contentHash!),
-      filename: inlineImageFilename(found.code, found.contentType!),
-      contentType: found.contentType!,
-      contentHash: found.contentHash!,
       title: found.title,
+      steps: found.steps.map((step, index) => ({
+        cid: inlineImageCid(found.code, index + 1, step.contentHash),
+        filename: inlineImageFilename(found.code, index + 1, step.contentType),
+        contentType: step.contentType,
+        contentHash: step.contentHash,
+        text: step.text,
+      })),
     };
   });
   const links = [...(input.links ?? [])];
-  const composed = composeReply({ body: input.body, images, links, signature: owner.signature });
+  const composed = composeReply({
+    body: input.body,
+    assets: inserted,
+    links,
+    signature: owner.signature,
+    language: input.language ?? null,
+  });
   const content: ReplyContent = { body: input.body, assetIds, links };
-  const inlineImages: InlineImageRef[] = images.map(
-    ({ cid, filename, contentType, contentHash }) => ({ cid, filename, contentType, contentHash }),
+  const inlineImages: InlineImageRef[] = inserted.flatMap((one) =>
+    one.steps.map(({ cid, filename, contentType, contentHash }) => ({
+      cid,
+      filename,
+      contentType,
+      contentHash,
+    })),
   );
   const references = [
     ...new Set(

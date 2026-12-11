@@ -1,14 +1,15 @@
 import type { AssetCard, AssetKind, AssetPicker, ConfigScope } from '@forcome/contracts';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { scopeCovers, type DbExecutor, type ScopedStore } from '../core';
-import { asset } from './schema';
+import { asset, assetImage as uploadedImage, type AssetStep } from './schema';
 
 /*
  * 素材库的读接口（规格 3.7 `knowledge.asset`；合并期待办 12，P16 的素材管理在第 20 张）：
  * - assetPicker：K14「插入图片」弹窗——只列范围盖得住工单店铺的图片素材；按本工单推荐的排前（来信主题与正文里出现素材的匹配词，
  *   或来信的意图在素材的适用意图里），依据写在「按本工单推荐」后面（意图名由调用方给，排查主题取素材的）；其余按编号；
  * - assetsByIds：回复检查与发信按插入的素材 id 取素材（图片的哈希、类型与标题），查不到、不是图片、范围盖不住本店铺的由调用方判；
- * - assetImage：图片的内容哈希与类型（GET /api/knowledge/assets/{id}/image 按它读文件）。
+ * - assetImage：封面（第一步的图）的内容哈希与类型（GET /api/knowledge/assets/{id}/image 按它读文件）；uploadedAssetImage 按哈希取
+ *   任一步的图（P16 素材管理，只认 asset_image 登记过的）。
  */
 
 /** 一个素材（检查与发信用） */
@@ -17,8 +18,8 @@ export interface AssetRecord {
   readonly code: string;
   readonly kind: AssetKind;
   readonly title: string;
-  readonly contentHash: string | null;
-  readonly contentType: string | null;
+  /** 图片素材的每一步（图与一句文字，按先后）；链接素材为空 */
+  readonly steps: readonly AssetStep[];
   readonly url: string | null;
   readonly scope: ConfigScope;
 }
@@ -28,8 +29,7 @@ const recordColumns = {
   code: asset.code,
   kind: asset.kind,
   title: asset.title,
-  contentHash: asset.contentHash,
-  contentType: asset.contentType,
+  steps: asset.steps,
   url: asset.url,
   platform: asset.platform,
   storeIds: asset.storeIds,
@@ -40,8 +40,7 @@ function toRecord(row: {
   code: string;
   kind: AssetKind;
   title: string;
-  contentHash: string | null;
-  contentType: string | null;
+  steps: AssetStep[];
   url: string | null;
   platform: ConfigScope['platform'];
   storeIds: string[];
@@ -66,12 +65,17 @@ export function insertableImage(record: AssetRecord | undefined, store: ScopedSt
   return (
     record !== undefined &&
     record.kind === 'image' &&
-    record.contentHash !== null &&
+    record.steps.length > 0 &&
     scopeCovers(record.scope, store)
   );
 }
 
-/** 图片的地址（选择器的卡片与回复框插入的图片卡） */
+/** 各步图片合计的字节数（核对一封信的图片总大小，contracts REPLY_IMAGES_MAX_BYTES） */
+export function assetBytes(record: Pick<AssetRecord, 'steps'>): number {
+  return record.steps.reduce((sum, step) => sum + step.size, 0);
+}
+
+/** 封面的地址（选择器的卡片与回复框插入的图片卡） */
 export function assetImageUrl(id: string): string {
   return `/api/knowledge/assets/${id}/image`;
 }
@@ -131,6 +135,7 @@ export async function assetPicker(
     imageUrl: row.kind === 'image' ? assetImageUrl(row.id) : null,
     url: row.url,
     topic: row.topic,
+    bytes: assetBytes(row),
   });
   return {
     assets: [...recommended, ...others].map(card),
@@ -139,16 +144,42 @@ export async function assetPicker(
   };
 }
 
-/** 图片素材的文件（内容哈希与类型）；没有或不是图片为 null */
+/** P18「覆盖项」的「素材 N」：限定到各店铺的素材数（全部店铺的素材不算覆盖，R-ST-04） */
+export async function assetOverrideCounts(db: DbExecutor): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  for (const row of await db.select({ storeIds: asset.storeIds }).from(asset)) {
+    for (const storeId of row.storeIds) counts.set(storeId, (counts.get(storeId) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** 图片素材的封面（第一步的图：内容哈希与类型）；没有或不是图片为 null */
 export async function assetImage(
   db: DbExecutor,
   id: string,
 ): Promise<{ contentHash: string; contentType: string } | null> {
   const [row] = await db
-    .select({ contentHash: asset.contentHash, contentType: asset.contentType })
+    .select({ steps: asset.steps })
     .from(asset)
     .where(eq(asset.id, id))
     .limit(1);
-  if (!row?.contentHash || !row.contentType) return null;
-  return { contentHash: row.contentHash, contentType: row.contentType };
+  const cover = row?.steps[0];
+  return cover ? { contentHash: cover.contentHash, contentType: cover.contentType } : null;
+}
+
+/** 上传过的一张步骤图（按内容哈希）；没登记过的为 null */
+export async function uploadedAssetImage(
+  db: DbExecutor,
+  contentHash: string,
+): Promise<{ contentHash: string; contentType: string; size: number } | null> {
+  const [row] = await db
+    .select({
+      contentHash: uploadedImage.contentHash,
+      contentType: uploadedImage.contentType,
+      size: uploadedImage.size,
+    })
+    .from(uploadedImage)
+    .where(eq(uploadedImage.contentHash, contentHash))
+    .limit(1);
+  return row ?? null;
 }

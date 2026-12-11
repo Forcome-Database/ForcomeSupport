@@ -34,6 +34,7 @@ export { orgMembersFixtureStep } from './fixtures';
 export {
   createMember,
   listAftersalesOwners,
+  listMembersWithRoles,
   listTicketAssignees,
   lockMembersForShare,
   memberNamesById,

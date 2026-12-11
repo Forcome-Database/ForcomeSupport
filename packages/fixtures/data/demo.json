@@ -2838,12 +2838,23 @@
       "code": "IMG-V2-014",
       "kind": "image",
       "title": "拆下并清洗 HEPA 滤芯",
-      "image": "IMG-V2-014.png",
-      "textSteps": [
-        "Twist the dust cup counterclockwise and lift it off.",
-        "Pull the HEPA filter straight out.",
-        "Rinse it under cold water. No soap.",
-        "Air-dry for 24 hours before refitting."
+      "steps": [
+        {
+          "image": "IMG-V2-014.png",
+          "text": "Twist the dust cup counterclockwise and lift it off."
+        },
+        {
+          "image": "IMG-V2-014-2.png",
+          "text": "Pull the HEPA filter straight out."
+        },
+        {
+          "image": "IMG-V2-014-3.png",
+          "text": "Rinse it under cold water. No soap."
+        },
+        {
+          "image": "IMG-V2-014-4.png",
+          "text": "Air-dry for 24 hours before refitting."
+        }
       ],
       "topic": "吸力下降",
       "keywords": [
@@ -2859,11 +2870,19 @@
       "code": "IMG-V2-009",
       "kind": "image",
       "title": "点烟器保险丝检查",
-      "image": "IMG-V2-009.png",
-      "textSteps": [
-        "Unscrew the silver tip of the 12V plug.",
-        "Check the glass fuse for a broken wire.",
-        "Fit a new 10A fuse and screw the tip back on."
+      "steps": [
+        {
+          "image": "IMG-V2-009.png",
+          "text": "Unscrew the silver tip of the 12V plug."
+        },
+        {
+          "image": "IMG-V2-009-2.png",
+          "text": "Check the glass fuse for a broken wire."
+        },
+        {
+          "image": "IMG-V2-009-3.png",
+          "text": "Fit a new 10A fuse and screw the tip back on."
+        }
       ],
       "topic": "车充不通电",
       "keywords": [
@@ -2882,11 +2901,19 @@
       "code": "IMG-V2-017",
       "kind": "image",
       "title": "集尘杯卡扣安装",
-      "image": "IMG-V2-017.png",
-      "textSteps": [
-        "Line up the arrow on the cup with the arrow on the body.",
-        "Push the cup in until it clicks.",
-        "Tug it gently to check it is locked."
+      "steps": [
+        {
+          "image": "IMG-V2-017.png",
+          "text": "Line up the arrow on the cup with the arrow on the body."
+        },
+        {
+          "image": "IMG-V2-017-2.png",
+          "text": "Push the cup in until it clicks."
+        },
+        {
+          "image": "IMG-V2-017-3.png",
+          "text": "Tug it gently to check it is locked."
+        }
       ],
       "topic": "吸力下降",
       "keywords": [
@@ -2901,10 +2928,15 @@
       "code": "IMG-V2-021",
       "kind": "image",
       "title": "软管接口重新安装",
-      "image": "IMG-V2-021.png",
-      "textSteps": [
-        "Press the release button and pull the hose off.",
-        "Push the hose back in until the latch clicks."
+      "steps": [
+        {
+          "image": "IMG-V2-021.png",
+          "text": "Press the release button and pull the hose off."
+        },
+        {
+          "image": "IMG-V2-021-2.png",
+          "text": "Push the hose back in until the latch clicks."
+        }
       ],
       "topic": "吸力下降",
       "keywords": [
@@ -2913,6 +2945,180 @@
         "succión",
         "manguera"
       ]
+    }
+  ],
+  "knowledge": [
+    {
+      "id": "ef49a5a3-1e98-5c9c-aa8d-c1ce5e81ae57",
+      "layer": "policy",
+      "title": "物流停滞或超预计送达处理流程",
+      "body": "轨迹停滞满 5 天，或已超过预计送达日期，视为物流异常。\n先向承运商发起查件，并告知客户预计答复时间。\n客户有明确用车期限，或停滞超过 7 天：补发，报备快递费用。\n亚马逊 FBM 订单按「FBM 补发标准」选承运方式。",
+      "stores": [],
+      "languages": [
+        "en",
+        "es"
+      ],
+      "channels": [],
+      "intents": [
+        "not_received"
+      ],
+      "owner": "zhoumin",
+      "validUntil": "2026-12-31",
+      "updatedAt": "2026-08-28T10:00:00+08:00",
+      "version": 3
+    },
+    {
+      "id": "7a8608b0-9678-5acf-9857-c0a63b8d7d9d",
+      "layer": "policy",
+      "title": "FBM 补发标准",
+      "body": "适用于亚马逊 FBM 订单的丢件、物流停滞与到货破损。\n补发同款 1 件，快递费用按报备规则报备。\n客户有明确用车期限的，选能赶上期限的承运方式；没有的用平邮。\n同一单要第二次补发，先由客服主管审核。",
+      "stores": [
+        "amz-direct",
+        "amz-auto"
+      ],
+      "languages": [
+        "en",
+        "es"
+      ],
+      "channels": [
+        "amazon"
+      ],
+      "intents": [
+        "not_received",
+        "arrival_issue"
+      ],
+      "owner": "zhoumin",
+      "validUntil": "2026-12-31",
+      "updatedAt": "2026-08-26T10:00:00+08:00",
+      "version": 2
+    },
+    {
+      "id": "fa6740c3-cc80-57c7-877b-bcf734e79a54",
+      "layer": "policy",
+      "title": "延误补偿规则",
+      "body": "只适用于 forcome.com 的订单。\n超过预计送达 7 天仍未送达：补偿运费全额。\n不满 7 天：致歉并说明进度，不补偿。\n货款不在本规则内，按退款流程处理。",
+      "stores": [
+        "shop-com"
+      ],
+      "languages": [
+        "en"
+      ],
+      "channels": [
+        "email"
+      ],
+      "intents": [],
+      "owner": "zhoumin",
+      "validUntil": "2026-10-31",
+      "updatedAt": "2026-08-20T10:00:00+08:00",
+      "version": 2
+    },
+    {
+      "id": "839bfe98-2acf-5487-b2c3-791ea5c55906",
+      "layer": "troubleshooting",
+      "title": "吸力下降排查",
+      "body": "第 1 步：倒空集尘杯，确认卡扣扣紧。\n第 2 步：取下 HEPA 滤芯，用冷水冲洗，晾干 24 小时再装回。\n第 3 步：检查软管接口是否松脱、有无堵塞。\n两轮仍未解决：转售后确认。\n适用型号：V2。",
+      "stores": [],
+      "languages": [
+        "en",
+        "es"
+      ],
+      "channels": [],
+      "intents": [
+        "product_issue"
+      ],
+      "owner": "wanglei",
+      "validUntil": "2027-03-31",
+      "updatedAt": "2026-08-25T10:00:00+08:00",
+      "version": 4
+    },
+    {
+      "id": "d0091cdd-75ab-5d97-a47f-2eb7bd672852",
+      "layer": "troubleshooting",
+      "title": "充电线不充电排查",
+      "body": "第 1 步：换一个 12V 插座再试。\n第 2 步：拧开点烟器插头，检查 10A 保险丝。\n第 3 步：换用其他 USB-C 线测试；其他线能充说明原装线故障，按保修寄新线。\n两轮仍未解决：转售后确认。",
+      "stores": [],
+      "languages": [
+        "en",
+        "es"
+      ],
+      "channels": [],
+      "intents": [],
+      "owner": "wanglei",
+      "validUntil": "2027-03-31",
+      "updatedAt": "2026-08-22T10:00:00+08:00",
+      "version": 2
+    },
+    {
+      "id": "246bf400-371b-5889-aa5c-3f89d5487652",
+      "layer": "product_facts",
+      "title": "V2 规格与兼容车型",
+      "body": "车载 12V 点烟器插座通用，功率不超过 120W；线长 5 米。不适用于 24V 货车插座以外的情况请咨询客服。",
+      "stores": [],
+      "languages": [
+        "en",
+        "es"
+      ],
+      "channels": [],
+      "intents": [],
+      "owner": "zhaoqian",
+      "validUntil": "2027-06-30",
+      "updatedAt": "2026-08-18T10:00:00+08:00",
+      "version": 3
+    },
+    {
+      "id": "1f6eb862-ab3a-5f22-ab0f-b38c25c76453",
+      "layer": "template",
+      "title": "进展回复模板 · 西班牙语",
+      "body": "Estimado/a {客户名}: gracias por su paciencia. Hemos recibido su mensaje sobre el pedido {订单号} y ya lo estamos revisando. Le informaremos del siguiente paso lo antes posible.",
+      "stores": [
+        "amz-direct"
+      ],
+      "languages": [
+        "es"
+      ],
+      "channels": [
+        "amazon"
+      ],
+      "intents": [],
+      "owner": "zhaoqian",
+      "validUntil": "2026-12-31",
+      "updatedAt": "2026-08-15T10:00:00+08:00",
+      "version": 1
+    },
+    {
+      "id": "13719da2-ba9f-59db-ba1d-2397ec23f196",
+      "layer": "template",
+      "title": "拆下并清洗 HEPA 滤芯（图）",
+      "body": "素材 IMG-V2-014，4 步，邮件用图文版。\n1. Twist the dust cup counterclockwise and lift it off.\n2. Pull the HEPA filter straight out.\n3. Rinse it under cold water. No soap.\n4. Air-dry for 24 hours before refitting.",
+      "stores": [],
+      "languages": [
+        "en",
+        "es"
+      ],
+      "channels": [
+        "email"
+      ],
+      "intents": [],
+      "owner": "zhaoqian",
+      "validUntil": "2027-03-31",
+      "updatedAt": "2026-08-12T10:00:00+08:00",
+      "version": 1
+    },
+    {
+      "id": "48dbc9ce-9f35-523b-a38a-3f80e0cfa3a5",
+      "layer": "policy",
+      "title": "Q3 促销运费政策",
+      "body": "2026 年第三季度促销期内（2026-07-01 至 2026-09-15）下的订单免运费。\n客户取消或退货时，不从退款里扣运费。\n促销期外的订单按各店铺的运费标准。",
+      "stores": [],
+      "languages": [
+        "en"
+      ],
+      "channels": [],
+      "intents": [],
+      "owner": "zhoumin",
+      "validUntil": "2026-09-15",
+      "updatedAt": "2026-08-10T10:00:00+08:00",
+      "version": 1
     }
   ],
   "linkWhitelist": [

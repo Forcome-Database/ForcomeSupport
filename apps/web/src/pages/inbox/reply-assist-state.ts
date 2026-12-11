@@ -1,9 +1,10 @@
-import type {
-  AssetCard,
-  ReplyContent,
-  ReplyLanguage,
-  ReplyLink,
-  ReplyTranslation,
+import {
+  REPLY_IMAGES_MAX_BYTES,
+  type AssetCard,
+  type ReplyContent,
+  type ReplyLanguage,
+  type ReplyLink,
+  type ReplyTranslation,
 } from '@forcome/contracts';
 
 /*
@@ -99,6 +100,13 @@ export function contentKey(content: ReplyContent): string {
 /** 插入一张图（已插过的不重复插） */
 export function withImage(images: readonly AssetCard[], asset: AssetCard): AssetCard[] {
   return images.some((image) => image.id === asset.id) ? [...images] : [...images, asset];
+}
+
+/** 再插这张图，一封信的图片合计会不会超过上限（每一步的图都算，待办 20） */
+export function imageTooLarge(images: readonly AssetCard[], asset: AssetCard): boolean {
+  return (
+    withImage(images, asset).reduce((sum, image) => sum + image.bytes, 0) > REPLY_IMAGES_MAX_BYTES
+  );
 }
 
 /** 插入一个链接（同一网址再插时换成新的显示文字） */

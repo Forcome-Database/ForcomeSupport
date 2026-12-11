@@ -155,8 +155,35 @@ import {
   type TicketReport,
   type TrackingRefreshResult,
   type UnassignedMailList,
+  assetImageUploadSchema,
+  faqCandidateResultSchema,
+  faqDraftSchema,
+  gapDismissResultSchema,
+  knowledgeEntriesSchema,
+  knowledgeEntrySchema,
+  knowledgeGapsSchema,
+  knowledgeOverviewSchema,
+  knowledgeReviewsSchema,
+  knowledgeSaveResultSchema,
+  libraryAssetsSchema,
+  type AssetImageUpload,
+  type AssetInput,
+  type AssetUpdate,
+  type FaqCandidateInput,
+  type FaqCandidateResult,
+  type FaqDraft,
+  type KnowledgeEntries,
+  type KnowledgeEntry,
+  type KnowledgeEntryInput,
+  type KnowledgeEntryUpdate,
+  type KnowledgeGaps,
+  type KnowledgeOverview,
+  type KnowledgeReview,
+  type KnowledgeSaveResult,
+  type LibraryAsset,
 } from '@forcome/contracts';
 import { z } from 'zod';
+import type { KnowledgeEntriesFilter } from '@/pages/knowledge/knowledge-search';
 import { jsonBody, MailboxTestFailedError, send } from './http';
 
 const undoResolvedSchema = z.object({ ok: z.literal(true) });
@@ -907,4 +934,180 @@ export const api = {
       ledgerItemSchema,
       jsonBody('POST', input),
     ),
+
+  // ---------------------------------------------------------------- P16 知识库（合并期待办 20）
+
+  /** P16 总览：分类与有效期的计数、即将过期、分给我的待审核与缺口的数、店铺与负责人的选项 */
+  knowledgeOverview: (mode?: FetchMode): Promise<KnowledgeOverview> =>
+    call('/api/knowledge/overview', knowledgeOverviewSchema, modeInit(mode)),
+
+  /** P16 条目表的一页（多选用逗号相连） */
+  knowledgeEntries: (
+    filter: KnowledgeEntriesFilter,
+    mode?: FetchMode,
+  ): Promise<KnowledgeEntries> => {
+    const list = (values: readonly string[] | undefined) =>
+      values && values.length > 0 ? values.join(',') : undefined;
+    return call(
+      `/api/knowledge/entries${queryString({
+        layer: filter.layer,
+        q: filter.q,
+        stores: list(filter.stores),
+        languages: list(filter.languages),
+        channels: list(filter.channels),
+        intents: list(filter.intents),
+        states: list(filter.states),
+        page: filter.page === undefined ? undefined : String(filter.page),
+      })}`,
+      knowledgeEntriesSchema,
+      modeInit(mode),
+    );
+  },
+
+  /** 一条条目（预览、全文与编辑） */
+  knowledgeEntry: (id: string, mode?: FetchMode): Promise<KnowledgeEntry> =>
+    call(`/api/knowledge/entries/${encodeURIComponent(id)}`, knowledgeEntrySchema, modeInit(mode)),
+
+  /** 新建条目（K29 ②）：政策规则进待审核；填错 400（fields） */
+  createKnowledgeEntry: (input: KnowledgeEntryInput): Promise<KnowledgeSaveResult> =>
+    call('/api/knowledge/entries', knowledgeSaveResultSchema, jsonBody('POST', input)),
+
+  /** 编辑条目：带打开时的版本，冲突 409（G7）；填错 400 */
+  updateKnowledgeEntry: (id: string, input: KnowledgeEntryUpdate): Promise<KnowledgeSaveResult> =>
+    call(
+      `/api/knowledge/entries/${encodeURIComponent(id)}`,
+      knowledgeSaveResultSchema,
+      jsonBody('PUT', input),
+    ),
+
+  /** 续期：新的到期日 */
+  renewKnowledgeEntry: (
+    id: string,
+    input: { readonly version: number; readonly validUntil: string },
+  ): Promise<KnowledgeSaveResult> =>
+    call(
+      `/api/knowledge/entries/${encodeURIComponent(id)}/renew`,
+      knowledgeSaveResultSchema,
+      jsonBody('POST', input),
+    ),
+
+  /** 停用（不参与检索）或重新启用 */
+  toggleKnowledgeEntry: (
+    id: string,
+    action: 'archive' | 'restore',
+    version: number,
+  ): Promise<KnowledgeSaveResult> =>
+    call(
+      `/api/knowledge/entries/${encodeURIComponent(id)}/${action}`,
+      knowledgeSaveResultSchema,
+      jsonBody('POST', { version }),
+    ),
+
+  /** K12 分给我的待审核 */
+  knowledgeReviews: async (mode?: FetchMode): Promise<KnowledgeReview[]> =>
+    (await call('/api/knowledge/reviews', knowledgeReviewsSchema, modeInit(mode))).reviews,
+
+  /** 通过或改后通过（带抽屉里此刻的内容）；填错 400，期间有人改过 409 */
+  approveKnowledgeReview: (
+    id: string,
+    input: KnowledgeEntryInput & {
+      readonly version: number;
+      readonly existingVersion: number | null;
+    },
+  ): Promise<KnowledgeSaveResult> =>
+    call(
+      `/api/knowledge/reviews/${encodeURIComponent(id)}/approve`,
+      knowledgeSaveResultSchema,
+      jsonBody('POST', input),
+    ),
+
+  /** 退回（原因必填） */
+  returnKnowledgeReview: (
+    id: string,
+    input: { readonly version: number; readonly reason: string },
+  ): Promise<KnowledgeSaveResult> =>
+    call(
+      `/api/knowledge/reviews/${encodeURIComponent(id)}/return`,
+      knowledgeSaveResultSchema,
+      jsonBody('POST', input),
+    ),
+
+  /** K13 知识缺口 */
+  knowledgeGaps: (mode?: FetchMode): Promise<KnowledgeGaps> =>
+    call('/api/knowledge/gaps', knowledgeGapsSchema, modeInit(mode)),
+
+  /** 缺口簇关联已有条目（K29 ④）：关联后这一簇关闭 */
+  linkGapCluster: (
+    id: string,
+    input: { readonly version: number; readonly entryIds: readonly string[] },
+  ): Promise<void> =>
+    call(
+      `/api/knowledge/gaps/${encodeURIComponent(id)}/link`,
+      z.object({ linked: z.literal(true) }),
+      jsonBody('POST', input),
+    ).then(() => undefined),
+
+  /** 缺口簇「无需处理」（撤销窗口过后才提交，request_id 幂等）；keepalive 为离开页面时发出 */
+  dismissGapCluster: (
+    id: string,
+    input: { readonly requestId: string; readonly memberId: string },
+    options: { readonly keepalive?: boolean } = {},
+  ): Promise<{ dismissed: boolean }> => {
+    const path = `/api/knowledge/gaps/${encodeURIComponent(id)}/dismiss`;
+    return options.keepalive
+      ? callKeepalive(path, gapDismissResultSchema, input)
+      : call(path, gapDismissResultSchema, jsonBody('POST', input));
+  },
+
+  /** K13「✦ AI 起草条目」「重新起草」：开始起草（正在起草 409） */
+  draftGapCluster: (id: string): Promise<void> =>
+    call(
+      `/api/ai/knowledge/gaps/${encodeURIComponent(id)}/draft`,
+      z.object({ drafting: z.literal(true) }),
+      jsonBody('POST', {}),
+    ).then(() => undefined),
+
+  /** K11 素材库 */
+  libraryAssets: async (mode?: FetchMode): Promise<LibraryAsset[]> =>
+    (await call('/api/knowledge/assets', libraryAssetsSchema, modeInit(mode))).assets,
+
+  /** K29 ⑥ 上传素材：填错 400（fields 按 title、steps） */
+  createAsset: (input: AssetInput): Promise<{ id: string }> =>
+    call('/api/knowledge/assets', z.object({ id: z.uuid() }), jsonBody('POST', input)),
+
+  /** 编辑素材：版本对不上 409 */
+  updateAsset: (id: string, input: AssetUpdate): Promise<{ id: string }> =>
+    call(
+      `/api/knowledge/assets/${encodeURIComponent(id)}`,
+      z.object({ id: z.uuid() }),
+      jsonBody('PUT', input),
+    ),
+
+  /** 上传一张步骤图（请求体是图片内容）：类型不对、超过 5 MB 抛 400 */
+  uploadAssetImage: (file: File): Promise<AssetImageUpload> =>
+    call(`/api/knowledge/asset-images${queryString({ name: file.name })}`, assetImageUploadSchema, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: file,
+    }),
+
+  /** P05「标记为 FAQ 候选」的 ✦ 问答起草：没生成出来 503 */
+  faqDraft: (number: string, signal?: AbortSignal): Promise<FaqDraft> =>
+    call(`/api/ai/tickets/${encodeURIComponent(number)}/faq-draft`, faqDraftSchema, {
+      ...jsonBody('POST', {}),
+      signal,
+    }),
+
+  /** 提交 FAQ 候选（request_id 幂等）：填错 400（fields 按 question、answer） */
+  submitFaqCandidate: (number: string, input: FaqCandidateInput): Promise<FaqCandidateResult> =>
+    call(
+      `/api/ai/tickets/${encodeURIComponent(number)}/faq-candidates`,
+      faqCandidateResultSchema,
+      jsonBody('POST', input),
+    ),
 };
+
+/** 素材步骤图的地址（P16 素材库） */
+export function assetStepImageUrl(hash: string): string {
+  return `/api/knowledge/asset-images/${encodeURIComponent(hash)}`;
+}

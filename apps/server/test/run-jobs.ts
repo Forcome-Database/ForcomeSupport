@@ -153,7 +153,8 @@ export async function runQueuedJobs(
         await runJob(
           runtime,
           handler,
-          options.signal ? { ...job, signal: options.signal } : job,
+          // boss.fetch 取出来的任务没有停止信号（worker 的 boss.work 才有）：按业务日期的周期任务每一期都看它，给一个
+          { ...job, signal: options.signal ?? signal },
           logger,
         );
         await runtime.boss.complete(job.name, job.id);

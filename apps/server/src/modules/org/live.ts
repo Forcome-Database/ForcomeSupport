@@ -20,6 +20,7 @@ import { lookupSession, sessionToken } from './session';
  * - 连接本身不续期会话（EventSource 带不了后台请求头；ADR 0010「7 天无操作过期」），每次心跳重新核对会话，过期、退出、
  *   停用或不再能进入时断开——浏览器随即重连，得到 401 后按会话结束处理；
  * - 工单只推给有「查看工单」能力的，未归属店铺来信只推给有「指定店铺」能力的，站内通知只推给接收人；推送里不带数据，
+ *   知识库的变化只推给看得到知识库的（待办 20），
  *   不按店铺范围再分（重新拉取时照常按范围过滤）。
  */
 
@@ -36,6 +37,8 @@ function topicFor(
       return can(member.roles, 'ticket.view') ? 'tickets' : null;
     case 'unassigned_mail':
       return can(member.roles, 'ticket.assign_store') ? 'unassigned_mail' : null;
+    case 'knowledge':
+      return can(member.roles, 'knowledge.maintain') ? 'knowledge' : null;
     case 'notifications':
       return event.memberIds.includes(member.id) ? 'notifications' : null;
     case 'resync':

@@ -18,6 +18,7 @@ import { connectionStatusSchema, mailProviderSchema, platformSchema, siteSchema 
 import { financeField } from './finance';
 import { adapterModeSchema } from './integration';
 import { intentSchema } from './intents';
+import { knowledgeChannelSchema, knowledgeEntryStatuses, knowledgeLayerSchema } from './knowledge';
 import { modelThinkingSchema } from './models';
 import { replyLanguageSchema, templatePurposeSchema } from './reply-assist';
 import { reportPeriodSchema } from './report';
@@ -427,6 +428,34 @@ export const riskSignalSettingsAuditSnapshotSchema = z.object({
   }),
 });
 
+/**
+ * 知识条目（合并期待办 20，P16、R-KB-01～03）：抽屉的全部字段与条目状态，对象为「设置」（P27 的对象类型清单里没有知识，写法同模板与
+ * 链接白名单），对象名「知识库 · 标题」。「改后通过」的前值是 ✦ 起草的原稿（K12「保留 AI 原稿」）；退回的后值带原因
+ */
+export const knowledgeEntryAuditSnapshotSchema = z.object({
+  layer: knowledgeLayerSchema,
+  title: z.string(),
+  body: z.string(),
+  storeIds: z.array(z.string()),
+  languages: z.array(replyLanguageSchema),
+  channels: z.array(knowledgeChannelSchema),
+  intents: z.array(intentSchema),
+  /** 负责人姓名 */
+  owner: z.string().nullable(),
+  validUntil: z.iso.date().nullable(),
+  status: z.enum(knowledgeEntryStatuses),
+  /** 退回的原因 */
+  reason: z.string().nullable().default(null),
+});
+
+/** 素材（合并期待办 20，K11、K29 ⑥）：名称、每一步的文字与适用范围，对象为「设置」，对象名「素材 · 编号」 */
+export const knowledgeAssetAuditSnapshotSchema = z.object({
+  title: z.string(),
+  steps: z.array(z.string()),
+  platform: platformSchema.nullable(),
+  storeIds: z.array(z.string()),
+});
+
 /** 没有前后值的动作（如退出登录） */
 export const emptyAuditSnapshotSchema = z.object({});
 
@@ -456,6 +485,8 @@ export const auditSnapshotSchemas = {
   ticketSafetyTag: ticketSafetyTagAuditSnapshotSchema,
   ticketIntent: ticketIntentAuditSnapshotSchema,
   riskSignalSettings: riskSignalSettingsAuditSnapshotSchema,
+  knowledgeEntry: knowledgeEntryAuditSnapshotSchema,
+  knowledgeAsset: knowledgeAssetAuditSnapshotSchema,
   empty: emptyAuditSnapshotSchema,
 } as const;
 export type AuditSnapshotKind = keyof typeof auditSnapshotSchemas;
@@ -629,6 +660,68 @@ export const auditActions = {
     label: '修改风险信号',
     objectType: 'setting',
     snapshot: 'riskSignalSettings',
+  },
+  // 知识库（合并期待办 20，P16、K12、K29）：条目的新建、编辑、提交审核（政策规则、FAQ 候选）、审核、续期、停用与重新启用；
+  // 部署子命令 import-knowledge 每条记「批量导入」（PRD 14 节）；素材的上传与编辑
+  'setting.knowledge_create': {
+    label: '新建知识条目',
+    objectType: 'setting',
+    snapshot: 'knowledgeEntry',
+  },
+  'setting.knowledge_update': {
+    label: '编辑知识条目',
+    objectType: 'setting',
+    snapshot: 'knowledgeEntry',
+  },
+  'setting.knowledge_submit': {
+    label: '提交知识审核',
+    objectType: 'setting',
+    snapshot: 'knowledgeEntry',
+  },
+  'setting.knowledge_approve': {
+    label: '通过知识条目',
+    objectType: 'setting',
+    snapshot: 'knowledgeEntry',
+  },
+  'setting.knowledge_approve_edited': {
+    label: '改后通过知识条目',
+    objectType: 'setting',
+    snapshot: 'knowledgeEntry',
+  },
+  'setting.knowledge_return': {
+    label: '退回知识条目',
+    objectType: 'setting',
+    snapshot: 'knowledgeEntry',
+  },
+  'setting.knowledge_renew': {
+    label: '续期知识条目',
+    objectType: 'setting',
+    snapshot: 'knowledgeEntry',
+  },
+  'setting.knowledge_archive': {
+    label: '停用知识条目',
+    objectType: 'setting',
+    snapshot: 'knowledgeEntry',
+  },
+  'setting.knowledge_restore': {
+    label: '重新启用知识条目',
+    objectType: 'setting',
+    snapshot: 'knowledgeEntry',
+  },
+  'setting.knowledge_import': {
+    label: '批量导入',
+    objectType: 'setting',
+    snapshot: 'knowledgeEntry',
+  },
+  'setting.asset_create': {
+    label: '上传素材',
+    objectType: 'setting',
+    snapshot: 'knowledgeAsset',
+  },
+  'setting.asset_update': {
+    label: '编辑素材',
+    objectType: 'setting',
+    snapshot: 'knowledgeAsset',
   },
 } as const satisfies Record<string, AuditActionDefinition>;
 

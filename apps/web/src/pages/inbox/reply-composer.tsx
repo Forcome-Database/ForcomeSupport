@@ -1026,7 +1026,7 @@ function ComposerCard({
           number={number}
           open={picking}
           onOpenChange={setPicking}
-          excluded={images.map((image) => image.id)}
+          inserted={images}
           onInsert={(asset) => {
             lock.touch();
             setImages((prev) => withImage(prev, asset));

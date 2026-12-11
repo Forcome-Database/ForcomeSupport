@@ -52,6 +52,11 @@ import { formatRate, formatRateDate } from './exchange-rate';
 import { FINANCE_HIDDEN, maskFinanceFields } from './finance';
 import { adapterModeLabels } from './integration';
 import { intentLabels } from './intents';
+import {
+  knowledgeChannelLabels,
+  knowledgeEntryStatusLabels,
+  knowledgeLayerLabels,
+} from './knowledge';
 import { modelThinkingLabels } from './models';
 import { formatMoney } from './money';
 import { apiGroupOfPath, PORTAL_GROUPS } from './portal';
@@ -317,6 +322,27 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
     field('highValueThresholdUsd', '高价值阈值', 'usd'),
     field('predraft.high_value', '高价值 · 命中后预先起草', 'boolean'),
     field('predraft.human_requested', '要求真人 · 命中后预先起草', 'boolean'),
+  ],
+  // 知识条目（待办 20）：按 K29 ② 抽屉自上而下，其后是状态与退回原因；店铺、渠道、意图没限定时为空（写「—」）
+  knowledgeEntry: [
+    field('layer', '层', 'text', knowledgeLayerLabels),
+    field('owner', '负责人'),
+    field('title', '标题'),
+    field('body', '正文'),
+    field('storeIds', '适用店铺', 'stores'),
+    field('languages', '语言', 'list', replyLanguageChineseNames),
+    field('channels', '渠道', 'list', knowledgeChannelLabels),
+    field('validUntil', '有效期', 'date'),
+    field('intents', '适用意图', 'list', intentLabels),
+    field('status', '状态', 'text', knowledgeEntryStatusLabels),
+    field('reason', '退回原因'),
+  ],
+  // 素材（待办 20）：按 K29 ⑥ 抽屉自上而下
+  knowledgeAsset: [
+    field('title', '名称'),
+    field('steps', '逐步内容', 'list'),
+    field('platform', '适用渠道', 'text', platformLabels),
+    field('storeIds', '适用店铺', 'stores'),
   ],
   accessDenied: [
     field('reason', '原因', 'text', {
