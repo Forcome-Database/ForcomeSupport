@@ -41,7 +41,8 @@ import {
  * 列为 店铺 · 站点（加粗为默认）· 进线邮箱（下一行写用途与服务商）· 平台标识（可复制）· 覆盖项（只读）· 状态 · 行尾「编辑」；
  * 表头上方「店铺 N 个 | ⓘ 进线识别 ⓘ 配置取值层级」，右侧「新增店铺」。上线初期没有店铺时显示空状态。
  * 覆盖项（R-ST-04 只读汇总，合并期待办 12）：「模板 N」跳模板页按这个店铺筛，「白名单 N」跳 P19「渠道内容能力」，「素材 N」跳 P16
- * 素材库按这个店铺筛（第 20 张）；处理说明（第 43 张）、SLA（第 60 张）随各自的待办加项；没有覆盖写「—」。
+ * 素材库按这个店铺筛（第 20 张），「处理说明 N」（覆盖的段数）跳 P19「处理说明」并选中这个店铺（第 43 张）；SLA（第 60 张）随它的
+ * 待办加项；没有覆盖写「—」。
  */
 
 /** 覆盖项的一项：点击跳到维护它的设置页（客服主管的页面；管理员没有权限时那页显示 G2） */
@@ -51,6 +52,17 @@ function OverrideLink({ store, override }: { store: Store; override: StoreOverri
   if (override.kind === 'template') {
     return (
       <Link to={pages.settingsTemplates.path} search={{ store: store.id }} className={className}>
+        {text}
+      </Link>
+    );
+  }
+  if (override.kind === 'instructions') {
+    return (
+      <Link
+        to={pages.settingsRules.path}
+        search={{ tab: 'instructions', store: store.id }}
+        className={className}
+      >
         {text}
       </Link>
     );

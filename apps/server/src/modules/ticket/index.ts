@@ -19,11 +19,13 @@ export {
 export { isRecoverable, listRecoverableTickets, type RecoverableTicket } from './ai-recovery';
 export {
   conversationForAi,
+  intentCorrectionsBetween,
   messageForAi,
   recordSummary,
   recordTranslation,
   recordTranslationFailed,
   type AiMessage,
+  type IntentCorrection,
 } from './ai-records';
 export {
   EditLockRefusedError,

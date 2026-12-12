@@ -12,7 +12,16 @@ import { sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import type { ServerDeps } from './deps';
 import { aftersalesHandover, createAftersalesRoutes, searchAftersales } from './modules/aftersales';
-import { createAiRoutes, inboxAi, pipelineBacklog, promptCatalog } from './modules/ai';
+import {
+  createAiRoutes,
+  createDevInstructionRoutes,
+  defaultPublishGate,
+  inboxAi,
+  instructionOverrideCounts,
+  pipelineBacklog,
+  promptCatalog,
+  type PublishGate,
+} from './modules/ai';
 import { createApprovalRoutes, manualTaskBadge } from './modules/approval';
 import {
   assetUseCounts,
@@ -79,16 +88,18 @@ import {
 const DATABASE_CHECK_TIMEOUT_MS = 3_000;
 
 /**
- * P18 店铺表「覆盖项」（R-ST-04 只读汇总，合并期待办 12、20）：模板在 ticket、链接白名单与素材在 knowledge，在这里汇总给 channel
+ * P18 店铺表「覆盖项」（R-ST-04 只读汇总，合并期待办 12、20、43）：处理说明在 ai（覆盖的段数）、模板在 ticket、链接白名单与素材在
+ * knowledge，在这里汇总给 channel
  * （channel 不依赖 ticket）；按 storeOverrideKinds 的先后，没有的项不列
  */
 const storeOverrides: StoreOverridesSource = async (db: DbExecutor) => {
-  const [template, whitelist, asset] = await Promise.all([
+  const [instructions, template, whitelist, asset] = await Promise.all([
+    instructionOverrideCounts(db),
     templateOverrideCounts(db),
     whitelistOverrideCounts(db),
     assetOverrideCounts(db),
   ]);
-  const counts = { template, whitelist, asset };
+  const counts = { instructions, template, whitelist, asset };
   const byStore = new Map<string, StoreOverride[]>();
   for (const kind of storeOverrideKinds) {
     for (const [storeId, count] of counts[kind]) {
@@ -155,6 +166,11 @@ export interface AppDeps extends ServerDeps {
   readonly liveHeartbeatMs?: number;
   /** 导航角标的计数函数（默认 NAV_BADGE_COUNTERS；测试里换成假的计数） */
   readonly navBadgeCounters?: NavBadgeCounters;
+  /**
+   * 处理说明的发布门（合并期待办 43）：不给时按运行配置取（defaultPublishGate：模型用 Fake 的非生产环境放行，其余「暂时不能发布」，
+   * 直到第 44 张接上回归）；测试换成 FakePublishGate 的过与不过
+   */
+  readonly publishGate?: PublishGate;
 }
 
 /**
@@ -242,7 +258,17 @@ export function createApp(deps: AppDeps) {
     }),
   );
   // 回复框的检查与发送（合并期待办 10）：模型项经网关、发信经 ticket，所以在 ai
-  app.route('/', createAiRoutes({ runtime, appEnv: config.appEnv, clients, logger }));
+  // P19「处理说明」页签（待办 43）同在 ai：发布门由这里给
+  app.route(
+    '/',
+    createAiRoutes({
+      runtime,
+      appEnv: config.appEnv,
+      clients,
+      logger,
+      publishGate: deps.publishGate ?? defaultPublishGate(clients, config.appEnv),
+    }),
+  );
   // 造数用的新建登记与开发登录同一个开关（台账上没有新建登记的入口，ADR 0010 修订：第 1 片落地）
   app.route(
     '/',
@@ -310,6 +336,8 @@ export function createApp(deps: AppDeps) {
     app.route('/', createDevAcceptanceRoutes({ runtime, appEnv: config.appEnv }));
     // 开发投信（Playwright 的截图与演示用真实流程造状态，合并期待办 14）：worker 把一封信投进 Fake 店铺邮箱的收件箱或「已发送」
     app.route('/', createDevFakeMailRoutes({ runtime, appEnv: config.appEnv }));
+    // 处理说明的修改建议（待办 43；Playwright 截图用真实流程造「本周修改建议」）：按到此刻的 7 天排一次起草
+    app.route('/', createDevInstructionRoutes({ runtime, appEnv: config.appEnv }));
   }
   if (devDingtalkScanAvailable(config, clients)) {
     // 钉钉的开发工具（钉钉用 Fake 时）：模拟扫码走扫码登录的回调页；模拟回到通讯录（P20 的 e2e 可重复执行）

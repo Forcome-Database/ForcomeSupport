@@ -1,5 +1,5 @@
-import type { MessageTranslation, TicketSummary } from '@forcome/contracts';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import type { Intent, MessageTranslation, TicketSummary } from '@forcome/contracts';
+import { and, asc, eq, gte, isNull, lt } from 'drizzle-orm';
 import { listMessageSummaries } from '../channel';
 import { SYSTEM_STORE_SCOPE, type DbExecutor, type Tx } from '../core';
 import { ticketsChanged } from './changes';
@@ -194,4 +194,38 @@ export function summaryOf(row: {
 }): TicketSummary | null {
   if (row.summary === null || !row.summaryAt) return null;
   return { text: row.summary, at: row.summaryAt.toISOString(), messageId: row.summaryMessageId };
+}
+
+/** 一次意图纠正（坐席在 P01–P03 改了 AI 判的意图，I26 ③） */
+export interface IntentCorrection {
+  readonly ticketNumber: string;
+  /** 改的那封来信（channel.message 的 id） */
+  readonly messageId: string;
+  readonly modelIntent: Intent | null;
+  readonly intent: Intent | null;
+  readonly at: Date;
+}
+
+/**
+ * 一段时间里的意图纠正（处理说明的每周修改建议，R-KB-05，合并期待办 43）：改的时刻落在 [from, to) 的、现在仍与模型判的不一样的；
+ * 按改的先后
+ */
+export async function intentCorrectionsBetween(
+  db: DbExecutor,
+  from: Date,
+  to: Date,
+): Promise<IntentCorrection[]> {
+  const rows = await db
+    .select({
+      ticketNumber: ticket.number,
+      messageId: ticketMessage.channelMessageId,
+      modelIntent: ticketMessage.modelIntent,
+      intent: ticketMessage.intent,
+      at: ticketMessage.intentCorrectedAt,
+    })
+    .from(ticketMessage)
+    .innerJoin(ticket, eq(ticket.id, ticketMessage.ticketId))
+    .where(and(gte(ticketMessage.intentCorrectedAt, from), lt(ticketMessage.intentCorrectedAt, to)))
+    .orderBy(asc(ticketMessage.intentCorrectedAt));
+  return rows.flatMap((row) => (row.at ? [{ ...row, at: row.at }] : []));
 }

@@ -127,7 +127,12 @@ async function triageAndDraft(
     gateway.callModel('triage', {
       attempt: run.modelAttempt,
       signal,
-      context: { ticketId: run.ticketId, messageId: run.messageId, pipelineRunId: run.id },
+      context: {
+        ticketId: run.ticketId,
+        messageId: run.messageId,
+        pipelineRunId: run.id,
+        manifest: { instructions: letter.instructions.triageManifest },
+      },
       prompt: (versions) =>
         promptFrom([triagePromptV1], [triageSchemaV1], 'triage', versions, (tool) => ({
           tool,

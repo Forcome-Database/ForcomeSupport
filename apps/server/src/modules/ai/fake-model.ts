@@ -3,6 +3,7 @@ import {
   knowledgeClusterSchemaV1,
   knowledgeDraftSchemaV1,
   knowledgeFaqSchemaV1,
+  knowledgeInstructionsSchemaV1,
   knowledgeMergeSchemaV1,
 } from './prompts/knowledge';
 import { PERSONAL_INFO_RETRY } from './personal-info';
@@ -57,7 +58,8 @@ export function fakeModelDefaults(request: ChatRequest): FakeModelStep | undefin
  * 里的内容照着写：聚类每个候选组自成一类（来信片段与已有类一样的并进那一类），名字取第一条片段；起草取类名作标题、来信与我方
  * 回复作正文；FAQ 取客户第一封来信作问题、我方最后一封回复作答案，网关带回「问答里有客户的个人信息」时去掉理由里列出的词再交
  * （真实模型收到理由会改成通用的写法；不去掉的话示例工单的来信带着姓名、订单号，坐席点「标记为 FAQ 候选」永远是 503）；合并在
- * 已有条目正文后接上新内容。真实网关由模型写。
+ * 已有条目正文后接上新内容；处理说明的修改建议（合并期待办 43）按材料照着写：意图纠正按「改成了哪个意图」各出一条改「适用与不适用」，
+ * 改后发出的出一条改「何时给哪种方案」的承诺写法，拒绝的出一条改「处理步骤」，工单号只取材料里的（最多 3 条）。真实网关由模型写。
  */
 
 /** 不可信段的原值：第一条 user 消息里同名标签定界、JSON 编码（registry.ts 的 encodeUntrusted）；传进来的就是 JSON 文本的再解一层 */
@@ -80,7 +82,7 @@ function untrusted(request: ChatRequest, tag: string): unknown {
 
 function clip(text: string, max: number): string {
   const flat = text.trim();
-  return flat.length > max ? flat.slice(0, max) : flat;
+  return flat.length > max ? flat.slice(0, max).trimEnd() : flat;
 }
 
 function strings(value: unknown): string[] {
@@ -187,9 +189,81 @@ function knowledgeDefaults(request: ChatRequest): FakeModelStep | undefined {
         },
       };
     }
+    case knowledgeInstructionsSchemaV1.name:
+      return { output: { suggestions: fakeInstructionSuggestions(request) } };
     default:
       return undefined;
   }
+}
+
+/** 处理说明里一段的正文（user 消息里「现在的处理说明」那段 JSON，受信内容不编码） */
+function currentSection(request: ChatRequest, section: string): string {
+  const user = request.messages.find((m) => m.role === 'user')?.content ?? '';
+  const found = /现在的处理说明（五段，JSON）：\n(.*)\n/.exec(user);
+  try {
+    const sections = JSON.parse(found?.[1] ?? '{}') as Record<string, { text?: unknown }>;
+    const text = sections[section]?.text;
+    return typeof text === 'string' ? text : '';
+  } catch {
+    return '';
+  }
+}
+
+function withLine(current: string, line: string): string {
+  return current ? `${current}\n${line}` : line;
+}
+
+function fakeInstructionSuggestions(request: ChatRequest) {
+  const material = records(untrusted(request, 'material'));
+  const intent = /^意图：(.+?)（/m.exec(request.messages[0]?.content ?? '')?.[1] ?? '';
+  const ticketsOf = (items: Record<string, unknown>[]) => [
+    ...new Set(items.map((item) => String(item.ticket))),
+  ];
+  const suggestions = [];
+  // 判成本意图、被改走的：按改成的意图分组
+  const away = material.filter(
+    (item) => item.type === 'intent_corrected' && item.judgedAs === intent,
+  );
+  for (const target of [...new Set(away.map((item) => String(item.correctedTo)))]) {
+    const items = away.filter((item) => item.correctedTo === target);
+    // 材料里的来信是「主题\n正文」：取正文的第一行
+    const letter = items[0]?.letter;
+    const [subject = '', ...body] = (typeof letter === 'string' ? letter : '').split('\n');
+    const first = (body.find((line) => line.trim() !== '') ?? subject).trim();
+    // 长的在词边界截断
+    const gist = first.length <= 40 ? first : first.slice(0, 40).replace(/\s+\S*$/, '');
+    const line = `补一句：像「${gist}」这样的来信，归「${target}」`;
+    suggestions.push({
+      section: 'applicability',
+      category: 'intent_correction',
+      change: line,
+      revisedText: withLine(currentSection(request, 'applicability'), `${line}。`),
+      tickets: ticketsOf(items),
+    });
+  }
+  const modified = material.filter((item) => item.type === 'modified');
+  if (modified.length > 0) {
+    const line = '承诺照坐席改后发出的写法：写「预计」送达时间，不写「保证」';
+    suggestions.push({
+      section: 'schemes',
+      category: 'commitment',
+      change: line,
+      revisedText: withLine(currentSection(request, 'schemes'), `${line}。`),
+      tickets: ticketsOf(modified),
+    });
+  }
+  const rejected = material.filter((item) => item.type === 'rejected');
+  if (rejected.length > 0) {
+    const line = '起草前先核对订单与物流事实，取不到的先向客户索要，不凭来信猜测';
+    suggestions.push({
+      section: 'steps',
+      category: 'rejection',
+      change: line,
+      revisedText: withLine(currentSection(request, 'steps'), `${line}。`),
+      tickets: ticketsOf(rejected),
+    });
+  }
+  return suggestions.slice(0, 3);
 }
 
 /** 起草、草稿检查、改写与回译（fake-draft.ts）；回译一句也认不出时交回按 JSON Schema 造的值 */

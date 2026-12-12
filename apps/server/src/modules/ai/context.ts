@@ -8,7 +8,7 @@ import {
 import { SYSTEM_STORE_SCOPE, type DbExecutor } from '../core';
 import { findOrderStore, listMessageAttachments } from '../channel';
 import { conversationForAi, messageForAi, triageFactsOf, type AiMessage } from '../ticket';
-import { intentLayer } from './intent-guide';
+import { loadInstructionsAt, type LetterInstructions } from './instruction-store';
 import { visibleReply } from './short-circuit';
 
 /*
@@ -51,6 +51,11 @@ export interface LetterContext {
   /** 本封之前的往来（来信与我方回复，按先后） */
   readonly history: readonly AiMessage[];
   readonly attachments: readonly { readonly contentType: string }[];
+  /**
+   * 来信到达时刻该店铺生效的处理说明（P19 K21，合并期待办 43）：分诊与起草的意图层（③）与调用记录清单里用了哪些版本；
+   * 同一封来信的分诊、起草、检查、改写都用这一份
+   */
+  readonly instructions: LetterInstructions;
 }
 
 /** 读一封来信的上下文；来信、工单或店铺不在了（被清空的开发数据）为 null */
@@ -66,6 +71,11 @@ export async function loadLetterContext(
   if (!store) return null;
   const conversation = await conversationForAi(db, run.ticketId);
   const attachments = await listMessageAttachments(db, run.messageId);
+  const instructions = await loadInstructionsAt(
+    db,
+    { id: store.id, name: store.name, platform: store.platform },
+    facts.receivedAt,
+  );
   const visible = visibleReply(message.body);
   return {
     letter: {
@@ -83,6 +93,7 @@ export async function loadLetterContext(
       (m) => m.id !== run.messageId && m.receivedAt <= facts.receivedAt,
     ),
     attachments,
+    instructions,
   };
 }
 
@@ -147,7 +158,7 @@ export function contextValues(context: LetterContext, now: Date) {
   const { store, letter } = context;
   return {
     store_layer: `${store.name}（${platformLabels[store.platform]} ${store.site}）`,
-    intent_layer: intentLayer(),
+    intent_layer: context.instructions.triageLayer,
     received_at: localMoment(letter.receivedAt, context.timeZone),
     attachments: attachmentWords(context.attachments),
     now: localMoment(now, context.timeZone),

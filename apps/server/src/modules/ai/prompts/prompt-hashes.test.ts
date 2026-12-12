@@ -106,6 +106,7 @@ describe('prompt-hashes.json：已发布的提示词与输出模式只增不改'
       'draft.rewrite',
       'knowledge.cluster',
       'knowledge.faq',
+      'knowledge.instructions',
       'knowledge.merge',
       'translate.back',
       'translate.reply',

@@ -18,6 +18,12 @@ import {
 import { actionExecutorLabel, actionPlatformLabels, unifiedActionLabels } from './actions';
 import { archivedReasonLabels } from './archived-mail';
 import {
+  instructionExampleKindLabels,
+  instructionExampleSchema,
+  instructionExampleVerdict,
+  instructionSectionLabels,
+} from './instructions';
+import {
   ACCESS_DENIED_ACTION,
   SYSTEM_ACTOR_NAME,
   actionMappingAuditSnapshotSchema,
@@ -129,7 +135,8 @@ type ValueKind =
   | 'authCodes'
   | 'mappingCells'
   | 'switch'
-  | 'usd';
+  | 'usd'
+  | 'examples';
 
 interface FieldDefinition {
   /** 快照里的路径（点分） */
@@ -343,6 +350,33 @@ const snapshotFields: Record<AuditSnapshotKind, readonly FieldDefinition[]> = {
     field('steps', '逐步内容', 'list'),
     field('platform', '适用渠道', 'text', platformLabels),
     field('storeIds', '适用店铺', 'stores'),
+  ],
+  // 处理说明（待办 43，K21）：意图、范围与版本，五段（店铺为四段覆盖）、正反例，回滚自哪一版、发布时的回归运行
+  instruction: [
+    field('intent', '意图', 'text', intentLabels),
+    field('storeId', '店铺', 'store'),
+    field('versionNo', '版本'),
+    field('sections.applicability', instructionSectionLabels.applicability),
+    field('sections.steps', instructionSectionLabels.steps),
+    field('sections.schemes', instructionSectionLabels.schemes),
+    field('sections.versions', instructionSectionLabels.versions),
+    field('sections.tone', instructionSectionLabels.tone),
+    field('overrides.steps', `${instructionSectionLabels.steps} · 店铺覆盖`),
+    field('overrides.schemes', `${instructionSectionLabels.schemes} · 店铺覆盖`),
+    field('overrides.versions', `${instructionSectionLabels.versions} · 店铺覆盖`),
+    field('overrides.tone', `${instructionSectionLabels.tone} · 店铺覆盖`),
+    field('examples', '正反例', 'examples'),
+    field('rolledBackFromNo', '回滚自版本'),
+    field('regressionRunId', '回归运行'),
+  ],
+  // 处理说明的修改建议（待办 43，R-KB-05）：改哪一段、改成什么、依据的工单与处置
+  instructionSuggestion: [
+    field('intent', '意图', 'text', intentLabels),
+    field('section', '段落', 'text', instructionSectionLabels),
+    field('change', '建议'),
+    field('tickets', '依据工单', 'list'),
+    field('status', '状态', 'text', { pending: '待处理', adopted: '已采纳', ignored: '已忽略' }),
+    field('draftNo', '写进草稿版本'),
   ],
   accessDenied: [
     field('reason', '原因', 'text', {
@@ -627,9 +661,23 @@ function valueWords(definition: FieldDefinition, value: unknown, ctx: FormatCont
         : EMPTY;
     case 'mappingCells':
       return mappingCellWords(value);
+    case 'examples':
+      return exampleWords(value);
     default:
       return labelOf(value);
   }
+}
+
+/** 正反例：「正例「…」→ 本意图 · 轨迹停滞；反例「…」→ 到货问题」 */
+function exampleWords(value: unknown): string {
+  const parsed = instructionExampleSchema.array().safeParse(value);
+  if (!parsed.success || parsed.data.length === 0) return EMPTY;
+  return parsed.data
+    .map(
+      (example) =>
+        `${instructionExampleKindLabels[example.kind]}「${example.text}」→ ${instructionExampleVerdict(example)}`,
+    )
+    .join('；');
 }
 
 /** 动作映射的格：「退款 · 亚马逊店铺：人工操作清单」，多格用「；」隔开 */

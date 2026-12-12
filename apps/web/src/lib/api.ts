@@ -33,6 +33,11 @@ import {
   replyLinkRulesSchema,
   replyTranslationSchema,
   riskSignalSettingsSchema,
+  instructionDetailSchema,
+  instructionIntentListSchema,
+  instructionPublishCheckSchema,
+  instructionSuggestionsResponseSchema,
+  instructionVersionsSchema,
   templateListSchema,
   templateSchema,
   EXPORT_ROWS_HEADER,
@@ -108,6 +113,14 @@ import {
   type ModelSettings,
   type RiskSignalSettings,
   type RiskSignalSettingsUpdate,
+  type InstructionDetail,
+  type InstructionDraftSave,
+  type InstructionIntentList,
+  type InstructionPublish,
+  type InstructionPublishCheck,
+  type InstructionRollback,
+  type InstructionSuggestionsResponse,
+  type InstructionVersions,
   type ModelUseEdit,
   type NavBadgeCounts,
   type NotificationList,
@@ -477,6 +490,77 @@ export const api = {
    */
   saveRiskSignalSettings: (update: RiskSignalSettingsUpdate): Promise<RiskSignalSettings> =>
     call('/api/settings/rules/risk-signals', riskSignalSettingsSchema, jsonBody('PUT', update)),
+
+  /** P19「处理说明」页签（K21，合并期待办 43）：左栏 12 个意图与各自全局的发布版本号、草稿号 */
+  instructionIntents: (): Promise<InstructionIntentList> =>
+    call('/api/settings/rules/instructions', instructionIntentListSchema),
+
+  /** 一个意图在所选范围（不给店铺为全部店铺）的处理说明与结构化部分 */
+  instructionDetail: (intent: Intent, storeId: string | null): Promise<InstructionDetail> =>
+    call(
+      `/api/settings/rules/instructions/${intent}${queryString({ storeId: storeId ?? undefined })}`,
+      instructionDetailSchema,
+    ),
+
+  /** 历史版本与对比：本范围的全部版本（新的在前） */
+  instructionVersions: (intent: Intent, storeId: string | null): Promise<InstructionVersions> =>
+    call(
+      `/api/settings/rules/instructions/${intent}/versions${queryString({ storeId: storeId ?? undefined })}`,
+      instructionVersionsSchema,
+    ),
+
+  /** 发布前的核对：本范围草稿（或回滚取内容的那一版）的发布门判定与发布的影响 */
+  instructionPublishCheck: (
+    intent: Intent,
+    storeId: string | null,
+    versionId?: string,
+  ): Promise<InstructionPublishCheck> =>
+    call(
+      `/api/settings/rules/instructions/${intent}/publish-check${queryString({ storeId: storeId ?? undefined, versionId })}`,
+      instructionPublishCheckSchema,
+    ),
+
+  /** 存草稿（带草稿的 version，别人先存过 409）；返回存后的处理说明 */
+  saveInstructionDraft: (intent: Intent, input: InstructionDraftSave): Promise<InstructionDetail> =>
+    call(
+      `/api/settings/rules/instructions/${intent}/draft`,
+      instructionDetailSchema,
+      jsonBody('PUT', input),
+    ),
+
+  /** 发布草稿（发布门没过、别人先改过 409） */
+  publishInstructions: (intent: Intent, input: InstructionPublish): Promise<InstructionDetail> =>
+    call(
+      `/api/settings/rules/instructions/${intent}/publish`,
+      instructionDetailSchema,
+      jsonBody('POST', input),
+    ),
+
+  /** 回滚：用选中那一版的内容发布新版本 */
+  rollbackInstructions: (intent: Intent, input: InstructionRollback): Promise<InstructionDetail> =>
+    call(
+      `/api/settings/rules/instructions/${intent}/rollback`,
+      instructionDetailSchema,
+      jsonBody('POST', input),
+    ),
+
+  /** ✦ 本周修改建议（R-KB-05）：没有为 null */
+  instructionSuggestions: (intent: Intent): Promise<InstructionSuggestionsResponse> =>
+    call(
+      `/api/settings/rules/instructions/${intent}/suggestions`,
+      instructionSuggestionsResponseSchema,
+    ),
+
+  /** 采纳或忽略一条修改建议；返回处置后的建议 */
+  decideInstructionSuggestion: (
+    id: string,
+    decision: 'adopt' | 'ignore',
+  ): Promise<InstructionSuggestionsResponse> =>
+    call(
+      `/api/settings/rules/instruction-suggestions/${encodeURIComponent(id)}/${decision}`,
+      instructionSuggestionsResponseSchema,
+      jsonBody('POST', {}),
+    ),
 
   /** P26 模型熔断卡 */
   modelBreakers: (): Promise<ModelBreakerCard> =>
