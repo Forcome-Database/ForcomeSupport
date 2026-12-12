@@ -40,6 +40,7 @@ import {
 import { settleUndoable } from '../src/modules/ticket/time-limits';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
+import { handOffAsUnknownIntent } from './pipeline-handoff';
 import { interleave } from './tx-barrier';
 
 /*
@@ -110,6 +111,8 @@ beforeAll(async () => {
   await t.loadFixtures();
   await t.useGmailForFixtureMailboxes();
   gmail = t.clients.fake(gmailClient);
+  // 标记无需回复、标记解决都从转人工出发（不从待审草稿）：来信由流水线按无法识别意图转人工
+  handOffAsUnknownIntent(t);
   await t.runJobs();
   agent = await t.loginAs('坐席');
   supervisor = await t.loginAs('客服主管');
@@ -154,7 +157,7 @@ async function detailOf(number: string): Promise<TicketDetail> {
   return ticketDetailSchema.parse(await res.json());
 }
 
-/** 一张转人工工单（流水线桩转的），带 count 封未回复来信（每封隔 10 秒）；时钟停在第一封之后一分钟 */
+/** 一张转人工工单（流水线按无法识别意图转的），带 count 封未回复来信（每封隔 10 秒）；时钟停在第一封之后一分钟 */
 async function handoffTicket(buyer: string, firstAt: string, count = 1): Promise<TicketDetail> {
   for (let n = 1; n <= count; n += 1) {
     gmail.deliver(letter(buyer, n, at(firstAt, (n - 1) * 10_000).toISOString()));

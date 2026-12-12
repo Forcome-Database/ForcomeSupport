@@ -76,7 +76,7 @@ describe('P02、P03 右栏 · ✦ AI 分析默认折叠（TicketEmail、TicketEs
     expectText(ESCALATED, analysisCollapsed(MATEO_ANALYSIS));
   });
 
-  it('P03 展开后的写法照示例数据（data.AI_ANALYSIS）：次意图带原文、风险信号与原文及来源、「发送方式 · 转人工」与原因的前半句', () => {
+  it('P03 展开后的写法照示例数据（data.AI_ANALYSIS）：次意图带原文、风险信号与原文及来源、「发送方式 · 转人工」与原因（含预先起草的参考草稿，第 21 张）', () => {
     expect(DATA).toContain(`'secondary': '${secondaryValue(MATEO_ANALYSIS).text}'`);
     const [risk] = riskValues(MATEO_ANALYSIS);
     expect(DATA).toContain(
@@ -84,7 +84,7 @@ describe('P02、P03 右栏 · ✦ AI 分析默认折叠（TicketEmail、TicketEs
     );
     expect(risk!.sub).toBe('「dejar una reseña negativa」· 关键词规则与模型 · 11:15');
     expect(DATA).toContain(
-      `'send': ('${ANALYSIS.handoff}', '${SEND_REASON.risk('平台风险').slice(0, -1)}；`,
+      `'send': ('${ANALYSIS.handoff}', '${SEND_REASON.risk('平台风险', true)}')`,
     );
   });
 });

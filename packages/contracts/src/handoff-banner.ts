@@ -57,6 +57,11 @@ export const inboxHandoffSchema = z.object({
   ai: z
     .object({ attempts: z.array(aiAttemptSchema), since: z.iso.datetime({ offset: true }) })
     .optional(),
+  /**
+   * 那封来信有风险工单的参考草稿（平台风险、要求真人、重复联系 2 次、高价值四类命中且 P19「命中后预先起草」开着，R-RS；第 21 张）：
+   * 横幅右侧给「查看参考草稿」，要求真人、重复联系、高价值的原因行末尾写「· 已预先起草参考草稿」；没有不给
+   */
+  referenceDraft: z.boolean().optional(),
 });
 export type InboxHandoff = z.infer<typeof inboxHandoffSchema>;
 
@@ -215,6 +220,17 @@ const dayClock = (at: string) => businessDateTime(new Date(at)).slice(5, 16);
 /** 日期的「09-08」（北京时间） */
 const monthDay = (at: string) => businessDateTime(new Date(at)).slice(5, 10);
 
+/** 风险工单参考草稿（I29 ①「· 已预先起草参考草稿」，第 21 张）：要求真人、重复联系、高价值的原因行末尾写；平台风险照 P03 画板不写 */
+export const PREDRAFTED_WORDS = '已预先起草参考草稿';
+/** 横幅右侧的操作（TicketEscalated、I29 ②）：查看与收起 */
+export const REFERENCE_DRAFT_SHOW = '查看参考草稿';
+export const REFERENCE_DRAFT_HIDE = '收起参考草稿';
+
+const predrafted = (handoff: InboxHandoff) => (handoff.referenceDraft ? PREDRAFTED_WORDS : null);
+/** 接在原因行后面：前面是全角括号的不空格（原型「（上次结论性回复 09-08）· 已预先起草参考草稿」） */
+const withPredrafted = (handoff: InboxHandoff, text: string) =>
+  handoff.referenceDraft ? `${text}${text.endsWith('）') ? '· ' : ' · '}${PREDRAFTED_WORDS}` : text;
+
 /** 标题那一条的色调、标题与原因行 */
 function riskHead(
   hit: RiskSignalHit,
@@ -241,7 +257,11 @@ function riskHead(
         line: quotedLine(hit, ['原文片段已写入审计；不起草']),
       };
     case 'human_requested':
-      return { tone: 'warning', title: '要求真人 · 已转人工', line: quotedLine(hit, []) };
+      return {
+        tone: 'warning',
+        title: '要求真人 · 已转人工',
+        line: quotedLine(hit, [predrafted(handoff)]),
+      };
     case 'repeat_contact': {
       const count = hit.repeatCount ?? 2;
       const last = handoff.lastConclusiveReplyAt;
@@ -249,7 +269,10 @@ function riskHead(
         tone: 'warning',
         title: `重复联系 ${count} 次 · 已转人工`,
         line: new DetailLine().add(
-          `同一问题第 ${count + 1} 次来信${last ? `（上次结论性回复 ${monthDay(last)}）` : ''}`,
+          withPredrafted(
+            handoff,
+            `同一问题第 ${count + 1} 次来信${last ? `（上次结论性回复 ${monthDay(last)}）` : ''}`,
+          ),
         ),
       };
     }
@@ -261,7 +284,10 @@ function riskHead(
         title: '高价值 · 已转人工',
         line: new DetailLine().add(
           value
-            ? `${basis} ${usdText(value.amountUsd)}，超过阈值 ${usdText(value.thresholdUsd)}`
+            ? withPredrafted(
+                handoff,
+                `${basis} ${usdText(value.amountUsd)}，超过阈值 ${usdText(value.thresholdUsd)}`,
+              )
             : '',
         ),
       };
@@ -280,7 +306,7 @@ function riskHead(
  * 第一条）写在标题，其余写在原因行末尾「；另：……」；工单的重复联系次数为 1（只升了一级、没有拦截）时也写进「另：」（原型「另：重复联系
  * 1 次」）。平台风险照 P03 画板，其余照 I29 ①：安全事故、疑似提示注入为危险色，要求真人、重复联系、高价值为警示色，无法处理的内容为
  * 信息色。重复联系的原因行括注「（上次结论性回复 09-08）」（第 14 张接上；那封之前我方最近一封结论性回复，服务端给出）；
- * 「· 已预先起草参考草稿」「查看参考草稿」随第 21 张，接上之前不写
+ * 有参考草稿时（第 21 张）要求真人、重复联系、高价值的原因行末尾写「· 已预先起草参考草稿」，右侧「查看参考草稿」由页面给（I29 ②）
  */
 function riskSignalBanner(handoff: InboxHandoff, repeatContactCount: number): HandoffBanner | null {
   if (handoff.reason !== 'risk_signal') return null;
@@ -295,7 +321,11 @@ function riskSignalBanner(handoff: InboxHandoff, repeatContactCount: number): Ha
   return { tone: head.tone, title: head.title, ...head.line.done() };
 }
 
-/** 意图规则为转人工、无法识别意图、上线前来信的横幅（I29 ①，第 18 张）；「已记入知识缺口」随第 46 张，接上之前不写 */
+/**
+ * 意图规则为转人工、无法识别意图、上线前来信的横幅（I29 ①，第 18 张）；「已记入知识缺口」随第 46 张，接上之前不写。
+ * 检查不通过且置信度极低（PRD 5.2 第 2 条，第 21 张）：说明（handoff_note）写改写后仍没过的项（「「不越政策」」）；只写门槛 50%，
+ * 不写算出的置信度（R-SD-05；原型原写 30%，以 PRD 为准改为 50%，协调者 2026-12-11 定）
+ */
 function systemReasonBanner(handoff: InboxHandoff): HandoffBanner | null {
   switch (handoff.reason as HandoffReason) {
     case 'intent_rule':
@@ -315,6 +345,12 @@ function systemReasonBanner(handoff: InboxHandoff): HandoffBanner | null {
         tone: 'info',
         title: '上线前来信 · 已转人工',
         detail: '上线前到达、上线后补跑没有覆盖的来信',
+      };
+    case 'check_failed':
+      return {
+        tone: 'warning',
+        title: '检查不通过且置信度极低 · 已转人工',
+        detail: `回复检查${handoff.note ?? ''}改写一次后仍未通过，置信度低于 50% · 已记入知识缺口；可点「让 AI 起草」写一句要求再试`,
       };
     default:
       return null;

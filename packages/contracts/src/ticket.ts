@@ -10,7 +10,7 @@ import { slaResultSchema, slaTargetSchema } from './sla';
 
 /**
  * 工单状态（PRD 6.1 的 10 个状态；英文代码照合并期规格 2.4）：分诊中 · 待审草稿 · 待审批 · 转人工 · 等客户 · 等内部 · 等外部 ·
- * 已解决 · 已关闭 · 已合并。第一期的「待回复」不再存在（第一期数据按待办 02 的映射表转为转人工，原因当时记流水线桩，待办 18 删桩时改成过渡的 triage_result）
+ * 已解决 · 已关闭 · 已合并。第一期的「待回复」不再存在（第一期数据按待办 02 的映射表转为转人工，原因当时记流水线桩，待办 18 删桩时改成过渡的 triage_result，待办 21 删过渡原因时改成 pre_launch）
  */
 export const ticketStatuses = [
   'triage',
@@ -226,9 +226,8 @@ export const ticketCloseReasonLabels: Record<TicketCloseReason, string> = {
  * 转人工原因（R-AI-03 的清单逐项一码；坐席手动转人工的四项照 R-DF-02；合并期规格 2.4）：
  * - 系统给的：风险信号（命中的信号码另存）、意图规则为转人工、无法识别意图、检查不通过且置信度极低、AI 未处理、上线前来信、
  *   生产厂来信、其他供应商来信、抽检需更正；
- * - 坐席手动转人工必选其一：AI 知识不足、方案不符政策、客户情况需人工跟进、其他（须写说明，写在 handoff_note）；
- * - 过渡用的 triage_result：分诊接上之后、起草接上之前（N-C4，待办 18 → 21），分诊完的工单一律转人工，原因写分诊结果
- *   （handoff_note：意图 · 情绪 · 紧急度），第 21 张接上起草后删掉
+ * - 坐席手动转人工必选其一：AI 知识不足、方案不符政策、客户情况需人工跟进、其他（须写说明，写在 handoff_note）。
+ * 第 18 张留的过渡原因 triage_result（N-C4）随第 21 张接上起草删掉，开发测试库里剩下的改成 pre_launch（迁移 0067）
  */
 export const handoffReasons = [
   'risk_signal',
@@ -244,7 +243,6 @@ export const handoffReasons = [
   'policy_mismatch',
   'needs_follow_up',
   'other',
-  'triage_result',
 ] as const;
 export const handoffReasonSchema = z.enum(handoffReasons);
 export type HandoffReason = z.infer<typeof handoffReasonSchema>;
@@ -262,7 +260,6 @@ export const handoffReasonLabels: Record<HandoffReason, string> = {
   policy_mismatch: '方案不符政策',
   needs_follow_up: '客户情况需人工跟进',
   other: '其他',
-  triage_result: 'AI 已分诊',
 };
 
 /** 坐席在待审草稿上手动转人工时可选的原因（R-DF-02）；选「其他」须写说明 */

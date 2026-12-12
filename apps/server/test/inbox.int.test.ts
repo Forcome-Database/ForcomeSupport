@@ -18,6 +18,7 @@ import { gmailClient, type FakeGmail } from '../src/modules/integration';
 import { applyTransition } from '../src/modules/ticket';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
+import { handOffAsUnknownIntent } from './pipeline-handoff';
 
 /*
  * 收件箱队列（合并期待办 06，第 5 片；PRD P01「左栏 · 工单队列」、R-SL-04、4.1 角标表）：
@@ -84,7 +85,7 @@ describe('收件箱队列：分段、计数、排序与角标（R-SL-04）', () 
   /** 客户名 → 工单 id 与工单号 */
   const tickets = new Map<string, { id: string; number: string }>();
 
-  /** 一位客户在 AUTO 店铺的一封亚马逊来信（流水线分诊后转人工） */
+  /** 一位客户在 AUTO 店铺的一封亚马逊来信（流水线按无法识别意图转人工） */
   async function letter(buyer: string, at: string, store = AUTO) {
     gmail.deliver({
       to: store.mailbox,
@@ -141,6 +142,8 @@ describe('收件箱队列：分段、计数、排序与角标（R-SL-04）', () 
     await t.loadFixtures();
     await t.useGmailForFixtureMailboxes();
     gmail = t.clients.fake(gmailClient);
+    // 各状态都从转人工出发构造：来信由流水线按无法识别意图转人工（默认起草落待审草稿，合并期待办 21）
+    handOffAsUnknownIntent(t);
     await t.runJobs();
     supervisor = await t.loginAs('客服主管');
     agent = await t.loginAs({ member: 'liting' });

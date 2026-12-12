@@ -198,7 +198,6 @@ describe('恢复补跑 ai.recovery_rerun（E-03、AC-AI-16；口径 #75 的三�
     await b.t.runJobs();
     b.t.clock.set('2026-09-14T11:29:00+08:00');
     await b.holdEditLock(busy.number);
-    b.withDrafts();
     await restored('2026-09-14T11:30:00+08:00');
     await b.t.runJobs();
 
@@ -253,7 +252,7 @@ describe('恢复补跑 ai.recovery_rerun（E-03、AC-AI-16；口径 #75 的三�
     expect(rows).toEqual([{ delay: 60 }]);
     await b.t.runJobs();
     expect((await noticesOf(b.admin, 'ai_recovered', T)).map((n) => n.body)).toEqual([
-      RECOVERED_NOTICE.body(0),
+      RECOVERED_NOTICE.body(1),
     ]);
   });
 
@@ -335,7 +334,8 @@ describe('恢复补跑 ai.recovery_rerun（E-03、AC-AI-16；口径 #75 的三�
     expect(await b.ticketRow(letter.ticketId)).toMatchObject({
       due_date: '2026-09-22',
       urgency: 'high',
-      handoff_reason: 'triage_result',
+      status: 'draft_review',
+      handoff_reason: null,
       ai_unprocessed: false,
     });
   });
@@ -391,8 +391,8 @@ describe('ai.triage_watchdog ②；1.8「工单 · 分诊中（SLA 将到）」'
     await b.runPipeline(letter);
     expect(seen).toEqual(['triage']);
     expect(await b.ticketRow(letter.ticketId)).toMatchObject({
-      status: 'handoff',
-      handoff_reason: 'triage_result',
+      status: 'draft_review',
+      handoff_reason: null,
       ai_unprocessed: false,
     });
   });
@@ -461,7 +461,7 @@ describe('ai.triage_watchdog ②；1.8「工单 · 分诊中（SLA 将到）」'
       text: 'Received the wrong color, I ordered black. Order 113-9988776-5544332.',
       at: T,
     });
-    expect((await b.ticketRow(first.ticketId)).status).toBe('handoff');
+    expect((await b.ticketRow(first.ticketId)).status).toBe('draft_review');
     await b.t.runtime.db.update(riskSignalConfig).set({ highValueThresholdUsd: 50 });
     try {
       // 第一封没人回、SLA 早过了；客户 26 小时后又来信
@@ -515,8 +515,8 @@ describe('ai.triage_watchdog ②；1.8「工单 · 分诊中（SLA 将到）」'
     await b.runPipeline({ ticketId: letter.ticketId, runId }, pipelineBackfillJob.name);
     expect(seen).toEqual(['triage']);
     expect(await b.ticketRow(letter.ticketId)).toMatchObject({
-      status: 'handoff',
-      handoff_reason: 'triage_result',
+      status: 'draft_review',
+      handoff_reason: null,
       ai_unprocessed: false,
     });
   });
@@ -544,8 +544,8 @@ describe('ai.triage_watchdog ③；1.8「工单 · 转人工 · AI 未处理」'
     expect(rows).toEqual([{ name: pipelineBackfillJob.name }]);
     await b.t.runJobs();
     expect(await b.ticketRow(letter.ticketId)).toMatchObject({
-      status: 'handoff',
-      handoff_reason: 'triage_result',
+      status: 'draft_review',
+      handoff_reason: null,
       ai_unprocessed: false,
     });
     await b.watchdog('2026-10-10T11:40:00+08:00');

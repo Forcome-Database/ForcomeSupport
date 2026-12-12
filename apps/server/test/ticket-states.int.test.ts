@@ -24,6 +24,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createJobHandlers } from '../src/jobs';
 import { MIGRATIONS_FOLDER } from '../src/migrations';
 import { handleJob, transaction, type Actor } from '../src/modules/core';
+import { onInboundReady } from '../src/modules/ai';
 import {
   amazonOrdersClient,
   gmailClient,
@@ -31,16 +32,17 @@ import {
   type FakeGmail,
   type FakeMailInput,
 } from '../src/modules/integration';
-import { onInboundReady } from '../src/modules/ai';
 import { applyTransition, onInboundReceived } from '../src/modules/ticket';
 import type { ApiClient } from './api-client';
 import { databaseUrl, TEST_ADMIN_URL } from './database-url';
 import { startTestHarness, type TestHarness } from './harness';
+import { handOffAsUnknownIntent } from './pipeline-handoff';
 
 /*
  * 工单状态机换代（合并期待办 02；规格 2.5、3.6，PRD 6.1、R-TK-05、AC-TK-03、M-08，规格 1.8「工单 · 等客户、已解决」）：
- * 新来信进分诊中、流水线桩转人工；7 天自动关闭从进入等客户或已解决的时刻起算；向已合并工单的订单来信改投合并目标；
- * 等客户、已解决在正常推进都不发生时由时限扫描兜底关闭；回放的落点；第一期数据的迁移映射。
+ * 新来信进分诊中、流水线转人工（Fake 分诊给「不确定」，按无法识别意图，pipeline-handoff.ts）；7 天自动关闭从进入等客户或
+ * 已解决的时刻起算；向已合并工单的订单来信改投合并目标；等客户、已解决在正常推进都不发生时由时限扫描兜底关闭；回放的落点；
+ * 第一期数据的迁移映射。
  * 迁移表本身（6.1 全表的合法与非法迁移）是纯函数，见 src/modules/ticket/lifecycle.test.ts。
  * 各用例用不同的客户与订单，只断言自己的工单。
  */
@@ -267,6 +269,7 @@ describe('流水线桩与 7 天自动关闭（R-TK-05，手动时钟）', () => 
     // 本文件测 Gmail 收信，用到示例的 amz-auto@forcome.com（示例里是 163 企业邮箱，待办 35）
     await t.useGmailForFixtureMailboxes();
     gmail = t.clients.fake(gmailClient);
+    handOffAsUnknownIntent(t);
     await t.runJobs();
   });
 
@@ -284,7 +287,7 @@ describe('流水线桩与 7 天自动关闭（R-TK-05，手动时钟）', () => 
     await t.scanTimeLimits();
   }
 
-  it('流水线：新来信进分诊中，分诊完转人工，原因「AI 已分诊」（triage_result）；两步的时刻都取来信的时间', async () => {
+  it('流水线：新来信进分诊中，分诊判不出意图转人工（intent_unknown）；两步的时刻都取来信的时间', async () => {
     await travel('2026-09-01T10:05:00+08:00');
     gmail.deliver(letter('Wes Holt', 1, '2026-09-01T10:00:00+08:00'));
     await t.runJobs();
@@ -292,7 +295,7 @@ describe('流水线桩与 7 天自动关闭（R-TK-05，手动时钟）', () => 
     expect(detail.ticket.status).toBe('handoff');
     expect(await ticketRow(t, detail.ticket.number)).toMatchObject({
       status: 'handoff',
-      handoffReason: 'triage_result',
+      handoffReason: 'intent_unknown',
       dueAt: null,
     });
     expect(detail.statusFlow.map((s) => [s.event, s.from, s.to, s.at, s.actorName])).toEqual([
@@ -373,7 +376,7 @@ describe('流水线桩与 7 天自动关闭（R-TK-05，手动时钟）', () => 
     await apply(t, ticket.id, 'undo_mark_resolved');
     expect(await ticketRow(t, ticket.number)).toEqual({
       status: 'handoff',
-      handoffReason: 'triage_result',
+      handoffReason: 'intent_unknown',
       dueAt: null,
       mergedIntoId: null,
     });
@@ -424,6 +427,7 @@ describe('已合并终态：向已合并工单的订单来信改投合并目标�
     await t.useGmailForFixtureMailboxes();
     gmail = t.clients.fake(gmailClient);
     amazon = t.clients.fake(amazonOrdersClient);
+    handOffAsUnknownIntent(t);
     await t.runJobs();
     agent = await t.loginAs('坐席');
   });
@@ -531,6 +535,7 @@ describe('1.8「工单 · 等客户、已解决」：正常推进都不发生时
     // 本文件测 Gmail 收信，用到示例的 amz-auto@forcome.com（示例里是 163 企业邮箱，待办 35）
     await t.useGmailForFixtureMailboxes();
     gmail = t.clients.fake(gmailClient);
+    handOffAsUnknownIntent(t);
     await t.runJobs();
   });
 
@@ -847,7 +852,7 @@ describe('第一期数据迁移映射（迁移 0042–0044，验收附映射表�
     await admin.end();
   });
 
-  it('工单：待回复 → 转人工（0043 记流水线桩，0065 删桩时改成过渡的 triage_result）；14 天关闭 → 客户未回复；等客户、已解决补上 7 天到期时刻；其余不变', async () => {
+  it('工单：待回复 → 转人工（0043 记流水线桩，0065 删桩时改成过渡的 triage_result，0067 删过渡原因时改成上线前来信 pre_launch）；14 天关闭 → 客户未回复；等客户、已解决补上 7 天到期时刻；其余不变', async () => {
     const tickets = await query<{
       number: string;
       status: string;
@@ -861,7 +866,7 @@ describe('第一期数据迁移映射（迁移 0042–0044，验收附映射表�
         number: 'T-20260801-0001',
         status: 'handoff',
         close_reason: null,
-        handoff_reason: 'triage_result',
+        handoff_reason: 'pre_launch',
         has_due: false,
       },
       {

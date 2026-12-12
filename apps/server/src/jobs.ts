@@ -14,6 +14,7 @@ import {
 } from './modules/aftersales';
 import {
   aiSelfCheckProbe,
+  createDraftJobHandlers,
   createKnowledgeAiHandlers,
   createModelJobHandlers,
   createPipelineHandlers,
@@ -31,6 +32,7 @@ import {
   pipelineJob,
   recoveryRerunJob,
   summarizeTicketJob,
+  translateDraftJob,
   translateMessageJob,
   triageWatchdogJob,
 } from './modules/ai';
@@ -197,6 +199,7 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   modelAvailabilityWatchJob,
   translateMessageJob,
   summarizeTicketJob,
+  translateDraftJob,
   pipelineJob,
   pipelineBackfillJob,
   triageWatchdogJob,
@@ -260,7 +263,7 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
     ...createOrderJobHandlers({ clients: deps.clients, stores: listOrderStores }),
     // 按订单归并：镜像没有时经 order 去平台补拉，用同一组外部客户端；非生产环境的示例回放另按示例数据标记无需回复（待办 17）
     ...createTicketJobHandlers({ appEnv: deps.config.appEnv, clients: deps.clients, fixtureMarks }),
-    // 来信已归并到工单 → AI 流水线（短路、风险信号、分诊；起草接上之前分诊完的一律转人工，N-C4）；处理完再按示例数据标记无需回复
+    // 来信已归并到工单 → AI 流水线（短路、风险信号、分诊、起草与检查）；处理完再按示例数据标记无需回复
     ...createPipelineHandlers({
       clients: deps.clients,
       afterTriage: (messageId, context) => applyFixtureMark(fixtureMarks, messageId, context),
@@ -271,6 +274,8 @@ export function createJobHandlers(deps: ServerDeps): readonly AnyJobHandler[] {
     ...createRecoveryHandlers(),
     // 来信的译文与摘要、模型的通知（第 6 片）：模型经 NewAPI 网关这个全局外部客户端调用
     ...createModelJobHandlers({ clients: deps.clients, onRecovered: onModelRecovered }),
+    // 草稿的中文回译（第 21 张）：草稿写下后逐版排一条
+    ...createDraftJobHandlers({ clients: deps.clients }),
     // 知识库（待办 20）：到期提醒、待审核汇总、补算嵌入
     ...createKnowledgeJobHandlers({ clients: deps.clients }),
     // 知识缺口的聚类与 ✦ 起草、FAQ 系统提议（待办 20）：「大改后发送」的挂点 heavilyEdited 由第 22 张接上

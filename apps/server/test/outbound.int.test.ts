@@ -405,7 +405,7 @@ ${COM.signature}`,
     await t.runJobs();
     const letter = await letterOf('<bea.lund-1@customer.example>');
     const before = await detailOf(letter.number);
-    expect(before.ticket.status).toBe('handoff');
+    expect(before.ticket.status).toBe('draft_review');
 
     t.clock.advance({ minutes: 3 });
     const { outboundId } = await replyTo(letter, 'req-bea-1');
@@ -429,7 +429,7 @@ ${COM.signature}`,
     ]);
     expect(await statusChanges(letter.number)).toEqual([
       ['inbound', 'triage', 'system'],
-      ['triage_handoff', 'handoff', 'system'],
+      ['triage_draft_ready', 'draft_review', 'system'],
       ['reply_sent', 'awaiting_customer', 'system'],
     ]);
     expect(eventsOf(onReplySent.name, outboundId)).toEqual([
@@ -520,7 +520,7 @@ ${COM.signature}`,
       },
     ]);
     const detail = await detailOf(letter.number);
-    expect(detail.ticket.status).toBe('handoff');
+    expect(detail.ticket.status).toBe('draft_review');
     expect(detail.messages.find((m) => m.direction === 'inbound')?.firstReplyAt).toBeNull();
     expect(eventsOf(onReplySent.name, outboundId)).toEqual([]);
   });
@@ -604,11 +604,11 @@ ${COM.signature}`,
   it('R-SL-08 乱序只看系统外回复：「已发送」副本先挂进工单、到达早于它发出的来信随后才归并 → 不被这封系统回复结束计时（只覆盖提交时已归入的来信，M-2），照新来信处理：未回复、SLA 未到期、回到分诊中、发 ticket.inbound_ready 排流水线（待办 13 核对、协调者 2026-12-06 定）', async () => {
     const start = t.clock.now();
     const at = (minutes: number) => iso(new Date(start.getTime() + minutes * 60_000));
-    // 0 分：第一封来信，流水线桩转人工
+    // 0 分：第一封来信，流水线起草、落待审草稿
     gmail.deliver(directLetter(COM, 'Hugo Lam', start));
     await t.runJobs();
     const letter = await letterOf('<hugo.lam-1@customer.example>');
-    expect((await detailOf(letter.number)).ticket.status).toBe('handoff');
+    expect((await detailOf(letter.number)).ticket.status).toBe('draft_review');
 
     // 1 分：提交回复，Gmail 报错进 E-04 重试
     t.clock.advance({ minutes: 1 });
@@ -671,13 +671,13 @@ ${COM.signature}`,
       },
     ]);
 
-    // 排流水线：这封有自己的一次运行（桩随即转人工）
+    // 排流水线：这封有自己的一次运行（随即起草、落待审草稿）
     await t.runJobs();
     const { rows: runs } = await t.runtime.db.execute<{ trigger: string; status: string }>(
       sql`SELECT trigger, status FROM ai.pipeline_run WHERE message_id = ${second.messageId}`,
     );
     expect(runs).toEqual([{ trigger: 'inbound', status: 'done' }]);
-    expect((await detailOf(letter.number)).ticket.status).toBe('handoff');
+    expect((await detailOf(letter.number)).ticket.status).toBe('draft_review');
   });
 });
 

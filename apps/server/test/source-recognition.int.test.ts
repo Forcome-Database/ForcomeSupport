@@ -301,7 +301,8 @@ describe('来源识别与亚马逊站点', () => {
         site: 'MX',
         channel: 'amazon',
         source: 'customer',
-        status: 'handoff',
+        // 客户来信照真实流程起草、落待审草稿（合并期待办 21）
+        status: 'draft_review',
       }),
     ]);
     // 开始 SLA 计时：亚马逊按平台目标，从到达时刻起 24 小时，演示时刻（09-11 10:20）尚未到期

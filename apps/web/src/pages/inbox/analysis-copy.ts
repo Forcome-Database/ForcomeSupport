@@ -1,3 +1,5 @@
+import { REFERENCE_DRAFT_BADGE } from '@forcome/contracts';
+
 /*
  * 收件箱右栏「✦ AI 分析」卡、I26 ③ 改意图下拉、队列行与 I4 的文案（PRD P01–P03 右栏、R-AI-02；原型 Main、TicketEmail、
  * TicketEscalated、StatesInbox I4、StatesInboxAI I26；合并期待办 18）。逐字取自画面本身，analysis-copy.test.ts 读同名 .dc.html 核对。
@@ -48,15 +50,17 @@ export const ANALYSIS = {
 } as const;
 
 /**
- * 发送方式为转人工时的原因（R-AI-02「转人工时写原因」）。平台风险的前半句照原型 TicketEscalated「命中平台风险（硬规则）」；
- * 「已预先起草参考草稿……」随第 21 张接上。其余几种原型没画，本张定（登记在 prototype.md）
+ * 发送方式为转人工时的原因（R-AI-02「转人工时写原因」）。平台风险照原型 TicketEscalated（示例数据 data.py）「命中平台风险（硬规则）；
+ * 已预先起草参考草稿，标「风险工单 · 仅供参考」，永不自动发送。」，后半句只在有参考草稿时写（第 21 张）。其余几种原型没画，第 18 张定
+ * （登记在 prototype.md）
  */
 export const SEND_REASON = {
-  risk: (signals: string) => `命中${signals}（硬规则）。`,
+  risk: (signals: string, predrafted: boolean) =>
+    predrafted
+      ? `命中${signals}（硬规则）；已预先起草参考草稿，标「${REFERENCE_DRAFT_BADGE}」，永不自动发送。`
+      : `命中${signals}（硬规则）。`,
   intentRule: (intent: string) => `「${intent}」在亚马逊按意图规则转人工。`,
   intentUnknown: '12 个意图都不适用，按规则转人工。',
-  /** N-C4 过渡（第 21 张接上起草后删）：分诊完一律转人工，原因写分诊结果 */
-  triaged: (note: string) => `AI 已分诊（${note}）；起草接上之前一律转人工。`,
 } as const;
 
 /** 队列行第三行（原型 Main、StatesInbox I4 ①） */

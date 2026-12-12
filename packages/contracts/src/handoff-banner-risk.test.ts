@@ -78,7 +78,7 @@ describe('P03 转人工原因横幅的风险信号几种（TicketEscalated、I29
     );
   });
 
-  it('要求真人、重复联系、高价值（I29 ①）：警示色；「已预先起草参考草稿」随第 21 张，不写', () => {
+  it('要求真人、重复联系、高价值（I29 ①）：警示色；没有参考草稿（P19 关了「命中后预先起草」）的不写那半句', () => {
     const human = handoffBanner(
       handoff({
         code: 'human_requested',
@@ -144,6 +144,50 @@ describe('P03 转人工原因横幅的风险信号几种（TicketEscalated、I29
     expect(line(order)).toBe('订单金额 $350.50，超过阈值 $300');
   });
 
+  it('有参考草稿（第 21 张）：要求真人、重复联系、高价值的原因行末尾写「· 已预先起草参考草稿」（I29 ①）', () => {
+    const human = handoffBanner({
+      ...handoff({
+        code: 'human_requested',
+        excerpt: 'I want to talk to a real person',
+        highlight: [20, 31],
+        source: 'both',
+      }),
+      referenceDraft: true,
+    });
+    expect(line(human)).toBe(
+      '原文「I want to talk to a <b>real person</b>」· 关键词规则与模型 · 已预先起草参考草稿',
+    );
+    const repeat = handoffBanner({
+      ...handoff({ code: 'repeat_contact', excerpt: '', source: 'code', repeatCount: 2 }),
+      lastConclusiveReplyAt: '2026-09-08T09:20:00.000Z',
+      referenceDraft: true,
+    });
+    expect([repeat?.title, line(repeat)]).toEqual([
+      '重复联系 2 次 · 已转人工',
+      '同一问题第 3 次来信（上次结论性回复 09-08）· 已预先起草参考草稿',
+    ]);
+    const lifetime = handoffBanner({
+      ...handoff({
+        code: 'high_value',
+        excerpt: '',
+        source: 'code',
+        highValue: { basis: 'lifetime', amountUsd: '386.00', thresholdUsd: 300 },
+      }),
+      referenceDraft: true,
+    });
+    expect(line(lifetime)).toBe('累计消费 $386，超过阈值 $300 · 已预先起草参考草稿');
+  });
+
+  it('平台风险有参考草稿：原因行照 P03 画板不加那半句（右侧另有「查看参考草稿」）', () => {
+    const banner = handoffBanner(
+      { ...handoff(platform), referenceDraft: true },
+      { repeatContactCount: 1 },
+    );
+    expect(line(banner)).toBe(
+      '原文「…<b>dejar una reseña negativa</b>」· 关键词规则与模型 · 09-10 11:15；另：重复联系 1 次',
+    );
+  });
+
   it('同一封命中几条：第一条（最高优先级）写标题，其余在原因行末尾「；另：」，重复联系写次数', () => {
     const banner = handoffBanner(
       handoff(
@@ -164,7 +208,7 @@ describe('P03 转人工原因横幅的风险信号几种（TicketEscalated、I29
   });
 
   it('不是因风险信号转人工、或没有命中：风险信号的横幅不出', () => {
-    expect(handoffBanner({ ...handoff(platform), reason: 'triage_result' })).toBeNull();
+    expect(handoffBanner({ ...handoff(platform), reason: 'needs_follow_up' })).toBeNull();
     expect(handoffBanner(handoff())).toBeNull();
   });
 

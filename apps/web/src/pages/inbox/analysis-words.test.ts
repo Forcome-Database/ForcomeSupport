@@ -135,31 +135,25 @@ describe('发送方式一段（本张只有转人工；N-C4 过渡）', () => {
     expect(sendModeWords('awaiting_customer', null)).toBeNull();
   });
 
-  it('风险信号：「命中平台风险（硬规则）。」（原型 TicketEscalated 的前半句；参考草稿那半句随第 21 张）', () => {
+  it('风险信号：没有参考草稿只写「命中平台风险（硬规则）。」；有参考草稿照原型 TicketEscalated 写后半句（第 21 张）', () => {
     expect(sendModeWords('handoff', MATEO_HANDOFF)).toEqual({
       title: '发送方式 · 转人工',
       reason: '命中平台风险（硬规则）。',
     });
+    expect(sendModeWords('handoff', { ...MATEO_HANDOFF, referenceDraft: true })).toEqual({
+      title: '发送方式 · 转人工',
+      reason:
+        '命中平台风险（硬规则）；已预先起草参考草稿，标「风险工单 · 仅供参考」，永不自动发送。',
+    });
   });
 
-  it('意图规则、无法识别意图、AI 已分诊（N-C4 过渡，原因写分诊结果）', () => {
+  it('意图规则、无法识别意图', () => {
     expect(
       sendModeWords('handoff', handoff({ reason: 'intent_rule', note: '评价与反馈（亚马逊）' }))
         ?.reason,
     ).toBe('「评价与反馈」在亚马逊按意图规则转人工。');
     expect(sendModeWords('handoff', handoff({ reason: 'intent_unknown' }))?.reason).toBe(
       '12 个意图都不适用，按规则转人工。',
-    );
-    expect(
-      sendModeWords(
-        'handoff',
-        handoff({
-          reason: 'triage_result',
-          note: '未收到与异常 · 中性 · 紧急度低 · 代码改判：物流停滞满 5 天',
-        }),
-      )?.reason,
-    ).toBe(
-      'AI 已分诊（未收到与异常 · 中性 · 紧急度低 · 代码改判：物流停滞满 5 天）；起草接上之前一律转人工。',
     );
   });
 });

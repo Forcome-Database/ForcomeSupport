@@ -12,6 +12,7 @@ import { sql } from 'drizzle-orm';
 import { expect } from 'vitest';
 import { createJobHandlers } from '../src/jobs';
 import {
+  commitReplyDrafts,
   createPipelineHandlers,
   onInboundReady,
   pipelineBackfillJob,
@@ -27,7 +28,6 @@ import {
 import type { TriageOutput } from '../src/modules/ai/prompts/triage';
 import {
   silentLogger,
-  systemActor,
   transaction,
   type AnyJobHandler,
   type JobContext,
@@ -38,10 +38,10 @@ import {
   modelClient,
   track17Client,
   type ChatRequest,
+  type FakeModelResponder,
   type FakeModels,
 } from '../src/modules/integration';
 import { modelAvailability, modelBreaker, modelCall } from '../src/modules/integration/schema';
-import { applyTransition } from '../src/modules/ticket';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
 
@@ -89,6 +89,8 @@ export interface LetterInput {
   readonly store?: { readonly mailbox: string };
   /** 亚马逊站点；null 为直邮 */
   readonly site?: Site | null;
+  /** 发信邮箱（直邮时用示例客户的真实邮箱）；不给按名字拼 */
+  readonly address?: string;
 }
 
 export interface Letter {
@@ -113,10 +115,11 @@ export class TriageBench {
   answer: (request: ChatRequest) => Partial<TriageOutput> = () => ({});
   /** triage 主备都不可用 */
   down = false;
-  /** 本用例的计算段；默认同生产，要补出草稿（第 21 张）的用例换掉 */
+  /** 本用例对分诊以外请求的应答（起草、检查、改写等）；不管的返回 undefined，交给 Fake 的默认应答 */
+  respond: FakeModelResponder | null = null;
+  /** 本用例的计算段与提交段；默认同生产（分诊、起草与检查，写草稿） */
   compute: PipelineCompute = REAL_COMPUTE;
-  commitReply: NonNullable<PipelineDeps['commitReply']> = () =>
-    Promise.reject(new Error('本用例没有给 commitReply'));
+  commitReply: NonNullable<PipelineDeps['commitReply']> = commitReplyDrafts;
 
   t!: TestHarness;
   fake!: FakeModels;
@@ -157,12 +160,13 @@ export class TriageBench {
     this.agent = await this.t.loginAs({ member: 'liting' });
     this.admin = await this.t.loginAs('管理员');
     this.compute = REAL_COMPUTE;
-    this.commitReply = () => Promise.reject(new Error('本用例没有给 commitReply'));
+    this.commitReply = commitReplyDrafts;
     this.answer = () => ({});
     this.down = false;
     this.fake.reset();
+    this.respond = null;
     this.fake.respondWith((request) => {
-      if (request.tool?.name !== 'submit_triage') return undefined;
+      if (request.tool?.name !== 'submit_triage') return this.respond?.(request);
       if (this.down) return { error: 'server_error', status: 503 };
       return { output: { ...DEFAULT_OUTPUT, ...this.answer(request) } };
     });
@@ -172,7 +176,7 @@ export class TriageBench {
     await db.delete(modelAvailability);
     // 前面的用例留下的「AI 未处理」不要被这一条的看门狗 ③、恢复补跑带上
     await db.execute(sql`
-      UPDATE ticket.ticket SET ai_unprocessed = false, handoff_reason = 'triage_result'
+      UPDATE ticket.ticket SET ai_unprocessed = false, handoff_reason = 'pre_launch'
        WHERE ai_unprocessed`);
     await this.t.dropJobs(pipelineJob, pipelineBackfillJob);
   }
@@ -182,7 +186,7 @@ export class TriageBench {
     const domain = input.site === null ? 'buyer.example' : amazonDomains[input.site ?? 'US'].relay;
     this.t.clients.fake(gmailClient).deliver({
       to: store.mailbox,
-      from: { name: buyer, address: `${slug(buyer)}@${domain}` },
+      from: { name: buyer, address: input.address ?? `${slug(buyer)}@${domain}` },
       subject: 'Question about my order',
       text,
       at: input.at,
@@ -270,7 +274,7 @@ export class TriageBench {
     return letter;
   }
 
-  /** 把分诊过的来信标回「AI 未处理」再补跑一次（测再次分析同一封来信） */
+  /** 把分诊过的来信标回「AI 未处理」再补跑一次（测再次分析同一封来信；工单要已在转人工，状态只能经迁移表改） */
   async rerun(letter: Letter): Promise<void> {
     const { runtime } = this.t;
     await runtime.db.execute(sql`
@@ -284,20 +288,6 @@ export class TriageBench {
       }),
     ))!;
     await this.runPipeline({ ticketId: letter.ticketId, runId }, pipelineBackfillJob.name);
-  }
-
-  /** 之后的计算给出草稿（起草随第 21 张）：分诊照真的跑，结果换成待审草稿 */
-  withDrafts(): void {
-    this.compute = async (context) => {
-      await REAL_COMPUTE(context);
-      return { kind: 'reply', flow: 'order_status', sendMode: 'pending_review', data: {} };
-    };
-    this.commitReply = async (tx, { run }) => {
-      await applyTransition(tx, run.ticketId, 'triage_draft_ready', {
-        actor: systemActor,
-        cause: { messageId: run.messageId },
-      });
-    };
   }
 
   async runsOf(ticketId: string): Promise<RunRow[]> {

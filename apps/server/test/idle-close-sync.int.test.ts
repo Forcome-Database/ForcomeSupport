@@ -176,7 +176,7 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
     });
   });
 
-  it('滞后期间到期前到达的来信补拉进来后：工单照常回到分诊中（流水线桩转人工），没有多出的关闭与重开（工单量的重开不变）', async () => {
+  it('滞后期间到期前到达的来信补拉进来后：工单照常回到分诊中（流水线起草、落待审草稿），没有多出的关闭与重开（工单量的重开不变）', async () => {
     const { ticket } = await awaitingCustomer('Omar Late', '2026-09-02T10:00:00+08:00');
     gmail.faults.disconnect();
     // 到期 09-09 10:30 之前客户又来信，但 Gmail 断着，同步不进来
@@ -189,18 +189,18 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
     await travel('2026-09-09T11:00:00+08:00');
     await t.scanTimeLimits();
     const detail = await detailOf(agent, 'Omar Late');
-    expect(detail.ticket.status).toBe('handoff');
+    expect(detail.ticket.status).toBe('draft_review');
     expect(events(detail)).toEqual([
       'inbound',
-      'triage_handoff',
+      'triage_draft_ready',
       'reply_detected',
       'inbound',
-      'triage_handoff',
+      'triage_draft_ready',
     ]);
     expect(await triggerEventsOf(t, ticket.number)).toBe(1);
   });
 
-  it('邮箱已同步、到期前的来信还在排队归并：本轮不关，归并后回到分诊中（流水线桩转人工），没有关闭与重开', async () => {
+  it('邮箱已同步、到期前的来信还在排队归并：本轮不关，归并后回到分诊中（流水线起草、落待审草稿），没有关闭与重开', async () => {
     const { ticket } = await awaitingCustomer('Pia Queue', '2026-09-03T10:00:00+08:00');
     // 到期 09-10 10:30
     gmail.deliver(letter('Pia Queue', 2, '2026-09-10T09:30:00+08:00'));
@@ -215,13 +215,13 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
     await t.runJobs();
     await t.scanTimeLimits();
     const detail = await detailOf(agent, 'Pia Queue');
-    expect(detail.ticket.status).toBe('handoff');
+    expect(detail.ticket.status).toBe('draft_review');
     expect(events(detail)).toEqual([
       'inbound',
-      'triage_handoff',
+      'triage_draft_ready',
       'reply_detected',
       'inbound',
-      'triage_handoff',
+      'triage_draft_ready',
     ]);
     expect(await triggerEventsOf(t, ticket.number)).toBe(1);
   });
@@ -243,7 +243,7 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
     await travel('2026-09-11T14:00:00+08:00');
     await t.runJobs();
     const detail = await detailOf(agent, 'Quin Gap');
-    expect(detail.ticket.status).toBe('handoff');
+    expect(detail.ticket.status).toBe('draft_review');
     const close = detail.statusFlow.find((s) => s.event === 'idle_7_days')!;
     // 读取时重算（关闭前最近来信 + 7 天）会取到这封 11:00 的信，显示成 09-18 11:00
     expect(close.at).toBe(iso('2026-09-11T10:30:00+08:00'));
@@ -251,11 +251,11 @@ describe('按时关闭前确认邮箱已同步、到期前的来信已归并（�
       (await changesOf(t, ticket.number)).map((c) => [c.event, c.occurredAt, c.dueAt]),
     ).toEqual([
       ['inbound', iso('2026-09-04T10:00:00+08:00'), null],
-      ['triage_handoff', iso('2026-09-04T10:00:00+08:00'), null],
+      ['triage_draft_ready', iso('2026-09-04T10:00:00+08:00'), null],
       ['reply_detected', iso('2026-09-04T10:30:00+08:00'), null],
       ['idle_7_days', iso('2026-09-11T13:00:00+08:00'), iso('2026-09-11T10:30:00+08:00')],
       ['inbound_reopen', iso('2026-09-11T14:00:00+08:00'), null],
-      ['triage_handoff', iso('2026-09-11T14:00:00+08:00'), null],
+      ['triage_draft_ready', iso('2026-09-11T14:00:00+08:00'), null],
     ]);
   });
 
@@ -335,15 +335,21 @@ describe('非生产的示例回放不与时限扫描交错（待办 33；集成�
     const replayed = timeline.statusFlow.filter(
       (s, i, all) => !(s.status === '转人工' && all[i + 1]?.status === '等客户'),
     );
+    const shifted = (at: string) => new Date(Date.parse(at) + shift).toISOString();
+    // 示例最后两步「转人工 → 已解决（李婷标记致谢来信）」：接上起草后（合并期待办 21）致谢来信照真实流程起草、落待审草稿，
+    // 标记无需回复在待审草稿上不迁移（同 ticket-detail.int.test.ts）
+    expect(replayed.slice(-2).map((s) => [s.status, s.actor])).toEqual([
+      ['转人工', '系统'],
+      ['已解决', '李婷'],
+    ]);
     expect(
       detail.statusFlow.filter((s) => s.to !== 'triage').map((s) => [s.to, s.at, s.actorName]),
-    ).toEqual(
-      replayed.map((s) => [
-        STATUS[s.status as keyof typeof STATUS],
-        new Date(Date.parse(s.at) + shift).toISOString(),
-        s.actor,
-      ]),
-    );
+    ).toEqual([
+      ...replayed
+        .slice(0, -2)
+        .map((s) => [STATUS[s.status as keyof typeof STATUS], shifted(s.at), s.actor]),
+      ['draft_review', shifted(replayed.at(-2)!.at), '系统'],
+    ]);
   });
 
   it('全部示例工单：没有一次关闭被到期之前到达的来信重开（关早了）', async () => {

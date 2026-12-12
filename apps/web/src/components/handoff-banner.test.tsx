@@ -99,11 +99,11 @@ describe('转人工原因横幅', () => {
     );
   });
 
-  it('没有转人工、或原因没有横幅（AI 已分诊的过渡原因：原因写在 AI 分析卡，第 18 张）：不渲染', () => {
+  it('没有转人工、或原因没有横幅（坐席手动转人工的几种、不认识的原因）：不渲染', () => {
     expect(render(null)).toBe('');
-    expect(render({ reason: 'triage_result', sender: 'Mateo Rivas', at: null, signals: [] })).toBe(
-      '',
-    );
+    expect(
+      render({ reason: 'needs_follow_up', sender: 'Mateo Rivas', at: null, signals: [] }),
+    ).toBe('');
     expect(
       render({ reason: 'customer_request', sender: 'Mateo Rivas', at: null, signals: [] }),
     ).toBe('');

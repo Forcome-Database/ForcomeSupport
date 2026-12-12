@@ -10,6 +10,25 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import {
+  DRAFT_VERSIONS_MAX,
+  draftSources,
+  draftStatuses,
+  intents,
+  recommendReasons,
+  replyLanguages,
+  replyTypes,
+  type DraftActionLine,
+  type DraftBasis,
+  type DraftCheck,
+  type DraftFact,
+  type DraftKnowledge,
+  type DraftTranslation,
+  type MissingBasis,
+  type ReplyLink,
+  type SendDecision,
+  type UnsupportedSentence,
+} from '@forcome/contracts';
 import { primaryId, timestamptz, version } from '../core';
 import type { ModelTry } from '../integration';
 
@@ -163,5 +182,90 @@ export const riskSignalConfig = aiSchema.table(
       'risk_signal_config_threshold_check',
       sql`${t.highValueThresholdUsd} BETWEEN 1 AND 100000`,
     ),
+  ],
+);
+
+/** 采纳结果（规格 3.8「草稿的处置」，第 22 张按处置写）：采纳 / 修改后 / 未采纳、原因与处置时刻；统计日期取 at */
+export interface DraftAdoption {
+  readonly result: 'adopted' | 'modified' | 'not_adopted';
+  readonly reason?: string | null;
+  readonly at: string;
+}
+
+/**
+ * AI 草稿（规格 3.8 `ai.draft`、11.1 草稿、2.4，PRD 6.2、R-DF-01、R-CK、R-SD；合并期待办 21）：每版一行，「来信 + 版本号」唯一（同一封来信
+ * 最多 5 版，流水线的 3 版或 1 版、风险工单的参考草稿、之后「换一版」「让 AI 起草」接着往后编号）。一次生成的几版共一个 batch_id，
+ * 一组共有的（来源、推荐理由、只出 1 版的原因、没把握、事实与知识、取不到的依据、发送方式判定、置信度）每行都存一份，读时取一行。
+ * - basis、unsupported、action_lines：句子范围 → 依据（事实编号 / K<id>@<版本>）、无依据的句子、动作行（带出处标注），范围按最终正文；
+ * - check_result 与 check_rule_version：5 项逐项、verdict、改写一次的记录与检查规则的版本（N-S4：发送时判断库存的结果还能不能用）；
+ * - items_hash：审批项的规范化哈希（判断坐席改没改过审批项，第 22 张用）；
+ * - status 与 adoption 分两列（N-S2），adoption 由第 22 张按处置写；confidence、basis_completeness 只用于发送方式与知识缺口，界面不显示；
+ * - translation：正文的中文译文（后台 ai.translate_draft 写，参考草稿卡的「中文译文」）。
+ */
+export const draft = aiSchema.table(
+  'draft',
+  {
+    id: primaryId(),
+    messageId: uuid('message_id').notNull(),
+    ticketId: uuid('ticket_id').notNull(),
+    batchId: uuid('batch_id').notNull(),
+    versionNo: integer('version_no').notNull(),
+    source: text('source', { enum: draftSources }).notNull(),
+    status: text('status', { enum: draftStatuses }).notNull(),
+    /** 起草时的主意图（采纳率因子按意图统计，R-SD-05） */
+    intent: text('intent', { enum: intents }),
+    fallbackModel: boolean('fallback_model').notNull().default(false),
+    scheme: text('scheme').notNull(),
+    body: text('body').notNull(),
+    assetIds: uuid('asset_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    links: jsonb('links')
+      .$type<ReplyLink[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    language: text('language', { enum: replyLanguages }).notNull(),
+    replyType: text('reply_type', { enum: replyTypes }).notNull(),
+    recommended: boolean('recommended').notNull(),
+    recommendReason: text('recommend_reason', { enum: recommendReasons }).notNull(),
+    singleVersionReason: text('single_version_reason'),
+    uncertainty: jsonb('uncertainty').$type<{ missing: string; nextStep: string }>(),
+    facts: jsonb('facts').$type<DraftFact[]>().notNull(),
+    knowledge: jsonb('knowledge').$type<DraftKnowledge[]>().notNull(),
+    missingBasis: jsonb('missing_basis').$type<MissingBasis[]>().notNull(),
+    basis: jsonb('basis').$type<DraftBasis[]>().notNull(),
+    unsupported: jsonb('unsupported').$type<UnsupportedSentence[]>().notNull(),
+    actionLines: jsonb('action_lines').$type<DraftActionLine[]>().notNull(),
+    commitment: boolean('commitment').notNull(),
+    checkResult: jsonb('check_result').$type<DraftCheck>().notNull(),
+    checkRuleVersion: text('check_rule_version').notNull(),
+    itemsHash: text('items_hash').notNull(),
+    confidence: integer('confidence').notNull(),
+    basisCompleteness: integer('basis_completeness').notNull(),
+    sendDecision: jsonb('send_decision').$type<SendDecision>().notNull(),
+    modelCallIds: uuid('model_call_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    adoption: jsonb('adoption').$type<DraftAdoption>(),
+    translation: jsonb('translation').$type<DraftTranslation>(),
+    pipelineRunId: uuid('pipeline_run_id'),
+    createdAt: timestamptz('created_at').notNull(),
+    updatedAt: timestamptz('updated_at').notNull(),
+    version: version(),
+  },
+  (t) => [
+    unique('draft_message_version_key').on(t.messageId, t.versionNo),
+    index('draft_ticket_idx').on(t.ticketId, t.createdAt),
+    index('draft_batch_idx').on(t.batchId),
+    check(
+      'draft_version_no_check',
+      sql`${t.versionNo} BETWEEN 1 AND ${sql.raw(String(DRAFT_VERSIONS_MAX))}`,
+    ),
+    check('draft_source_check', sql`${t.source} IN (${oneOf(draftSources)})`),
+    check('draft_status_check', sql`${t.status} IN (${oneOf(draftStatuses)})`),
+    check('draft_confidence_check', sql`${t.confidence} BETWEEN 0 AND 100`),
+    check('draft_completeness_check', sql`${t.basisCompleteness} BETWEEN 0 AND 100`),
   ],
 );

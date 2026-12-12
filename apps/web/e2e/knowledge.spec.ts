@@ -20,14 +20,16 @@ import path from 'node:path';
 
 /*
  * P16 知识库（合并期待办 20；原型 KnowledgeBase、StatesAdmin K2、K11–K13、StatesAdminAI K29；PRD P16、R-KB-01～04、AC-AI-38）。
- * 示例数据：9 条有效条目、4 个素材（夹具）；待审核由真实流程产生——李婷在 Oliver Grant 的已解决工单「更多 → 标记为 FAQ 候选」。
+ * 示例数据：9 条有效条目、4 个素材（夹具）；待审核由真实流程产生——李婷在 Priya Raman 已关闭的 #1049 工单「更多 → 标记为
+ * FAQ 候选」（只有已解决、已关闭的工单有这一项；示例来信照真实流程起草，示例里「已解决」的 Oliver Grant 落待审草稿、标记无需回复
+ * 不迁移，合并期待办 21，已解决、已关闭的示例工单只剩客户未回复关闭的这张）。
  * e2e 按真实时刻跑、示例条目的到期日是原型的绝对日期：先由客服主管周敏把「Q3 促销运费政策」续期到 4 天后、「延误补偿规则」
  * 续期一年（真实的续期接口），造出原型的「1 条即将过期、0 条已过期」。
  * 接口桩只用在 e2e 造不出来的两处：
- * - 知识缺口（K2、P16 摘要卡、K13、K29 ④）：e2e 里没有缺口。转人工只有三种原因记缺口：无法识别意图（第 18 张已接上，但 Fake
- *   模型的分诊认不出的按「产品咨询、不确定」给，示例来信判不成它）、检查不通过且置信度极低（第 21 张）、坐席选「AI 知识不足」
- *   （第 22 张）；示例工单转人工的原因是「AI 已分诊」（过渡用的 triage_result）、风险信号、生产厂来信，都不计；其余来源在第 21、
- *   22、50 张。即便有了，缺口的时刻是记录时刻（此刻），每周任务只聚本周一 00:00 之前的，也造不出「上周的缺口、本周一聚类」。桩按运行时刻推：聚类时刻是最近
+ * - 知识缺口（K2、P16 摘要卡、K13、K29 ④）：e2e 里造不出原型的缺口。转人工只有三种原因记缺口：无法识别意图（第 18 张已接上，但
+ *   Fake 模型的分诊认不出的按「产品咨询、不确定」给，示例来信判不成它）、检查不通过且置信度极低（第 21 张）、坐席选「AI 知识不足」
+ *   （第 22 张）；示例来信照真实流程起草（第 21 张），多半落待审草稿，转人工的是生产厂来信，不计；置信度低于 60% 的草稿会记缺口，
+ *   其余来源在第 22、50 张。缺口的时刻是记录时刻（此刻），每周任务只聚本周一 00:00 之前的，造不出「上周的缺口、本周一聚类」。桩按运行时刻推：聚类时刻是最近
  *   一个已过的周一 09:30，缺口取 e2e 库里来信落在上周的真实工单（问题是来信原文，记录时刻在来信之后几分钟），簇的 ×N、
  *   页签与摘要卡的数都从同一份数据算（见 GAP_SOURCES）；
  * - K12 ②「建议修改」：要相近的 AI 起草（按原型给一条，起草时刻按运行时刻、版本取真实条目的）。
@@ -98,8 +100,9 @@ async function ticketOf(
     const res = await page.request.get(`/api/tickets?q=${encodeURIComponent(customer)}`);
     expect(res.ok()).toBe(true);
     const { tickets } = ticketListSchema.parse(await res.json());
-    found = tickets.find((ticket) => ticket.customer.name === customer);
-    expect(found && ready(found)).toBe(true);
+    // 同一客户可能有几张（Priya Raman 的 #1057、#1049）：取满足 ready 的那张
+    found = tickets.find((ticket) => ticket.customer.name === customer && ready(ticket));
+    expect(found).toBeTruthy();
   }).toPass({ timeout: 60_000 });
   return found!;
 }
@@ -404,14 +407,14 @@ test('K2：还没有分给知识库负责人的待审核', async ({ page }, test
   await shot(page, testInfo, 'k2');
 });
 
-test('P05 已解决工单「更多 → 标记为 FAQ 候选」：✦ 起草问答，改后提交进待审核（K29 ⑤、AC-AI-38）', async ({
+test('P05 已关闭工单「更多 → 标记为 FAQ 候选」：✦ 起草问答，改后提交进待审核（K29 ⑤、AC-AI-38）', async ({
   page,
 }, testInfo) => {
   await loginAs(page, '李婷');
-  const oliver = await ticketOf(page, 'Oliver Grant', (t) =>
+  const priya = await ticketOf(page, 'Priya Raman', (t) =>
     ['resolved', 'closed'].includes(t.status),
   );
-  await page.goto(`/tickets/${oliver.number}`);
+  await page.goto(`/tickets/${priya.number}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
   // Fake 模型真走一遍：问题是客户的第一封来信，答案是我方最后一封回复
@@ -425,7 +428,7 @@ test('P05 已解决工单「更多 → 标记为 FAQ 候选」：✦ 起草问�
   await expect(drawer).toHaveCount(0);
 
   // 截图那次：✦ 起草结果换成原型的中文问答
-  await page.route(`**/api/ai/tickets/${oliver.number}/faq-draft`, (route) =>
+  await page.route(`**/api/ai/tickets/${priya.number}/faq-draft`, (route) =>
     route.fulfill({
       json: {
         question: '充电线插上没反应怎么办？',
@@ -445,7 +448,7 @@ test('P05 已解决工单「更多 → 标记为 FAQ 候选」：✦ 起草问�
   await shot(page, testInfo, 'k29-5');
 
   // 问题带了客户姓名：服务端挡下，写在字段下
-  await drawer.getByLabel('问题').fill('Oliver Grant 的充电线插上没反应怎么办？');
+  await drawer.getByLabel('问题').fill('Priya Raman 的充电线插上没反应怎么办？');
   await drawer.getByRole('button', { name: '提交' }).click();
   await expect(drawer.getByText(/问题里有客户的姓名/)).toBeVisible();
   await drawer.getByLabel('问题').fill('充电线插上没反应怎么办？');

@@ -129,7 +129,8 @@ export function urgencyValue(analysis: LetterAnalysis): AnalysisValue {
 }
 
 /**
- * 发送方式一段（分隔线下）：本张只有转人工（第 21 张接上起草后补待审草稿、自动发送的理由）。不是转人工的为 null
+ * 发送方式一段（分隔线下）：转人工（第 18 张；风险工单有参考草稿时写后半句，第 21 张）。待审草稿、自动发送的理由随草稿区（第 22 张）
+ * 接上；不是转人工的为 null
  */
 export function sendModeWords(
   status: TicketStatus,
@@ -143,15 +144,15 @@ function handoffReason(handoff: InboxHandoff): string | null {
   switch (handoff.reason) {
     case 'risk_signal': {
       const labels = [...new Set(handoff.signals.map((hit) => riskSignalLabels[hit.code]))];
-      return labels.length > 0 ? SEND_REASON.risk(labels.join('、')) : null;
+      return labels.length > 0
+        ? SEND_REASON.risk(labels.join('、'), handoff.referenceDraft === true)
+        : null;
     }
     case 'intent_rule':
       // 转人工说明是「评价与反馈（亚马逊）」，原因里只要意图
       return handoff.note ? SEND_REASON.intentRule(handoff.note.replace(/（亚马逊）$/, '')) : null;
     case 'intent_unknown':
       return SEND_REASON.intentUnknown;
-    case 'triage_result':
-      return handoff.note ? SEND_REASON.triaged(handoff.note) : null;
     default:
       return null;
   }

@@ -33,6 +33,7 @@ import {
   modelClient,
   type FakeGmail,
   type FakeMailInput,
+  type FakeModelResponder,
   type FakeModels,
 } from '../src/modules/integration';
 import { trackingUpdatedEvent } from '../src/modules/order';
@@ -45,6 +46,7 @@ import {
 } from '../src/modules/ticket';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
+import { handOffAsUnknownIntent } from './pipeline-handoff';
 
 /*
  * 工单操作（合并期待办 14；规格 3.6「认领与改派、等外部、标记解决、回复已发出」、1.3、1.8；PRD R-TK-03、R-SL-09、AC-TK-01、
@@ -89,6 +91,19 @@ let seq = 0;
 const slug = (name: string) => name.toLowerCase().replace(/\W+/g, '.');
 const at = (iso: string, plusMs = 0) => new Date(new Date(iso).getTime() + plusMs).toISOString();
 
+/** 回复检查的模型项一律通过；译文、起草等按 Fake 的默认应答 */
+const passingChecks: FakeModelResponder = (request) =>
+  request.tool?.name === 'submit_reply_check'
+    ? {
+        output: {
+          items: [
+            { code: 'policy', verdict: 'pass', findings: [] },
+            { code: 'facts', verdict: 'pass', findings: [] },
+          ],
+        },
+      }
+    : undefined;
+
 beforeAll(async () => {
   t = await startTestHarness({
     now: '2026-09-07T09:00:00+08:00',
@@ -99,19 +114,7 @@ beforeAll(async () => {
   await t.useGmailForFixtureMailboxes();
   gmail = t.clients.fake(gmailClient);
   models = t.clients.fake(modelClient);
-  // 回复检查的模型项一律通过；译文按 Fake 的默认应答
-  models.respondWith((request) =>
-    request.tool?.name === 'submit_reply_check'
-      ? {
-          output: {
-            items: [
-              { code: 'policy', verdict: 'pass', findings: [] },
-              { code: 'facts', verdict: 'pass', findings: [] },
-            ],
-          },
-        }
-      : undefined,
-  );
+  models.respondWith(passingChecks);
   await t.runJobs();
   liting = await t.loginAs({ member: 'liting' });
   chenchen = await t.loginAs({ member: 'chenchen' });
@@ -802,6 +805,12 @@ describe('认领、改派与转客服主管（I22 ②③、D-32 ⑦）', () => {
 });
 
 describe('标记解决（I23 ①；留痕迹撤销与 settle，规格 1.3、1.8）', () => {
+  // 标记解决从转人工、等客户等出发，不从待审草稿：这一组的来信由流水线按无法识别意图转人工
+  beforeAll(() => handOffAsUnknownIntent(t, passingChecks));
+  afterAll(() => {
+    models.respondWith(passingChecks);
+  });
+
   async function handoffTicket(customer: string) {
     tick();
     const { number } = await letter(customer);

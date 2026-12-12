@@ -55,7 +55,8 @@ import { HEAD, HISTORY } from './p01-copy';
  *   第 2 封起的客户来信末尾「第 n 封来信」）。客户来信不止一封时，最新一封之前的往来折成历史折叠条「本工单 09-02 首次来信」+
  *   「展开历史」，就地展开、最新一封留在原处（PRD P03；协调者 2026-12-05 定三页统一）；折叠条上售后单那半句随待办 29。
  *   ✦ 对话摘要卡（待办 22）在消息之前、草稿区（待办 22）在消息之后、回复框（待办 10）在会话下方，各留一个位置（slots）。
- *   转人工的工单在会话最前放转人工原因横幅（原型 TicketEscalated、I29 ①；共用组件 HandoffBanner，待办 15，风险信号的写法待办 16）。
+ *   转人工的工单在会话最前放转人工原因横幅（原型 TicketEscalated、I29 ①；共用组件 HandoffBanner，待办 15，风险信号的写法待办 16）；
+ *   有风险工单参考草稿的，横幅右侧「查看参考草稿」，点开在横幅下方就地展开（I29 ②，待办 21，slots.handoffAction、referenceDraft）。
  *   来信卡右上的「并排 / 原文 / 译文」切换随来信译文由待办 07 加（协调者 2026-12-05），见 letter-translation.tsx。
  * 打开（含自动选中）只读取，没有副作用，见 inbox-page.tsx。
  */
@@ -70,6 +71,8 @@ export interface TicketSlots {
   readonly headTags?: ReactNode;
   /** 转人工原因横幅右侧：查看参考草稿（I29 ②，待办 21） */
   readonly handoffAction?: ReactNode;
+  /** 转人工原因横幅下方：就地展开的风险工单参考草稿（I29 ②，待办 21） */
+  readonly referenceDraft?: ReactNode;
   /** 会话最前：✦ 对话摘要卡（待办 22） */
   readonly summary?: ReactNode;
   /** 会话最后：✦ AI 回复草稿（待办 22） */
@@ -398,7 +401,7 @@ function ThreadMessage({
 }
 
 /**
- * 会话（受控）：AI 暂不可用横幅（I4 ①，待办 18）→ 转人工原因横幅（I29 ①，转人工时，待办 15）→ ✦ 对话摘要（slot）→ 历史折叠条 → 折起来的往来（展开时）→ 最新一封客户来信与其后的往来 → 草稿（slot）。
+ * 会话（受控）：AI 暂不可用横幅（I4 ①，待办 18）→ 转人工原因横幅（I29 ①，转人工时，待办 15）→ 参考草稿（展开时，I29 ②，slot）→ ✦ 对话摘要（slot）→ 历史折叠条 → 折起来的往来（展开时）→ 最新一封客户来信与其后的往来 → 草稿（slot）。
  * 组件测试直接渲染折叠与展开两种样子；展开状态与滚动锚点在 InboxTicketPanel
  */
 export function ThreadView({
@@ -437,6 +440,7 @@ export function ThreadView({
         action={slots.handoffAction}
         aiUnavailable={aiUnavailable}
       />
+      {slots.referenceDraft}
       {slots.summary}
       {parts.summary && (
         <HistoryStrip summary={parts.summary} expanded={expanded} onToggle={onToggle} />

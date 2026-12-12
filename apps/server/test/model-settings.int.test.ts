@@ -85,7 +85,8 @@ describe('GET /api/settings/models（P25）', () => {
       ['assess', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'default', 60, null],
       // triage@v1 随合并期待办 18（分诊）登记，迁移 0065 写上在用版本
       ['triage', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'default', 30, 'v1'],
-      ['draft', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'off', 120, null],
+      // draft@v1 随合并期待办 21（起草与检查）登记，迁移 0067 写上在用版本
+      ['draft', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'off', 120, 'v1'],
       // check@v1 随合并期待办 10（手写回复的模型项检查）登记
       ['check', 'deepseek-v4.1-flash', 'gemini-3.5-flash', 'default', 45, 'v1'],
       // knowledge@v1 随合并期待办 20（知识缺口起草与聚类、FAQ 候选、相近合并）登记

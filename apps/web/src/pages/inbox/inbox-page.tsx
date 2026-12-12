@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiRequestError, OutOfScopeError } from '@/lib/api';
 import { useCurrentMember } from '@/lib/current-member';
-import { inboxQueueQuery, inboxTicketQuery } from '@/lib/inbox';
+import { inboxQueueQuery, inboxTicketQuery, ticketDraftsQuery } from '@/lib/inbox';
 import { purgeExpiredReplyDrafts } from '@/lib/reply-draft';
 import { pages } from '@/lib/pages';
 import { adminContactsQuery } from '@/lib/session';
@@ -34,7 +34,8 @@ import { inboxSearchSchema, nextSelection, queueQueryOf, segmentOf } from './inb
 import { InboxTicketPanel } from './inbox-ticket';
 import { OWNER } from './ops-copy';
 import { NO_SELECTION } from './p01-copy';
-import { ReplyComposer } from './reply-composer';
+import { ReferenceDraftCard, ReferenceDraftToggle } from './reference-draft';
+import { ReplyComposer, type ComposerHandle } from './reply-composer';
 import { heldAfter, useSelectionHold, type SelectionHold } from './selection-hold';
 import { TicketMoreMenu, ToSupervisorButton } from './ticket-more-menu';
 import { useTicketOps } from './ticket-ops';
@@ -56,6 +57,8 @@ import { useTicketOps } from './ticket-ops';
  * 加载（I1）：超过 300ms 三栏出骨架，超过 10 秒转加载失败（原因 + 重试）。需处理为空（I2）：左栏空状态与出口，中栏「未选择工单」，
  * 没有右栏。其他店铺的工单（分享来的链接）：中栏 G7 数据范围横幅；找不到的工单：中栏 G3。
  * 回复框（待办 10）在中栏会话下方（slots.composer）：开始输入才加编辑锁；发出后自动打开当前分段的下一张。
+ * 风险工单参考草稿（I29 ②，待办 21）：转人工横幅说有参考草稿时，横幅右侧「查看参考草稿」，点开才取草稿、在横幅下方就地展开；
+ * 「采用到回复框」把正文与回复语言填进回复框（同坐席输入，这时才加编辑锁）。
  */
 
 /** 中栏的外框（原型：白底、16 圆角、描边与 xs 阴影） */
@@ -240,6 +243,11 @@ function LoadedTicket({
   const ops = useTicketOps(number, hold);
   const { mark, pending } = useMarkNoReply(number, hold);
   const handles = can(member.roles, 'ticket.handle');
+  const hasReference = detail.handoff?.referenceDraft === true;
+  const [referenceOpen, setReferenceOpen] = useState(false);
+  const composerRef = useRef<ComposerHandle>(null);
+  const drafts = useQuery({ ...ticketDraftsQuery(number), enabled: hasReference && referenceOpen });
+  const reference = hasReference && referenceOpen ? (drafts.data?.reference ?? null) : null;
   return (
     <>
       <MiddleFrame>
@@ -262,6 +270,21 @@ function LoadedTicket({
                 ops={ops}
               />
             ),
+            handoffAction: hasReference && (
+              <ReferenceDraftToggle
+                open={referenceOpen}
+                onToggle={() => setReferenceOpen((open) => !open)}
+              />
+            ),
+            referenceDraft: reference && (
+              <ReferenceDraftCard
+                drafts={reference}
+                onAdopt={(version) =>
+                  composerRef.current?.adopt({ body: version.body, language: version.language })
+                }
+                onClose={() => setReferenceOpen(false)}
+              />
+            ),
             claim: handles && (
               <Button
                 variant="accent-outline"
@@ -279,6 +302,7 @@ function LoadedTicket({
                 number={number}
                 autoNext
                 onSent={onSent}
+                ref={composerRef}
                 actions={
                   handles &&
                   detail.ticket.status === 'handoff' && (

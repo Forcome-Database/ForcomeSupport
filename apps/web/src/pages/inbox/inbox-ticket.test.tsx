@@ -372,12 +372,12 @@ describe('转人工原因横幅（I29 ①、TicketEscalated，待办 15）', () 
     expect(banner).toBeLessThan(html.indexOf(LATEST.body));
   });
 
-  it('不转人工、或原因没有横幅（AI 已分诊的过渡原因 triage_result，待办 18）：不出横幅', () => {
+  it('不转人工、或原因没有横幅（坐席手动转人工的几种）：不出横幅', () => {
     expect(panel(detailWith([LATEST]))).not.toContain('handoff-banner');
     expect(
       panel(
         detailWith([LATEST], [], {
-          handoff: { reason: 'triage_result', sender: 'Mateo Rivas', at: null, signals: [] },
+          handoff: { reason: 'needs_follow_up', sender: 'Mateo Rivas', at: null, signals: [] },
         }),
       ),
     ).not.toContain('handoff-banner');

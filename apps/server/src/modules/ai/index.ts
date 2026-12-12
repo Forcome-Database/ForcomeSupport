@@ -2,6 +2,7 @@
 // 其他模块只能经本文件调用本模块，不能引用内部文件或读写本模块的表。
 export {
   BACKFILL_YIELD_SECONDS,
+  commitReplyDrafts,
   createPipelineHandlers,
   laneOf,
   onInboundReady,
@@ -66,12 +67,14 @@ export {
   applyLogistics,
   decideTriage,
   needsOrderFacts,
-  triageNote,
   type TriageCodeSignals,
   type TriageDecision,
   type TriageLetter,
 } from './triage-decide';
-export { triage } from './triage-step';
+export { createTriageCompute, triage } from './triage-step';
+export type { DraftFetchDeps } from './draft-fetch';
+// 起草与检查（合并期待办 21）：草稿的回译任务；草稿的读接口在 routes.ts
+export { createDraftJobHandlers, translateDraftJob } from './draft-commit';
 export { inboxAi, pipelineBacklog } from './inbox-ai';
 export {
   conversationText,

@@ -26,7 +26,15 @@ import {
 } from '@forcome/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleX, Info, Loader2, Lock, Pencil, RefreshCw, Send, TriangleAlert } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { DisabledReason } from '@/components/disabled-reason';
 import { Alert } from '@/components/ui/alert';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -405,6 +413,20 @@ function ToExternal({
   );
 }
 
+/** 从别处填进回复框的一稿（「采用到回复框」：风险工单参考草稿 I29 ②，合并期待办 21）：正文与回复语言 */
+export interface ComposerAdopt {
+  readonly body: string;
+  readonly language: ReplyLanguage;
+}
+
+/**
+ * 回复框给调用方的把手（经 ref）：adopt 在点「采用到回复框」时调，照坐席输入一样填进去（加编辑锁、存本机草稿、聚焦），之后照常编辑、
+ * 检查、发出；别人在写、正在检查或发送、保留着那封时回复框只读，不填。采用是一次点击，不是状态：不经 props 传、也就不会在回复框重新挂上时再填一次
+ */
+export interface ComposerHandle {
+  adopt: (next: ComposerAdopt) => void;
+}
+
 function ComposerCard({
   number,
   composer,
@@ -412,6 +434,7 @@ function ComposerCard({
   autoNext,
   onSent,
   actions,
+  ref,
   className,
 }: {
   number: string;
@@ -420,6 +443,7 @@ function ComposerCard({
   autoNext: boolean;
   onSent?: () => void;
   actions?: ReactNode;
+  ref?: Ref<ComposerHandle>;
   className?: string;
 }) {
   const queryClient = useQueryClient();
@@ -547,6 +571,18 @@ function ComposerCard({
     saveReplyDraft(member.id, number, value);
     lock.touch();
   };
+
+  /** 「采用到回复框」（见 ComposerHandle） */
+  const bodyField = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(ref, () => ({
+    adopt(next) {
+      if (readOnly) return;
+      setChineseMode(false);
+      setLanguage(next.language);
+      edit(next.body);
+      bodyField.current?.focus();
+    },
+  }));
 
   /** 中文稿：改了译文就过期（停输约 1.5 秒或失焦重新生成） */
   const editChinese = (value: string) => {
@@ -916,6 +952,7 @@ function ComposerCard({
               </div>
             )}
             <Textarea
+              ref={bodyField}
               aria-label={COMPOSER.ariaLabel}
               value={shownBody}
               readOnly={readOnly}
@@ -1046,12 +1083,15 @@ export function ReplyComposer({
   autoNext = false,
   onSent,
   actions,
+  ref,
   className,
 }: {
   number: string;
   autoNext?: boolean;
   onSent?: () => void;
   actions?: ReactNode;
+  /** 「采用到回复框」的把手（P03 风险工单参考草稿，待办 21；见 ComposerHandle） */
+  ref?: Ref<ComposerHandle>;
   /** 外框的位置与留白（收件箱中栏接着会话的灰底，P05 在全程记录卡下方） */
   className?: string;
 }) {
@@ -1067,6 +1107,7 @@ export function ReplyComposer({
       autoNext={autoNext}
       onSent={onSent}
       actions={actions}
+      ref={ref}
       className={className}
     />
   );
