@@ -83,6 +83,7 @@ import {
   type NewMember,
 } from '../src/modules/org';
 import { ticketTimeLimitsJob } from '../src/modules/ticket';
+import type { PublishGate } from '../src/modules/ai';
 import { approvalTimeLimitsJob } from '../src/modules/approval';
 import { resetInboundData, type InboundResetReport } from '../src/reset-inbound-data';
 import { createApiClient, type ApiClient, type RequestHandler } from './api-client';
@@ -180,6 +181,10 @@ export interface StartTestHarnessOptions {
    * 测试的任务是串行跑的，等的时候同步任务跑不了，干等只会让每封手动发送慢 5 秒。专测这段等待的用例给假的 sleep（待办 11）
    */
   readonly outboundSyncWait?: ManualSyncWait;
+  /**
+   * 处理说明的发布门（合并期待办 43），默认同组装根（模型用 Fake 的测试环境放行）；发布与回滚的测试换成 FakePublishGate 的过与不过
+   */
+  readonly publishGate?: PublishGate;
 }
 
 /** 测试默认的手动发送等同步：不等 */
@@ -367,6 +372,7 @@ export async function startTestHarness(
       changes,
       liveHeartbeatMs: options.liveHeartbeatMs,
       navBadgeCounters: options.navBadgeCounters,
+      publishGate: options.publishGate,
     };
     const main = createApp(appDeps);
     if (options.routes) main.route('/', options.routes(deps));

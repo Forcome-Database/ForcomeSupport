@@ -1,0 +1,62 @@
+{
+  "prompts": {
+    "check.draft@v1": "3d619efe2eb7d96ad662a40970fe8e792451080738831e7593f2c41526d0f52d",
+    "draft.rewrite@v1": "20d75abb55ffb1d80c283f66ba337bd7ff69f732b191ff05111044a8c8184e86",
+    "draft@v1": "d802f5b328c5881bba895f27a5183cc5cda4a5bdbfe4f94ba2d18457c97d5fb1",
+    "schema:check.draft@v1": "d47d34060dba2049594da6aaea974a1f48f2a7af0f9dfb20f3b80766cc77efc2",
+    "schema:draft.rewrite@v1": "312ef200b3b582e12f41e2e3b85a4da817e8fa90a202cd6ef0bc0a4791fa5b71",
+    "schema:draft@v1": "938524aaa7d1351f1aecef75ce39a94588fcd5267ec974441dc6a9f130a736b5",
+    "schema:triage@v1": "9f912ed76b6836e400f5194e6359b0c6b501fd8b54a4fd0b0f5bd8acffaa2aaa",
+    "triage@v1": "cbc94945cfb2f5569b7137d57abec917b32ec149409454023254fe90b77cce01"
+  },
+  "intents": {
+    "product_inquiry": {
+      "structured": "df14bf376a354599d1755f6ba607195740d7ac4ffb2cc2d967b05e29edf0211d",
+      "hash": "0e1f358ffb3c2b80b8ede31a5706ffed3e3df651b8c11ff71c9b9fb7d8c74605"
+    },
+    "purchase_inquiry": {
+      "structured": "d3b609f9a1cda694efbe5bbf27387ec3a65508dd8fd631daaebeb85bead3e36c",
+      "hash": "3dc315033210eb8c684a463399de8b29da676c0b07262e8c9dafed45b8008d2d"
+    },
+    "wholesale_partnership": {
+      "structured": "1e7f8dc5ea361ddb32151c9fc6d5c0bbdf90bd7a2749374af864e50cb3a39626",
+      "hash": "c4083adff69c9d53e4165d08c85ef43e1dd8fb11a6f6065446134c5f51658277"
+    },
+    "order_status": {
+      "structured": "cd403aa178cc2353755f0a8956170a3df8069246662f6e80eccf8e6d805ab25a",
+      "hash": "ef04c001c179802a7dbb52595af8c989b1f3248a42c37d321cdda87a3f9032aa"
+    },
+    "not_received": {
+      "structured": "e7abb4f7f6d209b16dde6a6ea4564063b200222681fe7649864b3f2f4b1d2394",
+      "hash": "8ba3a21e14bd0466748d4cf9de593a2e10d0202f76041e3f9e17e364e1814048"
+    },
+    "order_change": {
+      "structured": "2662dae9227c44e0ec9acf12801478140a3694dc196a5adac06e4b4e823311c9",
+      "hash": "1f767e9b4fb8ce61ec164a93838b7ccec0d49eb1f0e2b2159e832b41ac2ac436"
+    },
+    "arrival_issue": {
+      "structured": "a4ab55da764800361557c62b71a37efb11e87cb378becd3b9a3ea019ab2cb722",
+      "hash": "6f8e76855cf22c65ec3ef353c87e83268478781f61b01e875bde84a9d7512f99"
+    },
+    "product_issue": {
+      "structured": "2577efe1cfb8155ad6cca15e5dc01a0f1959b2e7cb096f767f895e83776561c0",
+      "hash": "a15f699d8b237d38c1a46647d112ecc1d1028c79625489622b1e68c376de44d9"
+    },
+    "return_refund": {
+      "structured": "290148a0a1f60d3cdc2161318cb27fe239ef2b302e28ef24dddaa956628c2e46",
+      "hash": "5f6ec3849f11074d8ce4656daf18f009853c007b3e9f94be2d8bb652dac1bd96"
+    },
+    "warranty_parts": {
+      "structured": "c038f1f03f3279bbab6f79a104adaece2adc7ba38f15ff2825e7f2f77a9f607e",
+      "hash": "4b4ba0dd842ffee269a87875cbd7c5ec4885af13d16208e470ffbe43346d2b2d"
+    },
+    "invoice_receipt": {
+      "structured": "742b2250a61b9315e42210b9371354d4207d92082d9ee91401e00e571d626044",
+      "hash": "ab8e1bc7bff7c62c5392648f26dcd987d6003a9fb3c963ea0c36307b844b2e8a"
+    },
+    "review_feedback": {
+      "structured": "113e5b73228e55df5138f721c13797747ec6d05b6a053e50ec5fec79c9b7474b",
+      "hash": "6054265ed82e0102cd638687b2accdc6e077560f4518debf97c8732d9005d7d0"
+    }
+  }
+}

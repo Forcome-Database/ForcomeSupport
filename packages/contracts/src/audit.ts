@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import {
+  instructionAuditSnapshotSchema,
+  instructionSuggestionAuditSnapshotSchema,
+} from './instructions';
+import {
   aftersalesOriginSchema,
   aftersalesStatusSchema,
   claimStatusSchema,
@@ -487,6 +491,8 @@ export const auditSnapshotSchemas = {
   riskSignalSettings: riskSignalSettingsAuditSnapshotSchema,
   knowledgeEntry: knowledgeEntryAuditSnapshotSchema,
   knowledgeAsset: knowledgeAssetAuditSnapshotSchema,
+  instruction: instructionAuditSnapshotSchema,
+  instructionSuggestion: instructionSuggestionAuditSnapshotSchema,
   empty: emptyAuditSnapshotSchema,
 } as const;
 export type AuditSnapshotKind = keyof typeof auditSnapshotSchemas;
@@ -660,6 +666,28 @@ export const auditActions = {
     label: '修改风险信号',
     objectType: 'setting',
     snapshot: 'riskSignalSettings',
+  },
+  // 处理说明（合并期待办 43，P19 K21、R-KB-05）：发布（前值是被取代的发布版本，后值是新发布的）、回滚（取某一版的内容再发布一个新版本）；
+  // 本周修改建议的采纳（写进该意图的全局草稿）与忽略
+  'setting.instruction_publish': {
+    label: '发布处理说明',
+    objectType: 'setting',
+    snapshot: 'instruction',
+  },
+  'setting.instruction_rollback': {
+    label: '回滚处理说明',
+    objectType: 'setting',
+    snapshot: 'instruction',
+  },
+  'setting.instruction_suggestion_adopt': {
+    label: '采纳处理说明修改建议',
+    objectType: 'setting',
+    snapshot: 'instructionSuggestion',
+  },
+  'setting.instruction_suggestion_ignore': {
+    label: '忽略处理说明修改建议',
+    objectType: 'setting',
+    snapshot: 'instructionSuggestion',
   },
   // 知识库（合并期待办 20，P16、K12、K29）：条目的新建、编辑、提交审核（政策规则、FAQ 候选）、审核、续期、停用与重新启用；
   // 部署子命令 import-knowledge 每条记「批量导入」（PRD 14 节）；素材的上传与编辑

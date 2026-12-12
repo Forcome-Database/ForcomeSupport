@@ -8,13 +8,20 @@ import {
   pgSchema,
   text,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import {
   DRAFT_VERSIONS_MAX,
   draftSources,
   draftStatuses,
+  instructionSections,
+  instructionSuggestionCategories,
+  instructionSuggestionStatuses,
+  instructionVersionSources,
+  instructionVersionStatuses,
   intents,
+  platforms,
   recommendReasons,
   replyLanguages,
   replyTypes,
@@ -24,6 +31,9 @@ import {
   type DraftFact,
   type DraftKnowledge,
   type DraftTranslation,
+  type InstructionExample,
+  type InstructionOverrides,
+  type InstructionSections,
   type MissingBasis,
   type ReplyLink,
   type SendDecision,
@@ -267,5 +277,180 @@ export const draft = aiSchema.table(
     check('draft_status_check', sql`${t.status} IN (${oneOf(draftStatuses)})`),
     check('draft_confidence_check', sql`${t.confidence} BETWEEN 0 AND 100`),
     check('draft_completeness_check', sql`${t.basisCompleteness} BETWEEN 0 AND 100`),
+  ],
+);
+
+/**
+ * 处理说明的版本（规格 3.8 ai.intent_flow_version、4.4；PRD P19 K21、R-ST-04；合并期待办 43，ADR 0014 修订「第 32 片落地」）：
+ * 按「意图 × 范围」各自编号，范围照 ConfigScope——全局（平台、店铺都空）、平台、店铺（写入接口只收全局与店铺）。
+ * - 全局行带五段（sections）与正反例（examples）；平台、店铺行只带四段覆盖（overrides，没覆盖的段为 null），正反例为空数组。
+ * - 状态：draft（每个「意图 × 范围」至多一个，可改、发布前可因回滚让号重编）→ published（每个「意图 × 范围」至多一个，部分唯一索引
+ *   保证，不只靠代码）→ superseded。发布 = 草稿行改为 published、原发布行改为 superseded，同一事务；回滚 = 新插一行 published（内容取
+ *   选中那一版，source = rollback），原发布行 superseded。版本只增不改：触发器 intent_flow_version_frozen 拒绝改已发布或已取代的行
+ *   （只许 published → superseded 那一下）和删它们。
+ * - 生效区间 [published_at, superseded_at)：分诊与起草取这次计算开始的时刻落在区间里的那一版（instruction-store.ts 的
+ *   loadInstructionsAt）。
+ * - 发布人、建草稿与最后改草稿的人记 id 与姓名快照；发布时的回归 run id 由发布门给（Fake 门与没接上的为空）。
+ */
+export const intentFlowVersion = aiSchema.table(
+  'intent_flow_version',
+  {
+    id: primaryId(),
+    intent: text('intent', { enum: intents }).notNull(),
+    platform: text('platform', { enum: platforms }),
+    storeId: uuid('store_id'),
+    versionNo: integer('version_no').notNull(),
+    status: text('status', { enum: instructionVersionStatuses }).notNull(),
+    source: text('source', { enum: instructionVersionSources }).notNull(),
+    sections: jsonb('sections').$type<InstructionSections>(),
+    overrides: jsonb('overrides').$type<InstructionOverrides>(),
+    examples: jsonb('examples')
+      .$type<InstructionExample[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    /** 回滚出的版本：取的是哪一版的内容 */
+    rolledBackFromId: uuid('rolled_back_from_id'),
+    rolledBackFromNo: integer('rolled_back_from_no'),
+    createdAt: timestamptz('created_at').notNull(),
+    createdById: uuid('created_by_id'),
+    createdByName: text('created_by_name').notNull(),
+    updatedAt: timestamptz('updated_at').notNull(),
+    updatedById: uuid('updated_by_id'),
+    updatedByName: text('updated_by_name').notNull(),
+    publishedAt: timestamptz('published_at'),
+    publishedById: uuid('published_by_id'),
+    publishedByName: text('published_by_name'),
+    supersededAt: timestamptz('superseded_at'),
+    regressionRunId: text('regression_run_id'),
+    version: version(),
+  },
+  (t) => {
+    const scope = [
+      t.intent,
+      sql`coalesce(${t.platform}, '')`,
+      sql`coalesce(${t.storeId}::text, '')`,
+    ] as const;
+    return [
+      uniqueIndex('intent_flow_version_no_key').on(...scope, t.versionNo),
+      // 每个「意图 × 范围」至多一个发布中、一个草稿
+      uniqueIndex('intent_flow_version_published_key')
+        .on(...scope)
+        .where(sql`${t.status} = 'published'`),
+      uniqueIndex('intent_flow_version_draft_key')
+        .on(...scope)
+        .where(sql`${t.status} = 'draft'`),
+      // 取某一时刻生效的版本、P18 覆盖项按店铺数
+      index('intent_flow_version_effective_idx').on(t.intent, t.publishedAt),
+      index('intent_flow_version_store_idx')
+        .on(t.storeId)
+        .where(sql`${t.status} = 'published'`),
+      check('intent_flow_version_no_check', sql`${t.versionNo} >= 1`),
+      check(
+        'intent_flow_version_status_check',
+        sql`${t.status} IN (${oneOf(instructionVersionStatuses)})`,
+      ),
+      check(
+        'intent_flow_version_source_check',
+        sql`${t.source} IN (${oneOf(instructionVersionSources)})`,
+      ),
+      // 范围只有一层：平台、店铺不同时有
+      check('intent_flow_version_scope_check', sql`${t.platform} IS NULL OR ${t.storeId} IS NULL`),
+      // 全局带五段与正反例，平台、店铺只带覆盖
+      check(
+        'intent_flow_version_content_check',
+        sql`CASE WHEN ${t.platform} IS NULL AND ${t.storeId} IS NULL
+          THEN ${t.sections} IS NOT NULL AND ${t.overrides} IS NULL
+          ELSE ${t.sections} IS NULL AND ${t.overrides} IS NOT NULL AND ${t.examples} = '[]'::jsonb END`,
+      ),
+      // 草稿没有发布时刻；发布中有发布时刻与发布人、没有取代时刻；已取代的两个都有
+      check(
+        'intent_flow_version_lifecycle_check',
+        sql`CASE ${t.status}
+          WHEN 'draft' THEN ${t.publishedAt} IS NULL AND ${t.supersededAt} IS NULL
+          WHEN 'published' THEN ${t.publishedAt} IS NOT NULL AND ${t.publishedByName} IS NOT NULL AND ${t.supersededAt} IS NULL
+          ELSE ${t.publishedAt} IS NOT NULL AND ${t.supersededAt} >= ${t.publishedAt} END`,
+      ),
+      check(
+        'intent_flow_version_rollback_check',
+        sql`(${t.source} = 'rollback') = (${t.rolledBackFromId} IS NOT NULL AND ${t.rolledBackFromNo} IS NOT NULL)`,
+      ),
+    ];
+  },
+);
+
+/**
+ * 本周修改建议的一批（规格 3.8 ai.weekly_suggestion；PRD R-KB-05、19-8，K21 右栏；合并期待办 43）：每周一（ai.knowledge_weekly）按上周
+ * 坐席修改、拒绝与意图纠正，给有材料的意图各起草一批，「周 + 意图」唯一。basis 是代码数的材料（卡头「依据 上周 6 封修改、2 封拒绝、
+ * 2 次意图纠正」）；没生成出来（模型重试用尽）的记 failed_at，卡上不出
+ */
+export const weeklySuggestionBatch = aiSchema.table(
+  'weekly_suggestion_batch',
+  {
+    id: primaryId(),
+    /** 周一的营业日（YYYY-MM-DD）：材料取这天 00:00 之前的 7 天 */
+    week: text('week').notNull(),
+    intent: text('intent', { enum: intents }).notNull(),
+    basis: jsonb('basis')
+      .$type<{ modified: number; rejected: number; corrected: number }>()
+      .notNull(),
+    generatedAt: timestamptz('generated_at'),
+    failedAt: timestamptz('failed_at'),
+    modelCallIds: uuid('model_call_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    createdAt: timestamptz('created_at').notNull(),
+  },
+  (t) => [
+    unique('weekly_suggestion_batch_week_intent_key').on(t.week, t.intent),
+    check(
+      'weekly_suggestion_batch_done_check',
+      sql`${t.generatedAt} IS NULL OR ${t.failedAt} IS NULL`,
+    ),
+  ],
+);
+
+/**
+ * 一条修改建议：改哪一段、什么类别、改成什么（卡上一句 + 采纳后这一段的全文）、依据哪几张工单（代码核对过确在模型输入里，编造的丢掉）。
+ * base_text 是起草时这一段的全局正文：采纳时这一段已被改过的拒绝（409，请手动对照修改），免得覆盖别人的改动。
+ * 采纳写进该意图的全局草稿（draft_version_id），照常过发布门；忽略记审计
+ */
+export const weeklySuggestion = aiSchema.table(
+  'weekly_suggestion',
+  {
+    id: primaryId(),
+    batchId: uuid('batch_id')
+      .notNull()
+      .references(() => weeklySuggestionBatch.id),
+    position: integer('position').notNull(),
+    section: text('section', { enum: instructionSections }).notNull(),
+    category: text('category', { enum: instructionSuggestionCategories }).notNull(),
+    change: text('change').notNull(),
+    revisedText: text('revised_text').notNull(),
+    baseText: text('base_text').notNull(),
+    tickets: text('tickets').array().notNull(),
+    status: text('status', { enum: instructionSuggestionStatuses }).notNull(),
+    decidedAt: timestamptz('decided_at'),
+    decidedById: uuid('decided_by_id'),
+    decidedByName: text('decided_by_name'),
+    draftVersionId: uuid('draft_version_id'),
+    version: version(),
+  },
+  (t) => [
+    unique('weekly_suggestion_position_key').on(t.batchId, t.position),
+    check(
+      'weekly_suggestion_status_check',
+      sql`${t.status} IN (${oneOf(instructionSuggestionStatuses)})`,
+    ),
+    check('weekly_suggestion_section_check', sql`${t.section} IN (${oneOf(instructionSections)})`),
+    check(
+      'weekly_suggestion_category_check',
+      sql`${t.category} IN (${oneOf(instructionSuggestionCategories)})`,
+    ),
+    check(
+      'weekly_suggestion_decided_check',
+      sql`(${t.status} = 'pending') = (${t.decidedAt} IS NULL)
+        AND (${t.status} = 'adopted') = (${t.draftVersionId} IS NOT NULL)`,
+    ),
   ],
 );

@@ -1,12 +1,13 @@
 import type { ReplyType } from '@forcome/contracts';
-import { and, desc, eq, inArray, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt } from 'drizzle-orm';
 import type { DbExecutor } from '../core';
 import { message, outbound } from './schema';
 
 /*
  * 经本系统发出的回复的读服务（合并期待办 14；规格 3.6「回复已发出」记回复类型与重复联系计数、PRD R-TK-03、I24 ③）：
  * - latestSentReplyBefore：某张工单在某一时刻之前最近一封真正发出的回复（发出时刻、回复类型），ticket 归并来信时判重复联系；
- * - sentReplyInfo：「已发送」同步回来的消息对上的发信记录（发送人、回复类型），ticket 拼我方回复卡。
+ * - sentReplyInfo：「已发送」同步回来的消息对上的发信记录（发送人、回复类型），ticket 拼我方回复卡；
+ * - sentBodiesOfDrafts：由草稿发出的回复的正文（处理说明的每周修改建议对照 AI 草稿与实际发出的，合并期待办 43）。
  * 只读，不改发信记录。
  */
 
@@ -63,4 +64,18 @@ export async function sentReplyInfo(
     .innerJoin(outbound, eq(outbound.messageId, message.rfcMessageId))
     .where(and(inArray(message.id, [...messageIds]), eq(message.direction, 'outbound')));
   return new Map(rows.map(({ id, ...info }) => [id, info]));
+}
+
+/** 由这些草稿发出（已发送）的回复正文：草稿 id → 发出的纯文本正文；没发出的不在结果里，同一版发了几次取最后一次 */
+export async function sentBodiesOfDrafts(
+  db: DbExecutor,
+  draftIds: readonly string[],
+): Promise<Map<string, string>> {
+  if (draftIds.length === 0) return new Map();
+  const rows = await db
+    .select({ draftId: outbound.draftId, body: outbound.textBody })
+    .from(outbound)
+    .where(and(inArray(outbound.draftId, [...draftIds]), eq(outbound.status, 'sent')))
+    .orderBy(asc(outbound.sentAt));
+  return new Map(rows.flatMap((row) => (row.draftId ? [[row.draftId, row.body] as const] : [])));
 }

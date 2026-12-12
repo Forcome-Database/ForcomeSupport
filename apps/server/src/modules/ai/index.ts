@@ -113,3 +113,15 @@ export { createKnowledgeAiHandlers, onTicketStatusChanged } from './knowledge-jo
 export { personalInfoIn, type KnownPersonalInfo } from './personal-info';
 export { promptCatalog } from './prompts';
 export { createAiRoutes } from './routes';
+// 处理说明（合并期待办 43，P19 K21）：P18 覆盖项的段数；发布事件给第 45、47 张订阅；发布门接口给第 44 张接上真实的门
+export { intentFlowPublishedEvent, type IntentFlowPublished } from './events';
+export { instructionOverrideCounts } from './instruction-store';
+export { createDevInstructionRoutes } from './instruction-routes';
+export { instructionSuggestJob } from './instruction-suggestions';
+export {
+  defaultPublishGate,
+  FakePublishGate,
+  UNAVAILABLE_PUBLISH_GATE,
+  type PublishGate,
+  type PublishGateInput,
+} from './publish-gate';

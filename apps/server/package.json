@@ -22,7 +22,8 @@
     "order-backfill": "tsx --env-file=dev.env src/order-backfill.ts",
     "mail-replay": "tsx --env-file=dev.env src/mail-replay.ts",
     "history:sample": "tsx scripts/history-import-sample.ts",
-    "ai:register-prompts": "tsx scripts/register-prompts.ts"
+    "ai:register-prompts": "tsx scripts/register-prompts.ts",
+    "ai:intent-hashes": "tsx scripts/register-intent-hashes.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.94",

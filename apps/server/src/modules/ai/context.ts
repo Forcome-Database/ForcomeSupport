@@ -8,7 +8,7 @@ import {
 import { SYSTEM_STORE_SCOPE, type DbExecutor } from '../core';
 import { findOrderStore, listMessageAttachments } from '../channel';
 import { conversationForAi, messageForAi, triageFactsOf, type AiMessage } from '../ticket';
-import { intentLayer } from './intent-guide';
+import { loadInstructionsAt, type LetterInstructions } from './instruction-store';
 import { visibleReply } from './short-circuit';
 
 /*
@@ -51,12 +51,23 @@ export interface LetterContext {
   /** 本封之前的往来（来信与我方回复，按先后） */
   readonly history: readonly AiMessage[];
   readonly attachments: readonly { readonly contentType: string }[];
+  /**
+   * 这次计算开始时该店铺生效的处理说明（P19 K21，合并期待办 43）：分诊与起草的意图层（③）与调用记录清单里用了哪些版本；
+   * 同一次运行的分诊、起草、检查、改写都用这一份。取「当时生效的配置版本」（规格 4.0 计算段的输入），不按来信时刻截断：
+   * 按来信时刻截断的只有事实（订单、知识、对话）；补跑或重起草的来信用主管此后发布的修正，可复现靠清单里的版本 id
+   */
+  readonly instructions: LetterInstructions;
 }
 
-/** 读一封来信的上下文；来信、工单或店铺不在了（被清空的开发数据）为 null */
+/**
+ * 读一封来信的上下文；来信、工单或店铺不在了（被清空的开发数据）为 null。
+ * computeAt 是这次计算开始的时刻（处理说明取这一刻生效的版本）：流水线传运行记录的 computeStartedAt，坐席触发的起草传请求时刻
+ * （都从 runtime 的时钟取，测试可控）
+ */
 export async function loadLetterContext(
   db: DbExecutor,
   run: { readonly ticketId: string; readonly messageId: string },
+  computeAt: Date,
 ): Promise<LetterContext | null> {
   // 逐项取：计算段每个任务只占一个连接（M-07）
   const facts = await triageFactsOf(db, run);
@@ -66,6 +77,11 @@ export async function loadLetterContext(
   if (!store) return null;
   const conversation = await conversationForAi(db, run.ticketId);
   const attachments = await listMessageAttachments(db, run.messageId);
+  const instructions = await loadInstructionsAt(
+    db,
+    { id: store.id, name: store.name, platform: store.platform },
+    computeAt,
+  );
   const visible = visibleReply(message.body);
   return {
     letter: {
@@ -83,6 +99,7 @@ export async function loadLetterContext(
       (m) => m.id !== run.messageId && m.receivedAt <= facts.receivedAt,
     ),
     attachments,
+    instructions,
   };
 }
 
@@ -147,7 +164,7 @@ export function contextValues(context: LetterContext, now: Date) {
   const { store, letter } = context;
   return {
     store_layer: `${store.name}（${platformLabels[store.platform]} ${store.site}）`,
-    intent_layer: intentLayer(),
+    intent_layer: context.instructions.triageLayer,
     received_at: localMoment(letter.receivedAt, context.timeZone),
     attachments: attachmentWords(context.attachments),
     now: localMoment(now, context.timeZone),

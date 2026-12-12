@@ -49,7 +49,6 @@ import { parseAmount } from './draft-values';
 import {
   ACTION_META,
   allowedActionsOf,
-  draftIntentLayer,
   preconditionFailure,
   type ActionPreconditionFacts,
 } from './intent-flow';
@@ -284,7 +283,7 @@ function draftValues(input: DraftComputeInput, now: Date, missing: readonly Miss
   const channel = letter.letter.channel;
   return {
     ...contextValues(letter, now),
-    intent_layer: DRAFT_INTENT_LAYER,
+    intent_layer: letter.instructions.draftLayer,
     facts: factsSegment(snapshot.facts),
     knowledge: knowledgeSegment(snapshot.knowledge),
     mode: MODE_WORDS[kind],
@@ -308,9 +307,6 @@ function draftValues(input: DraftComputeInput, now: Date, missing: readonly Miss
         : '无',
   };
 }
-
-/** ③ 意图层（intent-flow.ts，代码给的，逐字稳定） */
-const DRAFT_INTENT_LAYER = draftIntentLayer();
 
 // ---------------------------------------------------------------- 一版的核对
 
@@ -405,9 +401,11 @@ function basisScoreOf(verified: Verified, snapshot: DraftSnapshot): number {
 
 // ---------------------------------------------------------------- 模型调用
 
-function manifestOf(snapshot: DraftSnapshot): Record<string, unknown> {
+function manifestOf(letter: LetterContext, snapshot: DraftSnapshot): Record<string, unknown> {
   const facts = snapshot.facts.map(({ values: _values, ...fact }) => fact);
   return {
+    // 这次计算开始时该店铺生效的处理说明用了哪些版本（合并期待办 43）
+    instructions: letter.instructions.draftManifest,
     knowledge: snapshot.knowledgeManifest,
     facts: {
       ids: facts.map((fact) => fact.id),
@@ -416,13 +414,17 @@ function manifestOf(snapshot: DraftSnapshot): Record<string, unknown> {
   };
 }
 
-function callContext(context: PipelineComputeContext, snapshot: DraftSnapshot) {
+function callContext(
+  context: PipelineComputeContext,
+  letter: LetterContext,
+  snapshot: DraftSnapshot,
+) {
   const { run } = context;
   return {
     ticketId: run.ticketId,
     messageId: run.messageId,
     pipelineRunId: run.id,
-    manifest: manifestOf(snapshot),
+    manifest: manifestOf(letter, snapshot),
   };
 }
 
@@ -459,11 +461,11 @@ async function checkModel(
     context.gateway.callModel('check', {
       attempt: context.run.modelAttempt,
       signal: context.signal,
-      context: callContext(context, snapshot),
+      context: callContext(context, letter, snapshot),
       prompt: (v) =>
         promptFrom([checkDraftPromptV1], [checkDraftSchemaV1], 'check', v, (tool) => ({
           ...contextValues(letter, now),
-          intent_layer: DRAFT_INTENT_LAYER,
+          intent_layer: letter.instructions.draftLayer,
           tool,
           facts: factsSegment(snapshot.facts),
           knowledge: knowledgeSegment(snapshot.knowledge),
@@ -526,7 +528,7 @@ async function rewriteVersion(
       attempt: context.run.modelAttempt,
       signal: context.signal,
       timeoutMs: REWRITE_TIMEOUT_MS,
-      context: callContext(context, input.snapshot),
+      context: callContext(context, input.letter, input.snapshot),
       prompt: (v) =>
         promptFrom([draftRewritePromptV1], [draftRewriteSchemaV1], 'draft', v, (tool) => ({
           ...draftValues(input, now, missing),
@@ -605,7 +607,7 @@ export async function computeDrafts(
       context.gateway.callModel('draft', {
         attempt: context.run.modelAttempt,
         signal: context.signal,
-        context: callContext(context, snapshot),
+        context: callContext(context, letter, snapshot),
         prompt: (v) =>
           promptFrom([draftPromptV1], [draftSchemaV1], 'draft', v, (tool) => ({
             ...draftValues(input, at, missing),
@@ -803,7 +805,7 @@ export async function computeDrafts(
       versions,
       callIds,
       lookups: snapshot.lookups,
-      manifest: manifestOf(snapshot),
+      manifest: manifestOf(letter, snapshot),
       letter: {
         site: letter.store.site,
         language,

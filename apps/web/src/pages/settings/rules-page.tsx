@@ -26,6 +26,7 @@ import {
   type WhitelistEdits,
 } from './channel-content-edits';
 import { ChannelContentTab } from './channel-content-tab';
+import { InstructionsTab } from './instructions-tab';
 import {
   A11Y,
   BOTTOM_SAVE_TABS,
@@ -49,7 +50,8 @@ import { SettingsHeader, SettingsLayout } from './settings-layout';
  * P19 设置 · 处理规则（原型画板 SettingsRules、状态板 K15、K16；PRD 4.1、P19）：页头 + 五个页签（发送方式与阈值 · 风险信号 ·
  * 渠道内容能力 · 处理说明 · 动作分级）+ 吸底保存栏（前三个页签共用，K6；处理说明另行发布、动作分级即时生效，这两个页签不带保存栏）。
  * 页签写在地址栏（?tab=，默认的「发送方式与阈值」不写），切页签不丢修改，有未保存修改的页签名旁一个警示色圆点（原型 rule_tabs 的 dirty_dot）。
- * 合并期待办 16 接上「风险信号」（K15，risk-signals-tab.tsx），合并期待办 12 接上「渠道内容能力」（K16，channel-content-tab.tsx）；
+ * 合并期待办 16 接上「风险信号」（K15，risk-signals-tab.tsx），合并期待办 12 接上「渠道内容能力」（K16，channel-content-tab.tsx），
+ * 合并期待办 43 接上「处理说明」（K21，instructions-tab.tsx：另行发布，不进保存栏）；
  * 其余页签由各自的待办接上，接上前页签里只有一行「本页签由待办 NN 实现」。
  * 保存栏把两个页签的修改一起保存：先存风险信号（整份提交、带编辑时的 version；别人先保存过时 409，给 G7 横幅：查看最新 / 覆盖保存，
  * 覆盖先二次确认），再存链接白名单（按增删提交；别人刚加了同一个域名等 400 时在白名单下方写出，并切到「渠道内容能力」页签）。
@@ -414,6 +416,13 @@ export function RulesPage() {
                 ) : waiting.slow ? (
                   <RiskSkeleton />
                 ) : null}
+              </TabsContent>
+            );
+          }
+          if (value === 'instructions') {
+            return (
+              <TabsContent key={value} value={value}>
+                <InstructionsTab intent={search.intent} store={search.store} />
               </TabsContent>
             );
           }

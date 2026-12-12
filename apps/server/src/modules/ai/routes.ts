@@ -43,7 +43,9 @@ import { CheckTokenSigner } from './check-token';
 import { ticketDrafts } from './draft-store';
 import { checkReply } from './reply-check';
 import { ReplySendRefusedError, resendUnknownReply, sendCheckedReply } from './reply-send';
+import { addInstructionRoutes } from './instruction-routes';
 import { addKnowledgeAiRoutes } from './knowledge-routes';
+import type { PublishGate } from './publish-gate';
 import { ReplyTranslateFailedError, translateReply } from './reply-translate';
 import {
   RiskSignalConfigConflictError,
@@ -248,8 +250,10 @@ export function createAiRoutes(deps: {
   appEnv: AppEnv;
   clients: IntegrationClients;
   logger: Logger;
+  /** 处理说明的发布门（合并期待办 43；回归由第 44 张接上） */
+  publishGate: PublishGate;
 }) {
-  const { runtime, appEnv, clients, logger } = deps;
+  const { runtime, appEnv, clients, logger, publishGate } = deps;
   const signer = new CheckTokenSigner(randomBytes(32));
   const routes = new OpenAPIHono<{ Variables: AccessVariables }>();
   routes.use('/api/ai/tickets/*', requireSession(runtime, appEnv));
@@ -419,6 +423,9 @@ export function createAiRoutes(deps: {
 
   // 标记为 FAQ 候选与知识缺口的 ✦ 起草（待办 20）
   addKnowledgeAiRoutes(routes, { runtime, appEnv, clients, logger, findOwnedTicket });
+
+  // P19「处理说明」页签（K21，待办 43）
+  addInstructionRoutes(routes, { runtime, appEnv, publishGate });
 
   routes.openapi(channelContentRoute, async (c) =>
     c.json({ whitelist: await linkWhitelistEntries(runtime.db) }, 200),

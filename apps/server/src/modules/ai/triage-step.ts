@@ -120,14 +120,22 @@ async function triageAndDraft(
   deps: DraftFetchDeps,
 ): Promise<PipelineOutcome> {
   const { run, runtime, gateway, signal } = context;
-  const letter = await context.step('triage_context', () => loadLetterContext(runtime.db, run));
+  // 处理说明取这次计算开始时生效的版本（运行记录的计算开始时刻），同一次运行的分诊、起草、检查、改写共用
+  const letter = await context.step('triage_context', () =>
+    loadLetterContext(runtime.db, run, run.computeStartedAt),
+  );
   if (!letter) throw new Error(`来信 ${run.messageId} 或工单 ${run.ticketId} 不在，分诊不了`);
 
   const outcome = await context.step('triage', () =>
     gateway.callModel('triage', {
       attempt: run.modelAttempt,
       signal,
-      context: { ticketId: run.ticketId, messageId: run.messageId, pipelineRunId: run.id },
+      context: {
+        ticketId: run.ticketId,
+        messageId: run.messageId,
+        pipelineRunId: run.id,
+        manifest: { instructions: letter.instructions.triageManifest },
+      },
       prompt: (versions) =>
         promptFrom([triagePromptV1], [triageSchemaV1], 'triage', versions, (tool) => ({
           tool,

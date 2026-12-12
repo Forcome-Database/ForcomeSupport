@@ -499,10 +499,11 @@ export type StoreMailbox = z.infer<typeof storeMailboxSchema>;
  * 店铺的覆盖项（P18「覆盖项」列，只读汇总，点一项跳到对应设置页；协调者 2026-12-06 定）：每项各报一个数、列里汇总，以后加项
  * （处理说明第 43 张、SLA 第 60 张、素材第 20 张）只加一种 kind，不改列
  */
-export const storeOverrideKinds = ['template', 'whitelist', 'asset'] as const;
+export const storeOverrideKinds = ['instructions', 'template', 'whitelist', 'asset'] as const;
 export const storeOverrideKindSchema = z.enum(storeOverrideKinds);
 export type StoreOverrideKind = z.infer<typeof storeOverrideKindSchema>;
 export const storeOverrideLabels: Record<StoreOverrideKind, string> = {
+  instructions: '处理说明',
   template: '模板',
   whitelist: '白名单',
   asset: '素材',

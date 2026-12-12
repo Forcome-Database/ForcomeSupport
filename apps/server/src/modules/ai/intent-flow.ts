@@ -1,5 +1,6 @@
 import {
   draftActionLabels,
+  instructionSectionLabels,
   intentLabels,
   intents,
   type ActionLineGroup,
@@ -10,11 +11,18 @@ import {
   type Platform,
 } from '@forcome/contracts';
 import { INTENT_GUIDES } from './intent-guide';
+import {
+  DRAFT_LAYER_SECTIONS,
+  delimitInstructions,
+  type ResolvedInstructions,
+} from './instructions';
 
 /*
  * 意图流程的结构化部分（PRD 7.3 R-IN 表；规格 3.8「结构化部分在代码里，随发版」、4.1 ③c ③e、4.2；合并期待办 21）：
  * 各意图需要的信息（依据齐全度的分母，R-SD-05）、预取什么、允许的动作（含前置条件）与能不能放开自动发送。处理说明五段与正反例
- * （ai.intent_flow_version，P19 K21）在第 47 张，没有接上之前起草只用这里与知识库。
+ * （ai.intent_flow_version，P19 K21）在第 43 张：客服主管在 P19 编辑、发布，起草取这次计算开始时该店铺生效的版本；这里的 schemes
+ * 只作还没发布过的意图「何时给哪种方案」一段的初稿。结构化部分连同用到的提示词与输出模式算成意图的哈希（intent-hashes.ts），
+ * 登记在 intent-hashes.json，随发版。
  * - 需要的信息只收代码判得了「取没取到」的三项：订单（关联订单的订单事实）、物流（订单上的运单轨迹）、知识（检索到适用的条目）。
  *   型号、症状、照片这类要客户给的，由草稿去索要（customerMaterials、R-DF-01 的「索要信息」版），不进齐全度。
  * - 多诉求时预取取主、次意图的并集，允许的动作只取主意图的（规格 4.1 ③c、D-41 ⑭）。
@@ -24,7 +32,7 @@ import { INTENT_GUIDES } from './intent-guide';
  */
 
 export interface IntentFlow {
-  /** 给哪几种方案（R-DF-01、R-IN；起草提示词的意图层逐字引用，处理说明 K21 接上前的初稿） */
+  /** 给哪几种方案（R-DF-01、R-IN）：处理说明「何时给哪种方案」一段的初稿（还没发布过时起草用它） */
   readonly schemes: string;
   /** 需要的信息（R-SD-05 依据齐全度的应取项）；空为不需要查什么，齐全度按 1 算 */
   readonly needs: readonly DraftNeed[];
@@ -180,17 +188,9 @@ export function preconditionFailure(
   facts: ActionPreconditionFacts,
   amount: number | null,
 ): string | null {
-  const needsOrder: readonly DraftAction[] = [
-    'trace_request',
-    'reship',
-    'compensation',
-    'partial_refund',
-    'refund',
-    'refund_no_return',
-    'change_address',
-    'cancel',
-  ];
-  if (needsOrder.includes(action) && !facts.orderKnown) return '未关联订单，不能承诺依赖订单的事';
+  if (ORDER_BOUND_ACTIONS.includes(action) && !facts.orderKnown) {
+    return '未关联订单，不能承诺依赖订单的事';
+  }
   switch (action) {
     case 'trace_request':
       return facts.trackingNumbers.length > 0 ? null : '订单上没有承运商单号，不能查件';
@@ -223,20 +223,87 @@ const NEED_WORDS: Readonly<Record<DraftNeed, string>> = {
 };
 
 /**
- * 起草与检查的意图层（7 段上下文的第 ③ 段）：12 个意图的定义（与分诊同一份 INTENT_GUIDES）、需要的信息、允许的动作与给哪几种方案。
- * 只由代码与配置给，逐字稳定（前缀缓存）；处理说明五段（K21，第 47 张）接上后在这里换成库里的当前版本
+ * 动作的前置条件写给人看的样子（P19 结构化部分「前置条件」一行，原型 K21）：与 preconditionFailure 的判断一一对应，
+ * 改了判断要同时改这里（进意图的哈希，intent-hashes.ts）。依赖订单的动作另有一条「要已关联订单」
  */
-export function draftIntentLayer(): string {
+export const PRECONDITION_TEXT: Readonly<Record<DraftAction, string | null>> = {
+  trace_request: '订单上有承运商单号',
+  reship: '未收到与异常：轨迹停滞满 5 天或超过预计送达（轨迹不可用时不承诺）',
+  compensation: '不超过订单金额',
+  partial_refund: '不超过订单金额',
+  refund: '不超过订单金额',
+  refund_no_return: '不超过订单金额',
+  change_address: 'Shopify 订单且未发货',
+  cancel: '未发货',
+  aftersales_confirm: null,
+  transfer_sales: null,
+};
+
+/** 依赖订单的动作（没关联订单不能承诺）；preconditionFailure 与哈希共用 */
+export const ORDER_BOUND_ACTIONS: readonly DraftAction[] = [
+  'trace_request',
+  'reship',
+  'compensation',
+  'partial_refund',
+  'refund',
+  'refund_no_return',
+  'change_address',
+  'cancel',
+];
+
+/** 预取的写法（P19 结构化部分「预取」一行）：按需要的信息 */
+const PREFETCH_WORDS: Readonly<Record<DraftNeed, string>> = {
+  order: '平台订单',
+  tracking: '物流轨迹（17TRACK）',
+  knowledge: '知识库检索',
+};
+
+/**
+ * P19「处理说明」右栏「结构化部分」（只读 · 代码执行，原型 K21）：需要的信息、预取、允许的动作、前置条件；默认发送方式与置信度阈值
+ * 取发送配置（第 47 张建表前一律「关」，SEND_CONFIG_OFF），由调用方补
+ */
+export function structuredRows(intent: Intent): { label: string; value: string }[] {
+  const flow = INTENT_FLOWS[intent];
+  const conditions = flow.actions.flatMap((action) => {
+    const text = PRECONDITION_TEXT[action];
+    return text ? [`${draftActionLabels[action]}：${text}`] : [];
+  });
+  const orderBound = flow.actions.some((action) => ORDER_BOUND_ACTIONS.includes(action));
+  return [
+    { label: '需要的信息', value: flow.needs.map((need) => NEED_WORDS[need]).join('、') || '无' },
+    { label: '预取', value: flow.needs.map((need) => PREFETCH_WORDS[need]).join('、') || '无' },
+    {
+      label: '允许的动作',
+      value: flow.actions.map((action) => draftActionLabels[action]).join(' · ') || '无（只回复）',
+    },
+    {
+      label: '前置条件',
+      value:
+        [...(orderBound ? ['依赖订单的动作要已关联订单'] : []), ...conditions].join('；') || '无',
+    },
+  ];
+}
+
+/**
+ * 起草与检查的意图层（7 段上下文的第 ③ 段）：12 个意图的定义（与分诊同一份 INTENT_GUIDES）、需要的信息、允许的动作（代码给），
+ * 再接定界的处理说明四段（处理步骤、何时给哪种方案、3 版草稿如何区分、语气与禁忌；这次计算开始时该店铺生效的，店铺覆盖按段补充在
+ * 全局那段之后，instructions.ts 的 resolveInstructions）。没写的段不列。逐字稳定（前缀缓存）：同一店铺、同一组版本拼出同样的字
+ */
+export function draftIntentLayer(content: Readonly<Record<Intent, ResolvedInstructions>>): string {
   return intents
     .map((intent) => {
       const flow = INTENT_FLOWS[intent];
       const guide = INTENT_GUIDES[intent];
+      const sections = DRAFT_LAYER_SECTIONS.flatMap((section) => {
+        const text = content[intent].sections[section];
+        return text ? [`${instructionSectionLabels[section]}：${text}`] : [];
+      });
       return [
         `[${intent}] ${intentLabels[intent]}`,
         `定义：${guide.definition}`,
         `需要的信息：${flow.needs.map((need) => NEED_WORDS[need]).join('、') || '无'}`,
         `允许的动作：${flow.actions.map((action) => `${action}（${draftActionLabels[action]}）`).join('、') || '无'}`,
-        `方案：${flow.schemes}`,
+        ...(sections.length > 0 ? [delimitInstructions(sections.join('\n'))] : []),
       ].join('\n');
     })
     .join('\n\n');

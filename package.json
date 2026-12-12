@@ -27,6 +27,7 @@
     "db:reset-inbound": "pnpm --filter @forcome/server db:reset-inbound",
     "db:verify": "pnpm --filter @forcome/server db:check && node scripts/check-migrations.mjs",
     "ai:register-prompts": "pnpm --filter @forcome/server ai:register-prompts",
+    "ai:intent-hashes": "pnpm --filter @forcome/server ai:intent-hashes",
     "deploy:staging": "node deploy/deploy.mjs staging deploy",
     "deploy:verify": "node deploy/verify.mjs",
     "staging": "node deploy/deploy.mjs staging",

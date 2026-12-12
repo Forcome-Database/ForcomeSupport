@@ -19,6 +19,7 @@ import {
   createModelJobHandlers,
   createPipelineHandlers,
   faqProposalJob,
+  instructionSuggestJob,
   knowledgeDraftJob,
   knowledgeWeeklyJob,
   createRecoveryHandlers,
@@ -209,6 +210,7 @@ export const jobDefinitions: readonly AnyJobDefinition[] = [
   knowledgeWeeklyJob,
   knowledgeDraftJob,
   faqProposalJob,
+  instructionSuggestJob,
   recoveryRerunJob,
 ];
 
