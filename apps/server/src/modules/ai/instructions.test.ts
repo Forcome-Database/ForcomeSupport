@@ -162,7 +162,7 @@ describe('某一时刻生效的版本（effectiveAt）', () => {
     { no: 1, publishedAt: at('2026-08-20T02:00:00Z'), supersededAt: at('2026-09-01T02:00:00Z') },
   ];
 
-  it('来信到达时刻落在哪个区间就取哪一版；正好在发布那一刻的取新版', () => {
+  it('取值时刻（计算开始的时刻）落在哪个区间就取哪一版；正好在发布那一刻的取新版', () => {
     expect(effectiveAt(versions, at('2026-09-05T00:00:00Z'))?.no).toBe(2);
     expect(effectiveAt(versions, at('2026-09-08T02:00:00Z'))?.no).toBe(3);
     expect(effectiveAt(versions, at('2026-12-01T00:00:00Z'))?.no).toBe(3);

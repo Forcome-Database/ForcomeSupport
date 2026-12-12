@@ -46,7 +46,8 @@ function SuggestionItem({
 }: {
   item: InstructionSuggestion;
   busy: boolean;
-  onDecide: (decision: 'adopt' | 'ignore') => void;
+  /** 店铺范围下只读（建议改的是全局）：为 null，不出采纳与忽略 */
+  onDecide: ((decision: 'adopt' | 'ignore') => void) | null;
 }) {
   return (
     <div
@@ -65,15 +66,17 @@ function SuggestionItem({
       <div className="flex items-center justify-between gap-3">
         <TicketRefs numbers={item.tickets} />
         {item.status === 'pending' ? (
-          <div className="flex shrink-0 items-center gap-1">
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => onDecide('ignore')}>
-              {SUGGESTIONS.ignore}
-            </Button>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => onDecide('adopt')}>
-              <Check strokeWidth={2.25} />
-              {SUGGESTIONS.adopt}
-            </Button>
-          </div>
+          onDecide && (
+            <div className="flex shrink-0 items-center gap-1">
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => onDecide('ignore')}>
+                {SUGGESTIONS.ignore}
+              </Button>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => onDecide('adopt')}>
+                <Check strokeWidth={2.25} />
+                {SUGGESTIONS.adopt}
+              </Button>
+            </div>
+          )
         ) : (
           <span className="shrink-0 text-11 whitespace-nowrap text-subtle-foreground">
             {item.status === 'adopted'
@@ -86,18 +89,24 @@ function SuggestionItem({
   );
 }
 
-/** ✦ 本周修改建议（每周一 09:30 起草；没有这一批时不出卡） */
+/**
+ * ✦ 本周修改建议（每周一 09:30 起草；没有这一批时不出卡）。建议只改全局处理说明：选了店铺时只读，卡头写「建议改的是全局处理说明，
+ * 切到「全部店铺」处理」，不出采纳与忽略（协调者 2026-12-12 定，免得看着店铺覆盖点采纳、改的却是全局草稿）
+ */
 export function SuggestionsCard({
   suggestions,
   draftNo,
   busyId,
   onDecide,
+  onShowGlobal,
 }: {
   suggestions: InstructionSuggestions;
   /** 采纳写进的全局草稿号（还没有草稿时为下一个号） */
   draftNo: number;
   busyId: string | null;
   onDecide: (item: InstructionSuggestion, decision: 'adopt' | 'ignore') => void;
+  /** 店铺范围下给：切到「全部店铺」；为 null 时（全部店铺）可采纳与忽略 */
+  onShowGlobal: (() => void) | null;
 }) {
   return (
     <section
@@ -108,9 +117,24 @@ export function SuggestionsCard({
       <div className="flex flex-col gap-0.5">
         <div className="flex items-center gap-1.5">
           <AiBadge>{SUGGESTIONS.badge}</AiBadge>
-          <span className="text-12 font-semibold whitespace-nowrap text-ink-2">
-            {SUGGESTIONS.adoptInto(draftNo)}
-          </span>
+          {onShowGlobal ? (
+            <span className="text-12 font-semibold whitespace-nowrap text-ink-2">
+              {SUGGESTIONS.globalOnly.before}
+              <Button
+                variant="text-link"
+                size="text"
+                className="font-semibold"
+                onClick={onShowGlobal}
+              >
+                {SUGGESTIONS.globalOnly.link}
+              </Button>
+              {SUGGESTIONS.globalOnly.after}
+            </span>
+          ) : (
+            <span className="text-12 font-semibold whitespace-nowrap text-ink-2">
+              {SUGGESTIONS.adoptInto(draftNo)}
+            </span>
+          )}
         </div>
         <span className="text-11 text-subtle-foreground">
           {SUGGESTIONS.meta(
@@ -128,7 +152,7 @@ export function SuggestionsCard({
               key={item.id}
               item={item}
               busy={busyId !== null}
-              onDecide={(decision) => onDecide(item, decision)}
+              onDecide={onShowGlobal ? null : (decision) => onDecide(item, decision)}
             />
           ))}
         </div>

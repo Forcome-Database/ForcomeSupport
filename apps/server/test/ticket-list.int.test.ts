@@ -432,6 +432,9 @@ describe('P04 工单列表：分页与重开的事件数', () => {
     }
     // 只看分页：归并出 21 张就够，不跑每封来信的 AI 处理（译文、摘要、流水线），任务少六成
     await t.runJobs({ except: [onInboundReady.name] });
+    // 用不着 AI 结果：没跑的「来信就绪」任务删掉，像事件从没送到。留着的话下一条用例的 runJobs 会替它跑完 21 条流水线
+    // （第 21 张起每封都起草 3 版并检查），单跑就近 25 秒，几个 worker 一起跑时超过 30 秒的上限（合并期待办 43 发现）
+    expect(await t.dropJobs(onInboundReady)).toBe(21);
     const first = await list(agent, { inbound: 'custom', from: '2026-09-29', to: '2026-09-29' });
     expect(first).toMatchObject({ total: 21, page: 1, pageSize: 20 });
     expect(first.tickets).toHaveLength(20);

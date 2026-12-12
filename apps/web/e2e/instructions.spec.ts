@@ -18,7 +18,8 @@ import path from 'node:path';
  * 本店铺口径并发布，P18「覆盖项」出「处理说明 1」、点进来就是这家店铺；「从工单添加」用一张真实工单的来信加反例。
  * ✦ 本周修改建议：先把一封判成「未收到与异常」、一封判成别的意图的示例来信改走（坐席改意图的真实接口；示例来信里判成「未收到
  * 与异常」的只有一封），经开发接口按此刻排本周的起草任务，worker 用 Fake 模型起草（依据的工单号是改过的那张，由代码核对），建议
- * 生成后把意图改回来，不影响后面的用例；「未收到与异常」的那条采纳写进草稿，另一个意图的那条忽略。
+ * 生成后把意图改回来，不影响后面的用例；选了店铺时这张卡只读（建议改的是全局），切回「全部店铺」后「未收到与异常」的那条采纳写进
+ * 草稿，另一个意图的那条忽略。
  * 设 E2E_SHOTS=1 时把 1440 × 900 截图存到 .scratch/phase2-launch/shots/43-*.png（与原型 K21 逐块核对，见待办 43 Comments）。
  */
 
@@ -120,6 +121,35 @@ async function changeIntent(page: Page, number: string, intent: Intent): Promise
 
 /** 改走的两张工单（建议生成后改回来）：判成的意图与改成的意图 */
 const corrected: { number: string; from: Intent; to: Intent }[] = [];
+
+/** 等 worker 用 Fake 模型把这两批建议写下，再把意图改回模型判的（不影响后面的用例）；只做一次 */
+let suggestionsReady = false;
+async function waitSuggestions(page: Page): Promise<void> {
+  if (suggestionsReady) return;
+  for (const { from } of corrected) {
+    await expect
+      .poll(
+        async () => {
+          const res = await page.request.get(`${PATH}/${from}/suggestions`);
+          return (
+            instructionSuggestionsResponseSchema.parse(await res.json()).suggestions?.items
+              .length ?? 0
+          );
+        },
+        { timeout: 90_000, intervals: [2_000] },
+      )
+      .toBe(1);
+  }
+  for (const { number, from } of corrected) await changeIntent(page, number, from);
+  suggestionsReady = true;
+}
+
+async function storeIdOf(page: Page, name: string): Promise<string> {
+  const stores = storeOptionsSchema.parse(
+    await (await page.request.get('/api/channel/store-options')).json(),
+  );
+  return stores.stores.find((s) => s.name === name)!.id;
+}
 
 test('本周修改建议的材料：一封判成「未收到与异常」、一封判成别的意图的来信被改走，按此刻排本周的起草', async ({
   page,
@@ -297,10 +327,7 @@ test('按店铺覆盖：Forcome Direct 写「何时给哪种方案」的本店�
   await expect(page.getByTestId('instruction-intent').filter({ hasText: LABEL })).toContainText(
     '发布 v4',
   );
-  const stores = storeOptionsSchema.parse(
-    await (await page.request.get('/api/channel/store-options')).json(),
-  );
-  const storeId = stores.stores.find((s) => s.name === STORE)!.id;
+  const storeId = await storeIdOf(page, STORE);
   const detail = instructionDetailSchema.parse(
     await (await page.request.get(`${PATH}/${INTENT}?storeId=${storeId}`)).json(),
   );
@@ -326,7 +353,34 @@ test('按店铺覆盖：Forcome Direct 写「何时给哪种方案」的本店�
   );
   await expect(body(page).getByRole('combobox', { name: '店铺' })).toHaveText(STORE);
   await expect(section(page, 'schemes').getByText(TEXT.storeSchemes)).toBeVisible();
+});
+
+test('✦ 本周修改建议只改全局：选了店铺时卡只读，不出采纳与忽略，「全部店铺」切回全局处理', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(150_000);
+  await loginAs(page, '周敏');
+  await waitSuggestions(page);
+  const storeId = await storeIdOf(page, STORE);
+  await openTab(page, `intent=${INTENT}&store=${storeId}`);
+  await expect(body(page).getByRole('combobox', { name: '店铺' })).toHaveText(STORE);
+  await expect(section(page, 'schemes').getByText(TEXT.storeSchemes)).toBeVisible();
+  const card = page.getByTestId('instruction-suggestions');
+  await expect(card).toContainText('建议改的是全局处理说明，切到「全部店铺」处理');
+  await expect(card.getByText('采纳写进草稿', { exact: false })).toHaveCount(0);
+  const item = card.getByTestId('instruction-suggestion');
+  await expect(item).toHaveCount(1);
+  await expect(item.getByText('改「适用与不适用」')).toBeVisible();
+  await expect(item.getByRole('button')).toHaveCount(0);
   await shot(page, testInfo, 'store-override');
+
+  // 「全部店铺」切回全局：卡头写采纳进哪一版，可采纳与忽略
+  await card.getByRole('button', { name: '全部店铺' }).click();
+  await expect(page).not.toHaveURL(/store=/);
+  await expect(body(page).getByRole('combobox', { name: '店铺' })).toHaveText('全部店铺');
+  await expect(card.getByText('采纳写进草稿 v5，发布后生效')).toBeVisible();
+  await expect(item.getByRole('button', { name: '采纳' })).toBeVisible();
+  await expect(item.getByRole('button', { name: '忽略' })).toBeVisible();
 });
 
 test('✦ 本周修改建议：逐条写改哪一段、改成什么、依据哪几张工单；采纳写进草稿、忽略记下', async ({
@@ -334,23 +388,7 @@ test('✦ 本周修改建议：逐条写改哪一段、改成什么、依据哪�
 }, testInfo) => {
   test.setTimeout(150_000);
   await loginAs(page, '周敏');
-  // worker 用 Fake 模型起草，等这两批写下
-  for (const { from } of corrected) {
-    await expect
-      .poll(
-        async () => {
-          const res = await page.request.get(`${PATH}/${from}/suggestions`);
-          return (
-            instructionSuggestionsResponseSchema.parse(await res.json()).suggestions?.items
-              .length ?? 0
-          );
-        },
-        { timeout: 90_000, intervals: [2_000] },
-      )
-      .toBe(1);
-  }
-  // 建议生成后把意图改回模型判的（不影响后面的用例）
-  for (const { number, from } of corrected) await changeIntent(page, number, from);
+  await waitSuggestions(page);
   const [mine, other] = corrected as [(typeof corrected)[0], (typeof corrected)[0]];
 
   // 本意图的一条：改「适用与不适用」，依据改过的那张工单；采纳写进全局草稿 v5

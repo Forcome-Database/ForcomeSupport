@@ -115,6 +115,11 @@ export const SUGGESTIONS = {
   adopted: (who: string | null) => `已采纳，写进草稿${who ? ` · ${who}` : ''}`,
   ignored: (who: string | null) => `已忽略${who ? ` · ${who}` : ''}`,
   empty: '这一周没有要改的地方',
+  /**
+   * 代理补（协调者 2026-12-12 定）：建议只改全局处理说明，店铺范围下这张卡只读、不出采纳与忽略，卡头这一句代替「采纳写进草稿 vN」，
+   * 「全部店铺」是切换范围的文字链接
+   */
+  globalOnly: { before: '建议改的是全局处理说明，切到「', link: '全部店铺', after: '」处理' },
 } as const;
 
 export const STRUCTURED = {

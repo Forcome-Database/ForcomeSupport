@@ -50,8 +50,9 @@ import { intentFlowVersion } from './schema';
 
 /*
  * 处理说明的读写（P19「处理说明」K21；规格 3.8 ai.intent_flow_version、4.4；合并期待办 43，ADR 0014 修订「第 32 片落地」）：
- * - 取值：分诊与起草取来信到达时刻（loadInstructionsAt）各范围生效的版本——生效区间 [发布时刻, 被取代的时刻)；全局那时还没发布过的
- *   意图用代码初稿。分诊只用全局（「适用与不适用」与正反例），起草按店铺三层取（instructions.ts 的 resolveInstructions）。用了哪些
+ * - 取值：分诊与起草取这次计算开始时（loadInstructionsAt；流水线是运行记录的计算开始时刻，坐席触发的起草是请求时刻）各范围
+ *   生效的版本——生效区间 [发布时刻, 被取代的时刻)；全局那时还没发布过的意图用代码初稿。不按来信到达时刻截断（规格 4.0：计算段
+ *   用当时生效的配置版本，按来信时刻截断的只有事实），补跑与重起草的来信用主管此后发布的修正。分诊只用全局（「适用与不适用」与正反例），起草按店铺三层取（instructions.ts 的 resolveInstructions）。用了哪些
  *   版本写进调用记录的清单（manifest.instructions）。
  * - 存草稿：每个「意图 × 范围」至多一个草稿；还没有时由发布版本（全局没有就是代码初稿）建一个，号为该范围已用的最大号 + 1。
  *   带 draftVersion 乐观并发，别人先存过 409。写入只收全局与店铺：平台范围拒绝；店铺不能写「适用与不适用」与正反例。
@@ -168,7 +169,8 @@ const scopeKeyOf = (row: VersionRow) =>
   row.storeId ? `store:${row.storeId}` : row.platform ? `platform:${row.platform}` : 'global';
 
 /**
- * 来信到达时刻 at 该店铺生效的处理说明：全局、该店铺所在平台、该店铺三层里，发布时刻不晚于 at、到 at 时还没被取代的版本
+ * 时刻 at（这次计算开始的时刻）该店铺生效的处理说明：全局、该店铺所在平台、该店铺三层里，发布时刻不晚于 at、到 at 时还没被
+ * 取代的版本；清单的 at 记这个时刻
  */
 export async function loadInstructionsAt(
   db: DbExecutor,

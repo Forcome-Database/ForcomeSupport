@@ -288,7 +288,8 @@ export const draft = aiSchema.table(
  *   保证，不只靠代码）→ superseded。发布 = 草稿行改为 published、原发布行改为 superseded，同一事务；回滚 = 新插一行 published（内容取
  *   选中那一版，source = rollback），原发布行 superseded。版本只增不改：触发器 intent_flow_version_frozen 拒绝改已发布或已取代的行
  *   （只许 published → superseded 那一下）和删它们。
- * - 生效区间 [published_at, superseded_at)：分诊与起草取来信到达时刻落在区间里的那一版（instruction-store.ts 的 loadInstructionsAt）。
+ * - 生效区间 [published_at, superseded_at)：分诊与起草取这次计算开始的时刻落在区间里的那一版（instruction-store.ts 的
+ *   loadInstructionsAt）。
  * - 发布人、建草稿与最后改草稿的人记 id 与姓名快照；发布时的回归 run id 由发布门给（Fake 门与没接上的为空）。
  */
 export const intentFlowVersion = aiSchema.table(

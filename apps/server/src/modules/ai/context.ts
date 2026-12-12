@@ -52,16 +52,22 @@ export interface LetterContext {
   readonly history: readonly AiMessage[];
   readonly attachments: readonly { readonly contentType: string }[];
   /**
-   * 来信到达时刻该店铺生效的处理说明（P19 K21，合并期待办 43）：分诊与起草的意图层（③）与调用记录清单里用了哪些版本；
-   * 同一封来信的分诊、起草、检查、改写都用这一份
+   * 这次计算开始时该店铺生效的处理说明（P19 K21，合并期待办 43）：分诊与起草的意图层（③）与调用记录清单里用了哪些版本；
+   * 同一次运行的分诊、起草、检查、改写都用这一份。取「当时生效的配置版本」（规格 4.0 计算段的输入），不按来信时刻截断：
+   * 按来信时刻截断的只有事实（订单、知识、对话）；补跑或重起草的来信用主管此后发布的修正，可复现靠清单里的版本 id
    */
   readonly instructions: LetterInstructions;
 }
 
-/** 读一封来信的上下文；来信、工单或店铺不在了（被清空的开发数据）为 null */
+/**
+ * 读一封来信的上下文；来信、工单或店铺不在了（被清空的开发数据）为 null。
+ * computeAt 是这次计算开始的时刻（处理说明取这一刻生效的版本）：流水线传运行记录的 computeStartedAt，坐席触发的起草传请求时刻
+ * （都从 runtime 的时钟取，测试可控）
+ */
 export async function loadLetterContext(
   db: DbExecutor,
   run: { readonly ticketId: string; readonly messageId: string },
+  computeAt: Date,
 ): Promise<LetterContext | null> {
   // 逐项取：计算段每个任务只占一个连接（M-07）
   const facts = await triageFactsOf(db, run);
@@ -74,7 +80,7 @@ export async function loadLetterContext(
   const instructions = await loadInstructionsAt(
     db,
     { id: store.id, name: store.name, platform: store.platform },
-    facts.receivedAt,
+    computeAt,
   );
   const visible = visibleReply(message.body);
   return {

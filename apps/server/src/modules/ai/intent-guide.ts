@@ -4,7 +4,7 @@ import { delimitInstructions, type IntentInstructions } from './instructions';
 /*
  * 意图层（7 段上下文的第 ③ 段，规格 4.1 ③a；合并期待办 18）：12 个意图的定义、适用与不适用条件、正反例，以及意图之间怎么取舍，
  * 由 triage 的提示词引用。正文取自口径建议 18 的附件初稿（.scratch/phase2-wayfinding/assets/口径建议-18-附-…md）。
- * P19「处理说明」（K21，第 43 张）接上后：「适用与不适用」与正反例取来信到达时刻生效的全局发布版本（ai.intent_flow_version），
+ * P19「处理说明」（K21，第 43 张）接上后：「适用与不适用」与正反例取这次计算开始时生效的全局发布版本（ai.intent_flow_version），
  * INTENT_GUIDES 只作还没发布过的意图的初稿（instructions.ts 的 initialInstructions）；定义与意图之间的先后仍在代码里，随发版。
  * 分诊的意图层各店铺一样（这两项只能全局，R-ST-04「意图只能全局配置」）。
  * 这一段逐字稳定（前缀缓存）：不放日期、次数等会变的内容；处理说明是客服主管写的受信内容，仍按段定界（instructions.ts 的 delimitInstructions）。

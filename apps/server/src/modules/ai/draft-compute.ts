@@ -404,7 +404,7 @@ function basisScoreOf(verified: Verified, snapshot: DraftSnapshot): number {
 function manifestOf(letter: LetterContext, snapshot: DraftSnapshot): Record<string, unknown> {
   const facts = snapshot.facts.map(({ values: _values, ...fact }) => fact);
   return {
-    // 来信到达时刻该店铺生效的处理说明用了哪些版本（合并期待办 43）
+    // 这次计算开始时该店铺生效的处理说明用了哪些版本（合并期待办 43）
     instructions: letter.instructions.draftManifest,
     knowledge: snapshot.knowledgeManifest,
     facts: {

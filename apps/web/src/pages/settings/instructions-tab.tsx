@@ -446,6 +446,7 @@ function InstructionBody({
               draftNo={adoptDraftNo}
               busyId={decide.isPending ? (decide.variables?.item.id ?? null) : null}
               onDecide={(item, decision) => decide.mutate({ item, decision })}
+              onShowGlobal={storeId ? () => onStoreChange(null) : null}
             />
           )}
           <StructuredCard rows={data.structured} />

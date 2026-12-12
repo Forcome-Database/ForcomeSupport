@@ -20,7 +20,7 @@ import {
 /*
  * 意图流程的结构化部分（PRD 7.3 R-IN 表；规格 3.8「结构化部分在代码里，随发版」、4.1 ③c ③e、4.2；合并期待办 21）：
  * 各意图需要的信息（依据齐全度的分母，R-SD-05）、预取什么、允许的动作（含前置条件）与能不能放开自动发送。处理说明五段与正反例
- * （ai.intent_flow_version，P19 K21）在第 43 张：客服主管在 P19 编辑、发布，起草取来信到达时刻该店铺生效的版本；这里的 schemes
+ * （ai.intent_flow_version，P19 K21）在第 43 张：客服主管在 P19 编辑、发布，起草取这次计算开始时该店铺生效的版本；这里的 schemes
  * 只作还没发布过的意图「何时给哪种方案」一段的初稿。结构化部分连同用到的提示词与输出模式算成意图的哈希（intent-hashes.ts），
  * 登记在 intent-hashes.json，随发版。
  * - 需要的信息只收代码判得了「取没取到」的三项：订单（关联订单的订单事实）、物流（订单上的运单轨迹）、知识（检索到适用的条目）。
@@ -286,7 +286,7 @@ export function structuredRows(intent: Intent): { label: string; value: string }
 
 /**
  * 起草与检查的意图层（7 段上下文的第 ③ 段）：12 个意图的定义（与分诊同一份 INTENT_GUIDES）、需要的信息、允许的动作（代码给），
- * 再接定界的处理说明四段（处理步骤、何时给哪种方案、3 版草稿如何区分、语气与禁忌；来信到达时刻该店铺生效的，店铺覆盖按段补充在
+ * 再接定界的处理说明四段（处理步骤、何时给哪种方案、3 版草稿如何区分、语气与禁忌；这次计算开始时该店铺生效的，店铺覆盖按段补充在
  * 全局那段之后，instructions.ts 的 resolveInstructions）。没写的段不列。逐字稳定（前缀缓存）：同一店铺、同一组版本拼出同样的字
  */
 export function draftIntentLayer(content: Readonly<Record<Intent, ResolvedInstructions>>): string {

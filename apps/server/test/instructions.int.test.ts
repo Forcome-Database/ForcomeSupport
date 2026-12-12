@@ -33,7 +33,7 @@ import { startTestHarness, type TestHarness } from './harness';
  * 处理说明与版本（合并期待办 43；规格 3.8 ai.intent_flow_version、4.4，PRD R-KB-05、R-ST-04，原型 K21，ADR 0014 修订「第 32 片落地」）：
  * 经接口存草稿、发布、回滚，断言版本只增不改（含库里的触发器与唯一约束）、发布门（Fake 的过与不过）、同一事务的审计与
  * ai.intent_flow_published；写入的范围（平台拒绝、店铺只能覆盖四段）；店铺覆盖与 P18「覆盖项」；来信真实走一遍流水线时分诊与起草
- * 取来信到达时刻生效的版本、起草按店铺拼补充段、版本 id 记进调用记录的清单；每周一的修改建议（R-KB-05）：材料由坐席改意图造，
+ * 取这次计算开始时生效的版本、起草按店铺拼补充段、版本 id 记进调用记录的清单；每周一的修改建议（R-KB-05）：材料由坐席改意图造，
  * 工单号由代码核对，采纳写进草稿、忽略只记处置。来信、店铺都是示例数据。同一个库上的用例按顺序进行，时钟只往前走。
  */
 
@@ -599,12 +599,12 @@ describe('店铺覆盖：按段补充（协调者 2026-12-11 ③）与 P18「覆
   });
 });
 
-describe('取值：来信到达时刻生效的版本，版本 id 进调用记录的清单（规格 4.4，合并期待办 43）', () => {
-  it('分诊只用全局；起草按店铺拼「本店铺（店铺名）的口径」；来信到达后才发布的新版本不用', async () => {
+describe('取值：这次计算开始时生效的版本，版本 id 进调用记录的清单（规格 4.0、4.4，合并期待办 43）', () => {
+  it('来信在发布前到达、发布后才计算（如补跑）：用新发布的版本，清单记新版本 id 与计算开始的时刻；分诊只用全局，起草按店铺拼「本店铺（店铺名）的口径」', async () => {
     const INTENT: Intent = 'order_status';
     // 前面装示例数据时的来信也走过流水线：只看这一封的调用
     await t.runtime.db.delete(modelCall);
-    const globalNow = await detailOf(INTENT);
+    const globalBefore = await detailOf(INTENT);
     const directNow = await detailOf(INTENT, DIRECT.id);
     const at = new Date(t.clock.now().getTime() + 10 * 60_000);
     t.clock.set(at);
@@ -616,11 +616,13 @@ describe('取值：来信到达时刻生效的版本，版本 id 进调用记录
       at,
       messageId: '<hannah.fischer-1@buyer.example>',
     });
-    // 到达之后、流水线跑之前发布全局 v 下一版：这封来信仍用到达时刻生效的那一版
+    // 到达之后、流水线跑之前（像上线补跑、恢复补跑）主管发布了全局的修正：计算开始时它已生效，这封来信用它
     await saveDraft(INTENT, GLOBAL, { sections: { schemes: '到达之后才发布的写法' } });
     t.clock.set(new Date(at.getTime() + 60_000));
     const later = await publish(INTENT, GLOBAL);
+    t.clock.set(new Date(at.getTime() + 2 * 60_000));
     await t.runJobs();
+    const computeAt = t.clock.now();
 
     const calls = await t.runtime.db.select().from(modelCall);
     const triageCall = calls.find((c) => c.use === 'triage');
@@ -633,29 +635,35 @@ describe('取值：来信到达时刻生效的版本，版本 id 进调用记录
       versionId: detail.published!.id,
       versionNo: detail.published!.versionNo,
     });
+    // 清单的 at 是这次运行的计算开始时刻（不是来信到达的时刻）
+    const { rows: runs } = await t.runtime.db.execute<{ compute_started_at: Date }>(
+      sql`SELECT compute_started_at FROM ai.pipeline_run WHERE id = ${triageCall!.pipelineRunId}`,
+    );
+    expect(new Date(runs[0]!.compute_started_at).toISOString()).toBe(computeAt.toISOString());
     const triageManifest = (triageCall!.manifest as { instructions: Record<string, unknown> })
       .instructions;
-    expect(triageManifest.at).toBe(at.toISOString());
-    expect(triageManifest.versions).toEqual(expect.arrayContaining([entry(globalNow, 'global')]));
+    expect(triageManifest.at).toBe(computeAt.toISOString());
+    expect(triageManifest.versions).toEqual(expect.arrayContaining([entry(later, 'global')]));
     expect(triageManifest.versions).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ versionId: later.published!.id })]),
+      expect.arrayContaining([expect.objectContaining({ versionId: globalBefore.published!.id })]),
     );
     // 分诊不带店铺的覆盖；没发布过的意图记为代码初稿
     expect(JSON.stringify(triageManifest.versions)).not.toContain('store:');
     expect(triageManifest.initial).toEqual(expect.arrayContaining(['not_received']));
     const draftManifest = (draftCall!.manifest as { instructions: Record<string, unknown> })
       .instructions;
+    expect(draftManifest.at).toBe(computeAt.toISOString());
     expect(draftManifest.versions).toEqual(
-      expect.arrayContaining([entry(globalNow, 'global'), entry(directNow, `store:${DIRECT.id}`)]),
+      expect.arrayContaining([entry(later, 'global'), entry(directNow, `store:${DIRECT.id}`)]),
     );
 
-    // 起草的意图层：全局正文，再接本店铺的口径
+    // 起草的意图层：新发布的全局正文，再接本店铺的口径
     const draftRequest = fake.calls.find((c) => c.tool?.name === 'submit_drafts');
     const prompt = draftRequest!.messages.map((m) => m.content).join('\n');
     expect(prompt).toContain(
-      `何时给哪种方案：${globalNow.sections.schemes}\n本店铺（Forcome Direct）的口径，与上文冲突时以此为准：${directNow.overrides!.schemes}`,
+      `何时给哪种方案：到达之后才发布的写法\n本店铺（Forcome Direct）的口径，与上文冲突时以此为准：${directNow.overrides!.schemes}`,
     );
-    expect(prompt).not.toContain('到达之后才发布的写法');
+    expect(prompt).not.toContain(globalBefore.sections.schemes);
   });
 });
 
