@@ -12,11 +12,13 @@ import { expect, test, type Page } from '@playwright/test';
  * P05 工单详情与标记无需回复（待办 17；PRD P05「第一阶段」、I18 与补充小样③–⑧）：
  * worker 启动时 Fake Gmail 回放示例来信与我方回复，Oliver Grant 的致谢来信、Valeria Ríos 的来信归并后由李婷按示例时刻
  * 标记无需回复（示例回放，非生产环境）。P04 点击行进 P05 随待办 18，这里按工单号直接打开。
- * 开发测试环境长期运行，用例要能重复执行：真的「标记无需回复」只做在转人工的 James Walker 上，并在 5 秒内撤销，状态回到转人工
- * （事件行是历史，每跑一次多两行）；失败浮层、G7 数据范围横幅用接口桩（按 contracts 的模式解析真实响应）。
- * 示例邮件按整天平移到回放当天（时分不变），平移天数从接口读；不重放来信时数据一天天变旧，状态按时限比出来。
- * 待办 02 起新建与新来信进分诊中、流水线桩转人工；worker 回放时来信与「已发送」几乎同时到，同一封来信可能先转人工再识别到回复，
- * 也可能在分诊中就识别到回复（6.1 分诊中 · 回复发出），全程的前几步不固定，只核对确定的几步。
+ * 新建与新来信进分诊中，流水线照真实流程起草（合并期待办 21）：客户来信多半落待审草稿，生产厂来信转人工。示例里「已解决」的
+ * Oliver Grant 致谢来信起草后落待审草稿，标记无需回复只在转人工、等内部时迁移（6.1），所以停在待审草稿、不自动关闭。
+ * 开发测试环境长期运行，用例要能重复执行：真的「标记无需回复」只做在转人工的 FQD 品质部（生产厂来信）上，并在 5 秒内撤销，
+ * 状态回到转人工（事件行是历史，每跑一次多两行）；失败浮层、G7 数据范围横幅用接口桩（按 contracts 的模式解析真实响应），
+ * 用待审草稿的 James Walker。
+ * 示例邮件按整天平移到回放当天（时分不变），平移天数从接口读。worker 回放时来信与「已发送」几乎同时到，已被回复的来信在分诊中就
+ * 识别到回复（6.1 分诊中 · 回复发出），全程的前几步不固定，只核对确定的几步。
  */
 
 test.afterEach(async ({ page }) => {
@@ -26,10 +28,8 @@ test.afterEach(async ({ page }) => {
 const DAY = 86_400_000;
 /** 夹具里 James Walker 的最近来信（演示数据的 09-10 08:15） */
 const JAMES_FIXTURE_LAST_IN = Date.parse('2026-09-10T08:15:00+08:00');
-/** Oliver Grant 的致谢来信（被标记无需回复、工单已解决，7 天无来信自动关闭） */
+/** Oliver Grant 的致谢来信（起草后落待审草稿，再被李婷标记无需回复：标记不迁移） */
 const OLIVER_FIXTURE_LAST_IN = Date.parse('2026-09-10T09:00:00+08:00');
-/** 李婷标记无需回复、Oliver 的工单进入已解决的时刻（7 天从这时起算，R-TK-05） */
-const OLIVER_FIXTURE_RESOLVED = Date.parse('2026-09-10T09:05:00+08:00');
 
 async function loginAs(page: Page, name: string): Promise<void> {
   await page.goto('/dev-login');
@@ -79,35 +79,30 @@ test('坐席打开 Oliver Grant 的工单：全程记录、工单信息、订单
 }) => {
   await loginAs(page, '李婷');
   const days = await replayShiftDays(page);
-  // 第三封（致谢）归并、标记之后：最近来信是它，状态已解决（数据变旧时已关闭）
+  // 第三封（致谢）归并、起草、标记之后：最近来信是它，状态待审草稿（标记不迁移，不按时关闭）
   const oliver = await ticketOf(
     page,
     'Oliver Grant',
     (ticket) =>
       Date.parse(ticket.lastInboundAt) === OLIVER_FIXTURE_LAST_IN + days * DAY &&
-      (ticket.status === 'resolved' || ticket.status === 'closed'),
+      ticket.status === 'draft_review',
   );
   await openDetail(page, oliver.number);
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Charger cable not working');
-  // 已解决 7 天无来信自动关闭（从进入已解决起算）；数据变旧时已按时关闭
-  const resolvedUntil = OLIVER_FIXTURE_RESOLVED + (days + 7) * DAY;
-  const closed = Date.now() >= resolvedUntil;
   await expect(head(page)).toContainText(oliver.number);
   await expect(head(page)).toContainText('客户 Oliver Grant');
   await expect(head(page)).toContainText('订单 204-5566778-9900112');
-  if (Date.now() < resolvedUntil - 2 * 60_000) {
-    await expect(head(page)).toContainText(
-      /\d{2}-\d{2} 09:05 已解决，7 天无来信将于 \d{2}-\d{2} 自动关闭/,
-    );
-  }
+  await expect(page.getByRole('heading', { level: 1 }).locator('..')).toContainText('待审草稿');
+  // 待审草稿不按时关闭：元信息没有自动关闭
+  await expect(head(page)).not.toContainText('自动关闭');
   // 客户名不是链接，标题区没有第一期不存在的按钮
   await expect(page.getByRole('link', { name: 'Oliver Grant' })).toHaveCount(0);
   for (const name of ['重新打开', '合并', '内部备注', '导出记录']) {
     await expect(page.getByRole('button', { name })).toHaveCount(0);
   }
-  // 可回复（合并期待办 10，第一期的只读随之删掉）：未关闭的工单在全程记录卡下方出回复框，已解决照出，已关闭的不出
-  await expect(page.getByTestId('reply-composer')).toHaveCount(oliver.status === 'closed' ? 0 : 1);
+  // 可回复（合并期待办 10，第一期的只读随之删掉）：未关闭的工单在全程记录卡下方出回复框
+  await expect(page.getByTestId('reply-composer')).toHaveCount(1);
 
   // 全程记录：三封来信（亚马逊买家消息）、两封我方回复；第三封被李婷标记。示例的我方回复是回放「已发送」识别到的、没有发信记录，
   // 我方回复卡（合并期待办 14，I24 ③）写邮箱地址与灰色「系统外回复」，不再写「我方 · 经亚马逊买家消息」
@@ -122,7 +117,7 @@ test('坐席打开 Oliver Grant 的工单：全程记录、工单信息、订单
   await expect(inboundCards(page).nth(2).getByTestId('no-reply-mark')).toHaveText(
     '无需回复 · 李婷 · 09:05',
   );
-  // 已解决的工单没有未回复来信，没有「标记无需回复」
+  // 前两封已回复、第三封已标记：没有未回复来信，没有「标记无需回复」
   await expect(markButton(page)).toHaveCount(0);
   await expect(timeline(page).getByTestId('day-separator').first()).toHaveText(
     /^\d{2}-\d{2} 周[一二三四五六日]$/,
@@ -131,9 +126,11 @@ test('坐席打开 Oliver Grant 的工单：全程记录、工单信息、订单
   await expect(eventRows(page)).toContainText([
     '识别到我方回复，转「等客户」',
     '新来信，回到「分诊中」',
-    '工单转「转人工」',
-    '李婷标记无需回复，转「已解决」',
+    '工单转「待审草稿」',
+    '李婷标记无需回复',
   ]);
+  // 标记没引起迁移：事件行不写转到哪个状态
+  await expect(eventRows(page).last()).toHaveText(/李婷标记无需回复$/);
 
   // 分段筛选：仅消息没有事件行，仅事件没有消息卡
   await page.getByRole('radio', { name: '仅消息' }).click();
@@ -180,35 +177,29 @@ test('坐席打开 Oliver Grant 的工单：全程记录、工单信息、订单
     /09:00 来信无需回复 · 李婷不计$/,
   ]);
 
-  // 状态流转（D-32 ③④）：默认只显示最后 3 步，正常分诊不单列、触发记到下一步的旁注上；展开后看全程，最后是预计的关闭
+  // 状态流转（D-32 ③④）：默认只显示最后 3 步，正常分诊不单列、触发记到下一步的旁注上；展开后看全程。
+  // 待审草稿不按时关闭，没有预计的关闭
   const flowCard = page.getByTestId('ticket-flow');
   const flow = flowCard.getByTestId('flow-step');
-  if (closed) {
-    await expect(flow).toHaveText([
-      /^转人工新来信\d{2}-\d{2} 09:00$/,
-      /^已解决标记无需回复\d{2}-\d{2} 09:05$/,
-      /^已关闭7 天无来信 · 已解决后无来信\d{2}-\d{2} 09:05$/,
-    ]);
-  } else {
-    await expect(flowCard).toContainText(/预计 \d{2}-\d{2} 自动关闭/);
-    await expect(flow).toHaveText([
-      /^等客户识别到我方回复\d{2}-\d{2} 15:30$/,
-      /^转人工新来信\d{2}-\d{2} 09:00$/,
-      /^已解决标记无需回复\d{2}-\d{2} 09:05$/,
-    ]);
-  }
+  await expect(flowCard).not.toContainText('自动关闭');
+  await expect(flow).toHaveText([
+    /^分诊中新来信\d{2}-\d{2} 08:58$/,
+    /^等客户识别到我方回复\d{2}-\d{2} 15:30$/,
+    /^待审草稿新来信\d{2}-\d{2} 09:00$/,
+  ]);
   await flowCard.getByRole('button', { name: /^展开全程 · 共 \d+ 步$/ }).click();
-  await expect(flow.first()).toHaveText(/^(转人工|分诊中)新建\d{2}-\d{2} 10:12$/);
-  if (!closed) await expect(flow.last()).toHaveText(/^已关闭预计 \d{2}-\d{2} 自动$/);
+  await expect(flow.first()).toHaveText(/^分诊中新建\d{2}-\d{2} 10:12$/);
+  await expect(flow.last()).toHaveText(/^待审草稿新来信\d{2}-\d{2} 09:00$/);
 });
 
 test('坐席标记无需回复 → 工单转已解决 → 5 秒内撤销，回到转人工（AC-P1-01）', async ({ page }) => {
   await loginAs(page, '李婷');
-  // 流水线桩转人工（待办 02）；worker 刚启动时可能还在分诊中，等它转人工
-  const james = await ticketOf(page, 'James Walker', (ticket) => ticket.status !== 'triage');
-  test.skip(james.status !== 'handoff', '示例工单已不在转人工，先重放来信再跑');
-  await openDetail(page, james.number);
-  const card = inboundCards(page).filter({ hasText: 'James Walker' }).last();
+  // 生产厂来信转人工（流水线不起草，6.1）；worker 刚启动时可能还在分诊中，等它转人工
+  const fqd = await ticketOf(page, 'FQD 品质部', (ticket) => ticket.status !== 'triage');
+  test.skip(fqd.status !== 'handoff', '示例工单已不在转人工，先重放来信再跑');
+  await openDetail(page, fqd.number);
+  // 生产厂的来信卡（我方邮箱的自动回复是另一张卡，不算回复）
+  const card = inboundCards(page).last();
   // 转人工不按时关闭：元信息没有自动关闭
   await expect(head(page)).not.toContainText('自动关闭');
   await expect(page.getByRole('heading', { level: 1 }).locator('..')).toContainText('转人工');
@@ -227,9 +218,6 @@ test('坐席标记无需回复 → 工单转已解决 → 5 秒内撤销，回�
   await expect
     .soft(eventRows(page).last(), '事件行')
     .toContainText('李婷标记无需回复，转「已解决」', soft);
-  await expect
-    .soft(page.getByTestId('ticket-sla').getByTestId('sla-line').last(), 'SLA 不计')
-    .toContainText('无需回复 · 李婷不计', soft);
 
   await page.getByRole('button', { name: '撤销' }).click();
   await expect(card.getByRole('button', { name: '标记无需回复' })).toBeVisible();
@@ -241,7 +229,7 @@ test('坐席标记无需回复 → 工单转已解决 → 5 秒内撤销，回�
     '转人工撤销标记无需回复',
   );
   // 真实接口：回到转人工
-  const res = await page.request.get(`/api/tickets/${james.number}`);
+  const res = await page.request.get(`/api/tickets/${fqd.number}`);
   expect(ticketDetailSchema.parse(await res.json()).ticket.status).toBe('handoff');
 });
 
@@ -249,8 +237,9 @@ test('标记失败：断网可立即重试（这封来信仍未标记）；已�
   page,
 }) => {
   await loginAs(page, '李婷');
-  const james = await ticketOf(page, 'James Walker');
-  test.skip(james.status !== 'handoff', '示例工单已不在转人工，先重放来信再跑');
+  // 起草后落待审草稿、来信还没回复（标记只用接口桩，不改数据）
+  const james = await ticketOf(page, 'James Walker', (ticket) => ticket.status !== 'triage');
+  test.skip(james.status !== 'draft_review', '示例工单已不在待审草稿，先重放来信再跑');
   await openDetail(page, james.number);
 
   await page.route('**/api/tickets/*/messages/*/no-reply', (route) =>
@@ -284,8 +273,9 @@ test('标记失败：断网可立即重试（这封来信仍未标记）；已�
 
 test('撤销超时被拒：不重试，保持无需回复并刷新为最新（I18 补充小样⑦）', async ({ page }) => {
   await loginAs(page, '李婷');
-  const james = await ticketOf(page, 'James Walker');
-  test.skip(james.status !== 'handoff', '示例工单已不在转人工，先重放来信再跑');
+  // 起草后落待审草稿、来信还没回复（标记只用接口桩，不改数据）
+  const james = await ticketOf(page, 'James Walker', (ticket) => ticket.status !== 'triage');
+  test.skip(james.status !== 'draft_review', '示例工单已不在待审草稿，先重放来信再跑');
   // 都用接口桩，不改开发测试环境的数据：标记取真实详情改成「李婷刚标记、工单已解决」，撤销返回 400 已超过时限
   await page.route('**/api/tickets/*/messages/*/no-reply', async (route) => {
     const real = ticketDetailSchema.parse(

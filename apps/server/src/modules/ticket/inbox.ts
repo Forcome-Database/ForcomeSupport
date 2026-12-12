@@ -50,7 +50,8 @@ import { enteredCurrentStatusAt } from './ticket-status';
  * 收件箱里由 ai 给的几项（合并期待办 18；ticket 不依赖 ai，由组装根 app.ts 注入 ai 的实现）：
  * - unavailable：AI 暂不可用（主备都不可用连续超过 10 分钟，AC-AI-15 的黄色横幅）；
  * - retryAt：这些工单里在等模型重试的，下一次重试的时刻（I4 ①「分诊中 · 16:25 重试」）；
- * - attempts：这封来信后台起草失败的每一次（I4 ① 横幅明细）。
+ * - attempts：这封来信后台起草失败的每一次（I4 ① 横幅明细）；
+ * - referenceDraft：这封来信有没有风险工单的参考草稿（P03 横幅「· 已预先起草参考草稿」与「查看参考草稿」，合并期待办 21）。
  */
 export interface InboxAi {
   unavailable(db: DbExecutor): Promise<boolean>;
@@ -59,6 +60,8 @@ export interface InboxAi {
     db: DbExecutor,
     letter: { readonly ticketId: string; readonly messageId: string },
   ): Promise<AiAttempt[]>;
+  /** 这封来信有风险工单的参考草稿（P03 横幅「已预先起草参考草稿」，合并期待办 21） */
+  referenceDraft(db: DbExecutor, messageId: string): Promise<boolean>;
 }
 
 /** 没有注入时（只测 ticket 的地方）：AI 一侧什么都没有 */
@@ -66,6 +69,7 @@ export const NO_INBOX_AI: InboxAi = {
   unavailable: () => Promise.resolve(false),
   retryAt: () => Promise.resolve(new Map()),
   attempts: () => Promise.resolve([]),
+  referenceDraft: () => Promise.resolve(false),
 };
 
 /** 谁在看：店铺范围（已按顶栏收窄）与「只看我的」时的成员 */
@@ -240,7 +244,8 @@ export async function inboxTicketDetail(
  * 显示名，没有时为地址）、到达时刻与命中的风险信号。引起它的来信：转人工时工单最后归入的一封（流水线只为最后一封提交，之后再来信工单
  * 就回到分诊中）；因风险信号转人工的取最后一封有命中的来信——晚到、状态不变的来信（R-SL-08）归在它后面时横幅照样引判它转人工的那封。
  * 那封命中重复联系时另给它之前我方最近一封结论性回复的发出时刻（原因行括注「（上次结论性回复 09-08）」，判断同计数，合并期待办 14）。
- * 转人工的说明（意图规则是哪个意图）、AI 未处理的每一次失败与转人工的时刻（I4 ①，合并期待办 18）。其余状态为空
+ * 转人工的说明（意图规则是哪个意图）、AI 未处理的每一次失败与转人工的时刻（I4 ①，合并期待办 18）、风险信号转人工的有没有参考草稿
+ * （合并期待办 21）。其余状态为空
  */
 export async function inboxHandoffOf(
   db: DbExecutor,
@@ -273,6 +278,10 @@ export async function inboxHandoffOf(
     latest && signals.some((hit) => hit.code === 'repeat_contact')
       ? await lastConclusiveReplyBefore(db, row.id, latest.receivedAt)
       : null;
+  const referenceDraft =
+    row.handoffReason === 'risk_signal' && latest
+      ? await ai.referenceDraft(db, latest.messageId)
+      : false;
   const since =
     row.handoffReason === 'ai_unprocessed'
       ? (await enteredCurrentStatusAt(db, [row.id])).get(row.id)
@@ -284,6 +293,7 @@ export async function inboxHandoffOf(
     signals,
     ...(lastConclusive ? { lastConclusiveReplyAt: lastConclusive.toISOString() } : {}),
     ...(row.handoffNote ? { note: row.handoffNote } : {}),
+    ...(referenceDraft ? { referenceDraft: true } : {}),
     ...(since
       ? {
           ai: {

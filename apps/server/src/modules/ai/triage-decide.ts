@@ -1,13 +1,10 @@
 import { addDays } from '@forcome/calendar';
 import {
   higherPriority,
-  intentLabels,
   intentRuleHandsOff,
   intentRuleNote,
   raisePriority,
   riskSignalPriorities,
-  sentimentLabels,
-  ticketUrgencyLabels,
   UNPROCESSABLE_SIGNAL,
   URGENT_WITHIN_DAYS,
   type CustomerMaterial,
@@ -338,33 +335,4 @@ export function applyLogistics(
       decision.secondaryIntent === 'not_received' ? null : decision.secondaryExcerpt,
     overrides: [...decision.overrides, override],
   };
-}
-
-// ---------------------------------------------------------------- 转人工的说明（N-C4 过渡）
-
-const overrideWords: Record<LogisticsOverride, string> = {
-  stalled: `物流停滞满 ${STALLED_DAYS} 天`,
-  overdue: '已过预计送达',
-  delivered_not_received: '显示签收但客户说没收到',
-};
-
-/**
- * 分诊结果写成一句（工单的转人工说明）：「未收到与异常（次意图：订单查询）· 负面 · 紧急度高」，物流改判、判断不确定、与关键词规则冲突、
- * 信息不全的接在后面写明
- */
-export function triageNote(decision: TriageDecision): string {
-  const intent = decision.intent ? intentLabels[decision.intent] : '无法识别意图';
-  const secondary = decision.secondaryIntent
-    ? `（次意图：${intentLabels[decision.secondaryIntent]}）`
-    : '';
-  const logistics = decision.overrides.find((o): o is LogisticsOverride => o !== 'language');
-  return [
-    `${intent}${secondary}`,
-    sentimentLabels[decision.sentiment],
-    `紧急度${ticketUrgencyLabels[decision.urgency]}`,
-    ...(logistics ? [`代码改判：${overrideWords[logistics]}`] : []),
-    ...(decision.conflict ? ['意图判断与关键词规则冲突'] : []),
-    ...(decision.certain ? [] : ['模型给「不确定」']),
-    ...(decision.incomplete ? ['物流轨迹取不到，信息不全'] : []),
-  ].join(' · ');
 }

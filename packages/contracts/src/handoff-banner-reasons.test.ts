@@ -54,8 +54,13 @@ describe('意图规则、无法识别意图、上线前来信（I29 ①）', () 
     expect(intentRuleHandsOff(null, 'amazon')).toBe(false);
   });
 
-  it('分诊完转人工（N-C4 过渡）不出横幅：原因写在右栏 AI 分析卡', () => {
-    expect(handoffBanner({ ...base, reason: 'triage_result', note: '订单查询' })).toBeNull();
+  it('检查不通过且置信度极低（I29 ①；PRD 5.2 第 2 条门槛 50%，只写门槛不写算出的数）：说明写没过的项', () => {
+    expect(handoffBanner({ ...base, reason: 'check_failed', note: '「不越政策」' })).toEqual({
+      tone: 'warning',
+      title: '检查不通过且置信度极低 · 已转人工',
+      detail:
+        '回复检查「不越政策」改写一次后仍未通过，置信度低于 50% · 已记入知识缺口；可点「让 AI 起草」写一句要求再试',
+    });
   });
 });
 

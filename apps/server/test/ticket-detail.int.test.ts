@@ -16,11 +16,13 @@ import { gmailClient, type FakeGmail, type FakeMailInput } from '../src/modules/
 import { applyTransition } from '../src/modules/ticket';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
+import { handOffAsUnknownIntent } from './pipeline-handoff';
 
 /*
  * P05 工单详情与「标记无需回复」（待办 17；PRD P05、I18、6.1、AC-TK-17（原 AC-P1-01，待办 02 起前提的「待回复」改为「转人工」）；
- * 协调者 2026-10-07 决定 Q1–Q6）：Fake Gmail 放来信与我方回信 → 跑完任务（含流水线：新来信进分诊中、分诊后转人工）
- * → 以坐席等角色调工单详情与标记、撤销接口断言。各用例用不同的客户，只断言自己的工单。
+ * 协调者 2026-10-07 决定 Q1–Q6）：Fake Gmail 放来信与我方回信 → 跑完任务（含流水线：新来信进分诊中，标记无需回复一组由流水线
+ * 按无法识别意图转人工，示例回放一组照真实流程起草）→ 以坐席等角色调工单详情与标记、撤销接口断言。各用例用不同的客户，只断言
+ * 自己的工单。
  */
 
 const fixture = getDemoFixture();
@@ -106,6 +108,8 @@ describe('标记无需回复（AC-TK-17）', () => {
     // 本文件测 Gmail 收信，用到示例的 amz-auto@forcome.com（示例里是 163 企业邮箱，待办 35）
     await t.useGmailForFixtureMailboxes();
     gmail = t.clients.fake(gmailClient);
+    // 全部标记无需回复 → 已解决只从转人工、等内部出发（不从待审草稿）：来信由流水线按无法识别意图转人工
+    handOffAsUnknownIntent(t);
     await t.runJobs();
     agent = await t.loginAs('坐席');
   });
@@ -114,7 +118,7 @@ describe('标记无需回复（AC-TK-17）', () => {
     await t.close();
   });
 
-  /** 一张转人工工单（流水线桩转的），两封未回复来信 */
+  /** 一张转人工工单（流水线按无法识别意图转的），两封未回复来信 */
   async function twoLetters(buyer: string): Promise<TicketDetail> {
     t.clock.set('2026-09-10T10:01:00+08:00');
     gmail.deliver(
@@ -178,7 +182,7 @@ describe('标记无需回复（AC-TK-17）', () => {
       ['李婷', 'not_required'],
       [null, 'pending'],
     ]);
-    // 历史不删：标记两行、撤销追加一行；状态流转 新建（分诊中，第二封是追加）→ 流水线桩转人工 → 已解决 → 转人工
+    // 历史不删：标记两行、撤销追加一行；状态流转 新建（分诊中，第二封是追加）→ 流水线转人工 → 已解决 → 转人工
     expect(undone.events.filter((e) => e.kind === 'no_reply').map((e) => [e.action, e.to])).toEqual(
       [
         ['mark', null],
@@ -426,7 +430,12 @@ describe('P05 按示例夹具（P1_OLIVER）渲染', () => {
 
   it('全程记录：五封消息带正文，我方回复写发件邮箱，第三封标记「无需回复 · 李婷 · 09:05」；事件行按时刻', async () => {
     const detail = await oliver();
-    expect(detail.ticket).toMatchObject({ status: 'resolved', orderNumber: '204-5566778-9900112' });
+    // 示例数据里致谢来信由桩转人工、李婷标记后已解决；接上起草后（合并期待办 21）这封照真实流程起草、落待审草稿，标记无需回复在
+    // 待审草稿上只记标记、不迁移（6.1「全部标记无需回复」只从转人工、等内部出发）
+    expect(detail.ticket).toMatchObject({
+      status: 'draft_review',
+      orderNumber: '204-5566778-9900112',
+    });
     expect(detail.mailbox).toBe(timeline.mailbox);
     expect(
       detail.messages.map((m) => [m.direction, m.arrivedAt, m.from.address === timeline.mailbox]),
@@ -443,15 +452,16 @@ describe('P05 按示例夹具（P1_OLIVER）渲染', () => {
         e.kind === 'status' ? [e.at, e.event, e.to] : [e.at, e.action, e.to],
       ),
     ).toEqual([
-      // 示例回放先归并全部来信、识别回复，流水线桩随后才跑（见下一个用例）：前两封在分诊中就识别到了回复；
-      // 致谢来信由桩转人工（这一步的时刻取那封来信的时间）后按示例数据标记无需回复
+      // 示例回放先归并全部来信、识别回复，流水线随后才跑（见下一个用例）：前两封在分诊中就识别到了回复；
+      // 致谢来信起草后落待审草稿（这一步的时刻取那封来信的时间），再按示例数据标记无需回复
       [iso('2026-09-04T10:12:00+08:00'), 'inbound', 'triage'],
       [iso('2026-09-04T10:40:00+08:00'), 'reply_detected', 'awaiting_customer'],
       [iso('2026-09-05T08:58:00+08:00'), 'inbound', 'triage'],
       [iso('2026-09-05T15:30:00+08:00'), 'reply_detected', 'awaiting_customer'],
       [iso('2026-09-10T09:00:00+08:00'), 'inbound', 'triage'],
-      [iso('2026-09-10T09:00:00+08:00'), 'triage_handoff', 'handoff'],
-      [iso('2026-09-10T09:05:00+08:00'), 'mark', 'resolved'],
+      [iso('2026-09-10T09:00:00+08:00'), 'triage_draft_ready', 'draft_review'],
+      // 标记没引起迁移，事件行不带目标状态
+      [iso('2026-09-10T09:05:00+08:00'), 'mark', null],
     ]);
   });
 
@@ -463,20 +473,28 @@ describe('P05 按示例夹具（P1_OLIVER）渲染', () => {
       [iso('2026-09-10T09:00:00+08:00'), null, 'not_required'],
     ]);
     // 示例数据的状态流转是实时运行的样子：每封来信几秒内被流水线桩转人工，分诊中不单列一步（D-32 ④）。示例回放把几天的邮件压在
-    // 几秒内处理，先归并全部来信、识别回复，桩随后才跑：已被回复的来信在分诊中就转了等客户（6.1 分诊中 · 回复发出），不经转人工，
-    // 桩看到工单已不由这封来信停在分诊中就不做事（待办 02）
+    // 几秒内处理，先归并全部来信、识别回复，流水线随后才跑：已被回复的来信在分诊中就转了等客户（6.1 分诊中 · 回复发出），不经转人工，
+    // 流水线看到工单已不由这封来信停在分诊中就不做事（待办 02）。最后一封致谢来信照真实流程起草（合并期待办 21）：示例的
+    // 「转人工 → 已解决（李婷标记）」成了「待审草稿」，标记不迁移，也就没有自动关闭预计
     const STATUS = { 转人工: 'handoff', 等客户: 'awaiting_customer', 已解决: 'resolved' };
     const replayed = timeline.statusFlow.filter(
       (s, i, all) => !(s.status === '转人工' && all[i + 1]?.status === '等客户'),
     );
     expect(replayed).toHaveLength(timeline.statusFlow.length - 2);
+    const [handedOff, resolved] = replayed.slice(-2);
+    expect([handedOff, resolved].map((s) => [s!.status, iso(s!.at), s!.actor])).toEqual([
+      ['转人工', iso('2026-09-10T09:00:00+08:00'), '系统'],
+      ['已解决', iso('2026-09-10T09:05:00+08:00'), '李婷'],
+    ]);
     expect(
       detail.statusFlow.filter((s) => s.to !== 'triage').map((s) => [s.to, s.at, s.actorName]),
-    ).toEqual(replayed.map((s) => [STATUS[s.status as keyof typeof STATUS], iso(s.at), s.actor]));
-    expect(detail.autoClose).toEqual({
-      at: iso(timeline.autoCloseAt),
-      reason: 'resolved_no_inbound',
-    });
+    ).toEqual([
+      ...replayed
+        .slice(0, -2)
+        .map((s) => [STATUS[s.status as keyof typeof STATUS], iso(s.at), s.actor]),
+      ['draft_review', iso(handedOff!.at), '系统'],
+    ]);
+    expect(detail.autoClose).toBeNull();
   });
 
   it('订单卡：平台镜像（已发货、更新于 08-26、CA$67.99 ≈ $49.99、MFN、承诺送达、多伦多、Canada Post 单号）', async () => {
@@ -507,9 +525,9 @@ describe('P05 按示例夹具（P1_OLIVER）渲染', () => {
     });
   });
 
-  it('Valeria Ríos 由李婷 09-09 08:45 标记无需回复，工单已解决；没有关联订单的订单卡为空', async () => {
+  it('Valeria Ríos 由李婷 09-09 08:45 标记无需回复（示例里已解决；起草后落待审草稿，标记不迁移，第 21 张）；没有关联订单的订单卡为空', async () => {
     const detail = await onlyTicketOf(agent, 'Valeria Ríos');
-    expect(detail.ticket.status).toBe('resolved');
+    expect(detail.ticket.status).toBe('draft_review');
     expect(detail.order).toBeNull();
     expect(inbound(detail).map((m) => m.noReply)).toEqual([
       { by: '李婷', at: iso('2026-09-09T08:45:00+08:00') },

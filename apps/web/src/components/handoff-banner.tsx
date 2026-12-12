@@ -11,9 +11,9 @@ import { Alert } from '@/components/ui/alert';
  * 转人工原因横幅（原型 StatesInboxAI I29 ①「标题一行 + 原因一行，每种系统原因一种写法」，TicketEscalated 中栏顶部；合并期待办 15）：
  * 共用组件，P03 收件箱中栏用，之后 P05 等要写转人工原因的地方照用。写法全在 contracts 的 handoffBanner（逐字照原型），
  * 这里只按色调交给页内横幅 Alert（原型 banner()），原文片段里命中的词加粗（strong，第 16 张）。第 15 张接短路的几种（生产厂来信、
- * 其他供应商来信、无法处理的内容），第 16 张接风险信号，第 18 张接意图规则、无法识别意图、上线前来信与 AI 未处理；没有写法的原因
- * （AI 已分诊的过渡原因、坐席手动转人工的几种）不显示横幅。repeatContactCount 是工单的重复联系次数（「另：重复联系 1 次」）。
- * action 是横幅右侧的操作（I29 ②「查看参考草稿」，随第 21 张接上）。
+ * 其他供应商来信、无法处理的内容），第 16 张接风险信号，第 18 张接意图规则、无法识别意图、上线前来信与 AI 未处理，第 21 张接检查不通过
+ * 且置信度极低；没有写法的原因（坐席手动转人工的几种）不显示横幅。repeatContactCount 是工单的重复联系次数（「另：重复联系 1 次」）。
+ * action 是横幅右侧的操作（I29 ②「查看参考草稿」，第 21 张）。
  * AI 暂不可用时（AC-AI-15）中栏顶部另有 AiUnavailableBanner，AI 未处理的明细写在它下面，这里不再重复（aiUnavailable）。
  */
 export function HandoffBanner({

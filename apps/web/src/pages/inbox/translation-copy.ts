@@ -13,6 +13,8 @@ export const LETTER_VIEW_LABELS = {
 export const TRANSLATION_STAMP = {
   label: '中文译文',
   meta: (at: string, language: string) => `${at} 生成 · 依据${language}原文`,
+  /** 草稿正文的译文（原型 StatesInboxAI I29 ②「11:16 生成 · 依据西班牙语」，合并期待办 21） */
+  draftMeta: (at: string, language: string) => `${at} 生成 · 依据${language}`,
 } as const;
 
 /** 只给读屏器的说明 */

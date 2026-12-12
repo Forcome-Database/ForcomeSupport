@@ -22,10 +22,11 @@ import {
 } from '../src/modules/integration';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
+import { handOffAsUnknownIntent } from './pipeline-handoff';
 
 /*
  * 订单关联与按订单归并（待办 14；规格「收取与归并」故事 30–33、ticket「归并」，PRD R-TK-01、R-TK-02、R-ST-02、6.1，
- * 验收 AC-TK-01–04；待办 02 起新建与重开进分诊中，流水线桩随即转人工）：Fake Gmail 放来信、Fake SP-API / Fake Shopify 放订单 → 跑完任务（入库、抽订单号、在该店铺内校验与补拉、
+ * 验收 AC-TK-01–04；待办 02 起新建与重开进分诊中，流水线随即转人工——合并期待办 21 起按无法识别意图）：Fake Gmail 放来信、Fake SP-API / Fake Shopify 放订单 → 跑完任务（入库、抽订单号、在该店铺内校验与补拉、
  * 加锁归并）→ 以坐席身份调 P04 / 工单详情接口断言。
  * 订单都只放在 Fake 平台上、不先同步进镜像：归并时镜像没有，按订单号 / 订单名补拉（order 的 findOrder）。
  */
@@ -155,6 +156,8 @@ describe('按订单归并（R-TK-01）', () => {
     gmail = t.clients.fake(gmailClient);
     amazon = t.clients.fake(amazonOrdersClient);
     shopify = t.clients.fake(shopifyClient);
+    // 关工单（closeTicket）要从转人工标记无需回复：来信由流水线按无法识别意图转人工（默认起草落待审草稿，第 21 张）
+    handOffAsUnknownIntent(t);
     // 邮箱开始监听（之后到达的来信才同步进来）
     await t.runJobs();
     agent = await t.loginAs('坐席');
@@ -212,7 +215,7 @@ describe('按订单归并（R-TK-01）', () => {
       }),
     ]);
     expect((await ticketDetail(agent, tickets[0]!.number)).messages).toHaveLength(2);
-    // 追加：转人工的工单客户又来信 → 分诊中（6.1），流水线桩再转人工；不新建
+    // 追加：转人工的工单客户又来信 → 分诊中（6.1），流水线再转人工；不新建
     expect(await statusChanges(t, tickets[0]!.number)).toEqual([
       ['inbound', 'triage'],
       ['triage_handoff', 'handoff'],
@@ -276,7 +279,7 @@ describe('按订单归并（R-TK-01）', () => {
     ]);
   });
 
-  it('AC-TK-03：工单关闭 20 天，同一订单来信 → 原工单重开、进分诊中（流水线桩随即转人工），关闭原因清空，记一条重开的状态变更', async () => {
+  it('AC-TK-03：工单关闭 20 天，同一订单来信 → 原工单重开、进分诊中（流水线随即转人工），关闭原因清空，记一条重开的状态变更', async () => {
     placed('113-1000006-0000006', '2026-07-20T10:00:00+08:00');
     gmail.deliver(
       amazonLetter('Zoe Adams', {

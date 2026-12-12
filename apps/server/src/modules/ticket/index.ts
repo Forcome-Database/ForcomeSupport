@@ -90,7 +90,9 @@ export {
   removeSafetyTag,
   riskFactsOf,
   SafetyTagNotFoundError,
+  sendGuardFactsOf,
   systemTagsOf,
+  type SendGuardFacts,
   type TicketRiskFacts,
 } from './risk';
 export { attributeReplyJob } from './replies';

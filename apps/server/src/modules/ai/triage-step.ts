@@ -1,30 +1,35 @@
 import type { AnalysisBasis } from '@forcome/contracts';
 import { findOrderStore } from '../channel';
 import { SYSTEM_STORE_SCOPE } from '../core';
-import { getOrderFacts } from '../order';
+import { getOrderFacts, type OrderFacts } from '../order';
 import type { LetterAnalysisInput } from '../ticket';
 import { contextValues, loadLetterContext, type LetterContext } from './context';
+import { checkFailedNote, type ComputedDrafts } from './draft-compute';
+import { referenceDraftWanted } from './draft-decide';
+import type { DraftFetchDeps } from './draft-fetch';
+import { draftSourceOf, draftStep } from './draft-step';
 import { detectLetterLanguage } from './language';
 import { promptFrom, throwIfAborted } from './model-jobs';
 import type { PipelineComputeContext, PipelineOutcome } from './pipeline';
 import { triagePromptV1, triageSchemaV1 } from './prompts/triage';
+import { loadRiskSignalConfig } from './risk-config';
+import type { RiskedCompute } from './risk-step';
 import type { RiskAssessment } from './risk-signals';
 import {
   applyLogistics,
   decideTriage,
   needsOrderFacts,
-  triageNote,
-  type LogisticsFacts,
   type TriageDecision,
 } from './triage-decide';
 
 /*
- * ③ 分诊接进流水线（规格 4.1 ③a ③b 与取数里的物流一段；合并期待办 18）：备好上下文 → 经网关调 triage → ③b 代码判定（triage-decide.ts
- * 的纯函数）→ 主意图与物流有关时取订单事实（asOf = 来信到达时刻）再判一次物流改判 → 结果交提交段（来信的分析、风险信号、转人工原因）。
- * 只读，不写库。
- * - 主备都不可用（含校验重试后仍不合格）：返回 model_unavailable，按 E-03 等下次重试；代码风险信号已命中的由 withRiskSignals 改成
- *   立即转人工（关键词拦截不等模型）。worker 停止的中止抛错，交给 pg-boss 重试。
- * - N-C4 过渡：没有别的转人工原因的，一律按 triage_result 转人工，说明写分诊结果；第 21 张接上起草后改走草稿与发送方式判定。
+ * ③ 分诊与起草接进流水线（规格 4.1 ③a ③b 与取数里的物流一段，合并期待办 18；③c–⑤ 起草与检查，合并期待办 21）：备好上下文 → 经网关调
+ * triage → ③b 代码判定（triage-decide.ts 的纯函数）→ 主意图与物流有关时取订单事实（asOf = 来信到达时刻）再判一次物流改判 →
+ * - 分诊判出转人工（风险信号、无法识别意图、意图规则）：照转人工；风险信号里有四类之一且 K15 开着「命中后预先起草」的，另起草一版
+ *   参考草稿（来源 risk_ticket，永不自动发送，R-RS），随转人工一起提交；参考草稿起不出来（模型不可用）照样转人工、不等；
+ * - 其余起草（draft-step.ts：取数 → 计算 ② →（补查）→ 计算 ②）：发送方式五条判出第 2 条的改为转人工 check_failed，其余交提交段写草稿；
+ *   起草时模型主备都不可用返回 model_unavailable（按 E-03 等重试，分析结果照带）。
+ * 计算段只读、不写库。worker 停止的中止抛错，交给 pg-boss 重试。
  */
 
 /** 分诊结果写成来信的分析（提交段 ticket.recordAnalysis 写） */
@@ -60,12 +65,13 @@ export function analysisOf(
 async function orderFactsOf(
   context: PipelineComputeContext,
   letter: LetterContext,
-): Promise<LogisticsFacts | null> {
+  deps: DraftFetchDeps,
+): Promise<OrderFacts | null> {
   const { runtime, clients } = context;
   if (!letter.orderNumber) return null;
   const store = await findOrderStore(runtime.db, SYSTEM_STORE_SCOPE, letter.store.id);
   if (!store) return null;
-  const result = await getOrderFacts(
+  const result = await (deps.orderFacts ?? getOrderFacts)(
     { db: runtime.db, clients, now: runtime.clock.now() },
     { store, ref: { name: letter.orderNumber } },
     { asOf: letter.letter.receivedAt },
@@ -73,10 +79,45 @@ async function orderFactsOf(
   return result.status === 'ok' ? result.facts : null;
 }
 
-/** ③a ③b：分诊一封来信。risk 为 ② 的代码风险信号 */
-export async function triage(
+/** 风险工单的参考草稿（见文件头）：不要或起不出来为 null */
+async function referenceDraft(
+  context: PipelineComputeContext,
+  input: {
+    readonly letter: LetterContext;
+    readonly decision: TriageDecision;
+    readonly prefetched: OrderFacts | null;
+  },
+  deps: DraftFetchDeps,
+): Promise<ComputedDrafts | null> {
+  const config = await loadRiskSignalConfig(context.runtime.db);
+  if (!referenceDraftWanted(input.decision.risk.hits, config.predraft)) return null;
+  const result = await draftStep(
+    context,
+    { ...input, risk: input.decision.risk, kind: 'reference', source: 'risk_ticket' },
+    deps,
+  );
+  if (result.kind !== 'drafts') {
+    context.logger.warn(
+      { runId: context.run.id, step: result.step },
+      '风险工单的参考草稿没有起出来（模型不可用）：照样转人工',
+    );
+    return null;
+  }
+  return result.drafts;
+}
+
+/** ③ 分诊与起草；deps 换掉取订单事实的那一下（测试核对「别的客户的订单号不查」） */
+export function createTriageCompute(deps: DraftFetchDeps = {}): RiskedCompute {
+  return (context, risk) => triageAndDraft(context, risk, deps);
+}
+
+/** 不注入时用的 */
+export const triage: RiskedCompute = createTriageCompute();
+
+async function triageAndDraft(
   context: PipelineComputeContext,
   risk: RiskAssessment,
+  deps: DraftFetchDeps,
 ): Promise<PipelineOutcome> {
   const { run, runtime, gateway, signal } = context;
   const letter = await context.step('triage_context', () => loadLetterContext(runtime.db, run));
@@ -111,20 +152,67 @@ export async function triage(
     { risk, language: detectLetterLanguage(letter.letter.body) },
   );
   const basis: AnalysisBasis[] = ['letter'];
+  let prefetched: OrderFacts | null = null;
   if (needsOrderFacts(decision)) {
-    const facts = await context.step('order_facts', () => orderFactsOf(context, letter));
-    if (facts) basis.push('order');
-    decision = applyLogistics(decision, facts);
+    prefetched = await context.step('order_facts', () => orderFactsOf(context, letter, deps));
+    if (prefetched) basis.push('order');
+    decision = applyLogistics(decision, prefetched);
   }
-  return {
-    kind: 'handoff',
-    reason: decision.handoff?.reason ?? 'triage_result',
-    note: decision.handoff ? decision.handoff.note : triageNote(decision),
+  const shared = {
     risk: decision.risk,
     analysis: {
       letter: analysisOf(decision, basis),
       callIds: outcome.callIds,
       overridden: decision.overrides.length > 0,
     },
+  };
+
+  if (decision.handoff) {
+    const reference =
+      decision.handoff.reason === 'risk_signal'
+        ? await referenceDraft(context, { letter, decision, prefetched }, deps)
+        : null;
+    return {
+      kind: 'handoff',
+      reason: decision.handoff.reason,
+      note: decision.handoff.note,
+      ...shared,
+      ...(reference ? { reference } : {}),
+    };
+  }
+
+  const drafted = await draftStep(
+    context,
+    { letter, decision, risk, prefetched, kind: 'pipeline', source: draftSourceOf(run.trigger) },
+    deps,
+  );
+  if (drafted.kind === 'unavailable') {
+    return {
+      kind: 'model_unavailable',
+      step: drafted.step,
+      message: drafted.message,
+      retryAfterMs: drafted.retryAfterMs,
+      tried: drafted.tried,
+      ...shared,
+    };
+  }
+  const { drafts } = drafted;
+  // 5.2 第 2 条：改写一次后仍有未通过项、置信度低于 50% → 转人工（检查不通过且置信度极低；知识缺口由转人工的订阅记）
+  if (drafts.sendDecision.mode === 'handoff') {
+    return {
+      kind: 'handoff',
+      reason: 'check_failed',
+      note: checkFailedNote(drafts.sendDecision.failedItems),
+      ...shared,
+      checkFailed: drafts,
+    };
+  }
+  return {
+    kind: 'reply',
+    flow: decision.intent!,
+    sendMode: drafts.sendDecision.mode === 'auto_send' ? 'auto_send' : 'pending_review',
+    data: {},
+    drafts,
+    ...shared,
   };
 }

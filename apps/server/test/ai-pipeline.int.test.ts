@@ -130,8 +130,7 @@ let gmail: FakeGmail;
 let pipelineHandlers: AnyJobHandler[] = [];
 let allQueues: string[] = [];
 /** 只测流水线的骨架：不分诊，一律转人工（真实的分诊在 triage.int.test.ts） */
-const handOff: PipelineCompute = () =>
-  Promise.resolve({ kind: 'handoff', reason: 'triage_result' });
+const handOff: PipelineCompute = () => Promise.resolve({ kind: 'handoff', reason: 'intent_rule' });
 /** 本用例的计算段与「写回复」的提交（第 21 张给）；每个用例开始时复位为一律转人工 */
 let compute: PipelineCompute = handOff;
 let commitReply: NonNullable<PipelineDeps['commitReply']> = () =>
@@ -325,7 +324,7 @@ async function stuckAlertOf(ticketId: string) {
   return findings.find((f) => f.key === `pipeline_stuck:${ticketId}`) ?? null;
 }
 
-const STUB_HANDOFF = { kind: 'handoff', reason: 'triage_result' };
+const STUB_HANDOFF = { kind: 'handoff', reason: 'intent_rule' };
 
 describe('流水线骨架接手桩的订阅（review-05 S3）', () => {
   it('新来信：ai.on_inbound_ready 写运行记录、排进 ai.pipeline，提交段转人工；译文与摘要照排', async () => {
@@ -336,7 +335,7 @@ describe('流水线骨架接手桩的订阅（review-05 S3）', () => {
     const l1 = await letterOf(rfcOf('Ana Pipe', 1));
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'triage_result',
+      handoff_reason: 'intent_rule',
       ai_unprocessed: false,
     });
     expect(await statusChanges(l1.ticketId)).toEqual([
@@ -393,7 +392,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     const g = gate();
     compute = async () => {
       await g.wait();
-      return { kind: 'handoff', reason: 'triage_result' };
+      return { kind: 'handoff', reason: 'intent_rule' };
     };
     const job = runPipeline(l1);
     await g.reached;
@@ -421,7 +420,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     const g = gate();
     compute = async () => {
       await g.wait();
-      return { kind: 'handoff', reason: 'triage_result' };
+      return { kind: 'handoff', reason: 'intent_rule' };
     };
     const job = runPipeline(l1);
     await g.reached;
@@ -456,7 +455,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     const g = gate();
     compute = async () => {
       await g.wait();
-      return { kind: 'handoff', reason: 'triage_result' };
+      return { kind: 'handoff', reason: 'intent_rule' };
     };
     const job = runPipeline(l1);
     await g.reached;
@@ -515,7 +514,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     const g = gate();
     compute = async () => {
       await g.wait();
-      return { kind: 'handoff', reason: 'triage_result' };
+      return { kind: 'handoff', reason: 'intent_rule' };
     };
     const job = runPipeline(l2);
     await g.reached;
@@ -536,7 +535,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     });
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'triage_result',
+      handoff_reason: 'intent_rule',
     });
     expect((await statusChanges(l1.ticketId)).at(-1)).toEqual([
       'triage_handoff',
@@ -575,7 +574,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     const g = gate();
     compute = async () => {
       await g.wait();
-      return { kind: 'handoff', reason: 'triage_result' };
+      return { kind: 'handoff', reason: 'intent_rule' };
     };
     const job = runPipeline(l1);
     await g.reached;
@@ -602,7 +601,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     const g = gate();
     compute = async () => {
       await g.wait();
-      return { kind: 'handoff', reason: 'triage_result' };
+      return { kind: 'handoff', reason: 'intent_rule' };
     };
     const job = runPipeline(l1);
     await g.reached;
@@ -614,7 +613,7 @@ describe('提交段三条前提逐条（4.0；AC-AI-52）', () => {
     await job;
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'triage_result',
+      handoff_reason: 'intent_rule',
       owner_id: liTing.id,
       priority: 'high',
     });
@@ -873,7 +872,7 @@ describe('ai.triage_watchdog ①（4.0 兜底；1.8 前两行）', () => {
       await context.step('draft', async () => {
         await g.wait();
       });
-      return { kind: 'handoff', reason: 'triage_result' };
+      return { kind: 'handoff', reason: 'intent_rule' };
     };
     const job = runPipeline(l1);
     await g.reached;
@@ -902,7 +901,7 @@ describe('ai.triage_watchdog ①（4.0 兜底；1.8 前两行）', () => {
     expect((await runsOf(l1.ticketId)).map((r) => r.status)).toEqual(['degraded', 'done']);
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'triage_result',
+      handoff_reason: 'intent_rule',
     });
   });
 
@@ -1228,7 +1227,7 @@ describe('5.3 两事务屏障（流水线提交段 vs 来信、vs 回复发出�
     expect(result.second.status).toBe('fulfilled');
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'triage_result',
+      handoff_reason: 'intent_rule',
       owner_id: liTing.id,
     });
     expect((await runsOf(l1.ticketId))[0]).toMatchObject({
@@ -1259,7 +1258,7 @@ describe('5.3 两事务屏障（流水线提交段 vs 来信、vs 回复发出�
     expect(result.second.status).toBe('fulfilled');
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'triage_result',
+      handoff_reason: 'intent_rule',
       owner_id: chenChen.id,
     });
     expect((await runsOf(l1.ticketId))[0]).toMatchObject({ status: 'done', result: STUB_HANDOFF });
@@ -1285,7 +1284,7 @@ describe('5.3 两事务屏障（流水线提交段 vs 来信、vs 回复发出�
     expect(result.second.status).toBe('fulfilled');
     expect(await ticketRow(l1.ticketId)).toMatchObject({
       status: 'handoff',
-      handoff_reason: 'triage_result',
+      handoff_reason: 'intent_rule',
       owner_id: chenChen.id,
     });
     expect((await runsOf(l1.ticketId))[0]).toMatchObject({ status: 'done', result: STUB_HANDOFF });

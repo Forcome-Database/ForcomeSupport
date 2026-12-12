@@ -22,11 +22,13 @@ import { transaction, type Actor } from '../src/modules/core';
 import { applyTransition, attributeReplyJob } from '../src/modules/ticket';
 import type { ApiClient } from './api-client';
 import { startTestHarness, type TestHarness } from './harness';
+import { handOffAsUnknownIntent } from './pipeline-handoff';
 
 /*
  * 回复识别、SLA 与自动关闭（待办 16；规格「首次回复与 SLA」故事 50–54、「工单生命周期」故事 43–47，
  * PRD R-SL-01–R-SL-08、6.1，验收 AC-TK-18（原 AC-P1-02）、AC-TK-19（原 AC-P1-03）、AC-P1-04 的 SLA 部分、AC-TK-07；
- * 待办 02 起新来信进分诊中、流水线桩随即转人工，第一期「待回复」与它的 14 天关闭已去掉，7 天关闭从进入等客户、已解决的时刻起算）：
+ * 待办 02 起新来信进分诊中、流水线桩随即转人工，第一期「待回复」与它的 14 天关闭已去掉，7 天关闭从进入等客户、已解决的时刻起算；
+ * 合并期待办 21 删掉 N-C4 过渡后，新来信默认起草落待审草稿，前三组测的是转人工工单，来信由流水线按无法识别意图转人工）：
  * Fake Gmail 放来信、在店铺邮箱的「已发送」里放我方回信 → 跑完任务（入库、「来信已接收」归并、「我方发信已同步」回复识别）→
  * 推进时钟、排一次每分钟的时限扫描 → 以坐席身份调 P04 / 工单详情接口断言状态、首次回复时间与 SLA 结果。
  * 时限扫描影响库里全部工单：各用例用不同的客户，只断言自己的工单。
@@ -148,6 +150,7 @@ describe('回复识别与 SLA（R-SL-08）', () => {
     // 本文件测 Gmail 收信，用到示例的 amz-auto@forcome.com（示例里是 163 企业邮箱，待办 35）
     await t.useGmailForFixtureMailboxes();
     gmail = t.clients.fake(gmailClient);
+    handOffAsUnknownIntent(t);
     // 邮箱开始监听（之后到达的来信与「已发送」才同步进来）
     await t.runJobs();
     agent = await t.loginAs('坐席');
@@ -223,7 +226,7 @@ describe('回复识别与 SLA（R-SL-08）', () => {
     ]);
   });
 
-  it('一封回复结束它之前该工单内所有未回复来信的计时：两封都记首次回复，之后的新来信重新计时并回到分诊中（流水线桩随即转人工）', async () => {
+  it('一封回复结束它之前该工单内所有未回复来信的计时：两封都记首次回复，之后的新来信重新计时并回到分诊中（流水线随即转人工）', async () => {
     t.clock.set('2026-09-10T12:00:00+08:00');
     gmail.deliver(
       amazonLetter('Ruth Gale', '<multi-1@buyer.example>', '2026-09-09T09:00:00+08:00'),
@@ -401,7 +404,7 @@ describe('回复识别与 SLA（R-SL-08）', () => {
 
     const detail = await onlyTicketOf(agent, 'Lou Fenn');
     expect(outbound(detail)).toHaveLength(1);
-    // 新建、流水线桩转人工、识别到回复各一条
+    // 新建、流水线转人工、识别到回复各一条
     expect(await statusChanges(t, detail.ticket.number)).toHaveLength(3);
   });
 });
@@ -417,6 +420,7 @@ describe('乱序：回复先于它所回复的来信入库（R-SL-08）', () => 
     // 本文件测 Gmail 收信，用到示例的 amz-auto@forcome.com（示例里是 163 企业邮箱，待办 35）
     await t.useGmailForFixtureMailboxes();
     gmail = t.clients.fake(gmailClient);
+    handOffAsUnknownIntent(t);
     await t.runJobs();
     agent = await t.loginAs('坐席');
   });
@@ -602,6 +606,7 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     await t.useGmailForFixtureMailboxes();
     gmail = t.clients.fake(gmailClient);
     amazon = t.clients.fake(amazonOrdersClient);
+    handOffAsUnknownIntent(t);
     await t.runJobs();
     agent = await t.loginAs('坐席');
   });
@@ -795,7 +800,7 @@ describe('生产厂来信（AC-P1-04 的 SLA 部分）与时限扫描（AC-TK-07
     );
   });
 
-  it('已解决的工单收到新来信 → 回到分诊中（流水线桩随即转人工），7 天计时取消', async () => {
+  it('已解决的工单收到新来信 → 回到分诊中（流水线随即转人工），7 天计时取消', async () => {
     await travel('2026-09-09T10:01:00+08:00');
     gmail.deliver(amazonLetter('Kai Lund', '<back-1@buyer.example>', '2026-09-09T10:00:00+08:00'));
     await t.runJobs();

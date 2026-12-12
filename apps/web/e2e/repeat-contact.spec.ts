@@ -11,7 +11,8 @@ import { expect, test, type Page } from '@playwright/test';
  * 重复联系的联调（合并期待办 14 与 16 对接后的验收项；PRD R-TK-03、7.4、AC-TK-01、AC-TK-05，原型 StatesInboxAI I29 ①）：
  * 坐席在回复框发结论性回复（真的经 Fake 店铺邮箱发出），客户再来信（经开发投信 POST /api/dev/fake-mail 投进 Fake 店铺邮箱，照示例来信带订单号，照常同步、
  * 按客户归并回原工单），走两遍：
- * - 第一遍：重复联系 1 次，工单优先级只升一级（普通 → 高），不因重复联系转人工、不提醒客服主管；
+ * - 第一遍：重复联系 1 次，工单优先级只升一级（普通 → 高），不因重复联系转人工（照真实流程起草，落待审草稿，合并期待办 21）、
+ *   不提醒客服主管；
  * - 第二遍：重复联系 2 次，转人工（风险信号）并升为紧急，站内提醒客服主管「重复联系 2 次，已升为紧急」；中栏横幅
  *   「重复联系 2 次 · 已转人工」「同一问题第 3 次来信（上次结论性回复 MM-DD）」，右栏「重复联系 2 次」。
  * 用示例工单 Ethan Brooks（亚马逊 US，Forcome Direct 的 Gmail 进线邮箱，英语，等客户；别的用例不用它）。不用 163 企业邮箱的店铺：
@@ -77,12 +78,16 @@ const amazonText = (body: string, order: string | null) =>
     ...(order ? ['', `Order ID: ${order}`] : []),
   ].join('\n');
 
-/** 客户再来信（开发投信进店铺邮箱的收件箱），等它归入原工单、流水线跑完（工单回到转人工）且计了这一次 */
+/**
+ * 客户再来信（开发投信进店铺邮箱的收件箱），等它归入原工单、流水线跑完（工单落到 expectedStatus：没有风险信号时起草、待审草稿，
+ * 命中重复联系时转人工）且计了这一次
+ */
 async function customerWritesAgain(
   page: Page,
   ticket: InboxTicket,
   text: string,
   expectedCount: number,
+  expectedStatus: 'draft_review' | 'handoff',
 ): Promise<InboxTicket> {
   const letter = ticket.messages.find((m) => m.direction === 'inbound')!;
   const res = await page.request.post('/api/dev/fake-mail', {
@@ -106,7 +111,7 @@ async function customerWritesAgain(
       },
       { timeout: 120_000, intervals: [2_000] },
     )
-    .toEqual([expectedCount, 'handoff']);
+    .toEqual([expectedCount, expectedStatus]);
   return latest;
 }
 
@@ -133,7 +138,7 @@ test('结论性回复 → 客户再来信走两遍：第一遍只升一级；第
   expect(start.head.repeatContactCount).toBe(0);
   expect(start.head.priority).toBe('normal');
 
-  // 第一遍：结论性回复 → 客户再来信，重复联系 1 次：普通升到高，不因重复联系转人工（骨架照常转人工）、不提醒客服主管
+  // 第一遍：结论性回复 → 客户再来信，重复联系 1 次：普通升到高，不因重复联系转人工（照常起草，落待审草稿）、不提醒客服主管
   await sendConclusive(
     page,
     number,
@@ -144,6 +149,7 @@ test('结论性回复 → 客户再来信走两遍：第一遍只升一级；第
     start,
     'I used the adapter from the box and it still does not charge.',
     1,
+    'draft_review',
   );
   expect(once.head.priority).toBe('high');
   expect(once.handoff?.reason).not.toBe('risk_signal');
@@ -164,6 +170,7 @@ test('结论性回复 → 客户再来信走两遍：第一遍只升一级；第
     once,
     'Still not charging. This is the third time I am writing.',
     2,
+    'handoff',
   );
   expect(twice.head.priority).toBe('urgent');
   expect(twice.handoff?.reason).toBe('risk_signal');

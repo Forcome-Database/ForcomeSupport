@@ -44,6 +44,19 @@ export function replyComposerQuery(number: string) {
   });
 }
 
+/**
+ * 工单的草稿（合并期待办 21；P03 风险工单参考草稿 I29 ②，草稿区随待办 22）：挂在工单这一组下，流水线写下草稿（实时推送工单变了）时
+ * 在后台重新拉取。只读取，没有副作用
+ */
+export function ticketDraftsQuery(number: string) {
+  return queryOptions({
+    queryKey: [...TICKETS_QUERY_KEY, 'drafts', number],
+    queryFn: ({ queryKey }) =>
+      api.ticketDrafts(number, { background: isBackgroundFetch(queryKey) }),
+    retry: retryUnless4xx,
+  });
+}
+
 /** 改派、转客服主管子菜单的候选（合并期待办 14，I22 ③）：只在打开「更多」菜单时取；改派之后随工单这一组刷新 */
 export function ownerCandidatesQuery(number: string) {
   return queryOptions({

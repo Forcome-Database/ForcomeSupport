@@ -22,7 +22,7 @@ import { startTestHarness, type TestHarness } from './harness';
 /*
  * 曳光弹：来信到工单（待办 08；规格「收取与归并」、R-TK-02、R-TK-07、E-15，PRD 6.1）。
  * Fake Gmail 里放一封客户来信 → 跑完任务（Pub/Sub 拉取、history.list 同步、入库去重、「来信已接收」→ 归并进分诊中 →
- * 分诊后转人工，合并期待办 18）→ 以坐席身份调 P04 接口，看到「转人工」工单。
+ * 分诊、取数、起草与检查后落待审草稿，合并期待办 21）→ 以坐席身份调 P04 接口，看到「待审草稿」工单。
  */
 
 const stores = getDemoFixture().stores;
@@ -79,7 +79,7 @@ describe('来信到工单', () => {
     await t.close();
   });
 
-  it('Fake 来信 → 跑完任务 → 坐席在 P04 看到「转人工」工单，编号为 T-首封来信日期-当日序号', async () => {
+  it('Fake 来信 → 跑完任务 → 坐席在 P04 看到「待审草稿」工单，编号为 T-首封来信日期-当日序号', async () => {
     gmail.deliver(letter());
     await t.runJobs();
 
@@ -96,7 +96,7 @@ describe('来信到工单', () => {
         customer: { name: 'James Walker' },
         // 来信没有订单号、直邮的店铺是亚马逊店铺（不按邮箱反查）：无订单工单（R-TK-02）
         orderNumber: null,
-        status: 'handoff',
+        status: 'draft_review',
         closeReason: null,
         lastInboundAt: '2026-09-10T00:15:00.000Z',
         // P04 的 SLA 剩余（18）：直邮是内部目标，截止为到达 + 24 小时
@@ -197,7 +197,7 @@ describe('来信到工单', () => {
     ]);
   });
 
-  it('同一客户第二封无订单来信追加到原工单（R-TK-02）：仍是一张转人工工单，最近来信更新，编号日期仍取首封', async () => {
+  it('同一客户第二封无订单来信追加到原工单（R-TK-02）：仍是一张工单（待审草稿），最近来信更新，编号日期仍取首封', async () => {
     const customer = { name: 'Ana Souza', address: 'ana.souza@example.com' };
     gmail.deliver(
       letter({
@@ -221,7 +221,7 @@ describe('来信到工单', () => {
       expect.objectContaining({
         number: 'T-20260905-0001',
         subject: 'Wholesale pricing for 200 units?',
-        status: 'handoff',
+        status: 'draft_review',
         lastInboundAt: '2026-09-09T01:30:00.000Z',
       }),
     ]);
@@ -497,7 +497,7 @@ describe('工单状态只能经迁移表改变（ADR 0008）', () => {
         sql`UPDATE ticket.ticket SET status = 'awaiting_internal' WHERE number = ${number}`,
       ),
     ).rejects.toMatchObject({ cause: { message: expect.stringContaining(GUARD) as string } });
-    expect((await ticketList(agent)).map((ticket) => ticket.status)).toEqual(['handoff']);
+    expect((await ticketList(agent)).map((ticket) => ticket.status)).toEqual(['draft_review']);
   });
 
   it('绕过迁移表直接写关闭原因也被拒绝（关闭原因只随迁移到已关闭写入）', async () => {
@@ -549,14 +549,18 @@ describe('开发测试环境的示例来信回放（ADR 0009 修订）', () => {
     // Priya Raman 在 forcome.com 有两张示例工单（#1057、#1049 两笔订单），按订单归并成两张（14）
     expect(tickets).toHaveLength(fixture.tickets.length);
     expect(new Set(tickets.map((ticket) => ticket.customer.name))).toEqual(customers);
-    // 没回复的示例工单由流水线桩转人工（02）；等客户的示例工单回放了我方回复（16）；「客户未回复」关闭的那张按时关闭；
-    // 已解决的两张由示例数据的标记人在桩之后标记了无需回复（17）
+    // 等客户的示例工单回放了我方回复（16）；「客户未回复」关闭的那张按时关闭。示例数据的转人工是一期的待回复（「转人工 · 上线前
+    // 来信」，D-36 的回放落点），这里示例来信是当新来信进来的（e2e 同），没回复的照真实流程起草（合并期待办 21 删掉 N-C4 之后）：
+    // 落待审草稿，生产厂来信由 ① 短路转人工；已解决的两张由示例数据的标记人在流水线之后标记无需回复，待审草稿上标记不迁移（6.1），
+    // 仍是待审草稿。不为与夹具一致改灌法，断言照真实流程（协调者 2026-12-11 定）
     const expected: Partial<Record<string, TicketStatus>> = {
-      转人工: 'handoff',
+      转人工: 'draft_review',
       等客户: 'awaiting_customer',
-      已解决: 'resolved',
+      已解决: 'draft_review',
       已关闭: 'closed',
     };
+    const real = (sample: (typeof fixture.tickets)[number]) =>
+      sample.source === '生产厂' ? 'handoff' : expected[sample.status];
     const byOrderOrCustomer = (sample: (typeof fixture.tickets)[number]) =>
       tickets.find(
         (ticket) =>
@@ -564,10 +568,7 @@ describe('开发测试环境的示例来信回放（ADR 0009 修订）', () => {
           (sample.order === null || ticket.orderNumber === sample.order),
       )!;
     for (const sample of fixture.tickets) {
-      expect([sample.no, byOrderOrCustomer(sample).status]).toEqual([
-        sample.no,
-        expected[sample.status],
-      ]);
+      expect([sample.no, byOrderOrCustomer(sample).status]).toEqual([sample.no, real(sample)]);
     }
     expect(byOrderOrCustomer(fixture.tickets.find((x) => x.status === '已关闭')!).closeReason).toBe(
       'customer_no_reply',
@@ -688,14 +689,15 @@ describe('示例邮件回放到当前日期（开发测试环境与 Playwright �
     const james = tickets.find((ticket) => ticket.customer.name === 'James Walker')!;
     expect(james.number).toMatch(/^T-20261006-\d{4}$/);
     expect(james).toMatchObject({
-      status: 'handoff',
+      status: 'draft_review',
       lastInboundAt: '2026-10-06T00:15:00.000Z',
     });
     const statuses = tickets.reduce<Record<string, number>>((count, ticket) => {
       count[ticket.status] = (count[ticket.status] ?? 0) + 1;
       return count;
     }, {});
-    // 与演示时刻相同：7 张转人工、2 张已解决（标记无需回复的时刻跟着平移，17）、6 张等客户、1 张客户未回复关闭
-    expect(statuses).toEqual({ handoff: 7, resolved: 2, awaiting_customer: 6, closed: 1 });
+    // 与演示时刻相同：6 张等客户、1 张客户未回复关闭；示例里 7 张转人工、2 张已解决的，照真实流程（见上一组）生产厂来信那张
+    // 转人工，其余 8 张待审草稿（标记无需回复的时刻跟着平移，17）
+    expect(statuses).toEqual({ draft_review: 8, handoff: 1, awaiting_customer: 6, closed: 1 });
   });
 });

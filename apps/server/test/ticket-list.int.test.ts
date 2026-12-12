@@ -7,6 +7,7 @@ import {
   type TicketDetail,
   type TicketList,
   type TicketListItem,
+  type TicketStatus,
 } from '@forcome/contracts';
 import { getDemoFixture } from '@forcome/fixtures';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -68,9 +69,39 @@ async function detail(client: ApiClient, number: string): Promise<TicketDetail> 
 const keyOf = (ticket: TicketListItem) => `${ticket.customer.name} ${ticket.orderNumber ?? '—'}`;
 const sampleKey = (sample: Sample) => `${sample.customer} ${sample.order ?? '—'}`;
 const keys = (tickets: readonly TicketListItem[]) => tickets.map(keyOf);
-/** 示例数据里满足条件的几张，按原型 P04 的先后（即默认排序） */
-const samples = (match: (sample: Sample) => boolean) =>
-  fixture.tickets.filter(match).map(sampleKey);
+/**
+ * 示例数据是演示时刻的样子；这里示例来信当新来信进来（e2e 同），没回复的照真实流程起草（合并期待办 21 删掉 N-C4 之后）：
+ * 客户来信的转人工落待审草稿，生产厂来信由 ① 短路仍转人工；已解决的两张（Oliver Grant、Valeria Ríos）起草后落待审草稿，示例数据的
+ * 标记无需回复在待审草稿上不迁移（6.1），来信已不计 SLA。不为与夹具一致改灌法，断言照真实流程（协调者 2026-12-11 定）
+ */
+function realStatus(sample: Sample): TicketStatus {
+  if (sample.status === '转人工') return sample.source === '生产厂' ? 'handoff' : 'draft_review';
+  if (sample.status === '已解决') return 'draft_review';
+  if (sample.status === '等客户') return 'awaiting_customer';
+  if (sample.status === '已关闭') return 'closed';
+  throw new Error(`示例数据里没有这个状态：${sample.status}`);
+}
+
+/**
+ * 示例工单按 P04 默认排序的先后：原型的先后，已解决的两张照真实流程挪进「没有计时中 SLA 的未关闭工单」一组（组内最近来信倒序，
+ * 排在已关闭之前）
+ */
+const realOrder: readonly Sample[] = (() => {
+  const order = fixture.tickets.filter((s) => s.status !== '已解决');
+  for (const moved of fixture.tickets.filter((s) => s.status === '已解决')) {
+    const at = Date.parse(moved.lastInboundAt);
+    const index = order.findIndex(
+      (s) =>
+        s.status === '已关闭' ||
+        (s.slaDisplay.level === 'none' && Date.parse(s.lastInboundAt) < at),
+    );
+    order.splice(index === -1 ? order.length : index, 0, moved);
+  }
+  return order;
+})();
+
+/** 示例数据里满足条件的几张，按 P04 默认排序的先后 */
+const samples = (match: (sample: Sample) => boolean) => realOrder.filter(match).map(sampleKey);
 
 /**
  * P04 的 SLA 列怎么写（与前端 tickets-table 同一写法；原型的 slaDisplay 没有「· 内部」前的空格以外的差别）：有未回复的应回复来信
@@ -108,11 +139,11 @@ describe('P04 工单列表：示例数据（16 张，演示时刻 09-11 10:20）
     expect(page.now).toBe('2026-09-11T02:20:00.000Z');
     // 没写最近来信为近 30 天（含今天）
     expect(page.inbound).toEqual({ period: '30d', from: '2026-08-13', to: '2026-09-11' });
-    expect(keys(page.tickets)).toEqual(fixture.tickets.map(sampleKey));
+    expect(keys(page.tickets)).toEqual(realOrder.map(sampleKey));
     // 有计时中 SLA 的写剩余或已超时（Shopify 与邮件加「· 内部」），生产厂的转人工与已解决、已关闭写「—」，等客户写「已回复」
     const now = new Date(page.now);
     expect(page.tickets.map((ticket) => [keyOf(ticket), slaWords(ticket, now)])).toEqual(
-      fixture.tickets.map((sample) => [
+      realOrder.map((sample) => [
         sampleKey(sample),
         sample.slaDisplay.text + (sample.slaDisplay.internalTarget ? ' · 内部' : ''),
       ]),
@@ -133,7 +164,8 @@ describe('P04 工单列表：示例数据（16 张，演示时刻 09-11 10:20）
   it('各筛选：状态、渠道、店铺、站点、来源单独与组合都只列满足的工单，顺序仍是默认排序', async () => {
     const cases: [Record<string, string>, (sample: Sample) => boolean][] = [
       [{ status: 'awaiting_customer' }, (s) => s.status === '等客户'],
-      [{ status: 'resolved' }, (s) => s.status === '已解决'],
+      [{ status: 'draft_review' }, (s) => realStatus(s) === 'draft_review'],
+      [{ status: 'resolved' }, () => false],
       [{ channel: 'shopify' }, (s) => s.channel === 'Shopify'],
       [{ channel: 'email' }, (s) => s.channel === '邮件'],
       [{ store: COM.id }, (s) => s.storeKey === 'shop-com'],
@@ -145,8 +177,8 @@ describe('P04 工单列表：示例数据（16 张，演示时刻 09-11 10:20）
         (s) => s.channel === '亚马逊' && s.site === 'MX' && s.status === '等客户',
       ],
       [
-        { store: DIRECT.id, status: 'handoff' },
-        (s) => s.storeKey === 'amz-direct' && s.status === '转人工',
+        { store: DIRECT.id, status: 'draft_review' },
+        (s) => s.storeKey === 'amz-direct' && realStatus(s) === 'draft_review',
       ],
     ];
     for (const [params, match] of cases) {
@@ -196,7 +228,7 @@ describe('P04 工单列表：示例数据（16 张，演示时刻 09-11 10:20）
       [...byLatest].reverse(),
     );
     expect(keys((await list(supervisor, { sort: 'sla', dir: 'desc' })).tickets)).toEqual(
-      fixture.tickets.map(sampleKey).reverse(),
+      realOrder.map(sampleKey).reverse(),
     );
   });
 

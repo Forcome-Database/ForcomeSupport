@@ -1,5 +1,7 @@
 import type { ChatModelUse } from '@forcome/contracts';
 import { checkPromptV1, checkSchemaV1 } from './check';
+import { checkDraftPromptV1, checkDraftSchemaV1 } from './check-draft';
+import { draftPromptV1, draftRewritePromptV1, draftRewriteSchemaV1, draftSchemaV1 } from './draft';
 import {
   knowledgeClusterPromptV1,
   knowledgeClusterSchemaV1,
@@ -37,6 +39,9 @@ export const PROMPTS: readonly Prompt<string>[] = [
   knowledgeFaqPromptV1,
   knowledgeMergePromptV1,
   triagePromptV1,
+  draftPromptV1,
+  draftRewritePromptV1,
+  checkDraftPromptV1,
 ];
 export const OUTPUT_SCHEMAS: readonly OutputSchema<unknown>[] = [
   translateSchemaV1,
@@ -49,6 +54,9 @@ export const OUTPUT_SCHEMAS: readonly OutputSchema<unknown>[] = [
   knowledgeFaqSchemaV1,
   knowledgeMergeSchemaV1,
   triageSchemaV1,
+  draftSchemaV1,
+  draftRewriteSchemaV1,
+  checkDraftSchemaV1,
 ];
 
 const byVersion = (a: { version: string }, b: { version: string }) =>

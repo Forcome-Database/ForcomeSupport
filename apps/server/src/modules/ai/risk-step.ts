@@ -100,11 +100,17 @@ export function withRiskSignals(next: RiskedCompute): PipelineCompute {
     const outcome = await next(context, code);
     const risk = outcome.risk ?? code;
     if (!risk.handoff) return { ...outcome, risk };
+    // 后面的计算段已按风险转人工时，带着它起草的参考草稿（四类预先起草的信号，第 21 张）
+    const reference =
+      outcome.kind === 'handoff' && outcome.reason === 'risk_signal'
+        ? outcome.reference
+        : undefined;
     return {
       kind: 'handoff',
       reason: 'risk_signal',
       risk,
       ...(outcome.analysis ? { analysis: outcome.analysis } : {}),
+      ...(reference ? { reference } : {}),
     };
   };
 }

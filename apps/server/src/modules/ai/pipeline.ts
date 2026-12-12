@@ -1,4 +1,10 @@
-import type { FlowKey, HandoffReason, NoReplyRule, RiskSignalHit } from '@forcome/contracts';
+import type {
+  FlowKey,
+  HandoffReason,
+  NoReplyRule,
+  RiskSignalHit,
+  SendDecision,
+} from '@forcome/contracts';
 import { and, eq, inArray, ne, not, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -38,6 +44,8 @@ import {
   type LetterAnalysisInput,
   type PipelineTicketState,
 } from '../ticket';
+import { commitDrafts } from './draft-commit';
+import { draftSummary, type ComputedDrafts } from './draft-compute';
 import { enqueueTranslateAndSummarize } from './model-jobs';
 import { commitRisk, riskResultOf, withRiskSignals } from './risk-step';
 import type { RiskAssessment } from './risk-signals';
@@ -49,7 +57,7 @@ import {
   type PipelineStepRecord,
   type PipelineTrigger,
 } from './schema';
-import { reassessSendMode, type SendMode } from './send-mode';
+import { judgeAtCommit, reassessSendMode, type SendMode } from './send-mode';
 import { withShortCircuit } from './short-circuit-step';
 import { triage } from './triage-step';
 
@@ -67,11 +75,12 @@ import { triage } from './triage-step';
  * - 计算段（compute，由组装根注入；第 18 张接分诊、第 21 张接起草）：不写业务表、不碰外部适配器，模型经网关；每一步经 step 记开始
  *   结束、更新最近一次活动。第一步是 ① 短路（short-circuit-step.ts，第 15 张）：生产厂与其他供应商、致谢与确认、无法处理的内容由代码
  *   判、不进模型；没命中的依次过 ② 代码风险信号（risk-step.ts，待办 16：关键词、重复联系、高价值）与 ③ 分诊（triage-step.ts，待办 18：
- *   triage 与 ③b 代码判定）。起草接上之前（第 21 张），分诊完的一律转人工（N-C4 过渡，原因 triage_result，说明写分诊结果）。
+ *   triage 与 ③b 代码判定），接着起草与检查（draft-step.ts，待办 21：取数 → 计算 ② →（补查）→ 计算 ②）。
  * - 模型主备都不可用（model_unavailable）：按 E-03 时间线（integration.nextModelAttemptAt）置 waiting_model、模型尝试次数加 1、
  *   写下次重试时刻，同一事务里排一条 startAfter = 下次重试时刻的任务；用尽或 SLA 剩余不足 2 小时 → 按 ai_unprocessed 转人工（走提交段）。
  * - 提交段：一个事务里锁工单，核对三条前提（4.0）——① 仍在分诊中；② 计算开始之后没有新来信归入（水位多了，或本封已不是最后一封）；
- *   ③ 计算开始之后没有我方回复发出（水位多了）——都成立才写结果与迁移；带回复的结果先按当前值重判发送方式（reassessSendMode）。
+ *   ③ 计算开始之后没有我方回复发出（水位多了）——都成立才写结果与迁移；带草稿的结果先按当前值完整重判发送方式（send-mode.ts 的
+ *   judgeAtCommit，N-M1），再写草稿（draft-commit.ts，第 21 张）；转人工带风险工单参考草稿的随转人工一起写。
  *   运行记录按「仍是 running」条件更新：已被看门狗判死（degraded）的不复活、不提交。任一前提不过记 discarded 与哪一条。
  * - 判死只看运行记录自己（1.8）：running 最近一次活动超过 15 分钟，或 waiting_model 过了下次重试时刻 2 分钟，由 ai.triage_watchdog
  *   置 degraded（triage-watchdog.ts）。
@@ -209,9 +218,10 @@ export interface PipelineAnalysis {
  * 计算段的结果：
  * - handoff：转人工，原因与说明（ticket.handoff_note）；ai_unprocessed 走「AI 未处理」那一行；① 短路的生产厂、其他供应商走
  *   supplier_source 那一行；① 短路的无法处理的内容带 signals，先在来信上记信号与判出的语言，第 15 张起；② 代码风险信号或模型判的风险
- *   信号命中为 risk_signal（待办 16、18）；分诊给的 intent_rule、intent_unknown 与过渡用的 triage_result（待办 18）；
+ *   信号命中为 risk_signal（待办 16、18），可带风险工单的参考草稿（reference，第 21 张）；分诊给的 intent_rule、intent_unknown（待办 18）；
+ *   发送方式第 2 条的 check_failed（第 21 张，checkFailed 是那一组草稿，只记进运行结果、不写草稿）；
  * - no_reply：① 短路的致谢与确认——标记无需回复、转已解决（第 15 张）；
- * - reply：带回复（草稿、自动发送；第 21 张起）：提交段先重判发送方式，再交给 commitReply 写；
+ * - reply：带回复（草稿 drafts，第 21 张；自动发送排队随第 49 张）：提交段先按当前值重判发送方式，再交给 commitReply 写；
  * - model_unavailable：主备都不可用，按 E-03 等下次重试；tried 为这一次实际打过的模型（AI 未处理的横幅明细）。
  * 过了 ① 短路的结果都可带风险信号的判定（risk，待办 16；有分诊的已与模型取并集）与分诊结果（analysis，待办 18）：提交段先写它们
  * （命中、优先级、注入嫌疑、安全事故标签与通知；意图、情绪、紧急度等），再迁移或写回复。
@@ -225,6 +235,10 @@ export type PipelineOutcome = (
       readonly note?: string | null;
       readonly signals?: readonly RiskSignalHit[];
       readonly language?: string | null;
+      /** 风险工单的参考草稿（R-RS） */
+      readonly reference?: ComputedDrafts;
+      /** 第 2 条转人工时的那一组草稿（只记进运行结果） */
+      readonly checkFailed?: ComputedDrafts;
     }
   | { readonly kind: 'no_reply'; readonly rule: Extract<NoReplyRule, 'thanks'> }
   | {
@@ -232,6 +246,8 @@ export type PipelineOutcome = (
       readonly flow: FlowKey;
       readonly sendMode: SendMode;
       readonly data: Readonly<Record<string, unknown>>;
+      /** 流水线的草稿（第 21 张）；没有的（只测提交段的用例）由 commitReply 自己处理 */
+      readonly drafts?: ComputedDrafts;
     }
   | {
       readonly kind: 'model_unavailable';
@@ -245,8 +261,8 @@ export type PipelineOutcome = (
 export type PipelineCompute = (context: PipelineComputeContext) => Promise<PipelineOutcome>;
 
 /**
- * 不注入计算段时用的（规格 4.1 的顺序）：① 短路（第 15 张）在最前，② 代码风险信号（待办 16）其次，③ 分诊（待办 18）在里面；
- * 第 21 张接上起草后接在分诊之后
+ * 不注入计算段时用的（规格 4.1 的顺序）：① 短路（第 15 张）在最前，② 代码风险信号（待办 16）其次，③ 分诊（待办 18）与起草、检查
+ * （待办 21）在里面
  */
 export const defaultCompute: PipelineCompute = withShortCircuit(withRiskSignals(triage));
 
@@ -262,13 +278,18 @@ export interface PipelineDeps {
   readonly clients: IntegrationClients;
   /** 计算段；不给用 defaultCompute（① 短路 + ② 代码风险信号 + ③ 分诊） */
   readonly compute?: PipelineCompute;
-  /** 写带回复的结果（草稿、自动发送排队与工单迁移，第 21、49 张给）；sendMode 是提交段重判后的 */
+  /**
+   * 写带回复的结果（草稿与工单迁移；自动发送排队随第 49 张）；sendMode、decision 是提交段按当前值重判后的。不给用 ai 自己的
+   * （draft-commit.ts 的 commitDrafts）
+   */
   readonly commitReply?: (
     tx: Tx,
     input: {
       readonly run: PipelineRunView;
       readonly outcome: Extract<PipelineOutcome, { kind: 'reply' }>;
       readonly sendMode: SendMode;
+      /** 带草稿时重判的判定（理由、推荐版）；没有草稿为 null */
+      readonly decision: SendDecision | null;
     },
   ) => Promise<void>;
   /** 一次处理结束（提交或丢弃）后再做的事 */
@@ -426,14 +447,23 @@ async function commit(
       });
       return changed ? { kind: 'discarded', premise } : { kind: 'lost' };
     }
-    const sendMode =
-      outcome.kind === 'reply'
-        ? await reassessSendMode(tx, {
-            ticketId: run.ticketId,
-            flow: outcome.flow,
-            computed: outcome.sendMode,
-          })
+    // 带草稿的按当前值完整重判（N-M1）；判出不是自动发送的改为待审草稿，不丢弃
+    const decision =
+      outcome.kind === 'reply' && outcome.drafts
+        ? await judgeAtCommit(tx, run.ticketId, outcome.drafts)
         : null;
+    const sendMode =
+      outcome.kind !== 'reply'
+        ? null
+        : decision
+          ? decision.mode === 'auto_send'
+            ? ('auto_send' as const)
+            : ('pending_review' as const)
+          : await reassessSendMode(tx, {
+              ticketId: run.ticketId,
+              flow: outcome.flow,
+              computed: outcome.sendMode,
+            });
     const result = {
       ...(outcome.kind === 'handoff'
         ? {
@@ -441,10 +471,20 @@ async function commit(
             reason: outcome.reason,
             ...(outcome.note ? { note: outcome.note } : {}),
             ...(outcome.signals?.length ? { signals: outcome.signals } : {}),
+            ...(outcome.reference ? { reference: draftSummary(outcome.reference) } : {}),
+            ...(outcome.checkFailed ? { drafts: draftSummary(outcome.checkFailed) } : {}),
           }
         : outcome.kind === 'no_reply'
           ? { kind: 'no_reply', rule: outcome.rule }
-          : { kind: 'reply', flow: outcome.flow, sendMode, computedSendMode: outcome.sendMode }),
+          : {
+              kind: 'reply',
+              flow: outcome.flow,
+              sendMode,
+              computedSendMode: outcome.sendMode,
+              ...(outcome.drafts
+                ? { drafts: draftSummary(outcome.drafts), sendDecision: decision }
+                : {}),
+            }),
       ...(outcome.risk ? { risk: riskResultOf(outcome.risk) } : {}),
       ...(outcome.analysis ? { analysis: outcome.analysis.letter } : {}),
     };
@@ -482,15 +522,40 @@ async function commit(
           handoffNote: outcome.note ?? null,
         },
       });
+      if (outcome.reference) {
+        await commitDrafts(tx, {
+          run,
+          drafts: outcome.reference,
+          intent: outcome.reference.sendInput.intent,
+          decision: await judgeAtCommit(tx, run.ticketId, outcome.reference),
+        });
+      }
     } else if (outcome.kind === 'no_reply') {
       await resolveThanks(tx, { ticketId: run.ticketId, messageId: run.messageId });
     } else {
-      if (!deps.commitReply) {
-        throw new Error('计算段给出了回复，但还没有接上写草稿的提交（第 21 张）');
-      }
-      await deps.commitReply(tx, { run, outcome, sendMode: sendMode! });
+      await (deps.commitReply ?? commitReplyDrafts)(tx, {
+        run,
+        outcome,
+        sendMode: sendMode!,
+        decision,
+      });
     }
     return { kind: 'done' };
+  });
+}
+
+/** 不注入 commitReply 时用的：写草稿（draft-commit.ts）；测试台子换掉提交段后要回到真的时也用它 */
+export async function commitReplyDrafts(
+  tx: Tx,
+  input: Parameters<NonNullable<PipelineDeps['commitReply']>>[1],
+): Promise<void> {
+  const { outcome, decision } = input;
+  if (!outcome.drafts || !decision) throw new Error('计算段给出的回复没有带草稿');
+  await commitDrafts(tx, {
+    run: input.run,
+    drafts: outcome.drafts,
+    intent: outcome.drafts.sendInput.intent,
+    decision,
   });
 }
 

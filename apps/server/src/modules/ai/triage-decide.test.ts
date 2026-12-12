@@ -7,7 +7,6 @@ import {
   applyLogistics,
   decideTriage,
   dueDateOf,
-  triageNote,
   type LogisticsFacts,
   type TriageDecision,
   type TriageLetter,
@@ -383,7 +382,6 @@ describe('物流改判（AC-AI-33、PRD 7.3、E-33）', () => {
     const decision = applyLogistics(orderStatus(), facts([parcel('2026-09-05T02:00:00Z')]));
     expect(decision.intent).toBe('not_received');
     expect(decision.overrides).toEqual(['stalled']);
-    expect(triageNote(decision)).toBe('未收到与异常 · 中性 · 紧急度低 · 代码改判：物流停滞满 5 天');
   });
 
   it('不到 5 天（北京时间的业务日）不改判；还没有任何轨迹的不改判', () => {
@@ -459,7 +457,6 @@ describe('物流改判（AC-AI-33、PRD 7.3、E-33）', () => {
     for (const given of [facts([down], { platform: '2026-09-01T00:00:00Z' }), null]) {
       const decision = applyLogistics(orderStatus(), given);
       expect(decision).toMatchObject({ intent: 'order_status', overrides: [], incomplete: true });
-      expect(triageNote(decision)).toBe('订单查询 · 中性 · 紧急度低 · 物流轨迹取不到，信息不全');
     }
   });
 

@@ -6,7 +6,11 @@ import {
   knowledgeMergeSchemaV1,
 } from './prompts/knowledge';
 import { PERSONAL_INFO_RETRY } from './personal-info';
+import { fakeBackTranslation, fakeDraft, fakeDraftCheck, fakeDraftRewrite } from './fake-draft';
 import { fakeTriage } from './fake-triage';
+import { checkDraftSchemaV1 } from './prompts/check-draft';
+import { draftRewriteSchemaV1, draftSchemaV1 } from './prompts/draft';
+import { backTranslateSchemaV1 } from './prompts/translate-reply';
 import { translateSchemaV1 } from './prompts/translate';
 import { triageSchemaV1 } from './prompts/triage';
 import { detectLanguage } from './reply-rules';
@@ -16,7 +20,8 @@ import { detectLanguage } from './reply-rules';
  * Fake 按 JSON Schema 造值时，translate 的原文语言取输出模式里的示例 en，来信记下的语言就全是英语，回复检查的「语言一致」
  * （reply-rules.ts 的 checkLanguage）会把给西班牙语客户写的西班牙语回复拦下。这里让 translate 的原文语言按正文检测：与回复检查
  * 同一个 detectLanguage（eld），判不准时回 en；译文照旧是「（模拟）」。只管 Fake，真实网关由模型判。
- * triage 按来信的内容给意图、情绪、期限（fake-triage.ts，合并期待办 18）。
+ * triage 按来信的内容给意图、情绪、期限（fake-triage.ts，合并期待办 18）；起草、草稿检查、改写与草稿的回译按提示词里的来信、事实与
+ * 知识写（fake-draft.ts，合并期待办 21）。
  * integration 只依赖 core，不能引用 ai（ADR 0005），由组装根经 FakeModels.answerByDefault 装上（src/fake-models.ts）。
  */
 
@@ -34,6 +39,8 @@ export function fakeModelDefaults(request: ChatRequest): FakeModelStep | undefin
   if (knowledge) return knowledge;
   const user = [...request.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
   if (request.tool?.name === triageSchemaV1.name) return { output: fakeTriage(user) };
+  const draft = draftDefaults(request, user);
+  if (draft) return draft;
   if (request.tool?.name !== translateSchemaV1.name) return undefined;
   const body = CUSTOMER_MESSAGE.exec(user)?.[1] ?? '';
   return {
@@ -179,6 +186,25 @@ function knowledgeDefaults(request: ChatRequest): FakeModelStep | undefined {
           body: clip([body, added].filter(Boolean).join('\n\n') || '（模拟）', 6000),
         },
       };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** 起草、草稿检查、改写与回译（fake-draft.ts）；回译一句也认不出时交回按 JSON Schema 造的值 */
+function draftDefaults(request: ChatRequest, user: string): FakeModelStep | undefined {
+  switch (request.tool?.name) {
+    case draftSchemaV1.name:
+      return { output: fakeDraft(user) };
+    case draftRewriteSchemaV1.name:
+      return { output: fakeDraftRewrite(user) };
+    case checkDraftSchemaV1.name:
+      return { output: fakeDraftCheck(user) };
+    case backTranslateSchemaV1.name: {
+      const reply = /<reply>\n([\s\S]*)\n<\/reply>/.exec(user)?.[1] ?? '';
+      const backTranslation = fakeBackTranslation(reply);
+      return backTranslation === null ? undefined : { output: { backTranslation } };
     }
     default:
       return undefined;

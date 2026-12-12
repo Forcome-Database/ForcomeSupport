@@ -377,11 +377,11 @@ describe('T0 交界：回放与 T0 之后的实时来信不丢不重', () => {
     expect(await ticketsOf(agent, 'Eli Ross')).toHaveLength(1);
     expect(await storedMailOf(t, 'eli.ross@example.com')).toBe(2);
     // 回放的这封按邮件时间新建、落转人工 · 上线前来信；T0 之后的这封由实时同步收取，按「客户又来信」回到分诊中，
-    // 流水线（桩）随后转人工（6.1；上线补跑不在这里，归第 13、61 张）
+    // 流水线随后起草、落待审草稿（6.1；上线补跑不在这里，归第 13、61 张）
     expect(await statusChanges(t, eli!.number)).toEqual([
       ['replay_inbound', 'handoff', iso('2026-09-11T09:30:00+08:00')],
       ['inbound', 'triage', iso('2026-09-11T10:20:00+08:00')],
-      ['triage_handoff', 'handoff', iso('2026-09-11T10:20:00+08:00')],
+      ['triage_draft_ready', 'draft_review', iso('2026-09-11T10:20:00+08:00')],
     ]);
     expect(eli!.lastInboundAt).toBe(iso('2026-09-11T10:15:00+08:00'));
   });

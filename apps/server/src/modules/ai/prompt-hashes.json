@@ -1,6 +1,9 @@
 {
   "prompts": {
+    "check.draft@v1": "3d619efe2eb7d96ad662a40970fe8e792451080738831e7593f2c41526d0f52d",
     "check@v1": "370e1163d1a2ba9f81b55324b6adf64897ec5e832b6a364628e1208cb6b2c640",
+    "draft.rewrite@v1": "20d75abb55ffb1d80c283f66ba337bd7ff69f732b191ff05111044a8c8184e86",
+    "draft@v1": "d802f5b328c5881bba895f27a5183cc5cda4a5bdbfe4f94ba2d18457c97d5fb1",
     "knowledge.cluster@v1": "2071b57aa6c01dec4f7e56c37c6e4b57e104056c640d1e0b9c15f61d8fc149ef",
     "knowledge.faq@v1": "d6a1e3a8ff79106469d9ccc15886d3fcfb5e4807e6ac78f91a5928cd54e1326b",
     "knowledge.merge@v1": "c902104944c1f5f9c13994ed3efb90a51e3f323fb87f0e7b74069250b7923dc4",
@@ -12,7 +15,10 @@
     "triage@v1": "cbc94945cfb2f5569b7137d57abec917b32ec149409454023254fe90b77cce01"
   },
   "schemas": {
+    "check.draft@v1": "d47d34060dba2049594da6aaea974a1f48f2a7af0f9dfb20f3b80766cc77efc2",
     "check@v1": "b713751c1a0d3742207f73eef231fb051ef25e71f6d8454bf05b384dcafd1a01",
+    "draft.rewrite@v1": "312ef200b3b582e12f41e2e3b85a4da817e8fa90a202cd6ef0bc0a4791fa5b71",
+    "draft@v1": "938524aaa7d1351f1aecef75ce39a94588fcd5267ec974441dc6a9f130a736b5",
     "knowledge.cluster@v1": "ed0c6be3b268848ae65e5d0513099d6c6cbc2597b9763be7cb19d420697762fb",
     "knowledge.faq@v1": "8c512ff85f98fd4d0970cff13003758ea2c8018790e7f9df2fefc3f7b8da437a",
     "knowledge.merge@v1": "425b188d09809c05c459b8564a23b1a8196846006a7451a1c28b3c2a91ced0f4",

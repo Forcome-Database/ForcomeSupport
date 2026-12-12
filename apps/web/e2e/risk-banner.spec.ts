@@ -2,12 +2,14 @@ import {
   inboxQueueSchema,
   inboxTicketSchema,
   riskSignalSettingsSchema,
+  ticketDraftsSchema,
   type InboxTicket,
   type RiskSignalCode,
   type RiskSignalSettings,
   type RiskSignalSettingsUpdate,
 } from '@forcome/contracts';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import path from 'node:path';
 
 /*
  * P03 转人工原因横幅与系统标签「安全事故」的端到端（合并期待办 16；PRD 7.4、R-RS，原型 TicketEscalated、I29 ①；AC-AI-35）。
@@ -23,7 +25,31 @@ import { expect, test, type Page } from '@playwright/test';
  * 模型一侧的判定第 18 张已接上：Fake 分诊只报关键词清单里没有的说法（ai/fake-triage.ts），这三封的来源仍只有「关键词规则」。重复联系是真实计数（第 14 张接上）：「另：重复联系 N 次」按工单头的次数断言——
  * 全量跑时前面的用例可能已在这张工单上发过结论性回复（重复联系两遍的联调见 repeat-contact.spec.ts）。
  * 可在开发测试环境重复执行：样例来信按种类去重，处理过的直接比对；阈值与开关取当时的值，用完改回。
+ * 参考草稿（合并期待办 21，原型 TicketEscalated、StatesInboxAI I29 ①②）：平台风险与高价值转人工的同时流水线预先起草一版（K15 的
+ * 「命中后预先起草」开着），横幅右侧「查看参考草稿」，点开在横幅下方就地展开只读卡，「采用到回复框」把正文填进回复框；要求真人、
+ * 重复联系、高价值的原因行末尾另写「· 已预先起草参考草稿」，平台风险照 P03 画板不写。草稿正文与依据都是真实流水线（Fake 模型）的结果。
+ * 设 E2E_SHOTS=1 时把 1440 × 900 截图存到 .scratch/phase2-launch/shots/21-*.png（与原型逐块核对，见待办 21 Comments）。
  */
+
+async function shot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
+  if (process.env.E2E_SHOTS !== '1') return;
+  // 指针移开，截图里不留点过的链接的悬停样式
+  await page.mouse.move(0, 0);
+  const dir = path.resolve(testInfo.project.testDir, '../../../.scratch/phase2-launch/shots');
+  await page.screenshot({ path: path.join(dir, `21-${name}.png`), animations: 'disabled' });
+}
+
+/** 等这张工单的参考草稿与它的中文译文（后台回译）都好了：卡片非英语默认并排，截图要译文那一栏 */
+async function referenceReady(page: Page, number: string): Promise<void> {
+  await expect(async () => {
+    const res = await page.request.get(`/api/ai/tickets/${encodeURIComponent(number)}/drafts`);
+    expect(res.ok()).toBe(true);
+    const drafts = ticketDraftsSchema.parse(await res.json());
+    const version = drafts.reference?.versions[0];
+    expect(version, '参考草稿还没起草出来').toBeTruthy();
+    if (version!.language !== 'en') expect(version!.translation, '中文译文还没生成').toBeTruthy();
+  }).toPass({ intervals: [2_000], timeout: 60_000 });
+}
 
 async function loginAs(page: Page, name: string): Promise<void> {
   await page.goto('/dev-login');
@@ -85,9 +111,9 @@ async function openInInbox(page: Page, number: string): Promise<void> {
   await expect(meta(page)).toContainText(number);
 }
 
-test('平台风险：Mateo Rivas 的跟进来信含「reseña negativa」→ 转人工、紧急，横幅引这封来信的原文与来源「关键词规则」', async ({
+test('平台风险：Mateo Rivas 的跟进来信含「reseña negativa」→ 转人工、紧急，横幅引这封来信的原文与来源「关键词规则」；预先起草的参考草稿就地展开、采用到回复框', async ({
   page,
-}) => {
+}, testInfo) => {
   await loginAs(page, '李婷');
   const ticket = await deliverSample(page, 'platform_risk', 'platform_risk');
   const hit = ticket.handoff!.signals[0]!;
@@ -99,16 +125,55 @@ test('平台风险：Mateo Rivas 的跟进来信含「reseña negativa」→ 转
   await expect(banner(page)).toHaveAttribute('data-tone', 'danger');
   await expect(banner(page)).toContainText('命中风险信号：平台风险 · 差评威胁 · 已转人工');
   await expect(banner(page)).toContainText(`原文「${hit.excerpt}」· 关键词规则 · `);
-  // 重复联系是真实计数：前面的用例（全量跑时如 approvals.spec.ts）在这张工单上发过结论性回复，这封就计一次，横幅末尾写
-  // 「；另：重复联系 N 次」；没回过（单独跑）为 0，不写「另：」
+  // 重复联系是真实计数：前面的用例（全量跑时如 approvals.spec.ts）在这张工单上发过结论性回复，这封就计一次，原因行末尾写
+  // 「；另：重复联系 N 次」（横幅的文字最后是右侧的「查看参考草稿」）；没回过（单独跑）为 0，不写「另：」
   const repeat = ticket.head.repeatContactCount;
   await expect(banner(page)).toHaveText(
-    repeat > 0 ? new RegExp(`；另：重复联系 ${repeat} 次$`) : /^(?![\s\S]*另：)/,
+    repeat > 0 ? new RegExp(`；另：重复联系 ${repeat} 次查看参考草稿$`) : /^(?![\s\S]*另：)/,
   );
+  // 平台风险的原因行不写「已预先起草参考草稿」（P03 画板），右侧给「查看参考草稿」
+  await expect(banner(page)).not.toContainText('已预先起草参考草稿');
   await expect(meta(page)).toContainText('转人工');
   await expect(meta(page)).toContainText('紧急');
   // 横幅引的原文就在会话里那封来信中（片段两头的「…」是省略号）
   await expect(page.getByTestId('inbox-thread')).toContainText(hit.excerpt.replace(/^…|…$/g, ''));
+
+  // 参考草稿（I29 ②）：西班牙语来信，草稿用西班牙语（usted）写，非英语默认并排、右栏是中文译文
+  await referenceReady(page, ticket.ticket.number);
+  await page.reload();
+  await expect(meta(page)).toContainText(ticket.ticket.number);
+  const toggle = page.getByTestId('reference-draft-toggle');
+  await expect(toggle).toHaveText('查看参考草稿');
+  await expect(page.getByTestId('reference-draft')).toHaveCount(0);
+  await shot(page, testInfo, 'P03');
+  await toggle.click();
+  const card = page.getByTestId('reference-draft');
+  await expect(toggle).toHaveText('收起参考草稿');
+  await expect(card).toContainText('风险工单 · 仅供参考');
+  await expect(card).toContainText('参考草稿');
+  // 依据行写得长时截断，悬停看全
+  await expect(card.getByText(/\d{2}:\d{2} 生成 · 依据 来信/)).toHaveAttribute(
+    'title',
+    /^\d{2}-\d{2} \d{2}:\d{2} 生成 · 依据 来信/,
+  );
+  await expect(card).toContainText(
+    '只读 · 永不自动发送；采用后照常过回复检查，由你发出；采纳结果单独记（来源「风险工单」）',
+  );
+  await expect(card.getByRole('radio', { name: '并排' })).toBeChecked();
+  const body = card.getByTestId('reference-draft-body');
+  await expect(body).toContainText('Mateo');
+  await expect(body).toContainText('中文译文');
+  await shot(page, testInfo, 'I29-2');
+
+  // 「采用到回复框」：正文填进回复框（回复语言随草稿），之后照常编辑、检查、由坐席发出
+  await card.getByTestId('reference-draft-adopt').click();
+  const composer = page.getByRole('textbox', { name: '回复正文' });
+  await expect(composer).toHaveValue(/Mateo/);
+  await expect(composer).toBeFocused();
+  // 「收起」收起卡片，横幅右侧回到「查看参考草稿」
+  await card.getByRole('button', { name: '收起', exact: true }).click();
+  await expect(page.getByTestId('reference-draft')).toHaveCount(0);
+  await expect(toggle).toHaveText('查看参考草稿');
 });
 
 test('安全事故：Olivia Turner 的跟进来信含「it started to smoke」→ 转人工、紧急，打系统标签「安全事故」，坐席看到的带锁', async ({
@@ -164,9 +229,9 @@ async function saveRiskSettings(
   expect(res.ok()).toBe(true);
 }
 
-test('高价值：客服主管把阈值改到 $50，Marcus Lee（累计消费 $59.99）的跟进来信 → 转人工、优先级高，横幅写累计消费与阈值', async ({
+test('高价值：客服主管把阈值改到 $50，Marcus Lee（累计消费 $59.99）的跟进来信 → 转人工、优先级高，横幅写累计消费与阈值、已预先起草参考草稿', async ({
   page,
-}) => {
+}, testInfo) => {
   await loginAs(page, '周敏');
   const before = await riskSettings(page);
   const original = {
@@ -190,6 +255,10 @@ test('高价值：客服主管把阈值改到 $50，Marcus Lee（累计消费 $5
   await openInInbox(page, ticket.ticket.number);
   await expect(banner(page)).toHaveAttribute('data-tone', 'warning');
   await expect(banner(page)).toContainText('高价值 · 已转人工');
-  await expect(banner(page)).toContainText('累计消费 $59.99，超过阈值 $50');
+  await expect(banner(page)).toContainText('累计消费 $59.99，超过阈值 $50 · 已预先起草参考草稿');
   await expect(meta(page)).toContainText('转人工');
+  // I29 ①：高价值预先起草一版参考草稿（K15 开着），横幅右侧「查看参考草稿」
+  await referenceReady(page, ticket.ticket.number);
+  await expect(page.getByTestId('reference-draft-toggle')).toHaveText('查看参考草稿');
+  await shot(page, testInfo, 'I29-1');
 });

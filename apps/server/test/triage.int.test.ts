@@ -37,7 +37,7 @@ const changeIntent = (number: string, messageId: string, intent: Intent) =>
   b.agent.post(`/api/inbox/tickets/${number}/intent`, { messageId, intent });
 
 describe('分诊：上下文、调用与落库（规格 4.1 ③a，R-AI-02）', () => {
-  it('首封来信（还没有摘要）：来信只在 user 消息的 untrusted_json 段；结果写在来信上，按 triage_result 转人工（N-C4），收件箱能看到', async () => {
+  it('首封来信（还没有摘要）：来信只在 user 消息的 untrusted_json 段；结果写在来信上，接着起草成待审草稿，收件箱能看到', async () => {
     b.answer = () => ({
       primaryIntent: 'not_received',
       primaryExcerpt: 'Is the package lost?',
@@ -58,9 +58,9 @@ describe('分诊：上下文、调用与落库（规格 4.1 ③a，R-AI-02）', 
       at: '2026-09-11T09:30:00+08:00',
     });
     expect(await b.ticketRow(letter.ticketId)).toMatchObject({
-      status: 'handoff',
-      handoff_reason: 'triage_result',
-      handoff_note: '未收到与异常 · 负面 · 紧急度高',
+      status: 'draft_review',
+      handoff_reason: null,
+      handoff_note: null,
       ai_unprocessed: false,
       // AC-AI-34：未命中风险信号、期限在 7 天内：紧急度高、优先级高
       urgency: 'high',
@@ -110,7 +110,7 @@ describe('分诊：上下文、调用与落库（规格 4.1 ③a，R-AI-02）', 
       dueDate: '2026-09-15',
       dueExcerpt: 'before my road trip next Tuesday',
     });
-    expect(handoff).toMatchObject({ reason: 'triage_result' });
+    expect(handoff).toBeNull();
     expect(await b.queueItem(letter.number)).toMatchObject({
       intent: 'not_received',
       sentiment: 'negative',
@@ -150,7 +150,7 @@ describe('分诊：上下文、调用与落库（规格 4.1 ③a，R-AI-02）', 
 });
 
 describe('转人工的原因（R-AI-03、I29）', () => {
-  it('AC-AI-30：评价与反馈，亚马逊来信按意图规则转人工，Shopify 的不因它转人工', async () => {
+  it('AC-AI-30：评价与反馈，亚马逊来信按意图规则转人工，Shopify 的不因它转人工（照常起草，见 ai-draft.int.test.ts）', async () => {
     b.answer = () => ({ primaryIntent: 'review_feedback', primaryExcerpt: 'leave feedback' });
     const amazon = await b.deliver({
       buyer: 'Amy Review',
@@ -172,7 +172,10 @@ describe('转人工的原因（R-AI-03、I29）', () => {
       store: COM,
       site: null,
     });
-    expect(await b.ticketRow(shopify.ticketId)).toMatchObject({ handoff_reason: 'triage_result' });
+    expect(await b.ticketRow(shopify.ticketId)).toMatchObject({
+      status: 'draft_review',
+      handoff_reason: null,
+    });
   });
 
   it('AC-AI-50：主意图改地址、次意图评价与反馈的亚马逊来信，整封按意图规则转人工', async () => {
@@ -284,9 +287,11 @@ describe('物流改判（AC-AI-33、E-33）', () => {
       store: DIRECT,
     });
     expect((await b.inboxTicket(first.number)).analysis).toMatchObject({ intent: 'order_status' });
-    expect(await b.ticketRow(first.ticketId)).toMatchObject({
-      handoff_reason: 'triage_result',
-      handoff_note: '订单查询 · 中性 · 紧急度低 · 物流轨迹取不到，信息不全',
+    // 信息不全记在草稿的缺依据上（N-C4 的转人工说明随第 21 张删掉）
+    const [run] = await b.runsOf(first.ticketId);
+    expect(run!.result).toMatchObject({
+      kind: 'reply',
+      drafts: { missingBasis: [{ need: 'tracking', reason: 'tracking_querying' }] },
     });
     const flagsOf = async () =>
       (await b.t.runtime.db.select().from(modelCall))
@@ -307,9 +312,6 @@ describe('物流改判（AC-AI-33、E-33）', () => {
       intent: 'not_received',
       basis: ['letter', 'order'],
     });
-    expect((await b.ticketRow(second.ticketId)).handoff_note).toBe(
-      '未收到与异常 · 中性 · 紧急度低 · 代码改判：物流停滞满 5 天',
-    );
     expect((await flagsOf()).sort()).toEqual([[], ['code_override']]);
   });
 });
@@ -381,7 +383,8 @@ describe('改意图（I26 ③，R-AI-02）', () => {
   });
 
   it('同一封来信再分析一次（恢复补跑）：坐席改过的意图不被盖掉，模型这次给的另记', async () => {
-    b.answer = () => ({ primaryIntent: 'order_status' });
+    // 第一次判不出意图（转人工 · 无法识别意图），坐席改成未收到与异常；恢复补跑只对转人工的工单
+    b.answer = () => ({ primaryIntent: 'none', primaryExcerpt: '' });
     const letter = await b.deliver({
       buyer: 'Kay Keep',
       text: 'Any news on the vacuum?',

@@ -16,6 +16,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { knowledgeWeeklyJob } from '../src/modules/ai';
+import { fakeDraft } from '../src/modules/ai/fake-draft';
 import { silentLogger, systemActor, transaction, type Actor } from '../src/modules/core';
 import { notification, periodicRun } from '../src/modules/core/schema';
 import {
@@ -39,8 +40,9 @@ import { startTestHarness, type TestHarness } from './harness';
  *   按周幂等、回看 4 周补做；起草失败按 E-03 重试、用尽记「没生成出来」；知识库负责人点「✦ AI 起草条目」「重新起草」；
  * - FAQ 候选：坐席在已解决工单 ✦ 起草、改后提交（AC-AI-38）；系统提议的条件与撤下；问答里不许有客户的个人信息；
  * - 客户能控制的文字只进提示词的 untrusted_json 段，进了知识库也要审核人通过才参与检索。
- * 来信经 Fake Gmail 进示例店铺的邮箱、流水线用默认的计算段（Fake 分诊完、没有别的转人工原因的按过渡用的 triage_result 转人工，第 18 张），坐席手写回复经检查与发送接口发出。
- * 模型一律是 Fake：knowledge 用途按请求里的内容给出照真实写法的应答（respondWith），其余用途用默认应答。时钟只往前走。
+ * 来信经 Fake Gmail 进示例店铺的邮箱、流水线用默认的计算段（分诊、起草与检查，第 21 张起成待审草稿），坐席不采纳草稿、手写回复经检查与发送接口发出。
+ * 模型一律是 Fake：knowledge 用途按请求里的内容给出照真实写法的应答（respondWith）；起草照 Fake 的写法但不引用知识条目（系统提议要
+ * 「草稿没引用过条目」，起草的引用由 ai-draft.int.test.ts 测）；其余用途用默认应答。时钟只往前走。
  */
 
 const fixture = getDemoFixture();
@@ -72,7 +74,7 @@ const litingActor: Actor = {
 
 const slug = (name: string) => name.toLowerCase().replace(/\W+/g, '.');
 
-/** 一封客户来信归并成工单（流水线分诊后转人工），返回工单号与 id */
+/** 一封客户来信归并成工单（流水线分诊、起草后成待审草稿），返回工单号与 id */
 async function letter(
   store: { mailbox: string },
   customer: string,
@@ -400,6 +402,18 @@ function knowledgeAnswers(
       const draft = segment(request, 'draft') as { body: string };
       return { output: { title: existing.title, body: `${existing.body}\n${draft.body}` } };
     },
+    submit_drafts: (request) => {
+      const user = [...request.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+      const output = fakeDraft(user);
+      const versions = output.versions.map((version) => ({
+        ...version,
+        sentences: version.sentences.map((s) => ({
+          ...s,
+          basis: s.basis.filter((b) => !b.startsWith('K')),
+        })),
+      }));
+      return { output: { ...output, versions } };
+    },
     submit_reply_check: () => ({
       output: {
         items: [
@@ -478,7 +492,7 @@ async function siteOf(ticketId: string): Promise<string> {
 }
 
 describe('知识缺口的记录（AC-AI-39）', () => {
-  it('转人工只计三种：无法识别意图、检查不通过且置信度极低、坐席选「AI 知识不足」；风险信号、意图规则、需人工跟进、分诊后的过渡转人工（triage_result）都不计', async () => {
+  it('转人工只计三种：无法识别意图、检查不通过且置信度极低、坐席选「AI 知识不足」；风险信号、意图规则、需人工跟进都不计', async () => {
     // 风险信号走真实流水线（第 16 张的关键词）
     const risky = await letter(
       COM,
@@ -492,12 +506,14 @@ describe('知识缺口的记录（AC-AI-39）', () => {
 
     const QUESTION = 'Does the V2 work with the 24V socket in my truck?';
     const plain = await letter(COM, 'Gus Gale', QUESTION);
+    // 分诊、起草后成待审草稿；坐席转人工「需人工跟进」（不计）
+    expect(await statusOf(plain.number)).toBe('draft_review');
+    await transition(plain.id, 'handoff', litingActor, 'needs_follow_up');
     expect(await statusOf(plain.number)).toBe('handoff');
     const steps: readonly [HandoffReason, 'triage_handoff' | 'handoff'][] = [
       ['intent_rule', 'triage_handoff'],
       ['intent_unknown', 'triage_handoff'],
       ['check_failed', 'triage_handoff'],
-      ['needs_follow_up', 'handoff'],
       ['knowledge_gap', 'handoff'],
     ];
     for (const [reason, event] of steps) {
@@ -848,6 +864,8 @@ describe('FAQ 系统提议（R-KB-03，协调者 2026-12-11）', () => {
       'Quinn Moss',
       'I cleaned it but the suction is still weak. What else can I try?',
     );
+    // 追问起草成待审草稿：坐席转人工（需人工跟进）后标记解决
+    await transition(ticket.id, 'handoff', litingActor, 'needs_follow_up');
     await markResolved(ticket.number);
     expect(knowledgeCalls('submit_faq_draft')).toEqual([]);
     expect(await reviewRowsOf(ticket.id)).toEqual([]);
@@ -973,6 +991,8 @@ describe('知识缺口周任务 ai.knowledge_weekly 与 K13 起草（R-KB-04）'
 
   async function gapFrom(sample: GapSample) {
     const ticket = await letter(sample.store, sample.customer, sample.text);
+    // 起草（第 21 张）按置信度记下的缺口不算：这一组的缺口原因以原型 K13 的 5 条为准
+    await t.runtime.db.delete(gap).where(eq(gap.ticketId, ticket.id));
     sources += 1;
     await transaction(t.runtime, (tx) =>
       recordGap(tx, {

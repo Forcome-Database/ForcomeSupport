@@ -202,7 +202,8 @@ describe('E-03：失败按尝试次数选模型、按 1、5、15 分钟再排', 
         fallback: modelCall.fallback,
       })
       .from(modelCall)
-      .where(sql`${modelCall.use} = 'translate'`)
+      // 只看来信的译文：起草出的西班牙语草稿另有中文译文（ai.translate_draft，调用记录带草稿，第 21 张）
+      .where(sql`${modelCall.use} = 'translate' AND ${modelCall.draftId} IS NULL`)
       .orderBy(asc(modelCall.attempt), asc(modelCall.fallback));
     expect(calls).toEqual([
       { model: MAIN, attempt: 1, fallback: false },

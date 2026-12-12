@@ -102,6 +102,8 @@ describe('prompt-hashes.json：已发布的提示词与输出模式只增不改'
       groups.set(key, (groups.get(key) ?? new Set()).add(item.version));
     }
     expect([...groups.keys()].sort()).toEqual([
+      'check.draft',
+      'draft.rewrite',
       'knowledge.cluster',
       'knowledge.faq',
       'knowledge.merge',
@@ -125,6 +127,9 @@ describe('prompt-hashes.json：已发布的提示词与输出模式只增不改'
         'knowledge.cluster@v1',
         'knowledge.faq@v1',
         'knowledge.merge@v1',
+        'draft@v1',
+        'draft.rewrite@v1',
+        'check.draft@v1',
       ]),
     );
     expect(new Set(PROMPTS.map((p) => p.key)).size).toBe(PROMPTS.length);
@@ -140,7 +145,12 @@ describe('prompt-hashes.json：已发布的提示词与输出模式只增不改'
       prompts: [{ version: 'v1', addedAt: '2026-12-11' }],
       schemas: [{ version: 'v1', label: '意图、情绪、截止日期、风险信号与缺少的事实' }],
     });
-    expect(promptCatalog.versions('draft')).toEqual({ prompts: [], schemas: [] });
+    // 起草（第 21 张）：改写是同号的 task，下拉只列主提示词
+    expect(promptCatalog.versions('draft')).toEqual({
+      prompts: [{ version: 'v1', addedAt: '2026-12-11' }],
+      schemas: [{ version: 'v1', label: '3 版或 1 版加原因；依据与动作声明的标注' }],
+    });
+    expect(promptCatalog.versions('judge')).toEqual({ prompts: [], schemas: [] });
   });
 });
 

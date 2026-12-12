@@ -23,6 +23,8 @@ import { expect, test, type Page } from '@playwright/test';
  *   队列行写「等外部 · 平台申诉」，P04 的 SLA 列「在等：平台申诉 · 已等 0 天」，我方回复卡写「李婷 经〈进线邮箱〉· 时刻 · 进展回复」。
  * 改了的都撤销回去（认领、发送没有撤销：只认领没有负责人的工单、只回复别的用例不断言的工单），不碰别的用例按状态断言的示例工单。
  * worker 启动后陆续回放示例来信、归并成工单，先等收件箱「全部」稳定下来。
+ * 示例来信照真实流程起草（合并期待办 21）：客户来信多半落待审草稿，转人工的只有生产厂来信 FQD 品质部（全量跑时 risk-banner.spec
+ * 另让三张转人工）。「转客服主管」只在转人工的工单上有，可以用 FQD 品质部：改派 5 秒内撤销、负责人改回去，别的用例不断言它的负责人。
  */
 
 /** 别的用例按状态与往来断言的示例工单（Ethan Brooks：repeat-contact.spec.ts 的重复联系联调） */
@@ -83,10 +85,14 @@ async function waitForReplay(page: Page): Promise<void> {
   }).toPass({ intervals: [3_000], timeout: 90_000 });
 }
 
-async function pick(page: Page, match: (item: InboxQueueItem) => boolean): Promise<InboxQueueItem> {
+async function pick(
+  page: Page,
+  match: (item: InboxQueueItem) => boolean,
+  reserved: ReadonlySet<string> = RESERVED,
+): Promise<InboxQueueItem> {
   const all = await queueOf(page, '?segment=all');
   const found = all.items.find(
-    (i) => DEMO_CUSTOMERS.has(i.customer.name) && !RESERVED.has(i.customer.name) && match(i),
+    (i) => DEMO_CUSTOMERS.has(i.customer.name) && !reserved.has(i.customer.name) && match(i),
   );
   expect(found, '没有合适的示例工单').toBeDefined();
   return found!;
@@ -220,7 +226,13 @@ test('客服主管改派：子菜单「姓名（角色）」「N 张未结」与
 test('转人工工单（P03）回复框底栏「转客服主管」：只有一位客服主管时点了直接转，浮层写变更前后，5 秒内撤销', async ({
   page,
 }) => {
-  const item = await pick(page, (i) => i.status === 'handoff' && i.owner?.name !== '周敏');
+  // 只撤销负责人，可以用 FQD 品质部（见文件头）
+  const reserved = new Set([...RESERVED].filter((name) => name !== 'FQD 品质部'));
+  const item = await pick(
+    page,
+    (i) => i.status === 'handoff' && i.owner?.name !== '周敏',
+    reserved,
+  );
   const before = (await ticketOf(page, item.number)).head.owner;
   await openTicket(page, item.number);
   const button = middle(page).getByTestId('reply-composer').getByTestId('composer-to-supervisor');
@@ -244,7 +256,11 @@ test('转人工工单（P03）回复框底栏「转客服主管」：只有一�
 test('回复类型与发送后转「等外部」：选进展回复、勾等外部选平台申诉后发出，队列行、P04 与我方回复卡随之变化（R-TK-03、I24 ②）', async ({
   page,
 }) => {
-  const item = await pick(page, (i) => i.channel === 'amazon' && i.status === 'handoff');
+  // 待审草稿、转人工都可以由坐席直接发出（6.1）；示例的亚马逊客户来信多半落待审草稿
+  const item = await pick(
+    page,
+    (i) => i.channel === 'amazon' && (i.status === 'draft_review' || i.status === 'handoff'),
+  );
   await openTicket(page, item.number);
   const composer = middle(page).getByTestId('reply-composer');
   // 回复类型默认结论性回复，旁边写对重复联系计数的影响

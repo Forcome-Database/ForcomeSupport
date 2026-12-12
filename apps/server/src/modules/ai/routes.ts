@@ -15,6 +15,7 @@ import {
   replyTranslationSchema,
   riskSignalSettingsSchema,
   riskSignalSettingsUpdateSchema,
+  ticketDraftsSchema,
 } from '@forcome/contracts';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
@@ -39,6 +40,7 @@ import { linkWhitelistEntries, saveLinkWhitelist } from '../knowledge';
 import { requireCapability, requireSession, type Access, type AccessVariables } from '../org';
 import { EditLockRefusedError, findReplyTicket } from '../ticket';
 import { CheckTokenSigner } from './check-token';
+import { ticketDrafts } from './draft-store';
 import { checkReply } from './reply-check';
 import { ReplySendRefusedError, resendUnknownReply, sendCheckedReply } from './reply-send';
 import { addKnowledgeAiRoutes } from './knowledge-routes';
@@ -56,6 +58,7 @@ import {
  * 检查凭证的签名密钥在这里（api 进程启动时）随机生成、只在内存，见 check-token.ts。
  * 合并期待办 12 另加：回复框「用中文写」的译文与回译（同一组前缀与能力）；P19「渠道内容能力」页签（K16）的链接白名单读写——白名单
  * 的表在 knowledge，审计要店铺名、适用店铺要核对存在（店铺在 channel），P19 的其余页签也随 ai，所以接口放这里，挂会话与「处理规则」能力。
+ * 合并期待办 21 另加：工单最新一封来信的 AI 草稿（流水线草稿与风险工单的参考草稿），同一组前缀与能力；草稿区的界面在第 22 张。
  */
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
@@ -132,6 +135,20 @@ const translateRoute = createRoute({
     404: notFound,
     409: lockRefused,
     503: json(replyTranslateFailureSchema, 'AI 暂时没有生成出来（超时、主备都不可用、调用出错）'),
+  },
+});
+
+const draftsRoute = createRoute({
+  method: 'get',
+  path: '/api/ai/tickets/{number}/drafts',
+  summary:
+    'AI 草稿（R-DF、R-RS；第 21 张）：工单要回复的那封来信的流水线草稿与风险工单参考草稿，各取最新一批；每版的正文、依据、动作行、回复检查、置信度、发送方式判定与中文回译（回译后台生成，没好为 null）',
+  request: numberParam,
+  responses: {
+    200: json(ticketDraftsSchema, '流水线草稿与参考草稿（没有为 null）'),
+    401: unauthenticated,
+    403: json(apiErrorSchema, '没有处理工单的能力，或工单不在店铺范围内（E-24，记审计）'),
+    404: notFound,
   },
 });
 
@@ -283,6 +300,12 @@ export function createAiRoutes(deps: {
     if (access.actor.kind !== 'member') throw new Error('手写回复要由成员操作');
     return access.actor;
   }
+
+  routes.openapi(draftsRoute, async (c) => {
+    const found = await findOwnedTicket(c.get('access'), c.req.valid('param').number);
+    if (!found) return c.json({ error: 'not_found', message: '没有这张工单' }, 404);
+    return c.json(await ticketDrafts(runtime.db, found.letter?.channelMessageId ?? null), 200);
+  });
 
   routes.openapi(checkRoute, async (c) => {
     const access = c.get('access');

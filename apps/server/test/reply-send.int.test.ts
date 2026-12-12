@@ -284,8 +284,11 @@ describe('模型项（AC-AI-21）', () => {
       ],
     });
 
-    // 模型项经网关：check 用途、界面一档、关思考、流式（记了首字耗时）
-    const [call] = await t.runtime.db.select().from(modelCall).where(eq(modelCall.use, 'check'));
+    // 模型项经网关：check 用途、界面一档、关思考、流式（记了首字耗时）；流水线起草后的检查是后台一档（第 21 张），不看
+    const [call] = await t.runtime.db
+      .select()
+      .from(modelCall)
+      .where(and(eq(modelCall.use, 'check'), eq(modelCall.tier, 'interactive')));
     expect(call).toMatchObject({ tier: 'interactive', thinking: 'off', outcome: 'ok' });
     expect(call!.firstTokenMs).not.toBeNull();
     expect(
@@ -352,7 +355,13 @@ ${COM.signature}`,
       const calls = await t.runtime.db
         .select()
         .from(modelCall)
-        .where(and(eq(modelCall.use, 'check'), eq(modelCall.ticketId, await ticketIdOf(number))));
+        .where(
+          and(
+            eq(modelCall.use, 'check'),
+            eq(modelCall.tier, 'interactive'),
+            eq(modelCall.ticketId, await ticketIdOf(number)),
+          ),
+        );
       expect(calls).toEqual([expect.objectContaining({ outcome: 'timeout', tier: 'interactive' })]);
 
       expect((await send(liting, number, sendRequest(LI_TING, body, result))).status).toBe(400);

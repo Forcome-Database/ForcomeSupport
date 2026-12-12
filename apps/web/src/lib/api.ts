@@ -27,6 +27,7 @@ import {
   replyCheckResultSchema,
   replyComposerSchema,
   replySendResultSchema,
+  ticketDraftsSchema,
   assetPickerSchema,
   channelContentSettingsSchema,
   replyLinkRulesSchema,
@@ -140,6 +141,7 @@ import {
   type ReplyCheckResult,
   type ReplyComposer,
   type ReplySendRequest,
+  type TicketDrafts,
   type ReplySendResult,
   type AssetPicker,
   type ChannelContentSave,
@@ -574,6 +576,16 @@ export const api = {
     call(
       `/api/inbox/tickets/${encodeURIComponent(number)}/reply`,
       replyComposerSchema,
+      modeInit(mode),
+    ),
+
+  /**
+   * 工单最近一封客户来信的草稿（合并期待办 21）：流水线草稿与风险工单参考草稿各一组，没有为 null。只读取，没有副作用
+   */
+  ticketDrafts: (number: string, mode?: FetchMode): Promise<TicketDrafts> =>
+    call(
+      `/api/ai/tickets/${encodeURIComponent(number)}/drafts`,
+      ticketDraftsSchema,
       modeInit(mode),
     ),
 

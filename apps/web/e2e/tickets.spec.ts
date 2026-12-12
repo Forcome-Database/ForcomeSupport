@@ -3,7 +3,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 /*
  * 来信到工单（待办 08）：worker 启动时 Fake Gmail 从示例数据夹具回放来信（邮箱开始监听后送达），
- * 经 Pub/Sub 拉取、同步入库、归并成工单（新建进分诊中，流水线桩转人工，待办 02）；坐席在 P04 看到它们。
+ * 经 Pub/Sub 拉取、同步入库、归并成工单（新建进分诊中，流水线照真实流程起草：客户来信多半落待审草稿，生产厂来信转人工，
+ * 合并期待办 21）；坐席在 P04 看到它们。
  * 来源、渠道与站点按待办 10 识别：亚马逊按买家消息中转域定站点，Shopify 联系表单通知为 Shopify，生产厂来信标徽标。
  * 按订单归并（待办 14）：来信里的订单号在该店铺校验后关联，订单号列显示亚马逊订单号或 Shopify 订单名，没有关联订单写「—」；
  * 同一客户两笔订单的来信分成两张（Priya Raman 的 #1057、#1049）。
@@ -32,7 +33,7 @@ const beijingDate = (ms: number) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(ms);
 
 /**
- * 接口里的工单（最近来信近 90 天，覆盖平移后的全部示例工单），逐页取全：报表的验收夹具（reports.spec）建的工单转人工后一直开着、
+ * 接口里的工单（最近来信近 90 天，覆盖平移后的全部示例工单），逐页取全：报表的验收夹具（reports.spec）建的工单落待审草稿后一直开着、
  * 早已超时，按 P04 默认排序排在示例工单前面，第一页不一定有要找的那张（待办 02 去掉 14 天规则之后）
  */
 async function apiTickets(page: Page, query = 'inbound=90d') {
@@ -71,18 +72,10 @@ function shiftedTime(fixtureIso: string, days: number) {
   };
 }
 
-/** 流水线桩转人工的示例工单（待办 02）：转人工不按时关闭（PRD 6.1） */
+/** 生产厂来信转人工（流水线不起草）：转人工不按时关闭（PRD 6.1） */
 const HANDOFF = '转人工';
-
-/**
- * 已解决的示例工单此刻的状态：进入已解决（平移后）满 7 天按规则关闭（已解决后无来信，PRD 6.1、R-TK-05）。时限扫描每分钟一次，
- * 刚到时限的两分钟内两种都可能
- */
-function resolvedStatus(enteredFixtureIso: string, days: number): string | RegExp {
-  const deadline = Date.parse(enteredFixtureIso) + (days + 7) * DAY;
-  if (Date.now() < deadline) return '已解决';
-  return Date.now() < deadline + 2 * 60_000 ? /^(已解决|已关闭)$/ : '已关闭';
-}
+/** 客户来信起草后落待审草稿（合并期待办 21）：待审草稿不按时关闭 */
+const DRAFT_REVIEW = '待审草稿';
 
 /** 登录后进 P04（坐席、客服主管的默认首页是收件箱，PRD 4.1） */
 async function loginAs(page: Page, name: string): Promise<void> {
@@ -131,13 +124,13 @@ test('坐席在 P04 看到示例来信归并成的工单（状态按回复识别
     '亚马逊 USForcome Auto',
     'James Walker',
     '113-5566112-7788990',
-    HANDOFF,
+    DRAFT_REVIEW,
     // 写最早一封未回复的应回复来信的剩余：平移后演示时刻落在现在之前，James 的来信早已过 24 小时
     /^已超时 .+$/,
     at('2026-09-10T08:15:00+08:00').lastInbound,
   ]);
-  // P05 时间线那张工单：三封来信与两封我方回复归到一张，编号日期取首封来信，最近来信是第三封（示例回放里李婷 09:05 标记无需回复，
-  // 已解决，17；7 天从进入已解决的 09:05 起算，待办 02）
+  // P05 时间线那张工单：三封来信与两封我方回复归到一张，编号日期取首封来信，最近来信是第三封（致谢来信起草后落待审草稿；
+  // 示例回放里李婷 09:05 标记无需回复，标记只在转人工、等内部时迁移，停在待审草稿）
   await expect(rowOf('Oliver Grant').getByRole('cell')).toHaveText([
     new RegExp(`^T-${at('2026-09-04T10:12:00+08:00').numberDate}-[0-9]{4}$`),
     'Charger cable not working',
@@ -146,8 +139,8 @@ test('坐席在 P04 看到示例来信归并成的工单（状态按回复识别
     '亚马逊 CAForcome Direct',
     'Oliver Grant',
     '204-5566778-9900112',
-    resolvedStatus('2026-09-10T09:05:00+08:00', days),
-    // 已解决、已关闭写「—」
+    DRAFT_REVIEW,
+    // 前两封已回复、第三封已标记：没有计时中的 SLA，写「—」
     '—',
     at('2026-09-10T09:00:00+08:00').lastInbound,
   ]);
@@ -303,15 +296,16 @@ test('数据变化时自动刷新：在 P04 开着时别处标记无需回复 �
 }) => {
   await loginAs(page, '李婷');
   await waitForSamples(page);
-  const james = (await apiTickets(page)).tickets.find((t) => t.customer.name === 'James Walker')!;
-  test.skip(james.status !== 'handoff', '示例工单已不在转人工，先重放来信再跑');
+  // 转人工的示例工单只有生产厂来信 FQD 品质部（客户来信起草后落待审草稿，标记不迁移）；生产厂来信不计 SLA，这列一直是「—」
+  const fqd = (await apiTickets(page)).tickets.find((t) => t.customer.name === 'FQD 品质部')!;
+  test.skip(fqd.status !== 'handoff', '示例工单已不在转人工，先重放来信再跑');
   const detail = ticketDetailSchema.parse(
-    await (await page.request.get(`/api/tickets/${james.number}`)).json(),
+    await (await page.request.get(`/api/tickets/${fqd.number}`)).json(),
   );
   const letter = detail.messages.find((m) => m.direction === 'inbound' && m.noReply === null)!;
-  const row = page.getByTestId('ticket-row').filter({ hasText: 'James Walker' });
+  const row = page.getByTestId('ticket-row').filter({ hasText: 'FQD 品质部' });
   await expect(row).toContainText(HANDOFF);
-  const path = `/api/tickets/${james.number}/messages/${letter.id}`;
+  const path = `/api/tickets/${fqd.number}/messages/${letter.id}`;
   let undone: boolean;
   try {
     expect((await page.request.post(`${path}/no-reply`, { data: {} })).ok()).toBe(true);
@@ -323,5 +317,5 @@ test('数据变化时自动刷新：在 P04 开着时别处标记无需回复 �
   }
   expect(undone).toBe(true);
   await expect(row).toContainText(HANDOFF);
-  await expect(row.getByTestId('ticket-sla')).toHaveText(/^已超时 /);
+  await expect(row.getByTestId('ticket-sla')).toHaveText('—');
 });

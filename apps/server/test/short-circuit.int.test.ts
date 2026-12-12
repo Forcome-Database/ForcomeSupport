@@ -22,7 +22,7 @@ import { startTestHarness, type TestHarness } from './harness';
 /*
  * 流水线 ① 短路与已归档来信（合并期待办 15；规格 4.1 ①、1.3、1.6，PRD 7.3 表下「非业务消息与规则短路」、I29、I33）：
  * 7 类各至少一条——生产厂与其他供应商、客户自动回复、退信、平台通知、营销（归档与恢复成工单）、致谢与确认、无法处理的内容
- * （只有附件、乱码、英西以外的语言）。流水线用默认的计算段（没短路的照常分诊，按 triage_result 转人工）。
+ * （只有附件、乱码、英西以外的语言）。流水线用默认的计算段（没短路的照常分诊、起草与检查，成待审草稿；第 21 张起）。
  * 短路一律不进模型：断言没有分诊、起草等用途的模型调用（来信的译文与摘要另有任务，不在流水线里）；语言检测是离线库（eld）。
  * 来信经 Fake Gmail 进示例店铺的邮箱，时钟只往前走：用例按时间先后排，30 天的放最后。
  */
@@ -62,14 +62,27 @@ beforeEach(async () => {
 
 /** 时钟往前走几分钟 */
 /**
- * 没短路的来信接着走 ② 代码风险信号与 ③ 分诊（`withShortCircuit(withRiskSignals(triage))`）：这几封都没有命中，
- * 结果带上 ② 的判定（没有命中、普通）与分诊结果
+ * 没短路的来信接着走 ② 代码风险信号、③ 分诊与起草检查（`withShortCircuit(withRiskSignals(triage))`）：这几封都没有命中，
+ * 结果带上 ② 的判定（没有命中、普通）、分诊结果与草稿
  */
 const NO_RISK: unknown = expect.objectContaining({ hits: [], priority: 'normal', bumped: false });
-const TRIAGED_STEPS = ['short_circuit', 'risk_signals', 'triage_context', 'triage'];
-/** 分诊写的转人工说明与分析结果（内容由 triage.int.test.ts 核对，这里只断言有） */
-const TRIAGE_NOTE: unknown = expect.any(String);
+const DRAFTED_STEPS = [
+  'short_circuit',
+  'risk_signals',
+  'triage_context',
+  'triage',
+  'draft_fetch',
+  'draft',
+  'check',
+];
+/** 分诊的分析结果与起草的结果（内容由 triage.int.test.ts、ai-draft.int.test.ts 核对，这里只断言有） */
 const TRIAGE_ANALYSIS: unknown = expect.any(Object);
+const DRAFTED: unknown = expect.objectContaining({
+  kind: 'reply',
+  risk: NO_RISK,
+  analysis: TRIAGE_ANALYSIS,
+  drafts: expect.objectContaining({ kind: 'pipeline' }) as unknown,
+});
 
 function advance(minutes: number): Date {
   const next = new Date(t.clock.now().getTime() + minutes * 60_000);
@@ -395,21 +408,11 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
     for (const buyer of ['Lucía Torres', 'Marco Rossi']) {
       const letter = await letterOf(rfcOf(buyer, 1));
       expect(await ticketRow(letter.ticketId), buyer).toMatchObject({
-        status: 'handoff',
-        handoff_reason: 'triage_result',
+        status: 'draft_review',
+        handoff_reason: null,
       });
       expect(await runsFor(letter.messageId)).toEqual([
-        {
-          status: 'done',
-          result: {
-            kind: 'handoff',
-            reason: 'triage_result',
-            risk: NO_RISK,
-            note: TRIAGE_NOTE,
-            analysis: TRIAGE_ANALYSIS,
-          },
-          steps: TRIAGED_STEPS,
-        },
+        { status: 'done', result: DRAFTED, steps: DRAFTED_STEPS },
       ]);
       // ② 判过、没有命中：空数组（还没判过的为空）
       expect((await inboundRow(letter.messageId)).risk_signals).toEqual([]);
@@ -549,17 +552,7 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
     await deliver(buyerLetter('Noah Hill', 2, 'Thanks!'));
     const second = await letterOf(rfcOf('Noah Hill', 2));
     expect(await runsFor(second.messageId)).toEqual([
-      {
-        status: 'done',
-        result: {
-          kind: 'handoff',
-          reason: 'triage_result',
-          risk: NO_RISK,
-          note: TRIAGE_NOTE,
-          analysis: TRIAGE_ANALYSIS,
-        },
-        steps: TRIAGED_STEPS,
-      },
+      { status: 'done', result: DRAFTED, steps: DRAFTED_STEPS },
     ]);
     expect((await inboundRow(second.messageId)).no_reply_at).toBeNull();
   });
@@ -568,7 +561,7 @@ describe('① 短路 · 建了工单的：生产厂与其他供应商、致谢�
     advance(5);
     await deliver(buyerLetter('Ella Stone', 1, 'Thanks! When will the new one ship?'));
     const letter = await letterOf(rfcOf('Ella Stone', 1));
-    expect(await ticketRow(letter.ticketId)).toMatchObject({ handoff_reason: 'triage_result' });
+    expect(await ticketRow(letter.ticketId)).toMatchObject({ status: 'draft_review' });
     expect((await inboundRow(letter.messageId)).no_reply_rule).toBeNull();
   });
 
@@ -750,10 +743,10 @@ describe('已归档来信：恢复成工单（AC-TK-32）与 30 天（规-16、A
     expect(restored.restored_at).not.toBeNull();
     const letter = await letterOf('<kevin-1@example.net>');
     expect(await ticketRow(letter.ticketId)).toMatchObject({ source: 'customer' });
-    // 进分诊中、按五步重新处理（分诊后按 triage_result 转人工）
+    // 进分诊中、按五步重新处理（分诊、起草后成待审草稿）
     expect(await statusChanges(letter.ticketId)).toEqual([
       ['inbound', null, 'triage', letter.messageId],
-      ['triage_handoff', 'triage', 'handoff', letter.messageId],
+      ['triage_draft_ready', 'triage', 'draft_review', letter.messageId],
     ]);
     expect(await runsFor(letter.messageId)).toHaveLength(1);
     // 不在「已归档来信」里了

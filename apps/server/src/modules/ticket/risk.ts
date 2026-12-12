@@ -5,7 +5,7 @@ import {
   type SystemTagCode,
   type TicketPriority,
 } from '@forcome/contracts';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { lockForUpdate, recordAudit, type Actor, type DbExecutor, type Tx } from '../core';
 import { ticketsChanged } from './changes';
 import { customer, customerIdentity, tag, ticket, ticketMessage, ticketTag } from './schema';
@@ -130,6 +130,39 @@ export async function recordRiskAnalysis(
   }
   await ticketsChanged(tx);
   return before?.riskSignals ?? null;
+}
+
+/** 发送方式判定（ai 的 5.2 第 4 条，合并期待办 21）要的工单事实：注入嫌疑（S-12）、同一客户还有没有别的未结工单（R-SD-07） */
+export interface SendGuardFacts {
+  readonly injectionSuspected: boolean;
+  readonly otherOpenTickets: boolean;
+}
+
+/** 未结：不在已解决、已关闭、已合并 */
+const SETTLED_STATUSES = ['resolved', 'closed', 'merged'] as const;
+
+/** 计算 ② 与提交段重判发送方式时读（提交段在锁住工单行的事务里调，读当前值，N-M1）；工单不在为 null */
+export async function sendGuardFactsOf(
+  db: DbExecutor,
+  ticketId: string,
+): Promise<SendGuardFacts | null> {
+  const [row] = await db
+    .select({ customerId: ticket.customerId, injectionSuspected: ticket.injectionSuspected })
+    .from(ticket)
+    .where(eq(ticket.id, ticketId));
+  if (!row) return null;
+  const [other] = await db
+    .select({ id: ticket.id })
+    .from(ticket)
+    .where(
+      and(
+        eq(ticket.customerId, row.customerId),
+        ne(ticket.id, ticketId),
+        notInArray(ticket.status, [...SETTLED_STATUSES]),
+      ),
+    )
+    .limit(1);
+  return { injectionSuspected: row.injectionSuspected, otherOpenTickets: Boolean(other) };
 }
 
 /** 同一发件人这几封来信里命中疑似提示注入的封数（按来信上记的风险信号） */

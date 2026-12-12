@@ -1,11 +1,13 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { aiUnavailableSince, type AiBacklog } from '../integration';
 import { earliestLetterAt, type InboxAi } from '../ticket';
+import { messagesWithReference } from './draft-store';
 import { pipelineRun } from './schema';
 
 /*
  * ai 给别的界面的几项只读状态（合并期待办 18），经端口由组装根注入（ticket、integration 不依赖 ai）：
- * - inboxAi：收件箱的「AI 暂不可用」横幅、分诊中的重试时刻、AI 未处理的每一次失败（ticket 的端口 InboxAi）；
+ * - inboxAi：收件箱的「AI 暂不可用」横幅、分诊中的重试时刻、AI 未处理的每一次失败、风险工单有没有参考草稿（ticket 的端口 InboxAi；
+ *   参考草稿合并期待办 21）；
  * - pipelineBacklog：P26 模型熔断卡「排队等 AI 的来信 N 封 · 最早 hh:mm」（integration 的端口 AiBacklog）。
  */
 
@@ -41,6 +43,10 @@ export const inboxAi: InboxAi = {
       if (attempts.length > 0) return attempts;
     }
     return [];
+  },
+
+  async referenceDraft(db, messageId) {
+    return (await messagesWithReference(db, [messageId])).has(messageId);
   },
 };
 

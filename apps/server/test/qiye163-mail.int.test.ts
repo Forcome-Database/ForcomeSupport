@@ -32,6 +32,7 @@ import {
 } from '../src/modules/integration';
 import type { ApiClient } from './api-client';
 import { startTestHarness, TEST_CREDENTIAL_MASTER_KEY, type TestHarness } from './harness';
+import { handOffAsUnknownIntent } from './pipeline-handoff';
 
 /*
  * 163 企业邮箱 IMAP 收信（待办 35；PRD D-28、6.9、R-TK-07、R-SL-08、E-02、11.4、P18、P27、AC-P1-23–25；ADR 0015）：
@@ -208,6 +209,8 @@ describe('163 企业邮箱收信（Fake IMAP）', () => {
     await t.loadFixtures();
     imap = t.clients.fake(imapClient);
     smtp = t.clients.fake(smtpClient);
+    // AC-TK-25 测转人工工单上的回复识别：来信由流水线按无法识别意图转人工（默认起草落待审草稿，第 21 张）
+    handOffAsUnknownIntent(t);
     admin = await t.loginAs('管理员');
     supervisor = await t.loginAs('客服主管');
     agent = await t.loginAs('坐席');
@@ -273,7 +276,7 @@ describe('163 企业邮箱收信（Fake IMAP）', () => {
         channel: 'amazon',
         site: 'US',
         source: 'customer',
-        // 新来信进分诊中，流水线分诊后转人工
+        // 新来信进分诊中，流水线分诊后转人工（无法识别意图）
         status: 'handoff',
         lastInboundAt: iso(at),
       });
